@@ -6,7 +6,7 @@ import {
   type TransportState,
 } from '@lukeburns/clatterjs'
 import { randomBytes } from '@noble/ciphers/webcrypto'
-import { fromBase64Url } from './index.js'
+import { fromBase64Url } from '@dsh-remote/protocol/base64url'
 import { defaultNodeChaChaDecryptor, defaultNodeChaChaEncryptor } from './node-chacha-poly.js'
 
 export const NOISE_IK_PROTOCOL = 'Noise_IK_25519_ChaChaPoly_SHA256' as const

@@ -15,6 +15,8 @@ import {
   decodeRelayDataFrame,
   encodeControlFrame,
   encodeRelayDataFrame,
+  fromBase64Url,
+  toBase64Url,
   type ControlFrameByteLimits,
   type ConnectAcceptedPayload,
   type HelloAckPayload,
@@ -37,7 +39,6 @@ import {
   type RtcSignal,
 } from './rtc-data-channel.js'
 import { BaseTransport } from './transport.js'
-import { fromBase64Url, toBase64Url } from './util.js'
 
 type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTicket' | 'relayNodeId' | 'relayEpoch'>
 

@@ -615,6 +615,9 @@ importers:
 
   packages/crypto:
     dependencies:
+      '@dsh-remote/protocol':
+        specifier: workspace:*
+        version: link:../protocol
       '@lukeburns/clatterjs':
         specifier: 1.0.0
         version: 1.0.0
