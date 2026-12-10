@@ -7,8 +7,6 @@ import type {
   AgentAcpStreamOpenParams,
   AgentAcpFrameData,
   AgentAcpStreamClosedData,
-  AgentAcpTransferCommitResult,
-  AgentAcpTransferReadResult,
   AcpSessionArchivedData,
 } from '@dsh-remote/protocol'
 import {
@@ -16,6 +14,7 @@ import {
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
 } from '@dsh-remote/protocol'
+import { executeChunkedRpcTransfer } from './chunked-transfer.js'
 import type { RemoteClientCore } from './index.js'
 import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
@@ -503,50 +502,29 @@ export class AgentAcpClient {
   }
 
   async transferCall(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
-    const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params }))
-    if (requestBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError('REQUEST_TOO_LARGE', 'The ACP transfer request exceeds the bounded limit.')
-    }
-    const transferId = createRemoteId()
-    const totalChunks = Math.ceil(requestBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES)
-    try {
-      await this.core.rpc('agent.acp.transfer.open', {
-        transferId,
-        totalBytes: requestBytes.byteLength,
-        totalChunks,
-      }, signal)
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * AGENT_ACP_TRANSFER_CHUNK_BYTES
-        const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, requestBytes.byteLength)
-        await this.core.rpc('agent.acp.transfer.chunk', {
-          transferId,
-          index,
-          data: bytesToCanonicalBase64(requestBytes.subarray(start, end)),
-        }, signal)
-      }
-      const commit = await this.core.rpc('agent.acp.transfer.commit', { transferId }, signal,
-        rpcTimeoutForMethod(method)) as AgentAcpTransferCommitResult
-      if (commit.kind === 'inline') return commit.response
-      if (commit.kind !== 'chunked' || commit.transferId !== transferId || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES
-        || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES)) throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer descriptor.')
-      const chunks: Uint8Array[] = []
-      for (let index = 0; index < commit.totalChunks; index += 1) {
-        const part = await this.core.rpc('agent.acp.transfer.read', { transferId, index }, signal) as AgentAcpTransferReadResult
-        if (part.transferId !== transferId || part.index !== index || typeof part.data !== 'string'
-          || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4
-          || !CANONICAL_BASE64_RE.test(part.data)) {
-          throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk.')
-        }
-        const chunk = canonicalBase64ToBytes(part.data)
-        const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES)
-        if (chunk.length !== expected) throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk size or encoding.')
-        chunks.push(chunk)
-      }
-      const bytes = concat(chunks, commit.totalBytes)
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as unknown
-    } finally {
-      await this.core.rpc('agent.acp.transfer.close', { transferId }).catch(() => undefined)
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: 'agent.acp.transfer.open',
+        chunk: 'agent.acp.transfer.chunk',
+        commit: 'agent.acp.transfer.commit',
+        read: 'agent.acp.transfer.read',
+        close: 'agent.acp.transfer.close',
+      },
+      transferId: createRemoteId(),
+      requestBytes: new TextEncoder().encode(JSON.stringify({ method, params })),
+      chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+      commitTimeoutMs: rpcTimeoutForMethod(method),
+      canonicalBase64: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError('REQUEST_TOO_LARGE', 'The ACP transfer request exceeds the bounded limit.'),
+      onInvalidDescriptor: () => new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer descriptor.'),
+      onInvalidChunk: reason => new RemoteGatewayError(
+        'INVALID_RESPONSE',
+        reason === 'size' ? 'Invalid ACP transfer chunk size or encoding.' : 'Invalid ACP transfer chunk.',
+      ),
+    })
   }
 }
 
@@ -581,31 +559,4 @@ function frameMatchesSubscription(
 
 export function sessionScopedStreamId(sessionId: string): string {
   return `session:${sessionId}`
-}
-
-function concat(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
-  const output = new Uint8Array(totalBytes)
-  let offset = 0
-  for (const chunk of chunks) {
-    output.set(chunk, offset)
-    offset += chunk.byteLength
-  }
-  return output
-}
-
-const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/
-
-function bytesToCanonicalBase64(bytes: Uint8Array): string {
-  const parts: string[] = []
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + 0x8000)))
-  }
-  return btoa(parts.join(''))
-}
-
-function canonicalBase64ToBytes(value: string): Uint8Array {
-  const binary = atob(value)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
-  return bytes
 }

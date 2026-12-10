@@ -1,15 +1,12 @@
 import type {
   CodexAppFrameData,
   CodexAppStreamClosedData,
-  CodexAppTransferCommitResult,
-  CodexAppTransferReadResult,
 } from '@dsh-remote/protocol'
 import {
-  base64ToBytes as decodeCanonicalBase64,
-  bytesToBase64,
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   MAX_CODEX_APP_TRANSFER_BYTES,
 } from '@dsh-remote/protocol'
+import { executeChunkedRpcTransfer } from './chunked-transfer.js'
 import type { RemoteClientCore } from './index.js'
 import { createRemoteId, RemoteGatewayError } from './remote-gateway.js'
 
@@ -319,51 +316,28 @@ export class CodexRemoteClient {
   }
 
   private async callTransferred(encoded: Uint8Array, signal?: AbortSignal): Promise<unknown> {
-    if (encoded.byteLength === 0 || encoded.byteLength > MAX_CODEX_APP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError('INVALID_MESSAGE', 'The Codex request exceeds the transfer limit.')
-    }
-    const transferId = createCodexTransferId()
-    const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES)
-    let opened = false
-    try {
-      await this.core.rpc('codex.app.transfer.open', { transferId, totalBytes: encoded.byteLength, totalChunks }, signal)
-      opened = true
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES
-        const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength))
-        await this.core.rpc('codex.app.transfer.chunk', { transferId, index, data: bytesToBase64(chunk) }, signal)
-      }
-      const committed = await this.core.rpc<CodexAppTransferCommitResult>(
-        'codex.app.transfer.commit',
-        { transferId },
-        signal,
-      )
-      if (committed.kind === 'inline') return committed.response
-      if (committed.transferId !== transferId
-        || committed.totalBytes <= 0
-        || committed.totalBytes > MAX_CODEX_APP_TRANSFER_BYTES
-        || committed.totalChunks !== Math.ceil(committed.totalBytes / CODEX_APP_TRANSFER_CHUNK_BYTES)) {
-        throw invalidResponse('transfer descriptor')
-      }
-      const response = new Uint8Array(committed.totalBytes)
-      let offset = 0
-      for (let index = 0; index < committed.totalChunks; index += 1) {
-        const result = await this.core.rpc<CodexAppTransferReadResult>(
-          'codex.app.transfer.read',
-          { transferId, index },
-          signal,
-        )
-        if (result.transferId !== transferId || result.index !== index) throw invalidResponse('transfer ordering')
-        const chunk = base64ToBytes(result.data)
-        const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset)
-        if (chunk.byteLength !== expected) throw invalidResponse('transfer chunk')
-        response.set(chunk, offset)
-        offset += chunk.byteLength
-      }
-      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(response)) as unknown
-    } finally {
-      if (opened) await this.core.rpc('codex.app.transfer.close', { transferId }).catch(() => undefined)
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: 'codex.app.transfer.open',
+        chunk: 'codex.app.transfer.chunk',
+        commit: 'codex.app.transfer.commit',
+        read: 'codex.app.transfer.read',
+        close: 'codex.app.transfer.close',
+      },
+      transferId: createCodexTransferId(),
+      requestBytes: encoded,
+      chunkBytes: CODEX_APP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_CODEX_APP_TRANSFER_BYTES,
+      canonicalBase64: true,
+      closeOnlyIfOpened: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError('INVALID_MESSAGE', 'The Codex request exceeds the transfer limit.'),
+      onInvalidDescriptor: () => invalidResponse('transfer descriptor'),
+      onInvalidChunk: reason => invalidResponse(
+        reason === 'ordering' ? 'transfer ordering' : reason === 'encoding' ? 'transfer data' : 'transfer chunk',
+      ),
+    })
   }
 }
 
@@ -1146,9 +1120,6 @@ function normalizeTimestamp(value: unknown): number {
   return value < 10_000_000_000 ? value * 1_000 : value
 }
 
-function base64ToBytes(value: string): Uint8Array {
-  return decodeCanonicalBase64(value, { canonical: true, createError: () => invalidResponse('transfer data') })
-}
 
 function invalidResponse(part: string): RemoteGatewayError {
   return new RemoteGatewayError('INVALID_MESSAGE', `The Host returned an invalid Codex ${part}.`)
