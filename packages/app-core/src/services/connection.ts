@@ -107,12 +107,14 @@ export class AndroidRemoteConnection {
   private proxy?: RemoteHarnessClient
   private codex?: CodexRemoteClient
   private cursor?: AgentAcpClient
+  private cursorCore?: RemoteClientCore
   private acpBackends = new Set<string>()
   private codexAvailable = false
   private sessionTools?: HarnessSessionTools
   private closeMux?: (notifyRemote?: boolean) => Promise<void>
   private unsubscribeClose?: () => void
   private unsubscribeArchived?: () => void
+  private onOpencodeArchived?: (sessionId: string) => void
   private muxHandler?: MuxFrameHandler
   private transport?: AdaptiveTransport
   private secureChannel?: SecureTransport
@@ -143,6 +145,7 @@ export class AndroidRemoteConnection {
     connectionLog('connect', { attempt, phase: 'starting', forceRelay: options.forceRelay === true })
     await this.clearConnection()
     if (attempt !== this.connectionAttempt) throw new Error('The connection attempt was superseded.')
+    this.onOpencodeArchived = options.onOpencodeArchived
     this.muxHandler = onFrame
     let webRtcFallback = false
     let retryableClose = true
@@ -255,6 +258,8 @@ export class AndroidRemoteConnection {
         this.attentionClient = undefined
         this.codexAvailable = false
         this.cursor = undefined
+        this.cursorCore = undefined
+        this.onOpencodeArchived = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
         options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
@@ -333,9 +338,6 @@ export class AndroidRemoteConnection {
         connectionId: () => carrier.connectionInfo().connectionId,
       })
       this.applyBackendFeatures(core, features)
-      this.unsubscribeArchived = this.cursor?.onSessionArchived(data => {
-        if (this.core === core) options.onOpencodeArchived?.(data.sessionId)
-      })
       if (features.remoteGateway) {
         this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core))
         const alpha = new HarnessAlphaClient(
@@ -404,7 +406,23 @@ export class AndroidRemoteConnection {
         registerAcpBackendId(backend)
       }
     }
-    this.cursor = this.acpBackends.size > 0 ? new AgentAcpClient(core, features.capabilities) : undefined
+    if (this.acpBackends.size > 0) {
+      if (this.cursor !== undefined && this.cursorCore === core) {
+        this.cursor.updateCapabilities(features.capabilities)
+      } else {
+        this.unsubscribeArchived?.()
+        this.cursor = new AgentAcpClient(core, features.capabilities)
+        this.cursorCore = core
+        this.unsubscribeArchived = this.cursor.onSessionArchived(data => {
+          if (this.core === core) this.onOpencodeArchived?.(data.sessionId)
+        })
+      }
+    } else {
+      this.unsubscribeArchived?.()
+      this.unsubscribeArchived = undefined
+      this.cursor = undefined
+      this.cursorCore = undefined
+    }
   }
 
   /** Harness business client; only available while connected. */
@@ -779,6 +797,7 @@ export class AndroidRemoteConnection {
     this.unsubscribeClose = undefined
     this.unsubscribeArchived?.()
     this.unsubscribeArchived = undefined
+    this.onOpencodeArchived = undefined
     this.transport = undefined
     this.proxy = undefined
     this.pluginRouteSupported = false
@@ -791,6 +810,7 @@ export class AndroidRemoteConnection {
     this.pushWakeSupported = false
     this.attentionClient = undefined
     this.cursor = undefined
+    this.cursorCore = undefined
     this.acpBackends.clear()
     this.sessionTools = undefined
     if (mux !== undefined) await mux(false).catch(() => undefined)

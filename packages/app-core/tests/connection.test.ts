@@ -621,11 +621,13 @@ afterEach(async () => {
     await connection.connect('https://server.example.com', identity, host, 'access-token', () => undefined, { forceRelay: true })
 
     expect(connection.hasOpencode()).toBe(true)
-    expect(connection.requireOpencode().supportsArchive('opencode')).toBe(false)
+    const initialClient = connection.requireOpencode()
+    expect(initialClient.supportsArchive('opencode')).toBe(false)
 
-    // Host advertises archive capability later: ??= must not block updating AgentAcpClient capabilities.
+    // Host advertises archive capability later: update capabilities in-place without replacing the client instance.
     testState.capabilities = ['harness.remote.v1', 'agent.acp.opencode.v1', 'agent.acp.opencode.archive.v1']
     await connection.refreshBackends()
+    expect(connection.requireOpencode()).toBe(initialClient)
     expect(connection.requireOpencode().supportsArchive('opencode')).toBe(true)
 
     // When all ACP backends become unavailable, this.cursor must be cleared.
@@ -637,6 +639,35 @@ afterEach(async () => {
     expect(() => connection.requireSessionTools('opencode:ses_1').listFiles('opencode:ses_1', '.')).not.toThrow()
     // Ensure requireSessionTools fell back to Harness tools rather than AcpSessionTools with a stale cursor.
     expect(testState.cores[0]?.rpcCalls.some(c => c.method === 'agent.acp.call')).toBe(false)
+
+    await connection.close()
+  })
+
+  it('wires onOpencodeArchived when ACP backends transition 0 -> N via refreshBackends', async () => {
+    testState.capabilities = ['harness.remote.v1']
+    testState.workspaceTypes = []
+    const archivedIds: string[] = []
+    const connection = new AndroidRemoteConnection()
+    await connection.connect(
+      'https://server.example.com',
+      identity,
+      host,
+      'access-token',
+      () => undefined,
+      { forceRelay: true, onOpencodeArchived: id => archivedIds.push(id) },
+    )
+    expect(connection.hasOpencode()).toBe(false)
+
+    testState.capabilities = ['harness.remote.v1', 'agent.acp.opencode.v1']
+    testState.workspaceTypes = [{ id: 'opencode', name: 'OpenCode', capability: 'agent.acp.opencode.v1', available: true }]
+    await connection.refreshBackends()
+    expect(connection.hasOpencode()).toBe(true)
+
+    testState.cores[0]?.emit({
+      event: 'agent.acp.catalog.changed',
+      data: { backend: 'opencode', sessionId: 'ses_archived_1', archived: true },
+    })
+    expect(archivedIds).toEqual(['ses_archived_1'])
 
     await connection.close()
   })

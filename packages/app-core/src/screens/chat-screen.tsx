@@ -883,9 +883,20 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }, [pendingHandoff, session?.sessionId, hostId])
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [permissionPickerOpen, setPermissionPickerOpen] = useState(false)
+  const canOpenModelPicker = sessionModels !== undefined
+  const canOpenPermissionPicker = session !== undefined && sessionPermissions(session) !== undefined
+  const modelPickerVisible = modelPickerOpen && canOpenModelPicker
+  const permissionPickerVisible = permissionPickerOpen && canOpenPermissionPicker
+  useEffect(() => {
+    if (!canOpenModelPicker) setModelPickerOpen(false)
+  }, [canOpenModelPicker])
+  useEffect(() => {
+    if (!canOpenPermissionPicker) setPermissionPickerOpen(false)
+  }, [canOpenPermissionPicker])
   const mentionInput = useChatMentions({
     session, sessions, workspaces, connectionPhase: connection.phase, draft, setDraft,
     setPermissionPickerOpen, setModelPickerOpen,
+    canOpenModelPicker, canOpenPermissionPicker,
   })
   const { composerInputRef, draftRef, mentionType, setMentionType, applyDraft, closeMention, resetSelection } = mentionInput
   useEffect(() => {
@@ -1056,13 +1067,15 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const lastNewSessionTimeRef = useRef(0)
   const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages, hostId })
   const searchActive = searchOpen && !trajectory
-  const panelOpen = composerExpanded || plusMenuOpen || modelPickerOpen || modePickerOpen || permissionPickerOpen
+  const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
     || promptsPickerOpen || promptsManagerOpen || promptEditing !== null || sessionInfoOpen
     || pendingHandoffPreviewOpen
 
   useEffect(() => {
     setHeaderPopoverView(null)
+    setModelPickerOpen(false)
+    setPermissionPickerOpen(false)
     setSearchOpen(false)
     setSearchQuery('')
     setDebouncedSearchQuery('')
@@ -1282,9 +1295,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     { open: composerExpanded, close: () => setComposerExpanded(false) },
     { open: plusMenuOpen, close: () => { Keyboard.dismiss(); setPlusMenuOpen(false) } },
     { open: referenceChatOpen, close: () => setReferenceChatOpen(false) },
-    { open: modelPickerOpen, close: () => setModelPickerOpen(false) },
+    { open: modelPickerVisible, close: () => setModelPickerOpen(false) },
     { open: modePickerOpen, close: () => setModePickerOpen(false) },
-    { open: permissionPickerOpen, close: () => setPermissionPickerOpen(false) },
+    { open: permissionPickerVisible, close: () => setPermissionPickerOpen(false) },
     {
       open: headerPopoverView !== null,
       close: () => {
@@ -1421,8 +1434,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
   ) : null
 
   const currentSessionId = session?.sessionId
+  const acpTurnActive = busy === 'send-message' || busy === 'stop-session' || (session?.running ?? false)
   const sendReady = session !== undefined && connected && !acpReadOnly && !busy?.startsWith('session:')
     && (session.backend !== 'codex' || codexReadySessionId === session.sessionId)
+    && !(acpTurnActive && isAcpManagedBackend(session.backend))
   const currentSessionReviewComments = currentSessionId !== undefined
     ? (reviewCommentsBySession[currentSessionId] ?? EMPTY_REVIEW_COMMENTS)
     : EMPTY_REVIEW_COMMENTS
@@ -1995,6 +2010,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       Alert.alert(strings.chat.toolPromptSendFailed, strings.chat.offlineNotice)
       return
     }
+    if (!sendReady) return
     const restoreScroll = beginSendScroll()
     const outcome = await sendMessage(prompt.text)
     if (outcome === 'sent') AccessibilityInfo.announceForAccessibility(strings.chat.toolPromptSent(prompt.title))
@@ -2558,10 +2574,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
       )}
 
       <LazySheetHost
-        visible={modelPickerOpen}
+        visible={modelPickerVisible}
         render={() => (
           <ModelPicker
-            visible={modelPickerOpen}
+            visible={modelPickerVisible}
             models={sessionModels}
             onClose={() => setModelPickerOpen(false)}
             onPick={pickModel}
@@ -2607,9 +2623,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
         }}
       />
       <LazySheetHost
-        visible={permissionPickerOpen}
+        visible={permissionPickerVisible}
         render={() => (
-          <PermissionPicker loading={permissionLoading} error={permissionError} onRetry={() => setPermissionRevision(v => v + 1)} visible={permissionPickerOpen} permissions={permissions} onClose={() => setPermissionPickerOpen(false)} onPick={pickPermission} />
+          <PermissionPicker loading={permissionLoading} error={permissionError} onRetry={() => setPermissionRevision(v => v + 1)} visible={permissionPickerVisible} permissions={permissions} onClose={() => setPermissionPickerOpen(false)} onPick={pickPermission} />
         )}
       />
       <LazySheetHost
