@@ -1,0 +1,7069 @@
+{
+  "version": 1,
+  "baselineCommit": "8364a0f0",
+  "totalCommitsScanned": 2078,
+  "totalBugFixCommitsMapped": 771,
+  "families": {
+    "PBT-ACP-01": {
+      "mappedCommits": 21
+    },
+    "PBT-ACP-02": {
+      "mappedCommits": 12
+    },
+    "PBT-ACP-03": {
+      "mappedCommits": 71
+    },
+    "PBT-APP-01": {
+      "mappedCommits": 20
+    },
+    "PBT-APP-02": {
+      "mappedCommits": 7
+    },
+    "PBT-APP-03": {
+      "mappedCommits": 66
+    },
+    "PBT-AUTH-01": {
+      "mappedCommits": 12
+    },
+    "PBT-AUTH-02": {
+      "mappedCommits": 10
+    },
+    "PBT-AUTH-03": {
+      "mappedCommits": 25
+    },
+    "PBT-BRG-01": {
+      "mappedCommits": 15
+    },
+    "PBT-BRG-02": {
+      "mappedCommits": 95
+    },
+    "PBT-BRW-01": {
+      "mappedCommits": 2
+    },
+    "PBT-CC-01": {
+      "mappedCommits": 37
+    },
+    "PBT-CC-02": {
+      "mappedCommits": 1
+    },
+    "PBT-CRYPTO-01": {
+      "mappedCommits": 1
+    },
+    "PBT-CRYPTO-02": {
+      "mappedCommits": 1
+    },
+    "PBT-DUI-01": {
+      "mappedCommits": 36
+    },
+    "PBT-DUI-02": {
+      "mappedCommits": 21
+    },
+    "PBT-HM-01": {
+      "mappedCommits": 8
+    },
+    "PBT-HM-02": {
+      "mappedCommits": 45
+    },
+    "PBT-HM-03": {
+      "mappedCommits": 4
+    },
+    "PBT-PKG-01": {
+      "mappedCommits": 14
+    },
+    "PBT-PKG-02": {
+      "mappedCommits": 12
+    },
+    "PBT-PROTO-01": {
+      "mappedCommits": 20
+    },
+    "PBT-PROTO-02": {
+      "mappedCommits": 5
+    },
+    "PBT-RPC-01": {
+      "mappedCommits": 10
+    },
+    "PBT-RPC-02": {
+      "mappedCommits": 0
+    },
+    "PBT-RPC-03": {
+      "mappedCommits": 3
+    },
+    "PBT-RTC-01": {
+      "mappedCommits": 13
+    },
+    "PBT-RTC-02": {
+      "mappedCommits": 10
+    },
+    "PBT-RTC-03": {
+      "mappedCommits": 5
+    },
+    "PBT-RTC-04": {
+      "mappedCommits": 8
+    },
+    "PBT-SEC-01": {
+      "mappedCommits": 16
+    },
+    "PBT-SEC-02": {
+      "mappedCommits": 2
+    },
+    "PBT-SRV-01": {
+      "mappedCommits": 2
+    },
+    "PBT-SRV-02": {
+      "mappedCommits": 14
+    },
+    "PBT-SRV-03": {
+      "mappedCommits": 2
+    },
+    "PBT-UI-01": {
+      "mappedCommits": 10
+    },
+    "PBT-UI-02": {
+      "mappedCommits": 10
+    },
+    "PBT-UI-03": {
+      "mappedCommits": 105
+    }
+  },
+  "commits": [
+    {
+      "commit": "8364a0f099f6",
+      "date": "2026-12-09",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): support DSH model catalog endpoint migration"
+    },
+    {
+      "commit": "66568a349efb",
+      "date": "2026-12-08",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-01"
+      ],
+      "subject": "fix(server): harden Store.register and register-owned-role against hijacking and races (#835)"
+    },
+    {
+      "commit": "38bf34b69130",
+      "date": "2026-12-08",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(plugin): enforce HarnessRemoteBridge workspace file containment across all Harness versions (#834)"
+    },
+    {
+      "commit": "bfb68cad6c40",
+      "date": "2026-12-08",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server,plugin): harden gateway rate-limit precheck and dial join edge cases (#828)"
+    },
+    {
+      "commit": "42f5dd96bef4",
+      "date": "2026-12-08",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(app-core): shorten the health probe when an Android suspend is detected (#773)"
+    },
+    {
+      "commit": "fa4c89f48e05",
+      "date": "2026-12-08",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(webrtc): harden ControlLease renewal window and DataChannel open edge cases (#823)"
+    },
+    {
+      "commit": "db0421e50864",
+      "date": "2026-12-08",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(harmony): 按服务端下发的 webrtcFallbackTimeoutMs 决定直连等待，无 TURN 时 3s 回落中继 (#804)"
+    },
+    {
+      "commit": "2bd05d8a2279",
+      "date": "2026-12-08",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(app-core): 修复对话页轻拉回弹与底部滚动闪烁 (#820)"
+    },
+    {
+      "commit": "b8bd0c9f26fc",
+      "date": "2026-12-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): keep mode switch button exclusively on list headers"
+    },
+    {
+      "commit": "b41b4df6510a",
+      "date": "2026-12-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): suspend header blur by position in the recorded subtree"
+    },
+    {
+      "commit": "f107c67f6877",
+      "date": "2026-12-05",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): guard glass backdrops against unmounted targets and nested recording"
+    },
+    {
+      "commit": "70fcca293c40",
+      "date": "2026-12-05",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "revert(mobile): roll back trajectory glass overlay and connection-screen back-pill glass"
+    },
+    {
+      "commit": "8135de2b70c6",
+      "date": "2026-12-05",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): address glass review — a11y veil, drawer blur gating, chip scrim fallback"
+    },
+    {
+      "commit": "a2a76453e153",
+      "date": "2026-12-05",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): 关闭 remoteTools 时不再注册 @ 主机候选源并避免 pending 闪现 (#767)"
+    },
+    {
+      "commit": "9326b47109e7",
+      "date": "2026-12-05",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "feat(contracts): harden fail-closed FS allowlist, child_process/listen bounds, and escape checks"
+    },
+    {
+      "commit": "4e9be838d364",
+      "date": "2026-12-05",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(plugin,app-core): invalidate stale CodeX window share when a usage frame lacks last"
+    },
+    {
+      "commit": "b9ff587cb1bf",
+      "date": "2026-12-05",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): keep live usage projections across ACP catalog refreshes"
+    },
+    {
+      "commit": "aea087bd79a0",
+      "date": "2026-12-05",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(app-core,client-core): consume CodeX token usage on the raw app-server stream"
+    },
+    {
+      "commit": "3559323b9a23",
+      "date": "2026-12-05",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(plugin): hide CodeX context share when the usage payload has no last-turn breakdown"
+    },
+    {
+      "commit": "6cedfc7f92cc",
+      "date": "2026-12-04",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(protocol): 统一传输升级 RPC 清单并拒绝二进制帧头重复字段"
+    },
+    {
+      "commit": "6bb07c1c77dd",
+      "date": "2026-12-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 修复 ACP 工具调用历史丢失参数与名称的问题 (#787)"
+    },
+    {
+      "commit": "664323cb94f5",
+      "date": "2026-12-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 去除 DSH Web 页面顶部双重状态栏内边距 (#785)"
+    },
+    {
+      "commit": "28fd13aec68e",
+      "date": "2026-12-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): raise Harness Remote stream limit to 64"
+    },
+    {
+      "commit": "5016e3f5c49e",
+      "date": "2026-12-03",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(plugin): avoid Cordis service conflicts and bump to 0.6.10"
+    },
+    {
+      "commit": "e50293646f76",
+      "date": "2026-12-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 修复工作区文本预览的行分页 (#774)"
+    },
+    {
+      "commit": "03c39e2b78f4",
+      "date": "2026-12-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 淘汰空闲会话并恢复远程会话 (#765)"
+    },
+    {
+      "commit": "4dea441085fa",
+      "date": "2026-12-03",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(plugin): 移除 workspaceList 的 process.cwd() 兜底并拦截危险工作区路径 (#748)"
+    },
+    {
+      "commit": "4a92cd5512d0",
+      "date": "2026-12-03",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix: complete installer profile setup and registration (#749)"
+    },
+    {
+      "commit": "1284289f1a83",
+      "date": "2026-12-03",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(plugin): 默认通过独立子进程承载原生 WebRTC 以避免插件热更新崩溃 (#727)"
+    },
+    {
+      "commit": "72be0f119c15",
+      "date": "2026-12-03",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(app-core): composer 删除长文本时输入框抖动（inline/stacked 布局回弹） (#744)"
+    },
+    {
+      "commit": "1adc13dbcc9e",
+      "date": "2026-12-03",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): preserve goal status and read back permissions"
+    },
+    {
+      "commit": "e81735f64695",
+      "date": "2026-12-03",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(app-core): 内置 JetBrains Mono 修复 ColorOS 代码块等宽字体失效"
+    },
+    {
+      "commit": "b33e1016ffaf",
+      "date": "2026-12-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 统一健康/在线语义绿为固定常量，不再跟随 accent 调色板 (#738)"
+    },
+    {
+      "commit": "47bf2d66a0e8",
+      "date": "2026-12-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): composer 删除长文本时闪回删除前内容（Android） (#734)"
+    },
+    {
+      "commit": "82b3006c3233",
+      "date": "2026-12-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 深色表面改为近黑画布与单调亮度阶梯，修复纯黑层级塌陷 (#737)"
+    },
+    {
+      "commit": "98b300eaba7f",
+      "date": "2026-12-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): align Markdown link icons with their labels"
+    },
+    {
+      "commit": "8470fff047f7",
+      "date": "2026-12-01",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: deduplicate DS-Bot attention items across harness and ds-bot channels"
+    },
+    {
+      "commit": "00b4cf5b05b6",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 修复胶囊按钮水波纹裁剪、定时任务 24 小时校验多语言与 DS-Bot 删除确认弹窗 (#721)"
+    },
+    {
+      "commit": "72bf2ff623a0",
+      "date": "2026-12-01",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 修复重新配对丢弃新令牌与安全错误码被吞问题"
+    },
+    {
+      "commit": "3487f7edc424",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 统一 Android 按压反馈为单一状态层，修复卡片/胶囊双层叠加"
+    },
+    {
+      "commit": "3fe41e35ac37",
+      "date": "2026-12-01",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix: resolve v0.6.9 release review findings"
+    },
+    {
+      "commit": "929c8834175c",
+      "date": "2026-12-01",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): schedule settings retries safely and constrain sidebar width"
+    },
+    {
+      "commit": "6953bfaacdf1",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): clarify membership action and harmonize device button colors"
+    },
+    {
+      "commit": "08b48cee568a",
+      "date": "2026-12-01",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): clear stale settings warning when control recovers"
+    },
+    {
+      "commit": "b93c9560c335",
+      "date": "2026-12-01",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): remember connection details and shorten workspace permission copy"
+    },
+    {
+      "commit": "9173ee68292d",
+      "date": "2026-12-01",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(acp): preserve custom backend history errors and workspace scopes"
+    },
+    {
+      "commit": "b6533cfa432c",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): guard stop after sending and follow direct quick prompts"
+    },
+    {
+      "commit": "7dfa74f6c31d",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app): display presented files in chat"
+    },
+    {
+      "commit": "c0529295b0b1",
+      "date": "2026-12-01",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): strip unclosed system hidden prompt tags in failure redaction"
+    },
+    {
+      "commit": "693ec1b4ecc4",
+      "date": "2026-12-01",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 保留浏览缓存中的 subagent origin，避免恢复会话时路由错误"
+    },
+    {
+      "commit": "f3a20864ffab",
+      "date": "2026-12-01",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "feat(app-core): add 10-stop mobile color palettes and WCAG AA contrast fixes"
+    },
+    {
+      "commit": "9dbf8e51397a",
+      "date": "2026-11-30",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 流式轮次折叠 ACP 历史并下推 Antigravity 尾部反向分页 (#690)"
+    },
+    {
+      "commit": "e073e02eceb8",
+      "date": "2026-11-30",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(transport-upgrade): prevent activate RPC timeout split-brain via two-phase drain commit (#670)"
+    },
+    {
+      "commit": "255d1720759f",
+      "date": "2026-11-30",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(chat-image): preserve rpc.error details and surface ChatImageView failure reasons (#683)"
+    },
+    {
+      "commit": "0fb983533dfd",
+      "date": "2026-11-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(ios): 修复聊天滚动、灵动岛重试与 Windows 构建 (#695)"
+    },
+    {
+      "commit": "4bbb9dd76110",
+      "date": "2026-11-30",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): validate owner peers and fall back to isolated stand-in peers"
+    },
+    {
+      "commit": "99855389856f",
+      "date": "2026-11-30",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: address worktree route review findings"
+    },
+    {
+      "commit": "b2cd9ba30cb8",
+      "date": "2026-11-30",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): report AGY adapter error codes instead of CURSOR_UNAVAILABLE (#685)"
+    },
+    {
+      "commit": "836919399fcd",
+      "date": "2026-11-30",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app): expose QQ login on Android and iOS"
+    },
+    {
+      "commit": "1a6c934d0df4",
+      "date": "2026-11-30",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): fall back on invalid-message gateway discovery 404"
+    },
+    {
+      "commit": "83a0769b2abc",
+      "date": "2026-11-30",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix: keep uncertain worktree HTTP failures unknown"
+    },
+    {
+      "commit": "0fdd9f591c9d",
+      "date": "2026-11-30",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): probe the Host's own install location before any global one"
+    },
+    {
+      "commit": "ac3cb381db41",
+      "date": "2026-11-30",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(plugin,client-core): fix session/list coalescing timeout, workspace fallback, and catalog invalidation"
+    },
+    {
+      "commit": "201f1e6da79d",
+      "date": "2026-11-30",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(plugin): guard Host enrollment and revocation across credential changes"
+    },
+    {
+      "commit": "ca1b6f727d89",
+      "date": "2026-11-30",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(remote): gate previous-leg retirement on two-way drain (#667)"
+    },
+    {
+      "commit": "e81a69d20c82",
+      "date": "2026-11-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(app-core): ensure new sessions scroll reliably to bottom after sync (#680)"
+    },
+    {
+      "commit": "e41810679e50",
+      "date": "2026-11-29",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "Prevent stale Host authorization from clearing or restoring credentials"
+    },
+    {
+      "commit": "bf8cecf204c0",
+      "date": "2026-11-29",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix(plugin): diagnose foreign legacy storage and add one-click skip recovery (#626) (#657)"
+    },
+    {
+      "commit": "4c2e4198b2fd",
+      "date": "2026-11-29",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(app-core): deduplicate offline error banners and polish ErrorBanner layout (#665) (#674)"
+    },
+    {
+      "commit": "44aa22d738e3",
+      "date": "2026-11-29",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(app-core): drop settled ephemeral approvals and questions on history reload (#671)"
+    },
+    {
+      "commit": "7c3af056ac29",
+      "date": "2026-11-29",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 修复 Bot 设置页权限与 Agent 预设选项文字不显示 (#678)"
+    },
+    {
+      "commit": "71a8c397972f",
+      "date": "2026-11-29",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(plugin): read the Harness version from dsh-app-boot when the meta package is absent"
+    },
+    {
+      "commit": "7a38cc55caee",
+      "date": "2026-11-29",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): allow chunked downloads of large workspace files"
+    },
+    {
+      "commit": "9684beda443b",
+      "date": "2026-11-28",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(app-core): reconcile codex turn completion after background or offline recovery"
+    },
+    {
+      "commit": "5b5fa90780fd",
+      "date": "2026-11-28",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix: support DeepSeek Harness 0.2.3-alpha.3"
+    },
+    {
+      "commit": "6aaecc0bf86f",
+      "date": "2026-11-28",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "Fix Codex reply forks to use native turn IDs"
+    },
+    {
+      "commit": "93195f2ed8be",
+      "date": "2026-11-28",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 修复 iOS 端归档对话时原生 Modal/Alert 退场竞态闪退 (#249) (#653)"
+    },
+    {
+      "commit": "c68d93b33af7",
+      "date": "2026-11-28",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix: 修复凭据刷新与身份重置竞态，保留移动端审批结果"
+    },
+    {
+      "commit": "fc43ce060478",
+      "date": "2026-11-28",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 修复 Windows 凭据锁硬链接误判与离线重连状态恢复 (#630) (#648)"
+    },
+    {
+      "commit": "4112e132348c",
+      "date": "2026-11-28",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复移动端审批未结算与展开卡死问题 (#649)"
+    },
+    {
+      "commit": "cd5fb40dce9d",
+      "date": "2026-11-28",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 修复 iOS 端 DS-Bot 切换会话后遮罩与透明度残留导致屏幕变暗 (#643) (#646)"
+    },
+    {
+      "commit": "ffc098d3fbee",
+      "date": "2026-11-28",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 修复 DSH Go 配对退出/重置后无法第三方登录及扫码轮询卡死问题 (#647)"
+    },
+    {
+      "commit": "385494b89433",
+      "date": "2026-11-28",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix: keep glibc native RTC in process"
+    },
+    {
+      "commit": "848922d9a335",
+      "date": "2026-11-28",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 支持本机隐藏离线主机 (#638) (#642)"
+    },
+    {
+      "commit": "74ab5f8e40b1",
+      "date": "2026-11-28",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(plugin): 适配 DSH 0.2.3 token 鉴权的 resolveDshWebRuntime (#644)"
+    },
+    {
+      "commit": "9f8bb01b6260",
+      "date": "2026-11-28",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "Fix mobile Host renames on self-hosted servers and preserve login (#637)"
+    },
+    {
+      "commit": "a3bf6c20d7b2",
+      "date": "2026-11-27",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "Fix Codex permission persistence on prompt"
+    },
+    {
+      "commit": "6c70607e699a",
+      "date": "2026-11-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): restore hostControl on re-authorization and self-heal pairing startup (#628)"
+    },
+    {
+      "commit": "3e0f6d907cc0",
+      "date": "2026-11-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(footer): 侧栏入口图标重绘为官方 16 网格并统一主标签色 (#622)"
+    },
+    {
+      "commit": "90a327d21804",
+      "date": "2026-11-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): 浮层卡片改用 --dsw-alias-bg-layer-1 背景令牌以兼容透明底板主题 (#615)"
+    },
+    {
+      "commit": "2a02ad89dc5c",
+      "date": "2026-11-27",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix(plugin): keep an owned storage root when a foreign directory owns the legacy name (#629)"
+    },
+    {
+      "commit": "e504a3c89155",
+      "date": "2026-11-27",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): 自动化表单跨任务状态残留与可测调度逻辑 (#636)"
+    },
+    {
+      "commit": "806d83fce504",
+      "date": "2026-11-27",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(app-core): guard optional pin/archive state and subscribe args (#627)"
+    },
+    {
+      "commit": "6a7f00c49798",
+      "date": "2026-11-27",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): reset Cron form state across edits and extract constants"
+    },
+    {
+      "commit": "de3743f6cdc5",
+      "date": "2026-11-27",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-03"
+      ],
+      "subject": "fix(plugin): cache and coalesce session/list scans across connections"
+    },
+    {
+      "commit": "f0eb62c2dcbb",
+      "date": "2026-11-27",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(app-core): guard pinned catalog refreshes and deduplicate persistence"
+    },
+    {
+      "commit": "ac4435e56cd9",
+      "date": "2026-11-27",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix: apply session pin persistence and CI fixes for #627"
+    },
+    {
+      "commit": "bdff1bf40754",
+      "date": "2026-11-27",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(app-core): preserve backend-scoped pinned sessions across catalog refresh (#627)"
+    },
+    {
+      "commit": "eb854e1e88cf",
+      "date": "2026-11-26",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): 修正自动化任务筛选和 Cron 表单"
+    },
+    {
+      "commit": "b688b4cc4e2e",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): 修复自动化任务暂停和定时规则"
+    },
+    {
+      "commit": "68aaa48c7211",
+      "date": "2026-11-26",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix: isolate native WebRTC on Linux and use werift on musl"
+    },
+    {
+      "commit": "1e857d01f256",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): recover rejected device identity during sign-in"
+    },
+    {
+      "commit": "cdf89ee73016",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix: stop ACP catalog workers after RPC failure"
+    },
+    {
+      "commit": "7e6f49543e43",
+      "date": "2026-11-26",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix: release ACP stream slots after failed opens"
+    },
+    {
+      "commit": "320c42de71c8",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): 统一实时任务与告警标题归一化及边界兜底"
+    },
+    {
+      "commit": "55cb3992092d",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): 统一 ACP 裸 ID 与 DS-Bot 空标题回退逻辑"
+    },
+    {
+      "commit": "c910a5767028",
+      "date": "2026-11-26",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 流体云胶囊改显示会话标题而非主机名"
+    },
+    {
+      "commit": "be3e26d440a3",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): 修复实时任务通知标题回退成裸会话 ID"
+    },
+    {
+      "commit": "d2101fe84b6c",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): 修复 ACP 恢复时重复显示未收到回复的用户消息 (#613)"
+    },
+    {
+      "commit": "70fbbb92570a",
+      "date": "2026-11-26",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 归一化 Windows Antigravity ACP 目录 URI 并修复工作区发现 (#601) (#607)"
+    },
+    {
+      "commit": "a1c2be215848",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(acp): defer premature stream.closed and bound stream reopen backoff (#608)"
+    },
+    {
+      "commit": "d5a6d1c085c0",
+      "date": "2026-11-26",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复跨智能体移交会话标题源码泄漏并新增来源标识 (#602)"
+    },
+    {
+      "commit": "b2fbb3dd564e",
+      "date": "2026-11-25",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(mobile): reconcile cached ACP prompts on session restore (#600)"
+    },
+    {
+      "commit": "4b29caa86184",
+      "date": "2026-11-25",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(webrtc): 选路探测未完成时允许在已打开的 DataChannel 上回包 (#546) (#599)"
+    },
+    {
+      "commit": "7be5ff0c6973",
+      "date": "2026-11-25",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(mobile): show conversation titles for cross-agent handoffs"
+    },
+    {
+      "commit": "13ff79050408",
+      "date": "2026-11-25",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "Fix HarmonyOS upgrade, credential isolation, and workspace Git review"
+    },
+    {
+      "commit": "f3bcae19b3a8",
+      "date": "2026-11-25",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: 防止网关重放写操作并修复移动端实时任务与未读计数"
+    },
+    {
+      "commit": "a058f7c7f97d",
+      "date": "2026-11-25",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(app-core,plugin): 切换会话时取消 ACP 历史读取 (#595)"
+    },
+    {
+      "commit": "79e043bb2892",
+      "date": "2026-11-25",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): 接纳全部 DSH 0.2.3 预发布版并补齐 npm webServer 注入"
+    },
+    {
+      "commit": "d4fff4b6c530",
+      "date": "2026-11-25",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): 接纳全部 DSH 0.2.3 预发布版并补齐 npm webServer 注入"
+    },
+    {
+      "commit": "0546de080404",
+      "date": "2026-11-24",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): 禁止 npm 包泄漏未打包的 tsc 产物并加强打包校验 (#588)"
+    },
+    {
+      "commit": "c33f57878409",
+      "date": "2026-11-24",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(app-core): open ACP history when another device owns the stream (#592)"
+    },
+    {
+      "commit": "d3a63953d2ef",
+      "date": "2026-11-24",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: load optional Connection peer lazily so npm installs can start the Host"
+    },
+    {
+      "commit": "d9cfb3558596",
+      "date": "2026-11-24",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): align client views with Android"
+    },
+    {
+      "commit": "3a5c6e01dabc",
+      "date": "2026-11-23",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): align session header interactions"
+    },
+    {
+      "commit": "cc8f55329e7d",
+      "date": "2026-11-23",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): align server menu with Android"
+    },
+    {
+      "commit": "631888e8ef85",
+      "date": "2026-11-23",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 控制路由缺失时上传回退本地，不再在上传前失败 (#575)"
+    },
+    {
+      "commit": "8fdd38cf66f7",
+      "date": "2026-11-23",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): align server switching with Android"
+    },
+    {
+      "commit": "bf242f9e5368",
+      "date": "2026-11-23",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin,client-core): 放行语音输入完整 speech/* 端点并调整 speech/transcribe 超时预算 (#567)"
+    },
+    {
+      "commit": "df843231e310",
+      "date": "2026-11-23",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-02"
+      ],
+      "subject": "fix(plugin): 消费 DSH 0.2.3 webServer 传入的 owner Peer 避免重复调用 admit 导致控制路由 400 (#571)"
+    },
+    {
+      "commit": "646fb04da59a",
+      "date": "2026-11-22",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin,client-core,app-core): 支持 DSH officeKit 文档预览并补齐工作区边界校验 (#552)"
+    },
+    {
+      "commit": "f98af0a33a32",
+      "date": "2026-11-22",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp,client-core,app-core): 修复 OpenCode 长会话历史加载超限、超时与错误码透传 (#545) (#548)"
+    },
+    {
+      "commit": "439f1acb5e2a",
+      "date": "2026-11-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(app-core): 修复用户气泡内 markdown 列表列宽塌缩 (#554)"
+    },
+    {
+      "commit": "7c9fc702a66f",
+      "date": "2026-11-21",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(app-core,client-core,plugin): 修复 App 端 Antigravity 6 项 P0 体验问题 (#544)"
+    },
+    {
+      "commit": "8560daa45255",
+      "date": "2026-11-21",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(plugin): 加固启动前失败兜底、控制路由兼容、日志 profile 解析与可选 peer 声明 (#542)"
+    },
+    {
+      "commit": "01a03c86ca21",
+      "date": "2026-11-21",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(app-core,plugin): 修复条件 Hook 调用隐患并加固异步 Promise 回调边界 (#538)"
+    },
+    {
+      "commit": "460950a7f5ea",
+      "date": "2026-11-21",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "Fix mobile ACP isolation, DSH Web tunnel fallback and Codex process cleanup"
+    },
+    {
+      "commit": "da924e0ca9c0",
+      "date": "2026-11-21",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "Fix Desktop Remote message attachment preview"
+    },
+    {
+      "commit": "4dabebd23d5e",
+      "date": "2026-11-21",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(app-core,client-core,plugin): 修复移动端（Android/iOS）与 Host 侧 Antigravity 权限控制、历史图片回放与命令菜单支持 (#537)"
+    },
+    {
+      "commit": "f895e41b7826",
+      "date": "2026-11-21",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "Fix DSH Web LAN handoff after ICE path changes"
+    },
+    {
+      "commit": "9e4ea99f52e9",
+      "date": "2026-11-20",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): refine tablet drawer presentation and sheet dialog sizing (#532)"
+    },
+    {
+      "commit": "b65cbdfe28c0",
+      "date": "2026-11-20",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core,client-core): 完善 CodeX 流自动恢复、截断补拉与生命周期状态同步 (#528)"
+    },
+    {
+      "commit": "39ea11881ed8",
+      "date": "2026-11-20",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(plugin): harden Codex Host inbound ordering, recovery, and stream lifecycle (#529)"
+    },
+    {
+      "commit": "9551cddbbbab",
+      "date": "2026-11-20",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server): avoid connection failure on planned shutdown (#530)"
+    },
+    {
+      "commit": "8a06c0fa1476",
+      "date": "2026-11-20",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): 加固 CodeX App Server 进程生命周期、Windows 启动与代次清理边界 (#526)"
+    },
+    {
+      "commit": "26f986d2d5f9",
+      "date": "2026-11-20",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 补全 DSH Go 配对完成态退出入口与单设备限制说明并清理滞留状态 (#527)"
+    },
+    {
+      "commit": "85ab1dc1a9f1",
+      "date": "2026-11-20",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): trigger iOS SheetModal onDismiss and add action queue fallback (#524)"
+    },
+    {
+      "commit": "43752a3ad883",
+      "date": "2026-11-20",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): settle remote turns and support Desktop uploads"
+    },
+    {
+      "commit": "49a73f79cc40",
+      "date": "2026-11-20",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): accept Desktop terminal typed input"
+    },
+    {
+      "commit": "28360d9979a6",
+      "date": "2026-11-20",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 优化 Android 确认弹窗淡入淡出动画并避免阴影残影 (#512)"
+    },
+    {
+      "commit": "688231fd06a6",
+      "date": "2026-11-20",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): redeem DSH Web grants with a same-origin form on iOS"
+    },
+    {
+      "commit": "657ac58c4698",
+      "date": "2026-11-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(app-core): 修复 Relay 网络详情空边框分组与 DshWebScreen 隐私及重试生命周期 (#505)"
+    },
+    {
+      "commit": "b14a786a1bf8",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(plugin): 为虚拟 Harness historyPage 补齐 turnWindow 对齐与单帧字节预算裁剪 (#508)"
+    },
+    {
+      "commit": "5d6e8b373c7a",
+      "date": "2026-11-19",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 查询完成后刷新会员状态"
+    },
+    {
+      "commit": "a58b7b38b390",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复多步轮次中间底栏割裂与正常认领误报未确认错误 (#520)"
+    },
+    {
+      "commit": "ae80ea5473d4",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 优化移动端主机列表、新对话和 PDF 阅读体验"
+    },
+    {
+      "commit": "1195754538de",
+      "date": "2026-11-19",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(webrtc,plugin,server): 修复 Relay/WebRTC 切换与控制面恢复竞态及心跳看门狗 (#503)"
+    },
+    {
+      "commit": "9aba61c46d32",
+      "date": "2026-11-19",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(plugin): 为原生 wrtc 路径增加代理 TUN 与 198.18.0.0/15 本地 ICE 候选过滤 (#341) (#513)"
+    },
+    {
+      "commit": "7c17a9b04cb7",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): 为 Codex 远程流补充断线重连补帧并清理分块传输末块状态 (#511)"
+    },
+    {
+      "commit": "4c9507dd8507",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复移动端 ACP 图片加载预览、流式恢复去重与草稿缓存及通知缺陷 (#517)"
+    },
+    {
+      "commit": "f88cea8cb9a5",
+      "date": "2026-11-19",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server,plugin,webrtc): 自建无 TURN 时缩短直连回退预算并支持 Host/客户端遵守服务端提示 (#515)"
+    },
+    {
+      "commit": "b1fdbdf98318",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 修复 OpenCode 会话列表、Claude/Hermes 回放隔离与 AGY 转录生命周期 (#466) (#514)"
+    },
+    {
+      "commit": "f30ac84f5645",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 补齐剩余 windowsHide 并修复 Windows .cmd 启动 EINVAL 与 POSIX shim 误命中 (#516)"
+    },
+    {
+      "commit": "b8a8a6157b53",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 修复 AcpGateway 重启卡死、热重载竞态、session/load 回滚与大帧重放 (#510)"
+    },
+    {
+      "commit": "2aa33aab4fac",
+      "date": "2026-11-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 修复 RemoteCompactionOperations 取消或超时后永久卡死 cancelling 锁死会话 (#509)"
+    },
+    {
+      "commit": "1115bcd8b74d",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复权限切换断线锁死输入框、停止后队列清理与失败消息合并排序"
+    },
+    {
+      "commit": "b8357d8093b5",
+      "date": "2026-11-19",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(sidebar): 隔离紧凑模式账号行入口并消除 footer 监听重复测量"
+    },
+    {
+      "commit": "9f832d662693",
+      "date": "2026-11-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 修复会话导入 commit 前置校验失败误清空已上传分片句柄"
+    },
+    {
+      "commit": "d35259331933",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix: initialize customAcpBackends to stable empty array"
+    },
+    {
+      "commit": "bdf0ff6ca91f",
+      "date": "2026-11-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(app-core): 修复 HostSessionsDrawer 未缓存 selector 导致的冷启动无限重渲染崩溃"
+    },
+    {
+      "commit": "b5aeb67d02e2",
+      "date": "2026-11-19",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(plugin): 修复 DSH Web hostc 隧道流控、连接清理与并发生命周期边界"
+    },
+    {
+      "commit": "404656176d9a",
+      "date": "2026-11-19",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): 优化插件设置页布局对齐与 ACP 后端列表样式"
+    },
+    {
+      "commit": "153a3627bdf0",
+      "date": "2026-11-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: keep imported sessions scoped to the target workspace"
+    },
+    {
+      "commit": "e43f92f16a4a",
+      "date": "2026-11-19",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix: support DSH Desktop 0.2.2-rc.5 Remote tools"
+    },
+    {
+      "commit": "5fda8c5a91ef",
+      "date": "2026-11-19",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: improve ACP workspace flows and legacy lock diagnosis"
+    },
+    {
+      "commit": "947ea9ef1d0a",
+      "date": "2026-11-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): serialize Antigravity transcript reads"
+    },
+    {
+      "commit": "877e6cc4120e",
+      "date": "2026-11-18",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix: resolve confirmed mobile and Host issue regressions"
+    },
+    {
+      "commit": "b306ec689f15",
+      "date": "2026-11-18",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(webrtc): gather public IPv6 ICE candidates on Hosts"
+    },
+    {
+      "commit": "8322909905d7",
+      "date": "2026-11-18",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(webrtc): allow recognized Tailscale IPv4 ICE candidates"
+    },
+    {
+      "commit": "7cc2beaa3c1f",
+      "date": "2026-11-18",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(harmony): connect to self-hosted servers on custom ports"
+    },
+    {
+      "commit": "ae9ccdd09636",
+      "date": "2026-11-18",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-03"
+      ],
+      "subject": "fix(harmony): preserve signing inputs during clean builds"
+    },
+    {
+      "commit": "052aa81222b7",
+      "date": "2026-11-18",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): load PDF Kit only for previews"
+    },
+    {
+      "commit": "8a35c4512b8c",
+      "date": "2026-11-18",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): render aligned Markdown tables"
+    },
+    {
+      "commit": "80f0ac2ae673",
+      "date": "2026-11-18",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): align Huawei bundle name and configure runner signing"
+    },
+    {
+      "commit": "81ef53c41e4e",
+      "date": "2026-11-18",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(mobile): align Harmony transport and iOS build baseline"
+    },
+    {
+      "commit": "a531c9dca746",
+      "date": "2026-11-18",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: align remote Bot routes with DS-Bot 0.3.8"
+    },
+    {
+      "commit": "06e87bb09381",
+      "date": "2026-11-18",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: allow official CoT translation over Remote"
+    },
+    {
+      "commit": "ec3db206f5b2",
+      "date": "2026-11-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): markdown 表格列宽统一，修复列不纵向对齐"
+    },
+    {
+      "commit": "58345f99d907",
+      "date": "2026-11-17",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(transport): preserve LAN intent with legacy server capabilities"
+    },
+    {
+      "commit": "02e0e2454d57",
+      "date": "2026-11-17",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(transport): restore direct-first mobile connections across host versions"
+    },
+    {
+      "commit": "104b745f4a00",
+      "date": "2026-11-17",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(transport): prefer direct connections over concurrent TURN standby"
+    },
+    {
+      "commit": "81e149ddc8bf",
+      "date": "2026-11-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 活动坞弹层与旧版子任务弹窗改用不透明卡片底色"
+    },
+    {
+      "commit": "a5d1face336b",
+      "date": "2026-11-17",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): keep stream-only token usage when compact history omits V3 stream"
+    },
+    {
+      "commit": "186a2afe7b23",
+      "date": "2026-11-17",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(transport): prefer direct connections over concurrent TURN standby"
+    },
+    {
+      "commit": "26bd8f6be554",
+      "date": "2026-11-17",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): 修复 AcpVirtualHarness 流槽位泄漏、OpenCode 归档能力漏传与 hostCarrier 串域"
+    },
+    {
+      "commit": "eb967b19ce17",
+      "date": "2026-11-17",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(ios): repoint remaining shared-source consumers to app-core"
+    },
+    {
+      "commit": "0898b5ea599e",
+      "date": "2026-11-17",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(upload): limit active Host upload resources"
+    },
+    {
+      "commit": "4cd6b4351c2c",
+      "date": "2026-11-17",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 包名对齐 Android 为 io.github.liguobao.dshremote"
+    },
+    {
+      "commit": "b24688dad011",
+      "date": "2026-11-17",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(upload): simplify shared Host quotas"
+    },
+    {
+      "commit": "e70e56cf71da",
+      "date": "2026-11-16",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix: resolve confirmed mobile, transport and ACP issues"
+    },
+    {
+      "commit": "a26d992f4bb3",
+      "date": "2026-11-16",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix: check effective user for upload cleanup"
+    },
+    {
+      "commit": "0678a9c3ffac",
+      "date": "2026-11-16",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): retain active goals across automatic turn boundaries"
+    },
+    {
+      "commit": "e96b602d7567",
+      "date": "2026-11-16",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix: keep uploads available when orphan scan fails"
+    },
+    {
+      "commit": "8d22e3be654e",
+      "date": "2026-11-16",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(upload): account for quota window rollover"
+    },
+    {
+      "commit": "4ef791780bcb",
+      "date": "2026-11-16",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(upload): enforce Host quotas across connections"
+    },
+    {
+      "commit": "f85616df5371",
+      "date": "2026-11-16",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 支持删除 ACP 后端工作区并在刷新与重启后保持生效"
+    },
+    {
+      "commit": "6c099d21f271",
+      "date": "2026-11-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): support RC.3 registry upgrade eligibility"
+    },
+    {
+      "commit": "3d21e2752e4f",
+      "date": "2026-11-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): probe Session API without loading history"
+    },
+    {
+      "commit": "5c7504f7c382",
+      "date": "2026-11-15",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): ACP 共享 adapter 按实际后端归因失败，并为禁用后端返回 ACP_BACKEND_DISABLED"
+    },
+    {
+      "commit": "5991016ddd15",
+      "date": "2026-11-15",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(codex): release idle threads after remote observers leave"
+    },
+    {
+      "commit": "7ad25e8e1fd3",
+      "date": "2026-11-15",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(server,plugin,client): add two-phase old-leg drain handshake, post-auth TURN authorization, and RN timer unref guard"
+    },
+    {
+      "commit": "f214c5abb394",
+      "date": "2026-11-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(android): hide abandoned blank sessions and exclude blanks from search (#446)"
+    },
+    {
+      "commit": "0d46b3035414",
+      "date": "2026-11-15",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(webrtc,client,plugin): preserve wire Relay counter across switchover and unify Noise sendingCounter"
+    },
+    {
+      "commit": "fc549b03f5b1",
+      "date": "2026-11-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: harden release paths and record real TUI acceptance"
+    },
+    {
+      "commit": "6070c52ceac2",
+      "date": "2026-11-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): keep Bot forms visible and restore complete group replies"
+    },
+    {
+      "commit": "bcc94ca17926",
+      "date": "2026-11-14",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): reuse blank conversations within a workspace"
+    },
+    {
+      "commit": "b409912c8fb0",
+      "date": "2026-11-14",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 确认对话框的按钮动作不再被 onDismiss 取消 (#433)"
+    },
+    {
+      "commit": "b97dab8ab41c",
+      "date": "2026-11-14",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-02"
+      ],
+      "subject": "fix(plugin,android): harden debug log safety/perf and Android upload error handling (#434)"
+    },
+    {
+      "commit": "12d5b59c6249",
+      "date": "2026-11-14",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(android): sync DS-Bot live cards in session and preserve settings subpage and drafts"
+    },
+    {
+      "commit": "3415926dceda",
+      "date": "2026-11-14",
+      "subsystem": "crypto",
+      "propertyIds": [
+        "PBT-CRYPTO-01"
+      ],
+      "subject": "fix(android): restore photo capture and accelerate LAN uploads"
+    },
+    {
+      "commit": "f848f315e21c",
+      "date": "2026-11-14",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): eliminate transient page flashes during screen transitions"
+    },
+    {
+      "commit": "e572426f122f",
+      "date": "2026-11-13",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(ui): show remote Host name and exit in compact entry"
+    },
+    {
+      "commit": "070bea272bbb",
+      "date": "2026-11-13",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): satisfy tsc on version-compare tuple indexing"
+    },
+    {
+      "commit": "53b8a6123fc1",
+      "date": "2026-11-13",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: load file upload service and handle missing Bot route"
+    },
+    {
+      "commit": "c94edfd8a734",
+      "date": "2026-11-13",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: forward Desktop and IDE image uploads to remote Hosts"
+    },
+    {
+      "commit": "d457238ecf44",
+      "date": "2026-11-13",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(plugin): persist client compaction recovery and confirm cleanup before settling"
+    },
+    {
+      "commit": "95c9a3f4a9dd",
+      "date": "2026-11-13",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: [Bug][Desktop][DS-Bot] 简洁侧栏入口在 DS-Bot 0.3.2+ 下静默回退 (#377)"
+    },
+    {
+      "commit": "23abdb51ed9a",
+      "date": "2026-11-12",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): stamp room replies by DS-Bot's own clock rule"
+    },
+    {
+      "commit": "416a61737a7f",
+      "date": "2026-11-12",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): improve login tabs and authorization loading feedback"
+    },
+    {
+      "commit": "8988b9e9144d",
+      "date": "2026-11-12",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): show the reply a live snapshot hid"
+    },
+    {
+      "commit": "bff0bfae851f",
+      "date": "2026-11-12",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix: [feature] 优化页面"
+    },
+    {
+      "commit": "a19959f80b69",
+      "date": "2026-11-12",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): stop polling group rows once the group is idle"
+    },
+    {
+      "commit": "80e81cdf3f2c",
+      "date": "2026-11-12",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): read group rows from room-progress when group-rows is unsupported"
+    },
+    {
+      "commit": "bbf5115aafd1",
+      "date": "2026-11-12",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix: [Feature][Android] 断线期间保持输入框可编辑并保留草稿 (#409)"
+    },
+    {
+      "commit": "ab572e475fc7",
+      "date": "2026-11-12",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(android): restore DS-Bot group replies and cache live rounds"
+    },
+    {
+      "commit": "32321de0bb73",
+      "date": "2026-11-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: verify Host Session API before advertising Remote"
+    },
+    {
+      "commit": "507d5c027f24",
+      "date": "2026-11-12",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(plugin): narrow #353 to HostServerConnection ws sockets"
+    },
+    {
+      "commit": "ef54443f738e",
+      "date": "2026-11-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: withhold Remote capability when Host API is absent"
+    },
+    {
+      "commit": "ae96f5442ade",
+      "date": "2026-11-12",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(plugin): use bundled ws without Origin for Server control sockets"
+    },
+    {
+      "commit": "4b40e258e5e8",
+      "date": "2026-11-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: keep Remote event generation open without Host source"
+    },
+    {
+      "commit": "a91a3c31dc40",
+      "date": "2026-11-12",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: [Bug][Android] 媒体上传已 commit 但不生成会话消息；分块传输缓慢及文件预览失败（上游 #399） (dreamfarer-space/ds-harness-remote#6)"
+    },
+    {
+      "commit": "7830097df2c8",
+      "date": "2026-11-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: [Bug][DS-Bot] 群聊 group_relay 已完成但 Bot 回复正文未显示（历史详情/精简投影） (#4)"
+    },
+    {
+      "commit": "ee1af47d4cc2",
+      "date": "2026-11-11",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): persist drawer group, order, and filter preferences across sessions"
+    },
+    {
+      "commit": "ebb4db518a9b",
+      "date": "2026-11-11",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): classify plugin route failures and preserve sanitized error details (closes #398)"
+    },
+    {
+      "commit": "d1bcc1858747",
+      "date": "2026-11-11",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): surface CodeX turn errors and fail silent turns"
+    },
+    {
+      "commit": "11064af57319",
+      "date": "2026-11-11",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: include Host identity in Remote mentions and document mobile clients"
+    },
+    {
+      "commit": "c36151be1c82",
+      "date": "2026-11-11",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): add device management link and inset host status"
+    },
+    {
+      "commit": "992a55207d75",
+      "date": "2026-11-11",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): retry startup after storage repair"
+    },
+    {
+      "commit": "32dc7410ebfe",
+      "date": "2026-11-11",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix: validate REST and Relay wire payloads"
+    },
+    {
+      "commit": "f9e86499f5cc",
+      "date": "2026-11-11",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 支持在端侧及进程内形态识别 Harness 版本 (closes #375)"
+    },
+    {
+      "commit": "f13148a3f41a",
+      "date": "2026-11-11",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix(plugin): tolerate owned storage backups"
+    },
+    {
+      "commit": "5b06fa6c8e9c",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: recover linked refresh records during migration"
+    },
+    {
+      "commit": "209fde24ad7f",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: guard credential refresh during storage migration"
+    },
+    {
+      "commit": "1228d0cdb0ab",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix: serialize refresh with a crash-safe queue"
+    },
+    {
+      "commit": "14215eb9a696",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: publish refresh lock owners atomically"
+    },
+    {
+      "commit": "18982624e169",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: recover dead credential refresh locks"
+    },
+    {
+      "commit": "5a9a3516f569",
+      "date": "2026-11-10",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(mobile): browse backend catalog before opening conversations"
+    },
+    {
+      "commit": "85dffa32006d",
+      "date": "2026-11-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 修复更新后的存储归属误判与密码登录回退"
+    },
+    {
+      "commit": "5c9aef587e4b",
+      "date": "2026-11-09",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android,client-core): retain pending questions and approvals across background openSession"
+    },
+    {
+      "commit": "2f3b7a495893",
+      "date": "2026-11-09",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(harmony): 评审整改 —— 安全存储不降级明文、迁移先确认写入、CI 路径归位"
+    },
+    {
+      "commit": "9f8c5d8be22c",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 历史图片补水补上完整引用，修「电脑发的图片鸿蒙端空白」"
+    },
+    {
+      "commit": "e22b0bdb0283",
+      "date": "2026-11-09",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): reveal conversations opened from notification deep links"
+    },
+    {
+      "commit": "5694afe19263",
+      "date": "2026-11-09",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 恢复遗留存储迁移中的中断写入临时文件、死进程身份锁与客户端/历史根自愈 (Refs liguobao#367)"
+    },
+    {
+      "commit": "626ff81c9f1c",
+      "date": "2026-11-09",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix: align published TUI Host API composition"
+    },
+    {
+      "commit": "a12f0600216e",
+      "date": "2026-11-09",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix: complete dsh-TUI Host API composition"
+    },
+    {
+      "commit": "aea8372fd07d",
+      "date": "2026-11-09",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: recover legacy migration with interrupted trust writes"
+    },
+    {
+      "commit": "0d30b5fffd8b",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 冒烟脚本多行 fail 文案导致的 shell 语法错误（改为 echo + exit 1，并去掉重复注释）"
+    },
+    {
+      "commit": "3a1ea42926a4",
+      "date": "2026-11-09",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(plugin): 修复 Host accessToken 过期后重连认证恢复与丢失刷新响应轮换 (#309)"
+    },
+    {
+      "commit": "69ae1a184789",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 补诊断导出相关英文，冒烟前置校验恢复绿色"
+    },
+    {
+      "commit": "3663678f7be5",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 版本号漂移修正 + 新增 bump-version 脚本"
+    },
+    {
+      "commit": "f40345700010",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 4002 凭据失效给出可操作文案（0.17.100 / 1000222）"
+    },
+    {
+      "commit": "9efddb7a6b20",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 服务器 4009 下线改为自动重连；主机未上线时 5 秒快重试（0.17.87 / 0.17.88）"
+    },
+    {
+      "commit": "12bde0399ac7",
+      "date": "2026-11-09",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 版本号统一（0.17.85-lan / 1000207）"
+    },
+    {
+      "commit": "0a0ac9a1a647",
+      "date": "2026-11-09",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): refine startup connection sheet and inline host status"
+    },
+    {
+      "commit": "45fb374314c5",
+      "date": "2026-11-09",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): refine host navigation and connection flows"
+    },
+    {
+      "commit": "aa0f3439bc3f",
+      "date": "2026-11-09",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 修复 DS-Bot 删除机器人失败与对话输入框异常"
+    },
+    {
+      "commit": "39811b25deff",
+      "date": "2026-11-08",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 恢复侧边栏顶部品牌标识与设置/启动版本更新检测"
+    },
+    {
+      "commit": "c82e00b2b44d",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix remote login layout and defaults"
+    },
+    {
+      "commit": "201c982fa13a",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix locale password hint copy"
+    },
+    {
+      "commit": "e8559877e33d",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix remote login service address layout"
+    },
+    {
+      "commit": "f0d8c6ca5a78",
+      "date": "2026-11-08",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(connection): 抑制已销毁链路延迟包限流误杀并补齐断线自愈机制 (#339, #358)"
+    },
+    {
+      "commit": "7da059e4dceb",
+      "date": "2026-11-08",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): activate on the legacy settings registry"
+    },
+    {
+      "commit": "94311584caa7",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(ci): 保留插件 bundle 缩进模块注释并归一化源码路径"
+    },
+    {
+      "commit": "cf3ab94d2f36",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(ci): normalize workspace bundle paths"
+    },
+    {
+      "commit": "ef3fd26147bb",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(ci): normalize plugin bundle source paths"
+    },
+    {
+      "commit": "63bb995abb6e",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): finish Host-only sign-in flow and device account labels"
+    },
+    {
+      "commit": "5fbbf34c2f82",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): align settings sign-in sizing and remove provider retry"
+    },
+    {
+      "commit": "08d7a1a3d578",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): refine sign-in layout and editable server address"
+    },
+    {
+      "commit": "20b9479719e9",
+      "date": "2026-11-08",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): move DSH-Go pairing into sign-in tabs"
+    },
+    {
+      "commit": "14f5f86cc595",
+      "date": "2026-11-08",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 捕获并兼容 dshRemote 服务注入冲突，保障控制路由与热切换运行 (#347)"
+    },
+    {
+      "commit": "1eb445ae54a7",
+      "date": "2026-11-08",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(android): 补齐设备发现诊断日志与错误横幅并新增设置诊断二级页"
+    },
+    {
+      "commit": "a4f1b931c728",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 恢复期跳过在线探测、界面文案去掉英文内部错误（0.17.68）"
+    },
+    {
+      "commit": "a297098ab4be",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 恢复尝试失败后继续退避，换承载即时重试（0.17.67）"
+    },
+    {
+      "commit": "dde9265c48a0",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 断线事件从来没有上报过（RelayTransport.onClosed 无人订阅）（0.17.66）"
+    },
+    {
+      "commit": "dfeb3aa9307c",
+      "date": "2026-11-08",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 断网/飞行模式后能自己回来，并把链路决策落盘（0.17.65）"
+    },
+    {
+      "commit": "8842c4dc58d3",
+      "date": "2026-11-07",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(plugin): list sessions when the shared catalogue exceeds the row bound"
+    },
+    {
+      "commit": "747a07ccbce9",
+      "date": "2026-11-07",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 补齐旧目录仅含可自愈 client 身份时的归属计数 (#343)"
+    },
+    {
+      "commit": "2f0df33b423d",
+      "date": "2026-11-07",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-02"
+      ],
+      "subject": "fix(android): show previews for untitled Codex conversations"
+    },
+    {
+      "commit": "854f121e077f",
+      "date": "2026-11-07",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): retain reconnect icon for empty sessions"
+    },
+    {
+      "commit": "e5acc2b14bc4",
+      "date": "2026-11-07",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): use consistent Codex display name"
+    },
+    {
+      "commit": "ecbe85ec91af",
+      "date": "2026-11-07",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): stabilize chat activity and simplify reconnect UI"
+    },
+    {
+      "commit": "22afc0152f85",
+      "date": "2026-11-07",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 补齐旧目录迁移与重置恢复边界并收紧启动错误脱敏 (#343)"
+    },
+    {
+      "commit": "e54eb5d4c850",
+      "date": "2026-11-07",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): 修复损坏身份导致控制通道注销死锁并支持窄场景自愈与重置 (#343)"
+    },
+    {
+      "commit": "125e07e3ec1b",
+      "date": "2026-11-07",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): add icons for each transport preference"
+    },
+    {
+      "commit": "cb31680122a5",
+      "date": "2026-11-07",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(android): honor transport preferences and TURN routing"
+    },
+    {
+      "commit": "e2906dfc10da",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(harmony): 「relay connection has not been authorized」不再让会话列表整页失败"
+    },
+    {
+      "commit": "9be1ee76c160",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 「重新打开会话」以前点不动，只有重启 App 能恢复"
+    },
+    {
+      "commit": "94e4e7cf4040",
+      "date": "2026-11-06",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 避免 Bot 轮询重复重载会话并修复侧栏切换主机跳回对话页"
+    },
+    {
+      "commit": "b826cdae97ac",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 手机上的停止键改成输入框右侧垂直居中"
+    },
+    {
+      "commit": "bbf644c8f2f8",
+      "date": "2026-11-07",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): start hello timeout after websocket opens (#331)"
+    },
+    {
+      "commit": "469f0487e1b8",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): ✦ 改成点击出「写作辅助」面板（长按实测不触发）"
+    },
+    {
+      "commit": "6702c27f4b52",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 手机输入坞被挤成一条缝"
+    },
+    {
+      "commit": "90cd1889f851",
+      "date": "2026-11-07",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-01"
+      ],
+      "subject": "fix(server): recover lost refresh responses without revoking credentials (#340)"
+    },
+    {
+      "commit": "d88d0cd8c3f6",
+      "date": "2026-11-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 换会话时复位翻页游标，别再拿旧 seq 去翻新会话"
+    },
+    {
+      "commit": "98a29e424fdc",
+      "date": "2026-11-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 冷启动未选会话时锁定全屏侧边栏，选择会话后才允许左右滑动"
+    },
+    {
+      "commit": "2a6237fc5497",
+      "date": "2026-11-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): 优化引用对话胶囊图标与横向滚动容器高度"
+    },
+    {
+      "commit": "79c684cebcb5",
+      "date": "2026-11-06",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix: order tui build after shared packages"
+    },
+    {
+      "commit": "65df580cb74a",
+      "date": "2026-11-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): render heartbeat messages as readable prose"
+    },
+    {
+      "commit": "c4284de307e9",
+      "date": "2026-11-06",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix: migrate owned Remote credentials with safe legacy fallback"
+    },
+    {
+      "commit": "b6e4f6532960",
+      "date": "2026-11-05",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): 修复会话图片附件跨版本加载与回填兼容性"
+    },
+    {
+      "commit": "7f9546f6c1aa",
+      "date": "2026-11-06",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 发送后清掉草稿"
+    },
+    {
+      "commit": "7f27859e68db",
+      "date": "2026-11-06",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): busy 锁泄漏自愈"
+    },
+    {
+      "commit": "b689d7f8f837",
+      "date": "2026-11-06",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): page device discovery and bound authorization fan-out"
+    },
+    {
+      "commit": "f1eeb21d2a81",
+      "date": "2026-11-06",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(harmony): 切换服务器不再卡在 busy 上"
+    },
+    {
+      "commit": "a059fbd2e686",
+      "date": "2026-11-05",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 移除会话抽屉悬浮新建按钮并统一远程主机各页对齐排版"
+    },
+    {
+      "commit": "ad328caeb595",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 发送后等输入框收回去再滚动"
+    },
+    {
+      "commit": "ce8cd50b38fa",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "revert(harmony): 手机底部留白回到 8vp（82px 那版观感）"
+    },
+    {
+      "commit": "22c76894f3ca",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 背景渐变铺满整个窗口，底栏下方不再突然一块纯色"
+    },
+    {
+      "commit": "3b911dc72060",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 键盘弹起时把会话内容整体上推，不再被输入坞盖住"
+    },
+    {
+      "commit": "0766820b5e54",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 键盘弹起时底部留白盖住输入坞，发送后钉回最新"
+    },
+    {
+      "commit": "7a352bc0f2bc",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 去掉列表底部那条 96vp 渐隐层"
+    },
+    {
+      "commit": "d05153329602",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 手机底栏底部留白按实测收紧"
+    },
+    {
+      "commit": "d0d84a10c5ff",
+      "date": "2026-11-06",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 语境胶囊改纯文字、底栏内边距收紧"
+    },
+    {
+      "commit": "c379cc8d60d0",
+      "date": "2026-11-05",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix: handle Android proxy rate limits and refresh app icons"
+    },
+    {
+      "commit": "cc5cb6a571b6",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 去掉会话底栏整条横条、键盘弹起时收起语境胶囊、加半折悬停布局"
+    },
+    {
+      "commit": "952043d09d1a",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 修正手机端底部留白与小人位置"
+    },
+    {
+      "commit": "27427a389972",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-03"
+      ],
+      "subject": "fix(harmony): 2in1 主机选择页重排，顶栏下移"
+    },
+    {
+      "commit": "e7441fdb6265",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-03"
+      ],
+      "subject": "fix(harmony): 2in1 全屏布局重排（内容列加宽、居中、安全区兜底）"
+    },
+    {
+      "commit": "d0718f977dbc",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 小女仆按窗口高度出场；顶/底栏横条铺满宽屏"
+    },
+    {
+      "commit": "1a407153dacb",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 应用名缩短为「DSH 远程」、横屏让位给设备列表、小女仆五官重排"
+    },
+    {
+      "commit": "b65554cfdd93",
+      "date": "2026-11-05",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server): 按链路协商集合守卫 WebRTC 信令与传输选择"
+    },
+    {
+      "commit": "4d0f4ca43979",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 弹层挂载顺序按层级重排，设置内二级点选不再被压住"
+    },
+    {
+      "commit": "ee49fdd7149b",
+      "date": "2026-11-05",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 会话抽屉返回工作区时定位到当前会话所属工作区"
+    },
+    {
+      "commit": "5092d9a8f7b5",
+      "date": "2026-11-05",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-03"
+      ],
+      "subject": "fix(server,web): SPA route fallback, auto-redirect after login, device rename (#305)"
+    },
+    {
+      "commit": "c153eaa5a117",
+      "date": "2026-11-05",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): inline Host runtime deps and defer dsh-TUI integration"
+    },
+    {
+      "commit": "80684aec630d",
+      "date": "2026-11-05",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server): support configurable handshake timeout and structured diagnostics (#300)"
+    },
+    {
+      "commit": "a197d269e32f",
+      "date": "2026-11-05",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 重做实时任务卡片视觉，去掉深色底、角标与重复应用名 (#298)"
+    },
+    {
+      "commit": "d4c0b01f6de3",
+      "date": "2026-11-05",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix: keep an owner Peer on local gateway carrier opens"
+    },
+    {
+      "commit": "977b6ac27d11",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 历史图片改渲染时查缓存，避免被重新折叠覆盖"
+    },
+    {
+      "commit": "54409d0b10a4",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): workspace/follow 用 args 信封；齿轮放大"
+    },
+    {
+      "commit": "c479c844b3ea",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 工作区/目录/命令清单改用 allowlist 里的端点"
+    },
+    {
+      "commit": "78a0f4dd8c03",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 修斜杠命令通道与权限切换"
+    },
+    {
+      "commit": "33ad1f25812c",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(harmony): 避免和主机抢 WebRTC 超时"
+    },
+    {
+      "commit": "f0f0d63cf897",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 顶栏齿轮面板 + 修模型切换"
+    },
+    {
+      "commit": "0abd902d37cd",
+      "date": "2026-11-05",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-02"
+      ],
+      "subject": "fix(android): reset carrier health-probe failures per connection"
+    },
+    {
+      "commit": "31d2b9195168",
+      "date": "2026-11-05",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(remote): faster WebRTC fallback and resilient mobile reconnect"
+    },
+    {
+      "commit": "17999fa51f57",
+      "date": "2026-11-05",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(plugin): prefer DSH bundled node for native rtc"
+    },
+    {
+      "commit": "351e4e71a45f",
+      "date": "2026-11-05",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(webrtc,plugin): classify closes by reason and use cap-based full-jitter reconnect"
+    },
+    {
+      "commit": "f01b4d260df1",
+      "date": "2026-11-05",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): preserve unrelated legacy-named loader entries (#279)"
+    },
+    {
+      "commit": "dd3085553ee6",
+      "date": "2026-11-05",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(server): rate-limit by client IP behind a trusted reverse proxy (#288)"
+    },
+    {
+      "commit": "b2b6d474aa44",
+      "date": "2026-11-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 修正法语资源中的单引号转义，避免 AAPT 资源编译报错"
+    },
+    {
+      "commit": "ea0f47bbc255",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 设备卡版本号被省略号吃掉"
+    },
+    {
+      "commit": "99ac51fb7127",
+      "date": "2026-11-04",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): 兼容缺少 getSnapshot 的 statusFeed 并修复设置面板测试"
+    },
+    {
+      "commit": "9894673cd1d7",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 4008 措辞按 reason 分流，票据类失败不再重试"
+    },
+    {
+      "commit": "291c0843f810",
+      "date": "2026-11-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 将锁屏任务卡片相对时间与状态文本移入原生语言资源"
+    },
+    {
+      "commit": "6eb25e11ce90",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 失败的一轮必须有提示（上下文超窗等）"
+    },
+    {
+      "commit": "c7c8efaaec42",
+      "date": "2026-11-05",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 中继 attach 不再轮换候选节点"
+    },
+    {
+      "commit": "f701be0f1ab4",
+      "date": "2026-11-05",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(webrtc): preserve shutdown recovery jitter"
+    },
+    {
+      "commit": "2746dbaa62e9",
+      "date": "2026-11-04",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix(plugin): give the identity lock a provable owner"
+    },
+    {
+      "commit": "219db1357b50",
+      "date": "2026-11-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 优化长按划词引用交互、移除加号菜单引用卡片并统一气泡首行同行排版 (#280)"
+    },
+    {
+      "commit": "2b3edd7bb87b",
+      "date": "2026-11-04",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 修复 ui_compose 静默丢失及补全组合式 UI 块级 patch (issue #271) (#272)"
+    },
+    {
+      "commit": "28e1cc12e0f7",
+      "date": "2026-11-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 移除会话抽屉中冗余的后端切换横栏 (#267)"
+    },
+    {
+      "commit": "8cc8bf8614ab",
+      "date": "2026-11-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): 修复原生文件端点工作区外任意文件读取漏洞 (#250) (#277)"
+    },
+    {
+      "commit": "01f8cfaefc0d",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 主机卡片名字显示不全"
+    },
+    {
+      "commit": "533078028f6f",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 进入会话强制贴底 + 只有手动拖动才停止跟随"
+    },
+    {
+      "commit": "2d100b5805ba",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-03"
+      ],
+      "subject": "fix(harmony): 图片预览在慢链路下打不开；回到最新改用 scrollEdge"
+    },
+    {
+      "commit": "c560afd65973",
+      "date": "2026-11-04",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(plugin): surface expired client authorization during reconnect"
+    },
+    {
+      "commit": "765ffe290996",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 放宽客户端网络超时，扛住服务端高峰期"
+    },
+    {
+      "commit": "2f08560395b8",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 私钥从安全存储丢失时提供「重置设备身份」出口"
+    },
+    {
+      "commit": "47bba10fa45e",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 安全存储不可用时报出错误码，并在回到前台时自动重试身份读取"
+    },
+    {
+      "commit": "6b0b2e1d2b07",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(harmony): 按原项目声明完整数据面能力，不再只报 relay"
+    },
+    {
+      "commit": "82813b9f8d99",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): attach 失败改用新 ticket 重连，握手预算 60s"
+    },
+    {
+      "commit": "e0ebee91f286",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 中继 4008 给中文提示，重试收短到 2 次约 4 秒"
+    },
+    {
+      "commit": "03a2277aeba9",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 光斑裁进玻璃里，别漫到坞外面"
+    },
+    {
+      "commit": "e8ced2d85c6f",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): 中继连接失败时把底层原因带进错误信息"
+    },
+    {
+      "commit": "51deb6d8b0f9",
+      "date": "2026-11-04",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(harmony): audit fixes for projections, search parsing, reconnect and identity safety"
+    },
+    {
+      "commit": "479b94341c0d",
+      "date": "2026-11-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 修复会话抽屉返回箭头退出会话而非返回当前会话页 (#268)"
+    },
+    {
+      "commit": "9905c7e9ef0e",
+      "date": "2026-11-03",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(plugin): serialize identity creation so a restart cannot mix key pairs"
+    },
+    {
+      "commit": "f27a38d18ed3",
+      "date": "2026-11-03",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(acp): 修复 OpenCode session/cancel 通知规范、同步 Hermes 多模态文档并清理 Codex 遗留代码 (#270)"
+    },
+    {
+      "commit": "500453ef0560",
+      "date": "2026-11-03",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): preserve native subscriptions across Remote reconnect"
+    },
+    {
+      "commit": "c374397dea2b",
+      "date": "2026-11-03",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 会话抽屉仅显示已启用后端并精简设备副标题"
+    },
+    {
+      "commit": "f8cea507e2b0",
+      "date": "2026-11-03",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): start reconnect backoff at four seconds"
+    },
+    {
+      "commit": "e53d69b4fa0f",
+      "date": "2026-11-02",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-02"
+      ],
+      "subject": "fix(harmony): fast-fail session loading, bubble overflow and version 0.02"
+    },
+    {
+      "commit": "0f8a593fd507",
+      "date": "2026-11-02",
+      "subsystem": "harmony",
+      "propertyIds": [
+        "PBT-HM-01"
+      ],
+      "subject": "fix(harmony): audit fixes for client version, default server and host identity pinning"
+    },
+    {
+      "commit": "49001940d242",
+      "date": "2026-11-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): render question option description and update pinned renderer commit"
+    },
+    {
+      "commit": "67119b366d27",
+      "date": "2026-11-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): embed intelligent ui inline within assistant message turn"
+    },
+    {
+      "commit": "aff747a3c8ac",
+      "date": "2026-11-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): adapt intelligent ui mobile styles, touch targets and nested scrolling"
+    },
+    {
+      "commit": "cf2b4c389f1b",
+      "date": "2026-11-02",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): upgrade intelligent ui offline renderer and schema compatibility (issue #246)"
+    },
+    {
+      "commit": "892c57074d0f",
+      "date": "2026-11-02",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(mobile): offload attachments to workspace to prevent prompt overflow (#229) (#243)"
+    },
+    {
+      "commit": "34b5f8df851c",
+      "date": "2026-11-02",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): isolate live output per connection and failures per backend (#236)"
+    },
+    {
+      "commit": "8b84eff1393c",
+      "date": "2026-11-02",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 接入系统原生选词引用、同行排版与1:1对齐桌面端图标与用量面板 (#232)"
+    },
+    {
+      "commit": "6fd5c9453ceb",
+      "date": "2026-11-01",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix: expose npm package metadata to plugin indexes"
+    },
+    {
+      "commit": "a749b3da90d6",
+      "date": "2026-11-01",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): render floating dialog backdrops via body portal to avoid containing block lock (#222) (#231)"
+    },
+    {
+      "commit": "4642c68763a5",
+      "date": "2026-11-01",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: make dsh-tui services optional"
+    },
+    {
+      "commit": "c7a854f5ca88",
+      "date": "2026-11-01",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix: keep plugin settings tests compatible"
+    },
+    {
+      "commit": "2b771da9f46a",
+      "date": "2026-10-31",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix: reconnect after self-hosted heartbeat timeout"
+    },
+    {
+      "commit": "794ae4a8179a",
+      "date": "2026-10-31",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): 支持点击跳转 AI 回答生成的 Markdown 链接及裸 URL (#219)"
+    },
+    {
+      "commit": "3ee7799945b1",
+      "date": "2026-10-31",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): 卡片内就地折叠展开登录表单避免被全屏设置页覆盖 (#215) (#218)"
+    },
+    {
+      "commit": "029783f77e8c",
+      "date": "2026-10-31",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(auth): retry unstructured gateway authorization responses"
+    },
+    {
+      "commit": "442f66782464",
+      "date": "2026-10-31",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(auth): recover remote credentials across server outages"
+    },
+    {
+      "commit": "7dd2e2c38d52",
+      "date": "2026-10-30",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-02"
+      ],
+      "subject": "fix relay data frame validation and limits"
+    },
+    {
+      "commit": "9075b46a7085",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): increase workspace row height"
+    },
+    {
+      "commit": "acdb53b23721",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): return from host workspace to devices"
+    },
+    {
+      "commit": "b7ff398894c8",
+      "date": "2026-10-30",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): re-authorize the Host when the control connection rejects its credential (#214)"
+    },
+    {
+      "commit": "6491b8bdffa0",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): restore connection page vertical spacing"
+    },
+    {
+      "commit": "d465b4e01f46",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): lower connection hero"
+    },
+    {
+      "commit": "6385c2639a9e",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): combine new hero with legacy timeline"
+    },
+    {
+      "commit": "e41caa36bd9f",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): restore connection screen layout"
+    },
+    {
+      "commit": "4db972fa3f15",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): narrow workspace drawer"
+    },
+    {
+      "commit": "087622f8cb05",
+      "date": "2026-10-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): stabilize connection progress rows"
+    },
+    {
+      "commit": "6cdacd50c907",
+      "date": "2026-10-30",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): settle terminal turn states"
+    },
+    {
+      "commit": "a07891ae23cd",
+      "date": "2026-10-29",
+      "subsystem": "crypto",
+      "propertyIds": [
+        "PBT-CRYPTO-02"
+      ],
+      "subject": "fix: validate Control handshake and Relay wire values (#209)"
+    },
+    {
+      "commit": "665458832221",
+      "date": "2026-10-29",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android): 修复归档会话时的早期返回 Hook 异常、stopActivity 传参及置顶状态同步"
+    },
+    {
+      "commit": "1e634576a048",
+      "date": "2026-10-29",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(codex): bound native history page requests"
+    },
+    {
+      "commit": "b8b829452c1e",
+      "date": "2026-10-29",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 限制扫码登录仅供大屏展示并修复无 OAuth 表单空白缺陷 (#195)"
+    },
+    {
+      "commit": "35917e6fde5b",
+      "date": "2026-10-29",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: clarify unavailable remote host message"
+    },
+    {
+      "commit": "c48effecac10",
+      "date": "2026-10-29",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix: reject duplicate wire JSON fields (#198)"
+    },
+    {
+      "commit": "2bd207a96aeb",
+      "date": "2026-10-29",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "Fix HMR-safe settings writes"
+    },
+    {
+      "commit": "fc192dcbdf4a",
+      "date": "2026-10-29",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "Fix Remote panel action clicks"
+    },
+    {
+      "commit": "13d560d49a52",
+      "date": "2026-10-29",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix: refine remote login settings and modal focus"
+    },
+    {
+      "commit": "f658100a7e75",
+      "date": "2026-10-28",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: keep remote login title underline continuous"
+    },
+    {
+      "commit": "4c2766802ecb",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): preserve device discovery when settings are unavailable"
+    },
+    {
+      "commit": "0afbe8b1b555",
+      "date": "2026-10-29",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(gateway): enforce transfer deadlines and prune search projections (#196)"
+    },
+    {
+      "commit": "14febcfc3692",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(gateway): prune oversized projections in session/list and harden transfer lifecycle (#192)"
+    },
+    {
+      "commit": "309bc3dad748",
+      "date": "2026-10-28",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): preserve conversation model metadata"
+    },
+    {
+      "commit": "cb2ea21c421d",
+      "date": "2026-10-28",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): improve remote plugin errors and host title"
+    },
+    {
+      "commit": "bbbf586e3c66",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): hide host mentions when remote tools are disabled"
+    },
+    {
+      "commit": "d5ce28db7123",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "Revert \"fix(plugin): route remote settings to plugin list\""
+    },
+    {
+      "commit": "9e5c750e9e81",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): route remote settings to plugin list"
+    },
+    {
+      "commit": "73915c14dd00",
+      "date": "2026-10-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): preserve native settings launcher"
+    },
+    {
+      "commit": "ef15ba4a8a15",
+      "date": "2026-10-28",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): preserve remote settings compatibility"
+    },
+    {
+      "commit": "02cbba219c87",
+      "date": "2026-10-28",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): keep oauth login loading through callback"
+    },
+    {
+      "commit": "25475e862d13",
+      "date": "2026-10-27",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(plugin): tolerate missing control route capabilities"
+    },
+    {
+      "commit": "80562d103ea8",
+      "date": "2026-10-27",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): prefer localized OAuth login"
+    },
+    {
+      "commit": "91d4e1d2c535",
+      "date": "2026-10-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): check local credentials before showing Remote hosts"
+    },
+    {
+      "commit": "928a2776b9c2",
+      "date": "2026-10-27",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-01"
+      ],
+      "subject": "fix(plugin): report preflight upload failures correctly"
+    },
+    {
+      "commit": "8f92d95812dd",
+      "date": "2026-10-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix: hide sidebar browser entry in remote mode"
+    },
+    {
+      "commit": "496fa118bd0d",
+      "date": "2026-10-27",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): keep workspace selection footer visible"
+    },
+    {
+      "commit": "8c83fa2983a9",
+      "date": "2026-10-27",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): restore sidebar backend groups and browsing state"
+    },
+    {
+      "commit": "3760737a35ee",
+      "date": "2026-10-27",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): allow HTTP server URLs on private networks (#179)"
+    },
+    {
+      "commit": "561e81d54c4c",
+      "date": "2026-10-27",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix: preserve Remote authorization on transient server errors"
+    },
+    {
+      "commit": "d336202e09ea",
+      "date": "2026-10-27",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 防抖与复用空会话，修复点击右上角重复创建多余新会话 (#175)"
+    },
+    {
+      "commit": "15a01d6a81d6",
+      "date": "2026-10-26",
+      "subsystem": "browser",
+      "propertyIds": [
+        "PBT-BRW-01"
+      ],
+      "subject": "fix: restore Remote sign-in and refine login workspace UI"
+    },
+    {
+      "commit": "9353a1afb4d4",
+      "date": "2026-10-26",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): anchor view options popover below workspaces toolbar and remove footer more button (#171)"
+    },
+    {
+      "commit": "e17556959b50",
+      "date": "2026-10-26",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(plugin): reconnect Desktop Harness Remote after transport loss"
+    },
+    {
+      "commit": "95a45a4b87a6",
+      "date": "2026-10-26",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): show sign-in guidance before first authorization"
+    },
+    {
+      "commit": "a2ed984f9814",
+      "date": "2026-10-26",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): bundle werift with an ESM require bridge for Desktop generations (#168)"
+    },
+    {
+      "commit": "2d4a40c3464b",
+      "date": "2026-10-26",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "feat(android): render chat history images, fix PNG upload and add full-screen preview (#159) (#165)"
+    },
+    {
+      "commit": "f003384d3062",
+      "date": "2026-10-25",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): restore conversation image previews (#159)"
+    },
+    {
+      "commit": "f8c06e3cd55e",
+      "date": "2026-10-25",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(webrtc): keep Electron runtime probes in Node mode"
+    },
+    {
+      "commit": "e83da214f3f2",
+      "date": "2026-10-25",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-02"
+      ],
+      "subject": "fix(plugin): transfer oversized history frames without raising message limits (#161)"
+    },
+    {
+      "commit": "a16d0e3737d7",
+      "date": "2026-10-25",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): inherit Codex permissions when continuing conversations (#160)"
+    },
+    {
+      "commit": "6169cebe46a9",
+      "date": "2026-10-24",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: keep Remote signed in while offline"
+    },
+    {
+      "commit": "cab95ecc2c3b",
+      "date": "2026-10-24",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix: keep Remote sidebar entry content-sized"
+    },
+    {
+      "commit": "87aa63d34216",
+      "date": "2026-10-23",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): bound untrusted bot reply parsing"
+    },
+    {
+      "commit": "9a60e783ec1c",
+      "date": "2026-10-23",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): parse wrapped ds-bot group replies and open folder links"
+    },
+    {
+      "commit": "596d7605a0b4",
+      "date": "2026-10-23",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): preserve queued message visibility (#147)"
+    },
+    {
+      "commit": "9fee80edc615",
+      "date": "2026-10-22",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(server): harden Docker protocol packaging (#146)"
+    },
+    {
+      "commit": "9e282a264a5d",
+      "date": "2026-10-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): render Markdown previews and save files to Downloads"
+    },
+    {
+      "commit": "d0a5a36de264",
+      "date": "2026-10-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): fold Bot context and enable mention navigation"
+    },
+    {
+      "commit": "c7dc941488da",
+      "date": "2026-10-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): open workspaces for a single online host"
+    },
+    {
+      "commit": "3f69fce0cd94",
+      "date": "2026-10-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): harmonize settings switch colors"
+    },
+    {
+      "commit": "a2a7afe2f781",
+      "date": "2026-10-22",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(remote): hide own plugin and align sidebar exit action"
+    },
+    {
+      "commit": "ae10a3a2b4f6",
+      "date": "2026-10-21",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): refine settings and remove persisted chat previews"
+    },
+    {
+      "commit": "22eee8299477",
+      "date": "2026-10-21",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): accept decoded bytes in file previews and downloads (#145)"
+    },
+    {
+      "commit": "d93587ddda44",
+      "date": "2026-10-21",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): tidy session drawer tabs and preserve folder state"
+    },
+    {
+      "commit": "6105bd2597b7",
+      "date": "2026-10-21",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-03"
+      ],
+      "subject": "fix: refresh patched cards and validate workspace directory creation"
+    },
+    {
+      "commit": "80dd347b3e42",
+      "date": "2026-10-21",
+      "subsystem": "plugin/rpc-upload-terminal",
+      "propertyIds": [
+        "PBT-RPC-03"
+      ],
+      "subject": "fix(plugin): create missing Host dirs before workspace/create (#131)"
+    },
+    {
+      "commit": "f7ae9ddd1811",
+      "date": "2026-10-21",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(server-connection): log tunnel close source for server errors (#143)"
+    },
+    {
+      "commit": "4f8fa113fecf",
+      "date": "2026-10-21",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: allow remote DS Bot interactive card replies"
+    },
+    {
+      "commit": "3de869656036",
+      "date": "2026-10-21",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): distinguish fork sessions from subagents"
+    },
+    {
+      "commit": "6ad3b271cb9d",
+      "date": "2026-10-20",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): support bounded 100 MiB file downloads and readable message metadata"
+    },
+    {
+      "commit": "39ef134b80fe",
+      "date": "2026-10-20",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): expose default entry for GitHub installations"
+    },
+    {
+      "commit": "a0ea1f7bd6bb",
+      "date": "2026-10-20",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(exports): add default condition to \".\" so DSH's CJS-style resolution finds the package (#133)"
+    },
+    {
+      "commit": "3826ac73512c",
+      "date": "2026-10-20",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): 修复 Remote 导致宿主侧栏 footer 布局错乱 (#136)"
+    },
+    {
+      "commit": "2e874adebec2",
+      "date": "2026-10-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): tidy chat message action row"
+    },
+    {
+      "commit": "d8f9e24152ca",
+      "date": "2026-10-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): keep tablet navigation in the session pane"
+    },
+    {
+      "commit": "69efa04a5d61",
+      "date": "2026-10-19",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): clean up sign-out and refresh login methods after saving Server"
+    },
+    {
+      "commit": "d62a56da08fa",
+      "date": "2026-10-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): retain background recovery and animate reconnect status"
+    },
+    {
+      "commit": "b8d18a94e9f6",
+      "date": "2026-10-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): load workspace catalogs by selected category"
+    },
+    {
+      "commit": "ed6e1a63f7e0",
+      "date": "2026-10-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): clean up message actions and connection error states"
+    },
+    {
+      "commit": "e82d8ce60970",
+      "date": "2026-10-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): keep latest reply visible after keyboard layout changes"
+    },
+    {
+      "commit": "0e0ce69ea6a5",
+      "date": "2026-10-19",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(android): stabilize CodeX streaming and foreground recovery"
+    },
+    {
+      "commit": "9c483fb89367",
+      "date": "2026-10-19",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): keep remote connections running in background"
+    },
+    {
+      "commit": "ef71d6364dcc",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(opencode): recover asynchronous session titles"
+    },
+    {
+      "commit": "3862dda2a9df",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(opencode): support v1 and v2 ACP CLI options"
+    },
+    {
+      "commit": "99d1ac9d7037",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): open conversations before the first user message"
+    },
+    {
+      "commit": "a6862867551a",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix: harden remote lifecycle isolation and dependencies"
+    },
+    {
+      "commit": "e1ac1df615ef",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): order sessions by activity and correct OpenCode tool scope"
+    },
+    {
+      "commit": "eb1da9c9cef4",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): allow history reads without session control ownership"
+    },
+    {
+      "commit": "481fb1872a79",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): confirm backend model selection and normalize Pi labels"
+    },
+    {
+      "commit": "cfff541c45ce",
+      "date": "2026-10-18",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): align Remote entry with native sidebar rows"
+    },
+    {
+      "commit": "3552409fbe83",
+      "date": "2026-10-18",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): ensure opencode binary discovery and fallback workspaces on fresh host"
+    },
+    {
+      "commit": "a45c6da52dcc",
+      "date": "2026-10-17",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): enhance opencode model selection and projections in virtual harness"
+    },
+    {
+      "commit": "f20396eb7236",
+      "date": "2026-10-17",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): prevent RC.1 theme boot failure with older Hosts"
+    },
+    {
+      "commit": "e345c6112598",
+      "date": "2026-10-17",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): preserve chat replies and improve current work sidebar"
+    },
+    {
+      "commit": "7788712d5aa2",
+      "date": "2026-10-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): expand drawer workspace sessions three at a time"
+    },
+    {
+      "commit": "e2e0edbc125f",
+      "date": "2026-10-17",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "refactor: split remote domains and fix stale async state updates"
+    },
+    {
+      "commit": "91c142ca6dfb",
+      "date": "2026-10-16",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(codex): fence stale teardown before closing ACP carrier"
+    },
+    {
+      "commit": "a8c5ed0533d2",
+      "date": "2026-10-16",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(codex): restore workspace sessions and preserve history read errors"
+    },
+    {
+      "commit": "e35b1e53e74d",
+      "date": "2026-10-16",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(transport): separate control and WebRTC startup deadlines"
+    },
+    {
+      "commit": "9451d0318ec1",
+      "date": "2026-10-16",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): keep the Windows caption Remote strip clickable"
+    },
+    {
+      "commit": "59c33f39d26c",
+      "date": "2026-10-16",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): adoption-driven queue visibility and undelivered-row actions"
+    },
+    {
+      "commit": "00c7fcd69659",
+      "date": "2026-10-16",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): team member status follows the official four-state model"
+    },
+    {
+      "commit": "5d3c791ab959",
+      "date": "2026-10-16",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android,client-core): hardening from adversarial review — queue state machine, stream lifecycle, batch ordering"
+    },
+    {
+      "commit": "9ded54a203d6",
+      "date": "2026-10-16",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android,client-core): adoption-set churn, late rejection sink, refresh identity"
+    },
+    {
+      "commit": "3dd60a38d9a4",
+      "date": "2026-10-15",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): remove standalone conversations and round row feedback"
+    },
+    {
+      "commit": "63054f24765d",
+      "date": "2026-10-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix: cancel Host HTTP work on shutdown and load SQLite natively"
+    },
+    {
+      "commit": "6d51ff8519dd",
+      "date": "2026-10-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix: preserve the calling peer in local gateway RPC dispatch"
+    },
+    {
+      "commit": "a5a6eab8c016",
+      "date": "2026-10-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): address review — queue adoption tracking, failure visibility, live catalog in chat"
+    },
+    {
+      "commit": "564d493d07a0",
+      "date": "2026-10-15",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): render the agent team from the agentTeam projection"
+    },
+    {
+      "commit": "59cb31681642",
+      "date": "2026-10-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): settle local rows on queue actions, and mark finishes for unwatched sessions"
+    },
+    {
+      "commit": "f5a033fd9685",
+      "date": "2026-10-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): session row status dots, and unblock queue actions on harness sessions"
+    },
+    {
+      "commit": "e8fb92f228b0",
+      "date": "2026-10-15",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): hide archived sessions in workspace groups"
+    },
+    {
+      "commit": "4cba2e0fe3f4",
+      "date": "2026-10-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): show live execution status in session lists"
+    },
+    {
+      "commit": "04cdbc318a2f",
+      "date": "2026-10-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: keep remote login tabs on a single row"
+    },
+    {
+      "commit": "aded82b7498d",
+      "date": "2026-10-15",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(plugin): harden terminal lifecycle and ACP reconfiguration"
+    },
+    {
+      "commit": "c192c6daf767",
+      "date": "2026-10-13",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(plugin): bound Bot operations and validate Session catalog membership"
+    },
+    {
+      "commit": "1f4db4341e03",
+      "date": "2026-10-13",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix(plugin): restrict route forwarding to bot allowlist"
+    },
+    {
+      "commit": "028199ee3448",
+      "date": "2026-10-13",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): harden DS Bot remote routing and sidebar integration"
+    },
+    {
+      "commit": "3c9a021c3a12",
+      "date": "2026-10-13",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): survive dsh 0.1.7 settings surface and use loopback cookie dispatch"
+    },
+    {
+      "commit": "afa921725d53",
+      "date": "2026-10-13",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): keep Remote footer action compact alongside other plugins"
+    },
+    {
+      "commit": "8b3dec3b6006",
+      "date": "2026-10-13",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "[verified] fix(android): clarify full-exit recovery for held session writers"
+    },
+    {
+      "commit": "8c457f01e9ec",
+      "date": "2026-10-13",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): explain Harness session writer conflicts"
+    },
+    {
+      "commit": "1184ed860558",
+      "date": "2026-10-13",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: preserve remote preview bytes through Connection RPC (0.5.6)"
+    },
+    {
+      "commit": "d15f1df8e528",
+      "date": "2026-10-13",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(plugin): tolerate unpersisted-thread resume rejection in Codex permission changes"
+    },
+    {
+      "commit": "fb51c0d7ac01",
+      "date": "2026-10-12",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(plugin): use DSH settings page layout"
+    },
+    {
+      "commit": "5944800aba30",
+      "date": "2026-10-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): guard oversized remote stream events"
+    },
+    {
+      "commit": "8835b696fb79",
+      "date": "2026-10-12",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): restore workspace preview binary responses"
+    },
+    {
+      "commit": "ebaf924ce912",
+      "date": "2026-10-11",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): show tool access when connected"
+    },
+    {
+      "commit": "635dbcd628f0",
+      "date": "2026-10-11",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): refine remote session tools and rendering"
+    },
+    {
+      "commit": "303dbaf9ac69",
+      "date": "2026-10-11",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): encode remote workspace binary responses"
+    },
+    {
+      "commit": "2cfd1a61630a",
+      "date": "2026-10-11",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): expose device rename without connecting first"
+    },
+    {
+      "commit": "9ae5b5c9bf0e",
+      "date": "2026-10-10",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(plugin): rotate revoked Host identity on account re-login"
+    },
+    {
+      "commit": "709bfd191320",
+      "date": "2026-10-09",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): serve unprojected Harness surfaces from the Host gateway"
+    },
+    {
+      "commit": "9b019c25d3f8",
+      "date": "2026-10-09",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): capture Antigravity thinking and cleanly abort turns on cancel"
+    },
+    {
+      "commit": "4d2a169839fb",
+      "date": "2026-10-08",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): group ACP activity and align prompt control"
+    },
+    {
+      "commit": "c4940e791ccb",
+      "date": "2026-10-08",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(installer): install only Remote through existing Harness"
+    },
+    {
+      "commit": "1093e4213233",
+      "date": "2026-10-08",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(installer): isolate Unix runtime from global DSH (#98)"
+    },
+    {
+      "commit": "0a6495280c83",
+      "date": "2026-10-07",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(build): normalize plugin bundle paths across pnpm layouts"
+    },
+    {
+      "commit": "59da000de766",
+      "date": "2026-10-07",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): disable unavailable agent workspace switches"
+    },
+    {
+      "commit": "67a969bf47ea",
+      "date": "2026-10-07",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): rename coding agent settings and link ACP documentation"
+    },
+    {
+      "commit": "a9b26c276ba4",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(remote): apply agent backend settings without restarting DSH"
+    },
+    {
+      "commit": "a6386ffff3b3",
+      "date": "2026-10-07",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-02"
+      ],
+      "subject": "fix(remote): unify agent backend settings and gate unavailable workspaces"
+    },
+    {
+      "commit": "1a2219034502",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): isolate AGY workspace IDs and preserve Web compatibility"
+    },
+    {
+      "commit": "15d697817717",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: isolate ACP startup and honor backend configuration"
+    },
+    {
+      "commit": "b3a11adc4123",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(agy): refresh remote session titles after turns and discovery"
+    },
+    {
+      "commit": "c20db06cb277",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(agy): prewarm selected workspaces and recover stale session summaries"
+    },
+    {
+      "commit": "9aec75c2f787",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(agy): preserve settled timestamps when restoring history"
+    },
+    {
+      "commit": "733fd3a93659",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(remote): use native session navigation and fail closed on disconnect"
+    },
+    {
+      "commit": "524f75ccb99b",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): prewarm isolated AGY conversations and preserve blank sessions"
+    },
+    {
+      "commit": "a3bd04a7b99b",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix: normalize antigravity transcript streams"
+    },
+    {
+      "commit": "6eb0ccb8cb61",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: create fresh antigravity conversation"
+    },
+    {
+      "commit": "54c45d556f07",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: keep ACP backend session ids separate"
+    },
+    {
+      "commit": "3a8f89cea457",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: keep antigravity sessions backend specific"
+    },
+    {
+      "commit": "6462c5ac4a9f",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: stabilize antigravity remote sessions"
+    },
+    {
+      "commit": "6d87c0cdca35",
+      "date": "2026-10-07",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(remote): normalize assistant stream compatibility"
+    },
+    {
+      "commit": "bdfe2dfb3a39",
+      "date": "2026-10-07",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): separate antigravity models from reasoning"
+    },
+    {
+      "commit": "64e5ce89f289",
+      "date": "2026-10-06",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "Revert \"fix(acp): keep antigravity credentials in local storage\""
+    },
+    {
+      "commit": "a2e970777c5c",
+      "date": "2026-10-06",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): keep antigravity credentials in local storage"
+    },
+    {
+      "commit": "c573e35e2394",
+      "date": "2026-10-06",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): reject antigravity startup failures"
+    },
+    {
+      "commit": "59e3f75667b5",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): fetch Antigravity session list and history via RPC from Remote Host"
+    },
+    {
+      "commit": "2b1437ac326e",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): auto-attach Antigravity sessions on selectWorkspace and recover session history"
+    },
+    {
+      "commit": "f39fc1c7aa32",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): prevent cursor backend from falling back to antigravity binary"
+    },
+    {
+      "commit": "6cc277aa16fc",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): maintain turn enclosure and correlate prompt requestId into user/message rpcId"
+    },
+    {
+      "commit": "78ed1cefa292",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): restrict surfaceOp to surface-eligible events (user/message, assistant/message, tool/result)"
+    },
+    {
+      "commit": "162d3b2b2861",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(acp): implement Session V3 assistant-stream frames and commit assistant/message events"
+    },
+    {
+      "commit": "34ebe6c4164d",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): conform modelCatalog to DSH schema with routable providers and enable routable flag"
+    },
+    {
+      "commit": "bcde2e0010f9",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): use dynamic backend label for virtual harness and update client default status"
+    },
+    {
+      "commit": "4d25a4eaba96",
+      "date": "2026-10-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): require explicit ACP backend capability"
+    },
+    {
+      "commit": "f44f69292982",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): align session history cursor with tail entry and support throughSeq"
+    },
+    {
+      "commit": "b159d37a395e",
+      "date": "2026-10-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(remote): hide unavailable ACP workspaces"
+    },
+    {
+      "commit": "03426c51e10d",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): extract sessionId from request or address in session endpoints"
+    },
+    {
+      "commit": "824bd28505fe",
+      "date": "2026-10-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(config): respect disabled Cursor backend"
+    },
+    {
+      "commit": "60e7bb60e874",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(acp): provide assistantStream opening baseline and enable model selection"
+    },
+    {
+      "commit": "8a4da53eb4c5",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(cursor): restore remote workspace session content"
+    },
+    {
+      "commit": "96b2c4278495",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(client): support antigravity in workspace selection reconcile and emit session/added"
+    },
+    {
+      "commit": "76171fd0c7ef",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(acp): allow backend in method-policy schemas and fix session/new validation"
+    },
+    {
+      "commit": "ba8c5ec4377b",
+      "date": "2026-10-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): reconcile quick prompts and trajectory entry"
+    },
+    {
+      "commit": "e43667580207",
+      "date": "2026-10-04",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(acp): auto-initialize session when opening workspace and adapt models/projections to antigravity"
+    },
+    {
+      "commit": "8ef2e889ea6d",
+      "date": "2026-10-04",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): settle terminal chat states"
+    },
+    {
+      "commit": "8af180e88b82",
+      "date": "2026-10-03",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android): stabilize chat process and session recovery"
+    },
+    {
+      "commit": "bfdf6bd54c8b",
+      "date": "2026-10-04",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(config): activate cursor ACP domain when acp is enabled in configuration"
+    },
+    {
+      "commit": "31ae8bdd6702",
+      "date": "2026-10-03",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): 缩短英文入口文案并补充原生模拟器验证截图"
+    },
+    {
+      "commit": "e7677db9667b",
+      "date": "2026-10-03",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 将快捷提示词入口移到对话输入栏"
+    },
+    {
+      "commit": "3ade47550941",
+      "date": "2026-10-03",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): add cursorGenerating translation and fix chat-screen jsx tags"
+    },
+    {
+      "commit": "85b1f61261dd",
+      "date": "2026-10-02",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 解决 PR 91 审查反馈（路由返回栈、防重入、提示词多语言及持久化）"
+    },
+    {
+      "commit": "2ad214db7fd4",
+      "date": "2026-10-02",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): 内置提示词的编辑与删除现在能持久化"
+    },
+    {
+      "commit": "0ec9e2f178e1",
+      "date": "2026-10-01",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): restore turn process folding and chat controls"
+    },
+    {
+      "commit": "b1269bed10b8",
+      "date": "2026-09-30",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-03"
+      ],
+      "subject": "fix(server): serve /health and /ready routes for client health check (#88)"
+    },
+    {
+      "commit": "758daa2f9e77",
+      "date": "2026-09-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "[verified] fix(android): 统一引用菜单背景并移除快捷操作"
+    },
+    {
+      "commit": "7d9a97d0b12e",
+      "date": "2026-09-30",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: close existing preview connections when ports are revoked"
+    },
+    {
+      "commit": "ae804cf5a6a9",
+      "date": "2026-09-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): avoid deprecated chat scroll scheduler"
+    },
+    {
+      "commit": "eb4c3bddc81d",
+      "date": "2026-09-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): keep chat responsive during initial history load"
+    },
+    {
+      "commit": "2f6617ce7ad1",
+      "date": "2026-09-30",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: 按客户端连接隔离服务预览生命周期"
+    },
+    {
+      "commit": "48b95039384b",
+      "date": "2026-09-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): prevent modal and control touch conflicts"
+    },
+    {
+      "commit": "5a9b8f28502e",
+      "date": "2026-09-30",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): restore back handling and chat touch targets"
+    },
+    {
+      "commit": "20271a0a1dae",
+      "date": "2026-09-30",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): clear revoked Host credentials"
+    },
+    {
+      "commit": "411dbd5cc12f",
+      "date": "2026-09-30",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): block device discovery after Host auth failure"
+    },
+    {
+      "commit": "ca7fac3eb92f",
+      "date": "2026-09-30",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix codex binary discovery on macOS"
+    },
+    {
+      "commit": "31a7d19a2fe0",
+      "date": "2026-09-30",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): improve chat menu touch handling and default disclosures"
+    },
+    {
+      "commit": "4910adaee172",
+      "date": "2026-09-29",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(plugin): detect the Harness version on the 0.2.0 Desktop shell"
+    },
+    {
+      "commit": "66a23a5dc6ac",
+      "date": "2026-09-29",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): remove files card conflicting with image-only prompt protocol"
+    },
+    {
+      "commit": "6d44200c1466",
+      "date": "2026-09-29",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): 修复 Windows 卸载因缺失插件中断"
+    },
+    {
+      "commit": "8b96660c7414",
+      "date": "2026-09-29",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): clear generating state after turn end"
+    },
+    {
+      "commit": "e5a600f4fa09",
+      "date": "2026-09-29",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): stop installing file viewer"
+    },
+    {
+      "commit": "c58240eac09d",
+      "date": "2026-09-29",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): use latest Remote and enable terminal"
+    },
+    {
+      "commit": "5b95e71177b1",
+      "date": "2026-09-29",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): improve chat reply state"
+    },
+    {
+      "commit": "f9a1370a018f",
+      "date": "2026-09-28",
+      "subsystem": "server",
+      "propertyIds": [
+        "PBT-SRV-02"
+      ],
+      "subject": "fix(plugin): preserve Typert object args"
+    },
+    {
+      "commit": "c3c0426e2e3d",
+      "date": "2026-09-23",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): accept absolute CodeX workspace paths"
+    },
+    {
+      "commit": "744a4245c2c0",
+      "date": "2026-09-23",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): move remote account sign out"
+    },
+    {
+      "commit": "e69d6fedcc1c",
+      "date": "2026-09-28",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix: align remote model configuration calls"
+    },
+    {
+      "commit": "eab6eccdd340",
+      "date": "2026-09-26",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: acknowledge welcome notice on legacy hosts"
+    },
+    {
+      "commit": "aad364c26bc1",
+      "date": "2026-09-26",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: support DSH 0.1.7 workspace file requests"
+    },
+    {
+      "commit": "19bc446820cf",
+      "date": "2026-09-26",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix: keep remote startup compatible with old dsh"
+    },
+    {
+      "commit": "a2265274bef7",
+      "date": "2026-09-25",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix: add localized plugin display metadata (locale/en+zh)"
+    },
+    {
+      "commit": "9a3260d281e5",
+      "date": "2026-09-25",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: drop the plugins.item card registration (Official-group misuse)"
+    },
+    {
+      "commit": "430425364b0a",
+      "date": "2026-09-24",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: keep the <=0.1.6 settings path alongside the rc.1 Volatile entry"
+    },
+    {
+      "commit": "0285fc33090d",
+      "date": "2026-09-24",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: derive the configurable entry id under bundle include mounts (rc.1 settings)"
+    },
+    {
+      "commit": "4d356b6e58ef",
+      "date": "2026-09-24",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix: adapt Typert stream-open arity to dsh 0.1.7-rc.1 (P0-2)"
+    },
+    {
+      "commit": "cf864e9aaad5",
+      "date": "2026-09-24",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: adapt to dsh 0.1.7-rc.1 (settings Config + plugin-manager slots)"
+    },
+    {
+      "commit": "bf4590687c81",
+      "date": "2026-09-22",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: complete CodeX remote terminal carrier"
+    },
+    {
+      "commit": "d16df9e5eb34",
+      "date": "2026-09-22",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): list the workspace root with a path the Host accepts"
+    },
+    {
+      "commit": "8621b7d44c06",
+      "date": "2026-09-20",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): restore bordered remote settings card"
+    },
+    {
+      "commit": "a47983af481c",
+      "date": "2026-09-19",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): recover host authorization safely across instances"
+    },
+    {
+      "commit": "2632a23f25f7",
+      "date": "2026-09-19",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): correct the Windows docs and guard an unset user PATH"
+    },
+    {
+      "commit": "37eaa3cde130",
+      "date": "2026-09-19",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): set RemoteSigned execution policy so npm .ps1 shims can run"
+    },
+    {
+      "commit": "9381998ca6d8",
+      "date": "2026-09-19",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): qualify Windows logon-trigger user to fix Register-ScheduledTask 0x80070057"
+    },
+    {
+      "commit": "a12ca85fa167",
+      "date": "2026-09-18",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): add profile plugins with -w so pnpm below 11 accepts them"
+    },
+    {
+      "commit": "3846bd61aec1",
+      "date": "2026-09-18",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix(scripts): fix the Windows entry point and persist the CLI on PATH"
+    },
+    {
+      "commit": "f7905e7c222a",
+      "date": "2026-09-18",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-02"
+      ],
+      "subject": "fix: make remote installer self-contained"
+    },
+    {
+      "commit": "bbbaec2958ed",
+      "date": "2026-09-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): keep the remembered workspace collapse when a shortcut opens"
+    },
+    {
+      "commit": "0804379d79b9",
+      "date": "2026-09-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): stop icon buttons from filling icon interiors black"
+    },
+    {
+      "commit": "c9270e95815c",
+      "date": "2026-09-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): show chat quick actions in every conversation"
+    },
+    {
+      "commit": "36e0ac7aab83",
+      "date": "2026-09-17",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): use primary accent for create icon buttons"
+    },
+    {
+      "commit": "a1d879ad24d8",
+      "date": "2026-09-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): align connected device link in host row"
+    },
+    {
+      "commit": "161646d4f58c",
+      "date": "2026-09-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): satisfy strict undefined check on cursor frame update"
+    },
+    {
+      "commit": "dace329d99a9",
+      "date": "2026-09-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): narrow cursor frame update before catchUp access"
+    },
+    {
+      "commit": "c8628de24a21",
+      "date": "2026-09-15",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): keep Cursor ACP sessions across reconnect"
+    },
+    {
+      "commit": "70defeb88b5f",
+      "date": "2026-09-15",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(acp): deliver Cursor stream frames and keep per-turn chat bubbles"
+    },
+    {
+      "commit": "d8c0a4906013",
+      "date": "2026-09-14",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): make connected count a pill with device dropdown"
+    },
+    {
+      "commit": "5cedde11cb88",
+      "date": "2026-09-14",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): show connected Client count beside Refresh"
+    },
+    {
+      "commit": "5fda417de525",
+      "date": "2026-09-11",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(plugin): select command attachment field by host version"
+    },
+    {
+      "commit": "e7d87d042013",
+      "date": "2026-09-11",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): align assistant activity and answer to one edge"
+    },
+    {
+      "commit": "916dd3e89ba3",
+      "date": "2026-09-10",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: advertise api proxy alongside v3 carrier"
+    },
+    {
+      "commit": "daaf1c66ed50",
+      "date": "2026-09-10",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: select legacy api proxy for older hosts"
+    },
+    {
+      "commit": "2be3f2fdb3a6",
+      "date": "2026-09-10",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: normalize legacy session history pages for v3 clients"
+    },
+    {
+      "commit": "76fc0b488f5e",
+      "date": "2026-09-10",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: fill legacy session history gaps for v3 clients"
+    },
+    {
+      "commit": "9135a4567285",
+      "date": "2026-09-10",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: drop legacy assistant source refs for v3 clients"
+    },
+    {
+      "commit": "aaee1e37bfbb",
+      "date": "2026-09-10",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: provide legacy assistant stream baseline for v3 clients"
+    },
+    {
+      "commit": "cf93970e05ac",
+      "date": "2026-09-10",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: normalize legacy session wire events for v3 clients"
+    },
+    {
+      "commit": "e3c3c7afe474",
+      "date": "2026-09-10",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix: allow mixed harness session generations over remote gateway"
+    },
+    {
+      "commit": "d8e6130bd0b9",
+      "date": "2026-09-10",
+      "subsystem": "plugin/security-containment",
+      "propertyIds": [
+        "PBT-SEC-01"
+      ],
+      "subject": "fix: support DSH web server control registration"
+    },
+    {
+      "commit": "27a392eab6f8",
+      "date": "2026-09-10",
+      "subsystem": "client-core",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(android): normalize legacy code preset"
+    },
+    {
+      "commit": "129ad4cc11c9",
+      "date": "2026-09-10",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): map legacy code preset to ptc"
+    },
+    {
+      "commit": "5304fcde7f38",
+      "date": "2026-09-09",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(protocol): remove frozen Android events and unused PermissionDecision"
+    },
+    {
+      "commit": "8397b7397627",
+      "date": "2026-09-08",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): retain remote styles across unrelated hot reloads (#53)"
+    },
+    {
+      "commit": "011635f74125",
+      "date": "2026-09-06",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-01"
+      ],
+      "subject": "fix(android): apply codex permissions to new turns"
+    },
+    {
+      "commit": "3b55e493fbe7",
+      "date": "2026-09-06",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): remember collapsed workspace state"
+    },
+    {
+      "commit": "35d25105955d",
+      "date": "2026-09-05",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): remember workspace tab"
+    },
+    {
+      "commit": "8fd4a031f3a2",
+      "date": "2026-09-04",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): show one remote transport probe at a time"
+    },
+    {
+      "commit": "7525999cd6be",
+      "date": "2026-09-05",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(codex): confirm and preserve remote approval policies"
+    },
+    {
+      "commit": "4d52de665681",
+      "date": "2026-09-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): match policy hint to workspace"
+    },
+    {
+      "commit": "7b296e7edbba",
+      "date": "2026-09-04",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): refine remote workspace connection flow"
+    },
+    {
+      "commit": "1a2f77f2a2bd",
+      "date": "2026-09-04",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): keep chat composer clear of the IME and pin to latest turn (#45)"
+    },
+    {
+      "commit": "df62b370853c",
+      "date": "2026-09-03",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix remote directory picker fallback"
+    },
+    {
+      "commit": "4541696c93d3",
+      "date": "2026-09-03",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): wait for desktop connection before remote startup"
+    },
+    {
+      "commit": "40c870bc8d0f",
+      "date": "2026-09-03",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix remote directory browsing"
+    },
+    {
+      "commit": "fc3c745e8ff7",
+      "date": "2026-09-03",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix: preserve codex permission defaults"
+    },
+    {
+      "commit": "e47996ee50b1",
+      "date": "2026-09-02",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): allow bounded workspace descendants"
+    },
+    {
+      "commit": "4ab6c8fbcd34",
+      "date": "2026-09-02",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(codex): derive workspaces from thread cwd"
+    },
+    {
+      "commit": "46745f5d6c51",
+      "date": "2026-09-02",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): harden dsh-tui remote compatibility"
+    },
+    {
+      "commit": "c9bfad8f46c1",
+      "date": "2026-09-02",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "Fix Codex Remote image message projection"
+    },
+    {
+      "commit": "cad278ea6bbb",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): propagate CodeX session titles"
+    },
+    {
+      "commit": "4d0bbf22a9d3",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): make CodeX projects authoritative"
+    },
+    {
+      "commit": "2c8323cfaae7",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): match CodeX turn sandbox runtime"
+    },
+    {
+      "commit": "1fbca85f9943",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): handle CodeX busy threads and blank prompts"
+    },
+    {
+      "commit": "768e3ab8df46",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(plugin): tolerate Codex history pagination rejects"
+    },
+    {
+      "commit": "878edfa4c82d",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): align CodeX remote workspace and turn bridge"
+    },
+    {
+      "commit": "0b49bb1c946f",
+      "date": "2026-09-01",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-01"
+      ],
+      "subject": "fix(plugin): load CodeX session history remotely"
+    },
+    {
+      "commit": "a10138651516",
+      "date": "2026-08-31",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): constrain Codex workspace picker"
+    },
+    {
+      "commit": "e51bed03457d",
+      "date": "2026-08-31",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-02"
+      ],
+      "subject": "fix(plugin): load all Codex workspaces and stream turns"
+    },
+    {
+      "commit": "5c83f221dbfd",
+      "date": "2026-08-31",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): preserve native Codex workspace conversations"
+    },
+    {
+      "commit": "e6637fad37e6",
+      "date": "2026-08-31",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "Fix CodeX virtual workspace sessions"
+    },
+    {
+      "commit": "9ebb4eb5ed43",
+      "date": "2026-08-31",
+      "subsystem": "plugin/acp-codex",
+      "propertyIds": [
+        "PBT-ACP-03"
+      ],
+      "subject": "fix(plugin): make Codex session flow upgrade-safe"
+    },
+    {
+      "commit": "315f95a97b36",
+      "date": "2026-08-31",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-02"
+      ],
+      "subject": "fix: enforce control and Relay frame limits (#37)"
+    },
+    {
+      "commit": "e289da6fe570",
+      "date": "2026-08-30",
+      "subsystem": "browser",
+      "propertyIds": [
+        "PBT-BRW-01"
+      ],
+      "subject": "fix(release): align repository provenance"
+    },
+    {
+      "commit": "94c7b72b84e2",
+      "date": "2026-08-29",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(webrtc): classify Tailscale paths as P2P"
+    },
+    {
+      "commit": "6c5ca5fb19cb",
+      "date": "2026-08-29",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-02"
+      ],
+      "subject": "fix(protocol): preserve LAN transport semantics"
+    },
+    {
+      "commit": "58edb79be368",
+      "date": "2026-08-28",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-02"
+      ],
+      "subject": "fix(protocol): align version, capability, and relay counter bounds (#35)"
+    },
+    {
+      "commit": "8f8282833e36",
+      "date": "2026-08-28",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix plugin QR login completion race"
+    },
+    {
+      "commit": "aa5278bcb4a9",
+      "date": "2026-08-27",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): center remote login block in desktop modal (#33)"
+    },
+    {
+      "commit": "655e63692265",
+      "date": "2026-08-27",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix: tolerate invalid ICE m-line index"
+    },
+    {
+      "commit": "f85dba5c4ec2",
+      "date": "2026-08-27",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): surface chat stop action"
+    },
+    {
+      "commit": "0b5e24490f35",
+      "date": "2026-08-26",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): show actual remote transport progress"
+    },
+    {
+      "commit": "5446bac78c9c",
+      "date": "2026-08-26",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-04"
+      ],
+      "subject": "fix(webrtc): isolate native rtc under electron"
+    },
+    {
+      "commit": "1269c8f2fc33",
+      "date": "2026-08-26",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(harness-api-bridge): avoid logging native error messages"
+    },
+    {
+      "commit": "4b5d0879d22e",
+      "date": "2026-08-26",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(webrtc): prefer direct ice before turn"
+    },
+    {
+      "commit": "80224653d8b9",
+      "date": "2026-08-26",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(webrtc): prefer native node rtc backend"
+    },
+    {
+      "commit": "747726ac124a",
+      "date": "2026-08-26",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-03"
+      ],
+      "subject": "fix(webrtc): improve werift ICE selection"
+    },
+    {
+      "commit": "4cf5abf515a8",
+      "date": "2026-08-25",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): align remote host account controls"
+    },
+    {
+      "commit": "deda0589239c",
+      "date": "2026-08-25",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): keep host harness version visible"
+    },
+    {
+      "commit": "0ce41d301bab",
+      "date": "2026-08-25",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(remote): send empty command images for permissions"
+    },
+    {
+      "commit": "437b64fa64d1",
+      "date": "2026-08-25",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(plugin): normalize remote host version"
+    },
+    {
+      "commit": "5696f1d339ab",
+      "date": "2026-08-25",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): request install-apps permission for in-app APK updates"
+    },
+    {
+      "commit": "63ba7f693eea",
+      "date": "2026-08-23",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): smooth chat streaming, scrollable folder picker, compact device rows"
+    },
+    {
+      "commit": "c2eb94a6b1d7",
+      "date": "2026-08-23",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(vscode): preserve rotated revoke credentials"
+    },
+    {
+      "commit": "9db64c07de4a",
+      "date": "2026-08-23",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(vscode): serialize sign-out with sign-in"
+    },
+    {
+      "commit": "60b76903c573",
+      "date": "2026-08-22",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-AUTH-02"
+      ],
+      "subject": "fix(vscode): revoke device on sign-out"
+    },
+    {
+      "commit": "e26c7b18a3da",
+      "date": "2026-08-22",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(vscode): harden connection transitions"
+    },
+    {
+      "commit": "8caa37ab20df",
+      "date": "2026-08-22",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(vscode): synchronize disconnect state"
+    },
+    {
+      "commit": "aa08934e8450",
+      "date": "2026-08-22",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): finalize v0.3.28 experience"
+    },
+    {
+      "commit": "121b08d84de0",
+      "date": "2026-08-22",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): polish remote conversation UI"
+    },
+    {
+      "commit": "95b08dce5ef1",
+      "date": "2026-08-21",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): open selected remote workspace"
+    },
+    {
+      "commit": "264fbdb476ae",
+      "date": "2026-08-21",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-01"
+      ],
+      "subject": "fix(android): stabilize remote chat experience"
+    },
+    {
+      "commit": "7e24c9cf0571",
+      "date": "2026-08-21",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix: report current harness version during hello"
+    },
+    {
+      "commit": "606a265ed544",
+      "date": "2026-08-21",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(android): stabilize LAN WebRTC connections"
+    },
+    {
+      "commit": "97ff40dfc726",
+      "date": "2026-08-21",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-01"
+      ],
+      "subject": "fix(android): improve startup and transport routing"
+    },
+    {
+      "commit": "4e4ab9e01622",
+      "date": "2026-08-21",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): stabilize RC8 remote workspace loading"
+    },
+    {
+      "commit": "17a97dc5e009",
+      "date": "2026-08-21",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-02"
+      ],
+      "subject": "fix(android): keep composer above keyboard"
+    },
+    {
+      "commit": "53ee1cf8cbda",
+      "date": "2026-08-21",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "Revert \"feat(vscode): embed native Harness conversation UI\""
+    },
+    {
+      "commit": "599bd5a4d14b",
+      "date": "2026-08-21",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): preserve compatibility with legacy Hosts"
+    },
+    {
+      "commit": "2924d334363c",
+      "date": "2026-08-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): reuse app icon for splash screen"
+    },
+    {
+      "commit": "55b31b55a3c5",
+      "date": "2026-08-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(release): load GitHub bundle by root package name"
+    },
+    {
+      "commit": "a4c96950cf8c",
+      "date": "2026-08-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-01"
+      ],
+      "subject": "fix(release): add package repository and publish command compatibility"
+    },
+    {
+      "commit": "18adf610aeb7",
+      "date": "2026-08-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): prefer projection titles over session title"
+    },
+    {
+      "commit": "a3754642c072",
+      "date": "2026-08-19",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(android): align session title resolution with host projection candidates"
+    },
+    {
+      "commit": "74587a744464",
+      "date": "2026-08-19",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): align session title resolution with protocol title"
+    },
+    {
+      "commit": "2e6efd8d02b6",
+      "date": "2026-08-18",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): normalize projection title access"
+    },
+    {
+      "commit": "72833ec8f3c8",
+      "date": "2026-08-18",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): show session titles in workspace and chat"
+    },
+    {
+      "commit": "a9b4f006e20b",
+      "date": "2026-08-18",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix: handle oversized session.history responses with fallback pagination"
+    },
+    {
+      "commit": "488e527c5d2d",
+      "date": "2026-08-18",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-03"
+      ],
+      "subject": "fix(webrtc): enforce inbound chunk limits"
+    },
+    {
+      "commit": "58695b7adf46",
+      "date": "2026-08-18",
+      "subsystem": "app-core/state-sync",
+      "propertyIds": [
+        "PBT-APP-03"
+      ],
+      "subject": "fix(android): show accurate transport status"
+    },
+    {
+      "commit": "0955f2ee1079",
+      "date": "2026-08-18",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): refine remote chat presentation"
+    },
+    {
+      "commit": "0a7dfa2c5978",
+      "date": "2026-08-18",
+      "subsystem": "app-core/ui-markdown-scroll",
+      "propertyIds": [
+        "PBT-UI-03"
+      ],
+      "subject": "fix(android): ship installable production APK"
+    },
+    {
+      "commit": "7fccb6679104",
+      "date": "2026-08-18",
+      "subsystem": "plugin/desktop-client-ui",
+      "propertyIds": [
+        "PBT-DUI-01"
+      ],
+      "subject": "fix(plugin): route approval commands to remote host"
+    },
+    {
+      "commit": "f4fe5071c97c",
+      "date": "2026-08-17",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(protocol): fix magic-prefix round-trip bug in SecureMessageCodec"
+    },
+    {
+      "commit": "049a1b2689d0",
+      "date": "2026-08-17",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(protocol): require integer protocol versions in hello payload"
+    },
+    {
+      "commit": "5ac530a1f4ad",
+      "date": "2026-08-17",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(protocol): address CodeRabbit review feedback"
+    },
+    {
+      "commit": "a36977c20f17",
+      "date": "2026-08-17",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(mock-host): pick an online host and match nested mux frame types"
+    },
+    {
+      "commit": "4ecfef9ee1e3",
+      "date": "2026-08-16",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "Harden remote history transport"
+    },
+    {
+      "commit": "25b63fa07c5a",
+      "date": "2026-08-16",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): free Harness event stream slots synchronously on close"
+    },
+    {
+      "commit": "dd98879e4aa1",
+      "date": "2026-08-16",
+      "subsystem": "protocol",
+      "propertyIds": [
+        "PBT-PROTO-01"
+      ],
+      "subject": "fix(plugin): scope server connection errors"
+    },
+    {
+      "commit": "ff35c41b48f6",
+      "date": "2026-08-16",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): shorten native call timeout and add per-RPC diagnostics"
+    },
+    {
+      "commit": "b84ce06505f6",
+      "date": "2026-08-15",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-03"
+      ],
+      "subject": "fix(webrtc): chunk large DataChannel frames and pin werift ICE to the primary interface"
+    },
+    {
+      "commit": "0d2f03c1f26b",
+      "date": "2026-08-15",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-03"
+      ],
+      "subject": "fix(webrtc): serialize DataChannel sends to avoid werift flush race"
+    },
+    {
+      "commit": "31af112f83ab",
+      "date": "2026-08-15",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-03"
+      ],
+      "subject": "fix(webrtc): remove bufferedAmount backpressure that deadlocks on werift"
+    },
+    {
+      "commit": "4aee0cfea69b",
+      "date": "2026-08-15",
+      "subsystem": "webrtc",
+      "propertyIds": [
+        "PBT-RTC-02"
+      ],
+      "subject": "fix(webrtc): fall back to host candidates when TURN credentials fail"
+    },
+    {
+      "commit": "d9a3edeea66b",
+      "date": "2026-08-15",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(package): declare werift at the repo root for GitHub bundle installs"
+    },
+    {
+      "commit": "a2e55dae8013",
+      "date": "2026-08-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): clarify authorization status"
+    },
+    {
+      "commit": "adfd5bfae723",
+      "date": "2026-08-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): unblock remote client replacement"
+    },
+    {
+      "commit": "3b22f60a4f53",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): ignore stale relay frames"
+    },
+    {
+      "commit": "b3f523d1b8e6",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(release): decouple frozen Android version"
+    },
+    {
+      "commit": "90f1c70c0a17",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): align installation identity"
+    },
+    {
+      "commit": "2d0d9ece1345",
+      "date": "2026-08-15",
+      "subsystem": "plugin/harness-bridge",
+      "propertyIds": [
+        "PBT-BRG-02"
+      ],
+      "subject": "fix(plugin): handle remote control startup race"
+    },
+    {
+      "commit": "df9bfc4a4501",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-01"
+      ],
+      "subject": "fix(plugin): avoid blocking Harness startup"
+    },
+    {
+      "commit": "b4c5e78a83fc",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(plugin): place config in plugin options"
+    },
+    {
+      "commit": "22cea3b2f18d",
+      "date": "2026-08-15",
+      "subsystem": "plugin/auth-lock",
+      "propertyIds": [
+        "PBT-AUTH-03"
+      ],
+      "subject": "fix(release): run workspace validation"
+    },
+    {
+      "commit": "10fcbddabf45",
+      "date": "2026-08-15",
+      "subsystem": "legacy-inherited",
+      "propertyIds": [
+        "PBT-CC-01"
+      ],
+      "subject": "fix(plugin): forward named Host exports"
+    },
+    {
+      "commit": "4f82ca52315b",
+      "date": "2026-08-15",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): keep GitHub install script-free"
+    },
+    {
+      "commit": "077b9037f3b9",
+      "date": "2026-08-15",
+      "subsystem": "installer-tui-contracts",
+      "propertyIds": [
+        "PBT-PKG-01"
+      ],
+      "subject": "fix(plugin): expose prebuilt GitHub host entry"
+    }
+  ]
+}
