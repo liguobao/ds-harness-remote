@@ -817,6 +817,8 @@ describe('DSH Web connector establishment', () => {
         headers: [['cookie', 'worker=session'], ['authorization', 'private'], ['origin', new URL(url).origin]],
       }
       expect(options.authorize(request)?.headers).toEqual([['origin', new URL(url).origin]])
+      expect(options.stripResponseHeaders([['content-type', 'text/html'], ['set-cookie', 'local=private']]))
+        .toEqual([['content-type', 'text/html']])
       expect(options.authorize({ ...request, path: '/ds-harness-remote/status' })).toBeUndefined()
       policy.abort()
       expect(connector.close).toHaveBeenCalledOnce()
@@ -829,12 +831,12 @@ describe('DSH Web connector establishment', () => {
 
   it.each(['network_error', 'unauthorized'] as const)('handles initial %s without reallocating', async code => {
     const id = 'tbcdefghijkm'
-    const url = `https://${id}.tun-test.4ba.io/`
+    const url = 'https://browser.tunnel.example/'
     const leaseExpiresAt = Date.now() + 30 * 60_000
     const grant = { url, browserGrant: 'b'.repeat(43), expiresAt: Date.now() + 30_000 }
     const api = {
       dshWebRequest: vi.fn(async (action: string, _input: unknown) => action === 'allocate' ? {
-        sessionId: id, url, connectUrl: `wss://tun-test.4ba.io/api/tunnels/${id}/connect`,
+        sessionId: id, url, connectUrl: `wss://tunnel.example/api/tunnels/${id}/connect`,
         connectToken: 't'.repeat(43), leaseExpiresAt,
       } : grant),
       closeDshWeb: vi.fn(async () => undefined),
@@ -865,10 +867,18 @@ describe('DSH Web connector establishment', () => {
         await expect(host.open()).resolves.toEqual(grant)
         expect(dial).toHaveBeenCalledTimes(2)
         expect(dial.mock.calls[0]?.[0].tunnel).toEqual(dial.mock.calls[1]?.[0].tunnel)
+        expect(dial.mock.calls[1]?.[0].tunnel.url).toBe(url)
         expect(api.dshWebRequest.mock.calls.map(([action]) => action)).toEqual(['allocate', 'grant'])
         expect(api.dshWebRequest.mock.calls[0]?.[1]).toMatchObject({ useServerLease: true })
         expect(api.dshWebRequest.mock.calls[1]?.[1]).toMatchObject({ leaseExpiresAt })
-        const authorize = dial.mock.calls[1]![0].authorize
+        const { authorize, stripResponseHeaders } = dial.mock.calls[1]![0]
+        expect(stripResponseHeaders([['content-type', 'text/html; charset=utf-8'], ['set-cookie', 'local=session']]))
+          .toEqual([
+            ['content-type', 'text/html; charset=utf-8'],
+            ['set-cookie', '__Host-dsh-remote-hostc-page=1; Path=/; Secure; SameSite=Strict'],
+          ])
+        expect(stripResponseHeaders([['content-type', 'text/javascript'], ['set-cookie', 'local=session']]))
+          .toEqual([['content-type', 'text/javascript']])
         const index: OpenMessage = { method: 'GET', path: '/', headers: [], body: false }
         expect(authorize(index)?.headers).toEqual([['cookie', 'local=session']])
         authInstance = { ...authInstance }

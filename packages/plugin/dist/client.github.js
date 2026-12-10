@@ -8525,8 +8525,18 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     });
   }
 
+  // packages/plugin/src/dsh-web-page.ts
+  init_page_globals();
+  var hostcPageCookie = "__Host-dsh-remote-hostc-page=1";
+
   // packages/plugin/src/client.ts
-  var clientModuleId = "ds-harness-remote", controlRouteBackoffStepsMs = [1e3, 2e3, 5e3, 1e4, 3e4], isHostcTunnel = /\.(?:hostc|tun|tun-test)\.4ba\.io\.?$/.test(page.location?.hostname ?? ""), originalPluginFetch = page.fetch, lanOrigin = page.location?.protocol === "http:" && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page.location.hostname), verifiedLanOrigin = !1, readyPluginSessions, pluginSessions = new Promise((resolve) => {
+  var clientModuleId = "ds-harness-remote", controlRouteBackoffStepsMs = [1e3, 2e3, 5e3, 1e4, 3e4], isHostcTunnel = (() => {
+    try {
+      return pageDocument.cookie.split(";").some((cookie) => cookie.trim() === hostcPageCookie);
+    } catch {
+      return !1;
+    }
+  })(), originalPluginFetch = page.fetch, lanOrigin = page.location?.protocol === "http:" && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page.location.hostname), verifiedLanOrigin = !1, readyPluginSessions, pluginSessions = new Promise((resolve) => {
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
@@ -8891,7 +8901,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             let dismiss = () => {
               setDismissed(!0);
               try {
-                pageDocument.cookie = `${dismissedCookie}; Domain=4ba.io; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`;
+                pageDocument.cookie = `${dismissedCookie}; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`;
               } catch {
               }
               try {
@@ -8917,7 +8927,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             ));
           };
           var WebFooter = WebFooter2;
-          let linkProps = { target: "_blank", rel: "noopener noreferrer" }, dismissedKey = "ds-harness-remote.web-footer.dismissed", dismissedCookie = "__Secure-dsh-remote-web-footer-dismissed=1", dismissalSeconds = 4320 * 60;
+          let linkProps = { target: "_blank", rel: "noopener noreferrer" }, dismissedKey = "ds-harness-remote.web-footer.dismissed", dismissedCookie = "__Host-dsh-remote-web-footer-dismissed=1", dismissalSeconds = 4320 * 60;
           ctx.slots.inject("shell.overlay", () => ctx.slots.register({
             name: "shell.overlay",
             id: "ds-harness-remote-web-footer"

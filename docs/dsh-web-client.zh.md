@@ -36,6 +36,8 @@
 
 Android 和 iOS 都从已校验的隧道 HTTPS 根地址派生同源本地表单页的 `baseUrl`，并用 `same-origin` referrer policy 自动提交表单。两端的原生 POST 都可能产生不透明的 Origin，使 Worker 拒绝换票。两端都要实机确认 303 后的首次 GET 已携带 Cookie。现有代码入口是 [设备详情页](../packages/app-core/src/screens/device-screens.tsx) 和 [DSH Web WebView](../packages/app-core/src/screens/dsh-web-screen.tsx)。Host 入口见 [运行时发现](../packages/plugin/src/index.ts) 和 [隧道生命周期](../packages/plugin/src/dsh-web-host.ts)。
 
+Host 在经 hostc 转发的 DSH Web HTML 响应中设置当前 HTTPS 主机的页面标记。浏览器插件在启动时读取该标记以选择隧道模式，域名由 Server 分配。访问权限仍由 Worker 的隧道会话 Cookie 和 Host 的逐请求校验决定。
+
 ## 错误与验收
 
 | 结果 | Client 处理 |

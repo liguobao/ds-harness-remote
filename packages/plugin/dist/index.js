@@ -66942,6 +66942,9 @@ function closeDescription(code) {
   return code === 1006 ? "connection lost" : `closed with code ${code}`;
 }
 
+// packages/plugin/src/dsh-web-page.ts
+var hostcPageCookie = "__Host-dsh-remote-hostc-page=1";
+
 // packages/plugin/src/safe-error.ts
 var RemoteSessionToolError = class extends Error {
   constructor(message, explicit = false) {
@@ -77043,7 +77046,7 @@ var DshWebPeer = class {
       const dial = new URL(allocation.connectUrl);
       const lease = { id: allocation.sessionId, stop: new AbortController(), request: { ...input4, leaseExpiresAt: allocation.leaseExpiresAt } };
       this.active = lease;
-      if (dial.protocol !== "wss:" || dial.port || dial.href !== `wss://${dial.hostname}/api/tunnels/${lease.id}/connect` || publicUrl.href !== `https://${lease.id}.${dial.hostname}/` || lease.request.leaseExpiresAt <= Date.now() || lease.request.leaseExpiresAt > maxLeaseExpiresAt) {
+      if (dial.protocol !== "wss:" || dial.port || dial.href !== `wss://${dial.hostname}/api/tunnels/${lease.id}/connect` || publicUrl.protocol !== "https:" || publicUrl.href !== publicUrl.origin + "/" || lease.request.leaseExpiresAt <= Date.now() || lease.request.leaseExpiresAt > maxLeaseExpiresAt) {
         throw new RpcError("TUNNEL_UNAVAILABLE", "The Server returned an invalid tunnel.");
       }
       const listenSignal = AbortSignal.any([signal, lease.stop.signal]);
@@ -77054,7 +77057,13 @@ var DshWebPeer = class {
           if (lease.stop.signal.aborted || Date.now() >= lease.request.leaseExpiresAt) return;
           return upstream.authorize(request2, publicUrl);
         },
-        stripResponseHeaders: upstream.stripResponseHeaders,
+        stripResponseHeaders: (headers) => {
+          const filtered = upstream.stripResponseHeaders(headers);
+          if (port === void 0 && filtered.some(([name2, value]) => name2.toLowerCase() === "content-type" && /^text\/html(?:\s*;|$)/i.test(value))) {
+            filtered.push(["set-cookie", `${hostcPageCookie}; Path=/; Secure; SameSite=Strict`]);
+          }
+          return filtered;
+        },
         onRequest: () => void 0
       }, connectSignal);
       await attachConnector(lease, connect4, listenSignal);
