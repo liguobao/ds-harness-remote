@@ -19,6 +19,21 @@ on:
       - "**.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      linux_runner:
+        description: Linux runner for quality, npm packaging, and Android
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - self-hosted
+      macos_runner:
+        description: macOS runner for unsigned iOS builds
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - self-hosted
 
 permissions:
   contents: read
@@ -139,7 +154,12 @@ jobs:
 
   quality:
     name: Check, test, and build
-    runs-on: ubuntu-latest
+    # Only upstream main may opt into self-hosted execution.
+    runs-on: &linux_runner >-
+      ${{ fromJSON(github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64","dsh-ci"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -255,7 +275,7 @@ jobs:
   plugin-package:
     name: Package npm plugin
     needs: quality
-    runs-on: ubuntu-latest
+    runs-on: *linux_runner
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -320,7 +340,7 @@ jobs:
       - changes
       - quality
     if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *linux_runner
     timeout-minutes: 45
     steps:
       - name: Check out repository
@@ -411,7 +431,11 @@ jobs:
       - changes
       - quality
     if: needs.changes.outputs.ios == 'true'
-    runs-on: macos-latest
+    runs-on: >-
+      ${{ fromJSON(github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.macos_runner ||
+           github.event_name == 'push' && vars.CI_MACOS_RUNNER) == 'self-hosted' &&
+          '["self-hosted","macOS","dsh-ci"]' || '["macos-latest"]') }}
     timeout-minutes: 60
     steps:
       - name: Check out repository
