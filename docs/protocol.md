@@ -1190,6 +1190,11 @@ endpoints、只读 `remoteAccess/follow`，以及 Gateway 内部的 `$events` �
 Agent Preset copy/delete 和任何未列出的 endpoint。对于智能体协作（Agent Team），固定 allowlist 仅包含 `agentTeams/setEnabled` 一个 unary 端点，不按 `agentTeams/*` 命名空间开放其他方法，且禁止经 `harness.remote.stream.open` 打开。endpoint 必须命中代码内固定集合，不能
 根据 Typert registry 动态扩张。Harness 的目录列表可返回 `canCreateDirectory: true`。此时 Client 可单次调用 `directoryPicker/createDirectory`，传入 `{ args: { path, name } }`，在现有绝对父目录下创建一个未占用名称的子目录并返回绝对路径字符串。该操作不注册工作区，不自动重放。
 
+Harness 0.2.3-alpha.4 的 `models/catalog`、`models/initializeDefaultModel`、
+`desktopFiles/canOpen` 和 `desktopFiles/applications` 对应既有会话端点，仅接受 unary。
+随包 Client 继续使用既有 wire 端点。Host 按本机 Harness 版本选择一个默认模型初始化端点，
+写入只发送一次。`desktopFiles/open` 与 `workspace/archiveAllSessions` 仍由固定白名单拒绝。
+
 `directoryPicker/list` 遇到只支持 Browser capability 的 Host
 picker 时，可以退回 Plugin Host 本地只读目录枚举；`session/canOpenWorkspacePath` 可基于该
 受限枚举返回 `true`，且仍只允许单层目录元数据。Client 的 Gateway target switch 必须让

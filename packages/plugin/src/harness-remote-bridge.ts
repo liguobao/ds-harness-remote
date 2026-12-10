@@ -32,13 +32,14 @@ import {
 } from '@dsh-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
-import { harnessSessionGeneration } from './harness-version.js'
+import { harnessSessionGeneration, hasModelsNamespace } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
 import { assertAllowedWorkspacePath } from './workspace-path-guard.js'
 import { RpcError } from './rpc-router.js'
 import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
+import { MOVED_UNARY_ENDPOINTS } from './typert-unary-compat.js'
 import { isMessageFilePath, MessageFileAttachments, type MessageFileAttachment } from './message-file-attachment.js'
 import { CodexWorkspaceBridge } from './codex-workspace-bridge.js'
 import { BOT_REMOTE_OPERATION_SET, sanitizeBotRequestBody, sanitizeBotResponseJson } from './plugin-route-bridge.js'
@@ -164,6 +165,8 @@ export const HARNESS_REMOTE_ALLOWLIST = [
   'credentials/unset',
   'directoryPicker/list',
   'directoryPicker/createDirectory',
+  'desktopFiles/applications',
+  'desktopFiles/canOpen',
   'dsBot/call',
   'dsBot/feed',
   'fileReferences/list',
@@ -290,11 +293,10 @@ const OFFICE_RENDER_ENDPOINTS = new Set([
  * business errors keep their original meaning.
  */
 const COMPATIBLE_ENDPOINT_FALLBACKS: ReadonlyMap<string, string> = new Map([
-  // DSH 0.2.3-alpha.4 renamed the model catalog endpoints from session/* to models/*.
   ['session/modelCatalog', 'models/catalog'],
   ['models/catalog', 'session/modelCatalog'],
-  ['session/initializeDefaultModel', 'models/initializeDefaultModel'],
-  ['models/initializeDefaultModel', 'session/initializeDefaultModel'],
+  ['session/workspacePathApplications', 'desktopFiles/applications'],
+  ['desktopFiles/applications', 'session/workspacePathApplications'],
   ['officeKit/generation', 'officeToPdf/generation'],
   ['officeToPdf/generation', 'officeKit/generation'],
   ['officeKit/render', 'officeToPdf/render'],
@@ -484,7 +486,7 @@ export class HarnessRemoteBridge {
     if (params.endpoint === 'schedule/create') {
       return this.createSchedule(params.payload)
     }
-    if (params.endpoint === 'session/canOpenWorkspacePath') {
+    if (params.endpoint === 'session/canOpenWorkspacePath' || params.endpoint === 'desktopFiles/canOpen') {
       return { ok: true, value: true }
     }
     if (params.endpoint === 'directoryPicker/createDirectory') {
@@ -682,6 +684,13 @@ export class HarnessRemoteBridge {
     nativePayload: unknown,
     signal: AbortSignal,
   ): Promise<TypertRpcResult> {
+    if (endpoint === 'session/initializeDefaultModel' || endpoint === 'models/initializeDefaultModel') {
+      // Select the native endpoint before invoking the mutation. Any failure is final.
+      const nativeEndpoint = hasModelsNamespace(this.harnessVersion)
+        ? 'models/initializeDefaultModel'
+        : 'session/initializeDefaultModel'
+      return this.gateway.dispatch(nativeEndpoint, nativePayload, signal)
+    }
     const fallbackEndpoint = COMPATIBLE_ENDPOINT_FALLBACKS.get(endpoint)
     if (fallbackEndpoint === undefined) {
       return this.gateway.dispatch(endpoint, nativePayload, signal)
@@ -844,6 +853,7 @@ export class HarnessRemoteBridge {
   async openStream(input: unknown): Promise<{ opened: true; streamId: string }> {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
     this.assertAllowed(params.endpoint)
+    if (MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'This endpoint is not a stream.')
     if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
     if (params.endpoint === 'workspace/create' || params.endpoint === 'session/create' || params.endpoint === 'schedule/create') {
       throw new RpcError('METHOD_NOT_ALLOWED', 'Creation endpoints are not streams.')

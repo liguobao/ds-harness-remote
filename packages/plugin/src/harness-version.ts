@@ -52,7 +52,7 @@ interface ParsedHarnessVersion {
   patch: number
 }
 
-const HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u
+const HARNESS_VERSION_PATTERN = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:[-+]|$)/u
 
 /** Split a Harness version string; unknown shapes mean "no version to reason about". */
 function parseHarnessVersion(version: string | undefined): ParsedHarnessVersion | undefined {
@@ -78,6 +78,21 @@ export function isLiveSessionEventsHarnessVersion(version: string | undefined): 
   const parsed = parseHarnessVersion(version)
   if (parsed === undefined) return false
   return parsed.major > 0 || (parsed.major === 0 && parsed.minor >= 2)
+}
+
+/** DSH moved the default-model mutation out of Session in 0.2.3-alpha.4. */
+export function hasModelsNamespace(version: string | undefined): boolean {
+  if (version === undefined) return false
+  const parsed = parseHarnessVersion(version)
+  if (parsed === undefined) return false
+  if (parsed.major !== 0) return true
+  if (parsed.minor !== 2) return parsed.minor > 2
+  if (parsed.patch !== 3) return parsed.patch > 3
+  const prerelease = /0\.2\.3-([^+]+)/u.exec(version.trim())?.[1]
+  if (prerelease === undefined) return true
+  if (/^(?:beta|rc)(?:\.|$)/u.test(prerelease)) return true
+  const alpha = /^alpha\.(\d+)(?:\.|$)/u.exec(prerelease)?.[1]
+  return alpha !== undefined && Number(alpha) >= 4
 }
 
 /** Read a candidate manifest, ignoring every package other than the expected runtime package. */

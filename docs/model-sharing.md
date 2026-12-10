@@ -154,7 +154,7 @@ B 端 RemoteModelAdapter.stream()
 
 ### 与 DSH 运行时的关系
 
-锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.3` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记，provider 仍通过全局 `ctx.get('attachments')` 解析附件——这就是上面那层包装存在的原因。
+锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.4` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记，provider 仍通过全局 `ctx.get('attachments')` 解析附件——这就是上面那层包装存在的原因。
 
 DSH 若在后续版本提供请求级附件入口，包装可以整体移除：
 

@@ -642,7 +642,7 @@ describe('CodexVirtualHarness', () => {
   })
 
   it('emits Session V3 history, replacements, and assistant stream frames for v0.1.5', async () => {
-    const sessionSurface = await import('@deepseek-ai/dsh-session/surface') as unknown as {
+    const sessionSurface = await import('@deepseek-ai/dsh-session/types') as unknown as {
       validateSurfaceMetadata(event: unknown): void
       validateSessionEventData(event: unknown, subject: string): void
     }

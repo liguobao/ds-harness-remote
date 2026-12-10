@@ -529,7 +529,7 @@ describe('HarnessRemoteBridge', () => {
     expect(dispatch).toHaveBeenCalledWith('permissionPresets/catalog', { args: {} }, expect.any(AbortSignal))
     await expect(bridge.call({ endpoint: 'permissionPresets/select', payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     expect(dispatch).toHaveBeenCalledTimes(2)
-    for (const endpoint of ['session/projections', 'session/initializeDefaultModel', 'models/catalog', 'models/initializeDefaultModel', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
+    for (const endpoint of ['session/projections', 'models/catalog', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
       const payload = { args: { request: { sessionId: 'session-1' } } }
       await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
       expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
@@ -1253,7 +1253,7 @@ describe('HarnessRemoteBridge', () => {
     })))
   })
 
-  it('falls back between session/* and models/* model endpoints only on gateway/invocation-unavailable', async () => {
+  it('falls back between read-only endpoint aliases only on gateway/invocation-unavailable', async () => {
     const unavailable = (message = 'invocation unavailable') => ({
       ok: false as const,
       error: { code: 'gateway/invocation-unavailable', message, details: {} },
@@ -1270,15 +1270,16 @@ describe('HarnessRemoteBridge', () => {
     const cases = [
       { from: 'session/modelCatalog', to: 'models/catalog', value: { groups: [] } },
       { from: 'models/catalog', to: 'session/modelCatalog', value: { groups: [] } },
-      { from: 'session/initializeDefaultModel', to: 'models/initializeDefaultModel', value: null },
-      { from: 'models/initializeDefaultModel', to: 'session/initializeDefaultModel', value: null },
+      { from: 'session/workspacePathApplications', to: 'desktopFiles/applications', value: [] },
+      { from: 'desktopFiles/applications', to: 'session/workspacePathApplications', value: [] },
     ] as const
 
     for (const { from, to, value } of cases) {
       const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint =>
         endpoint === from ? unavailable() : { ok: true as const, value })
       const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
-      await expect(bridge.call({ endpoint: from, payload: { args: {} } })).resolves.toEqual({ ok: true, value })
+      const args = Array.isArray(value) ? { request: { path: '/workspace/document.md' } } : {}
+      await expect(bridge.call({ endpoint: from, payload: { args } })).resolves.toEqual({ ok: true, value })
       expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual([from, to])
     }
 
@@ -1296,6 +1297,40 @@ describe('HarnessRemoteBridge', () => {
     const businessBridge = new HarnessRemoteBridge(withFailureCode(businessDispatch), vi.fn(async () => undefined))
     await expect(businessBridge.call({ endpoint: 'models/catalog', payload: { args: {} } })).resolves.toBe(business)
     expect(businessDispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends default-model initialization once to the native endpoint for the Host version', async () => {
+    const unavailable = { ok: false as const, error: { code: 'gateway/invocation-unavailable', message: 'Unavailable', details: {} } }
+    const oldEndpoint = 'session/initializeDefaultModel'
+    const newEndpoint = 'models/initializeDefaultModel'
+    const payload = { args: {} }
+    const cases = [
+      { version: undefined, requested: oldEndpoint, native: oldEndpoint },
+      { version: '0.2.3-alpha.3', requested: newEndpoint, native: oldEndpoint },
+      { version: 'dsh-v0.2.3-alpha.4', requested: oldEndpoint, native: newEndpoint },
+      { version: '0.2.3-alpha.10', requested: newEndpoint, native: newEndpoint },
+      { version: '0.2.3+desktop.1', requested: oldEndpoint, native: newEndpoint },
+    ]
+    await runScenarios(cases.map(({ version, requested, native }) => ({
+      name: `${version}: ${requested}`,
+      run: async () => {
+        const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => unavailable)
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined), undefined, version)
+        await expect(bridge.call({ endpoint: requested, payload })).resolves.toBe(unavailable)
+        expect(dispatch).toHaveBeenCalledTimes(1)
+        expect(dispatch).toHaveBeenCalledWith(native, payload, expect.any(AbortSignal))
+        await expect(bridge.openStream({ streamId: 'models', endpoint: requested, payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      },
+    })))
+  })
+
+  it('preserves the directory capability without allowing the native desktop opener', async () => {
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined), undefined, '0.2.3-alpha.4')
+    await expect(bridge.call({ endpoint: 'desktopFiles/canOpen', payload: { args: {} } })).resolves.toEqual({ ok: true, value: true })
+    await expect(bridge.call({ endpoint: 'desktopFiles/open', payload: { args: { request: { path: '/workspace/file' } } } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('falls back between officeKit/* and officeToPdf/* only on gateway/invocation-unavailable', async () => {
