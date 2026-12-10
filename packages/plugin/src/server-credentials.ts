@@ -1,5 +1,5 @@
-import { link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, sep } from 'node:path'
+import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
 import { CREDENTIALS_LOCK_DIRECTORY_MESSAGE, CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE, SafeCodedError } from './safe-error.js'
@@ -181,7 +181,8 @@ export class ServerCredentialStore {
 }
 
 function defaultCredentialCoordination(directory: string): { gate: string; generation: string } | undefined {
-  const parts = directory.split(sep)
+  const normalized = resolve(directory)
+  const parts = normalized.split(sep)
   let rootIndex = -1
   for (let index = parts.length - 1; index >= 0; index--) {
     if ((parts[index] === 'remote' || parts[index] === 'ds-harness-remote')
@@ -194,7 +195,9 @@ function defaultCredentialCoordination(directory: string): { gate: string; gener
   const suffix = parts.slice(rootIndex + 1)
   if (suffix.length !== 0 && (suffix.length !== 3 || suffix[0] !== 'servers'
     || !/^[a-f0-9]{24}$/.test(suffix[1]!) || !['host', 'client'].includes(suffix[2]!))) return undefined
-  const coordination = join(parts.slice(0, rootIndex).join(sep) || sep, '.ds-harness-remote-migration')
+  const basePrefix = parts.slice(0, rootIndex).join(sep)
+  const baseDir = /^[A-Za-z]:$/u.test(basePrefix) ? `${basePrefix}${sep}` : (basePrefix || sep)
+  const coordination = join(baseDir, '.ds-harness-remote-migration')
   return { gate: join(coordination, 'credential-refresh-gate'), generation: join(coordination, 'authorization', ...suffix, 'generation.json') }
 }
 

@@ -13,6 +13,11 @@ export const STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOIN
 
 const ENDPOINT_SEGMENT_PATTERN = /^[A-Za-z0-9_$.-]+$/
 const INVALID_REQUEST_RPC_ID = 'invalid-request'
+const MAX_CONTROL_ROUTE_BODY_BYTES = 1024 * 1024
+
+class ControlRouteBodyTooLargeError extends Error {
+  constructor() { super('control request body too large') }
+}
 
 interface HostConnectionHandleLike {
   requestRejection?(request: { headers: IncomingHttpHeaders }): number | undefined
@@ -129,7 +134,11 @@ async function handleControlRequest(
   let body: unknown
   try {
     body = await readJsonBody(req)
-  } catch {
+  } catch (error) {
+    if (error instanceof ControlRouteBodyTooLargeError) {
+      writeText(res, 413, 'body too large')
+      return
+    }
     writeText(res, 400, 'body is not JSON')
     return
   }
@@ -155,8 +164,9 @@ async function handleControlRequest(
   try {
     const result = await handler(endpoint, message.payload, requestSignal(req))
     writeJson(res, 200, fullResponse(message.rpcId, result))
-  } catch (error) {
-    writeText(res, 500, `handler failure: ${String(error)}`)
+  } catch {
+    // Never echo raw error strings that could include host paths or tokens.
+    writeText(res, 500, 'handler failure')
   }
 }
 
@@ -177,8 +187,16 @@ function contentType(headers: IncomingHttpHeaders): string | undefined {
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = []
-  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  let totalBytes = 0
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    totalBytes += buf.byteLength
+    if (totalBytes > MAX_CONTROL_ROUTE_BODY_BYTES) {
+      throw new ControlRouteBodyTooLargeError()
+    }
+    chunks.push(buf)
+  }
+  return JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'))
 }
 
 function requestSignal(req: IncomingMessage): AbortSignal {

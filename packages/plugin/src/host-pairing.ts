@@ -158,7 +158,7 @@ export class HostPairing {
             if (!r.credentials)
                 throw new ServerApiError('INVALID_MESSAGE', 'Missing Host credentials.', false);
             this.assertHost(r.credentials.device);
-            if (r.credentials.pairingRestricted && !r.credentials.inboundOnly)
+            if (!r.credentials.inboundOnly)
                 throw new ServerApiError('DEVICE_SCOPE_REQUIRED', 'Paired Host must remain inbound only.', false);
             if (!s.localSaved) {
                 await this.adopt(r.credentials, { generation: s.generation, sessionId: s.session.sessionId });

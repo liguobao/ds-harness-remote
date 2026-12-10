@@ -1749,32 +1749,39 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     disposePreviousLeg?: (leg: T) => void,
     requirePeerCloseBeforeDispose = false,
   ): Promise<number> {
-    // Do NOT close the previous leg during activate: the Client is still using
-    // it as activeOutbound until the activate response arrives and
-    // switchOutboundLeg completes. Retain it in drainingLegs until
-    // confirmPreviousLegDrain supplies the true final outbound watermark.
-    this.mode = nextMode
-    this.transmitSequenced = nextTransmit
-    const endCounter = Number(this.tunnel.noise.sendingCounter())
-    if (previousLeg !== undefined && disposePreviousLeg !== undefined) {
-      const existing = this.drainingLegs.get(previousLeg)
-      if (existing !== undefined) clearTimeout(existing.timer)
-      const timer = setTimeout(() => {
-        const leg = this.drainingLegs.get(previousLeg)
-        if (leg !== undefined) {
-          this.drainingLegs.delete(previousLeg)
-          leg.dispose()
-        }
-      }, DEFAULT_PREVIOUS_LEG_DRAIN_MS)
-      timer.unref?.()
-      this.drainingLegs.set(previousLeg, {
-        attemptId,
-        endCounter: undefined,
-        requirePeerClose: requirePeerCloseBeforeDispose,
-        timer,
-        dispose: () => disposePreviousLeg(previousLeg),
-      })
-    }
+    // Serialize the leg cutover through `this.sends` so every in-flight
+    // outbound Noise frame encrypted before cutover finishes transmitting on
+    // the previous leg and `endCounter` is an exact, monotonic boundary (SM-3).
+    let endCounter = 0
+    await this.sends.run(0, async () => {
+      if (this.closed) throw new Error('secure channel is closed')
+      // Do NOT close the previous leg during activate: the Client is still using
+      // it as activeOutbound until the activate response arrives and
+      // switchOutboundLeg completes. Retain it in drainingLegs until
+      // confirmPreviousLegDrain supplies the true final outbound watermark.
+      this.mode = nextMode
+      this.transmitSequenced = nextTransmit
+      endCounter = Number(this.tunnel.noise.sendingCounter())
+      if (previousLeg !== undefined && disposePreviousLeg !== undefined) {
+        const existing = this.drainingLegs.get(previousLeg)
+        if (existing !== undefined) clearTimeout(existing.timer)
+        const timer = setTimeout(() => {
+          const leg = this.drainingLegs.get(previousLeg)
+          if (leg !== undefined) {
+            this.drainingLegs.delete(previousLeg)
+            leg.dispose()
+          }
+        }, DEFAULT_PREVIOUS_LEG_DRAIN_MS)
+        timer.unref?.()
+        this.drainingLegs.set(previousLeg, {
+          attemptId,
+          endCounter: undefined,
+          requirePeerClose: requirePeerCloseBeforeDispose,
+          timer,
+          dispose: () => disposePreviousLeg(previousLeg),
+        })
+      }
+    })
     return endCounter
   }
 

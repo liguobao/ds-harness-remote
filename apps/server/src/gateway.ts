@@ -130,6 +130,7 @@ export class Gateway {
   private readonly clientSockets = new Map<string, Set<Peer>>()
   private links = new Map<string, Link>()
   private droppedLinks = new Map<string, DroppedLink>()
+  private hostDroppedIds = new Map<string, Set<string>>()
   private attentionStates = new Map<string, HostAttentionState>()
   private wss = new WebSocketServer({ noServer: true, maxPayload: MAX_RELAY_FRAME_BYTES, perMessageDeflate: false })
   private heartbeat: ReturnType<typeof setInterval>
@@ -221,8 +222,16 @@ export class Gateway {
   }
 
   private pruneDroppedLinks(now: number): void {
+    // Entries share fixed DROPPED_LINK_TTL_MS and are inserted in monotonic timestamp order,
+    // so pruning stops at the first non-expired entry in O(expired) instead of scanning all 16,384 slots.
     for (const [id, entry] of this.droppedLinks) {
-      if (entry.expiresAt <= now) this.droppedLinks.delete(id)
+      if (entry.expiresAt > now) break
+      this.droppedLinks.delete(id)
+      const hostSet = this.hostDroppedIds.get(entry.host)
+      if (hostSet !== undefined) {
+        hostSet.delete(id)
+        if (hostSet.size === 0) this.hostDroppedIds.delete(entry.host)
+      }
     }
   }
 
@@ -246,6 +255,11 @@ export class Gateway {
 
   private evictDroppedLink(id: string, entry: DroppedLink, now: number): void {
     this.droppedLinks.delete(id)
+    const hostSet = this.hostDroppedIds.get(entry.host)
+    if (hostSet !== undefined) {
+      hostSet.delete(id)
+      if (hostSet.size === 0) this.hostDroppedIds.delete(entry.host)
+    }
     if (entry.expiresAt <= now) return
     const hostPeer = this.peers.get(entry.host)
     if (hostPeer) hostPeer.evictedTombstoneUntil = Math.max(hostPeer.evictedTombstoneUntil ?? 0, entry.expiresAt)
@@ -260,17 +274,23 @@ export class Gateway {
   private recordDroppedLink(link: Link): void {
     const now = Date.now()
     this.pruneDroppedLinks(now)
-    this.droppedLinks.delete(link.id)
-    let hostCount = 0
-    let oldestForHost: [string, DroppedLink] | undefined
-    for (const [id, entry] of this.droppedLinks) {
-      if (entry.host === link.host) {
-        if (oldestForHost === undefined) oldestForHost = [id, entry]
-        hostCount += 1
+    const existing = this.droppedLinks.get(link.id)
+    if (existing !== undefined) {
+      this.droppedLinks.delete(link.id)
+      const existingSet = this.hostDroppedIds.get(existing.host)
+      if (existingSet !== undefined) {
+        existingSet.delete(link.id)
+        if (existingSet.size === 0) this.hostDroppedIds.delete(existing.host)
       }
     }
-    if (hostCount >= MAX_DROPPED_LINKS_PER_HOST && oldestForHost !== undefined) {
-      this.evictDroppedLink(oldestForHost[0], oldestForHost[1], now)
+    let hostSet = this.hostDroppedIds.get(link.host)
+    if (hostSet !== undefined && hostSet.size >= MAX_DROPPED_LINKS_PER_HOST) {
+      const oldestId = hostSet.values().next().value as string | undefined
+      if (oldestId !== undefined) {
+        const oldestEntry = this.droppedLinks.get(oldestId)
+        if (oldestEntry !== undefined) this.evictDroppedLink(oldestId, oldestEntry, now)
+        else hostSet.delete(oldestId)
+      }
     }
     while (this.droppedLinks.size >= MAX_DROPPED_LINKS) {
       const oldest = this.droppedLinks.entries().next().value as [string, DroppedLink] | undefined
@@ -283,6 +303,12 @@ export class Gateway {
       expiresAt: now + DROPPED_LINK_TTL_MS,
       droppedFrames: 0,
     })
+    hostSet = this.hostDroppedIds.get(link.host)
+    if (hostSet === undefined) {
+      hostSet = new Set()
+      this.hostDroppedIds.set(link.host, hostSet)
+    }
+    hostSet.add(link.id)
   }
 
   private isDroppedLinkFrame(peer: Peer, frame: ControlFrame): boolean {
@@ -603,7 +629,11 @@ export class Gateway {
         })
         // Valid connection-scoped failures must not close the Host's other clients.
         const connectionId = (frame?.payload as { connectionId?: unknown } | undefined)?.connectionId
-        if (peer && typeof connectionId === 'string' && code !== 'RATE_LIMITED') {
+        if (peer && typeof connectionId === 'string'
+          && code !== 'RATE_LIMITED'
+          && code !== 'AUTH_INVALID'
+          && code !== 'DEVICE_REVOKED'
+          && code !== 'DEVICE_NOT_FOUND') {
           const link = this.links.get(connectionId)
           if (link && (link.hostPeer === peer || link.clientPeer === peer)) { this.drop(link, code); return }
           this.send(peer, createControlFrame('error', { code, message: code, connectionId, retryable: false }))
