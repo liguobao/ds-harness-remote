@@ -96363,6 +96363,7 @@ var MAX_MODEL_NAME_LENGTH = 256;
 var DEFAULT_STORE = {
   version: 1,
   host: {
+    enabled: true,
     models: [],
     modelNames: {},
     maxConcurrent: 8
@@ -96385,6 +96386,7 @@ function normalizeStore(input4) {
   const raw = typeof input4 === "object" && input4 !== null ? input4 : {};
   const hostRaw = typeof raw.host === "object" && raw.host !== null ? raw.host : {};
   const borrowerRaw = typeof raw.borrower === "object" && raw.borrower !== null ? raw.borrower : {};
+  const enabled = hostRaw.enabled === void 0 ? DEFAULT_STORE.host.enabled : hostRaw.enabled === true;
   const models = Array.isArray(hostRaw.models) ? [...new Set(hostRaw.models.map(normalizeRoute).filter((route) => route !== void 0))] : [];
   const sourcesRaw = typeof borrowerRaw.sources === "object" && borrowerRaw.sources !== null ? borrowerRaw.sources : {};
   const sources = {};
@@ -96408,6 +96410,7 @@ function normalizeStore(input4) {
   return {
     version: 1,
     host: {
+      enabled,
       models,
       modelNames,
       maxConcurrent: Number.isFinite(maxConcurrentRaw) ? Math.min(Math.max(maxConcurrentRaw, 1), MAX_LENDING_CONCURRENCY) : DEFAULT_STORE.host.maxConcurrent
@@ -100603,10 +100606,10 @@ function parseRouteKey(key) {
   return { provider, model };
 }
 function grantAllows(policy, provider, model) {
-  return policy.models.includes(`${provider}::${model}`);
+  return policy.enabled && policy.models.includes(`${provider}::${model}`);
 }
 function allowedRoutes(policy) {
-  return new Set(policy.models);
+  return new Set(policy.enabled ? policy.models : []);
 }
 function inspectAndProjectImages(messages) {
   const retainedAttachmentIds = [];
@@ -100696,7 +100699,7 @@ var ModelShareHost = class {
       if (intent.abort.signal.aborted) {
         throw new RpcError("CANCELLED", "The request was cancelled before the image was registered.");
       }
-      if (host.models.length === 0) {
+      if (!host.enabled || host.models.length === 0) {
         throw new RpcError("PERMISSION_DENIED", "This Host is not sharing any models, so it accepts no shared attachments.");
       }
       const data2 = base64ToBytes(request2.data, {
@@ -100766,7 +100769,8 @@ var ModelShareHost = class {
     }
   }
   async listShared(_deviceId) {
-    if (!this.lendingAllowed()) return { enabled: false, models: [] };
+    if (this.closed || !this.lendingAllowed()) return { enabled: false, models: [] };
+    const revokeEpoch = this.revocationEpoch;
     const { host } = await this.store.read();
     const exactRoutes = allowedRoutes(host);
     const models = [];
@@ -100812,6 +100816,9 @@ var ModelShareHost = class {
       const model = route.slice(separator + ROUTE_SEPARATOR.length);
       const entry = (catalogs.get(provider) ?? []).find((candidate) => candidate.id === model);
       if (entry !== void 0) await emit2(provider, entry);
+    }
+    if (this.closed || this.revocationEpoch !== revokeEpoch || !this.lendingAllowed()) {
+      return { enabled: false, models: [] };
     }
     return { enabled: exactRoutes.size > 0, models, ...incomplete ? { incomplete: true } : {} };
   }
@@ -101161,7 +101168,7 @@ var ModelShareHost = class {
     return streamIds.length;
   }
   applyPolicy(policy) {
-    if (policy.models.length === 0) return this.revokeAll();
+    if (!policy.enabled || policy.models.length === 0) return this.revokeAll();
     let revoked = 0;
     for (const [streamId, active2] of [...this.streams]) {
       if (grantAllows(policy, active2.route.provider, active2.route.model)) continue;
@@ -101264,7 +101271,7 @@ function explainHostRejection(error62, hostName, hostId, modelId) {
   if (remoteCode === "PERMISSION_DENIED" || lower.includes("not lent to this device")) {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `\u201C${host}\u201D no longer lends this model to you (${modelId}). The other device may have changed its shared models, or switched off \u201Callow remote control\u201D. Ask them to check the model is still ticked in \u201CModel sharing \u2192 Shared models\u201D, then press refresh here.`
+      message: `\u201C${host}\u201D is no longer sharing this model (${modelId}). Ask its owner to enable remote control and model sharing, and check that the model is in \u201CShared models\u201D. Then refresh here.`
     };
   }
   if (remoteCode === "RATE_LIMITED" || lower.includes("concurrent stream limit")) {
@@ -102243,9 +102250,16 @@ async function setHostSharedModels(store, models) {
   }));
   return {
     ok: true,
-    message: next.host.models.length === 0 ? "No models are shared." : `Sharing ${next.host.models.length} model(s).`,
+    message: next.host.models.length === 0 ? "No models are shared." : `Configured ${next.host.models.length} model(s) for sharing.`,
     store: next
   };
+}
+async function setHostSharingEnabled(store, enabled) {
+  const next = await store.update((current) => ({
+    ...current,
+    host: { ...current.host, enabled }
+  }));
+  return { ok: true, message: enabled ? "Model sharing enabled." : "Model sharing disabled.", store: next };
 }
 async function setBorrowSource(store, hostId, enabled, hostName) {
   const trimmed = hostId.trim();
@@ -102275,6 +102289,7 @@ async function setBorrowSource(store, hostId, enabled, hostName) {
 }
 function describeStore(store) {
   const lines = [];
+  lines.push(`model sharing: ${store.host.enabled ? "enabled" : "disabled"}`);
   lines.push("access: governed by the host-control switch (whether this machine may be controlled)");
   lines.push(`maxConcurrent=${store.host.maxConcurrent}`);
   if (store.host.models.length === 0) {
@@ -102284,7 +102299,7 @@ function describeStore(store) {
       const separator = route.indexOf("::");
       return separator <= 0 ? route : `${route.slice(0, separator)}/${route.slice(separator + 2)}`;
     });
-    lines.push(`sharing ${models.length} model(s): ${models.join(", ")}`);
+    lines.push(`configured models (${models.length}): ${models.join(", ")}`);
   }
   const sources = Object.entries(store.borrower.sources);
   if (sources.length === 0) {
@@ -133192,7 +133207,8 @@ async function modelShareCommand(args, runtime) {
       "Usage: ds-harness-remote model-share <command>",
       "",
       "  show                              Print the current sharing and borrowing settings.",
-      "  share [modelKey...]               Set which models are shared (empty shares none).",
+      "  share [modelKey...]               Set the shared model list (empty shares none).",
+      "  enable <true|false>               Enable or pause sharing the configured models.",
       "  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.",
       "",
       "Who may borrow is not configured here: it follows the host-control switch",
@@ -133216,6 +133232,13 @@ async function modelShareCommand(args, runtime) {
   }
   if (action === "share") {
     return report(await setHostSharedModels(store, rest));
+  }
+  if (action === "enable") {
+    const [enabled] = rest;
+    if (rest.length !== 1 || enabled !== "true" && enabled !== "false") {
+      throw new CliUsageError("Usage: ds-harness-remote model-share enable <true|false>");
+    }
+    return report(await setHostSharingEnabled(store, enabled === "true"));
   }
   if (action === "borrow") {
     const [hostId, enabledArg, hostName] = rest;

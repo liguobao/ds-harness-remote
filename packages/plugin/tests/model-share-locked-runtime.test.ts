@@ -27,7 +27,7 @@ it('locked lending runtime serves a retained image through the attachment bridge
     }
   }
   llm.registerAdapter([model.provider], new VisionSmokeAdapter())
-  const store = { read: async () => ({ host: { models: ['local-smoke::vision'], maxConcurrent: 1 } }) } as ModelShareStoreFile
+  const store = { read: async () => ({ host: { enabled: true, models: ['local-smoke::vision'], maxConcurrent: 1 } }) } as ModelShareStoreFile
 
   // The bridge stands in for the mounted attachment service.
   const reads: string[] = []
@@ -102,7 +102,7 @@ it('a Host with no attachment service refuses the image instead of dropping it',
     async *stream() { yield { type: 'finish', reason: { kind: 'stop' } } as const }
   }
   llm.registerAdapter([model.provider], new VisionSmokeAdapter())
-  const store = { read: async () => ({ host: { models: ['local-smoke::vision'], maxConcurrent: 1 } }) } as ModelShareStoreFile
+  const store = { read: async () => ({ host: { enabled: true, models: ['local-smoke::vision'], maxConcurrent: 1 } }) } as ModelShareStoreFile
   // No bridge: nothing could serve the bytes, so accepting them would drop the
   // image without telling the borrower.
   const host = new ModelShareHost(llm as never, store, undefined, 'borrower')

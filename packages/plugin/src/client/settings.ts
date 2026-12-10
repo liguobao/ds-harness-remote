@@ -1366,8 +1366,6 @@ export function createRemotePluginOptions(React: ClientReact) {
               sidebarEntrySetting,
               resetIdentitySetting,
               acpSetting,
-              // model-share block inside the options list.
-              // 专用的模型借出/借用配置区块。
               React.createElement(ModelSharingSection, {
                 control: props.control,
                 t,
@@ -1437,8 +1435,6 @@ export function createRemotePluginOptions(React: ClientReact) {
               sidebarEntrySetting,
               resetIdentitySetting,
               acpSetting,
-              // model-share block inside the options list.
-              // 专用的模型借出/借用配置区块。
               React.createElement(ModelSharingSection, {
                 control: props.control,
                 t,

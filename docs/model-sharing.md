@@ -1,10 +1,10 @@
-# 跨端模型借出 / 借用（model-sharing）
+# 跨设备模型共享
 
-在 [ds-harness-remote](https://github.com/liguobao/ds-harness-remote) 既有的 Noise 加密通道上，增加「A 端借出模型、B 端借用模型」的能力。
+A 端通过 Remote 的 Noise 加密通道向 B 端共享本机模型。
 
 两端都装上本插件后：
 
-- **A 端**选择「我要共享哪些模型」，请求由 A 端本地代发，使用 A 端已配好的 provider 与凭据。谁能借用不在这里逐个配置：它跟随本插件既有的「是否允许被控」开关。
+- **A 端**选择「我要共享哪些模型」，请求由 A 端本地代发，使用 A 端已配好的 provider 与凭据。谁能借用不在这里逐个配置：设备须通过 Remote 鉴权，且 A 端须开启模型共享和「允许被控」。
 - **B 端**只需为某台设备打开借用开关。全部来源在模型选择器中**聚合为一个 provider「Remote Host」**，不再按设备拆分、也不显示来源渠道；每台设备的模型标签为「设备名 / 名称」，设备名取自 Remote 设备目录，与 Remote 管理页一致，改名后随之更新。
 - **B 端拿不到 A 的任何凭据**；每一次调用消耗的是 A 端账号的额度。
 
@@ -15,8 +15,11 @@
 配置入口是**插件详情页的「模型共享」区块**（设置 → 插件 → 本插件）。CLI 也可用：
 
 ```bash
-# A 端（借出方）：勾选要共享的模型
+# A 端：设置共享模型列表
 dsh plugin --profile desktop exec ds-harness-remote model-share share workbuddy-global::glm-4.6 anthropic::claude-sonnet-4-5
+
+# A 端：开启共享（设为 false 可暂停共享并保留列表）
+dsh plugin --profile desktop exec ds-harness-remote model-share enable true
 
 # B 端（借用方）—— hostId 用 remote_list_hosts 返回的设备 id
 dsh plugin --profile desktop exec ds-harness-remote model-share borrow <hostId> true "A 的机器名"
@@ -25,8 +28,8 @@ dsh plugin --profile desktop exec ds-harness-remote model-share borrow <hostId> 
 dsh plugin --profile desktop exec ds-harness-remote model-share show
 ```
 
-- 借出方只需**勾选要共享的模型**：列表就是全部配置，不勾任何模型就是不共享，没有额外的启用开关。设置页里按 provider 分组，供应商标题旁的勾选框可一键全选/取消该供应商的所有模型。每个已勾选的模型右侧可填一个显示名称，借用方看到的就是它；留空用模型原名，失焦即生效，不需要保存。
-- 谁能用不需要单独配置：由插件既有的「是否允许被控」开关（`hostControl.enabled`）决定。不允许被远程控制的设备，也不会出借自己的模型。
+- 在「共享模型」列表上方开启「启用模型共享」，从本机模型中选择一项并点击「添加模型」。列表支持移除模型，也可以设置借用方看到的显示名称。关闭开关会保留列表和显示名称。
+- 「允许被控」是模型共享的前提。关闭远控会停止共享。单独关闭模型共享时，可以继续远控。
 - 借用方只需**打开某台设备的借用开关**即可借到它共享的全部模型，没有按模型筛选的设置；开关旁有刷新按钮，可立即重新同步，不必再关掉重开。
 - 借到的全部模型在选择器里聚合为一个 provider「Remote Host」，不再按设备或来源 provider 拆分。每个模型的标签为 `设备名 / 名称`（如 `我的笔记本 / Hy4Flash`），设备名与 Remote 设备目录一致。模型 id 内部为 `<hostId>::<路由键>`，因此不同设备即使设备名、供应商、模型名完全相同也不会冲突；标签允许重复，需要时可由借出方改名区分。
 
@@ -38,6 +41,7 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 {
   "version": 1,
   "host": {                       // A 端：共享哪些模型
+    "enabled": true,              // 本机模型共享开关
     "models": [                   // 共享的模型路由；空 = 不共享任何模型
       "workbuddy-global::glm-4.6",
       "anthropic::claude-sonnet-4-5"
@@ -60,21 +64,22 @@ dsh plugin --profile desktop exec ds-harness-remote model-share show
 
 `cordis.patch.yml` 里的 `modelShare.enabled` 可整体关掉这项能力。文件变化会被监听并自动重载，改完不需要重启。
 
-配置只有以上两组内容，没有第三套逻辑：**共享列表**决定借出什么，**设备开关**决定借入什么。旧文件里的 `allowedDevices`、`rules`、`devices` 以及借用端的 `models` 字段不再有任何作用，会被忽略；不需要迁移，直接按新结构覆盖即可。
+旧配置缺少 `host.enabled` 时按开启处理，原有共享模型继续可用。新安装的共享列表为空。
 
 ### 访问边界与撤销语义
 
-借出与「允许被控」共用同一个开关，`model.share.list`（列出目录）和 `model.share.open`（发起调用）都会实时检查它：
+`model.share.list`（列出目录）、`model.share.open`（发起调用）和 `model.share.attach`（登记图片）都会检查模型共享和「允许被控」开关。
 
 | 状态 | 目录 | 新调用 | 已在运行的流 |
 |---|---|---|---|
 | 「允许被控」关闭 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
+| 模型共享关闭 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
 | 共享模型列表为空 | 返回空目录 | `PERMISSION_DENIED` | 全部中止，并发额度归还 |
 | 仅移除部分共享模型 | 更新后目录 | 按新目录判定 | **只中止使用被移除模型的流**，其余继续运行 |
 | 借出方某个 provider 目录临时读取失败 | 标记 `incomplete` 的部分目录 | 按已有目录判定 | **不中止、不撤销 provider**，下次同步重试 |
 | 仅修改来源设备显示名 | 不变 | 不变 | **不中止**，连接与流保持不变 |
 
-关闭共享或撤销授权时，已经在跑的流**会被主动中止**而不是放任跑完：操作者刚表示本机不应再被远程使用，继续替对方消耗模型与之矛盾。借用方看到的是正常的 `cancelled` 结束（不是挂起）。
+关闭共享或撤销授权时，Host 会主动中止受影响的流。在连接仍可用时，借用方会收到 `cancelled` 终态。
 
 撤销时有**两个不同的上限**，归还时机也不同，不要混为一谈：
 

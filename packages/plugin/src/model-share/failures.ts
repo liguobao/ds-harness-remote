@@ -62,7 +62,7 @@ export function explainHostRejection(error: unknown, hostName: string, hostId: s
   if (remoteCode === 'PERMISSION_DENIED' || lower.includes('not lent to this device')) {
     return {
       code: BORROW_CODES.NOT_LENT,
-      message: `“${host}” no longer lends this model to you (${modelId}). The other device may have changed its shared models, or switched off “allow remote control”. Ask them to check the model is still ticked in “Model sharing → Shared models”, then press refresh here.`,
+      message: `“${host}” is no longer sharing this model (${modelId}). Ask its owner to enable remote control and model sharing, and check that the model is in “Shared models”. Then refresh here.`,
     }
   }
   if (remoteCode === 'RATE_LIMITED' || lower.includes('concurrent stream limit')) {

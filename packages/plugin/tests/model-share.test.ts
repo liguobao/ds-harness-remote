@@ -1151,7 +1151,7 @@ describe('lending concurrency', () => {
     const host = new ModelShareHost(llm, { read } as unknown as ModelShareStoreFile, undefined, 'a')
     const opening = host.open('a', { modelId: 'p::m', streamId: 'pending-s', messages: [{}] })
     const rejected = expect(opening).rejects.toThrow()
-    host.applyPolicy({ models: ['p::other'], modelNames: {}, maxConcurrent: 2 })
+    host.applyPolicy({ enabled: true, models: ['p::other'], modelNames: {}, maxConcurrent: 2 })
     finishRead({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m', 'p::other'] } })
     await rejected
     expect(invoke).not.toHaveBeenCalled()
@@ -1631,9 +1631,7 @@ describe('borrowed request options', () => {
 })
 
 describe('store normalisation', () => {
-  it('reads only the flat shared list', () => {
-    // One shape only: there are no rules, no per-device fields and no enable
-    // flag, so unknown keys are simply ignored.
+  it('keeps existing shared models enabled when migrating the flat list', () => {
     const store = normalizeStore({
       host: {
         models: ['p::m'],
@@ -1643,7 +1641,7 @@ describe('store normalisation', () => {
     })
     expect(store.host).not.toHaveProperty('allowedDevices')
     expect(store.host).not.toHaveProperty('rules')
-    expect(store.host).not.toHaveProperty('enabled')
+    expect(store.host.enabled).toBe(true)
     expect(store.host.models).toEqual(['p::m'])
     expect(grantAllows(store.host, 'p', 'm')).toBe(true)
   })
@@ -2581,7 +2579,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     const dir = await mkdtemp(join(tmpdir(), 'dsh-ms-reg-fixes-'))
     directories.push(dir)
     const store = new ModelShareStoreFile(dir)
-    await store.write({ version: 1, host: { models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: { 'h1': { enabled: true } } } })
+    await store.write({ version: 1, host: { enabled: true, models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: { 'h1': { enabled: true } } } })
 
     let seenMessages: unknown[] = []
     const budget: HostLendingBudget = { active: 0, retained: 0, pending: 0, stagedBytes: 0 }
@@ -2627,16 +2625,23 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
     // External disk edit is observed immediately on read() without waiting for 120ms watcher debounce.
     await writeFile(join(dir, 'model-share.json'), JSON.stringify({
       version: 1,
-      host: { models: [], maxConcurrent: 2 },
+      host: { enabled: false, models: ['p::m1'], maxConcurrent: 2 },
       borrower: { sources: { h1: { enabled: true } } },
     }), 'utf8')
     expect((await host.listShared('peer-1')).enabled).toBe(false)
+    await expect(host.attach('peer-1', {
+      streamId: 'paused',
+      attachmentId: 'paused:img',
+      mediaType: 'image/png',
+      data: Buffer.from([1, 2, 3]).toString('base64'),
+    })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    expect(host.concurrencySnapshot().stagedBytes).toBe(0)
 
     // attach() during slow store.read() fails closed if revokeAll() fires in-flight.
     let releaseSlow!: () => void
     const slowStore = {
       read: () => new Promise(resolve => {
-        releaseSlow = () => resolve({ version: 1, host: { models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: {} } })
+        releaseSlow = () => resolve({ version: 1, host: { enabled: true, models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: {} } })
       }),
     } as unknown as ModelShareStoreFile
     const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget, () => true,

@@ -217,7 +217,7 @@ async function createHostEnv(
   const hostStore = new ModelShareStoreFile(hostDir)
   await hostStore.write({
     version: 1,
-    host: { models: options.models.map(model => `lab::${model.id}`), modelNames: {}, maxConcurrent: 2 },
+    host: { enabled: true, models: options.models.map(model => `lab::${model.id}`), modelNames: {}, maxConcurrent: 2 },
     borrower: { sources: {} },
   })
 
@@ -668,10 +668,29 @@ describe('model-share end-to-end integration', () => {
       })()
       await vi.waitFor(() => expect(firstChunk).toBe('initial '), { timeout: 5_000 })
 
-      for (const host of hostEnv.hosts) host.revokeAll()
+      const paused = await hostEnv.hostStore.update(current => ({
+        ...current,
+        host: { ...current.host, enabled: false },
+      }))
+      for (const host of hostEnv.hosts) host.applyPolicy(paused.host)
       await revokedRun
       expect(revokedReason).toBe('error')
       await vi.waitFor(() => expect(hostEnv.concurrency).toEqual({ active: 0, retained: 0, pending: 0, stagedBytes: 0 }), { timeout: 5_000 })
+
+      const transport = clientRuntime.createModelShareTransport('host-sync', 'Host Sync')
+      try {
+        expect(await transport.list()).toEqual({ enabled: false, models: [] })
+        await expect(transport.open({ modelId: 'lab::m1', streamId: 'paused', messages: [{}] }))
+          .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+        await hostEnv.hostStore.update(current => ({
+          ...current,
+          host: { ...current.host, enabled: true },
+        }))
+        expect(await transport.list()).toMatchObject({ enabled: true, models: [{ id: 'lab::m1' }] })
+      } finally {
+        transport.release?.()
+      }
+      await coordinator.resync()
 
       let droppedReason: string | undefined
       const droppedRun = (async () => {

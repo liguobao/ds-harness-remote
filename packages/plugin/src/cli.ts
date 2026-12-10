@@ -33,6 +33,7 @@ import {
   describeStore,
   setBorrowSource,
   setHostSharedModels,
+  setHostSharingEnabled,
 } from './model-share/index.js'
 
 const QR_POLL_INTERVAL_MS = 2_000
@@ -296,7 +297,8 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
       'Usage: ds-harness-remote model-share <command>',
       '',
       '  show                              Print the current sharing and borrowing settings.',
-      '  share [modelKey...]               Set which models are shared (empty shares none).',
+      '  share [modelKey...]               Set the shared model list (empty shares none).',
+      '  enable <true|false>               Enable or pause sharing the configured models.',
       '  borrow <hostId> [true|false]      Turn borrowing from one Host on or off.',
       '',
       'Who may borrow is not configured here: it follows the host-control switch',
@@ -321,6 +323,13 @@ async function modelShareCommand(args: readonly string[], runtime: CliRuntime): 
 
   if (action === 'share') {
     return report(await setHostSharedModels(store, rest))
+  }
+  if (action === 'enable') {
+    const [enabled] = rest
+    if (rest.length !== 1 || (enabled !== 'true' && enabled !== 'false')) {
+      throw new CliUsageError('Usage: ds-harness-remote model-share enable <true|false>')
+    }
+    return report(await setHostSharingEnabled(store, enabled === 'true'))
   }
   if (action === 'borrow') {
     const [hostId, enabledArg, hostName] = rest

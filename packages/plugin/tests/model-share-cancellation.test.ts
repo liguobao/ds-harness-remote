@@ -19,7 +19,7 @@ it('does not start the provider when the borrower cancels during the Host policy
   const read = async () => {
     entered.resolve()
     await continueRead.promise
-    return { ...DEFAULT_STORE, host: { models: ['p::m'], maxConcurrent: 1 } }
+    return { ...DEFAULT_STORE, host: { enabled: true, models: ['p::m'], maxConcurrent: 1 } }
   }
   const delivered = deferred()
   const acknowledge = deferred()
@@ -76,7 +76,7 @@ it('a borrower abort during a delayed text open stops the Host before dispatch',
   llm.registerAdapter([model.provider], new TextSmokeAdapter())
   const store = {
     read: () => new Promise(resolve => {
-      finishRead = () => resolve({ host: { models: ['local-smoke::local-model'], maxConcurrent: 1 } })
+      finishRead = () => resolve({ host: { enabled: true, models: ['local-smoke::local-model'], maxConcurrent: 1 } })
       beginRead()
     }),
   } as unknown as ModelShareStoreFile
@@ -116,7 +116,7 @@ it('a cancelled attachment is not staged after its store read resumes', async ()
   let finishRead!: () => void
   const store = {
     read: () => new Promise(resolve => {
-      finishRead = () => resolve({ host: { models: ['local-smoke::vision'], maxConcurrent: 1 } })
+      finishRead = () => resolve({ host: { enabled: true, models: ['local-smoke::vision'], maxConcurrent: 1 } })
     }),
   } as unknown as ModelShareStoreFile
   const llm = {
