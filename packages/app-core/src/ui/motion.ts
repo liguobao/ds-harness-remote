@@ -122,6 +122,33 @@ export function finishSheetExit(phase: SheetPhase, waitForNativeDismiss = false)
 }
 
 /**
+ * Three-phase lifecycle for native `Modal`-backed popovers and context menus:
+ * `open` while presented, `dismissing` while waiting for iOS UIKit `onDismiss`
+ * before unmounting, and `unmounted` when settled.
+ */
+export type ModalDismissPhase = 'unmounted' | 'open' | 'dismissing'
+
+/**
+ * Pure phase transition for `useNativeModalDismiss`. While `dismissing` on iOS,
+ * a re-open request stays in `dismissing` until the native dismissal settles
+ * through `unmounted` so UIKit never receives a concurrent present.
+ */
+export function nextModalDismissPhase(
+  phase: ModalDismissPhase,
+  visible: boolean,
+  waitForNativeDismiss = false,
+): ModalDismissPhase {
+  if (visible) {
+    if (phase === 'dismissing') return 'dismissing'
+    return 'open'
+  }
+  if (phase === 'open') {
+    return waitForNativeDismiss ? 'dismissing' : 'unmounted'
+  }
+  return phase
+}
+
+/**
  * Vertical travel for a sheet that grows out of its trigger. Bottom-half
  * triggers rise from below; top-half triggers drop in from above so a menu
  * under a toolbar does not slide up from off screen.

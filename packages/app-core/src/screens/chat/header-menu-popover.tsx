@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import {
   Animated,
-  Easing,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -33,15 +31,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../../locales/i18n'
 import type { WorkspaceView } from '../../types'
+import { MenuActionRow } from '../../ui/menu-row'
 import { continuousRadius } from '../../ui/platform-style'
 import { floatingShadow, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
-import { useReduceMotion } from '../../ui/use-reduce-motion'
+import { useNativeModalDismiss } from '../../ui/use-native-modal-dismiss'
+import { usePopoverEntranceAnimation } from '../../ui/use-popover-entrance-animation'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
 export type HeaderPopoverView = 'menu' | 'workspace-from-menu' | 'workspace-standalone'
-
-type PopoverPhase = 'unmounted' | 'open' | 'dismissing'
 
 // `animationType="none"` dismisses on UIKit in 1-2 frames; this caps wait time if
 // the native Modal never presented (e.g. closed before attaching to a window).
@@ -117,110 +115,26 @@ export function ChatHeaderMenuPopover({
   const insets = useSafeAreaInsets()
   const { width: windowWidth, height: windowHeight } = useWindowDimensions()
   const { colors, scheme } = useTheme()
-  const reduceMotion = useReduceMotion()
   const styles = useThemedStyles(createStyles)
-  const anim = useRef(new Animated.Value(0)).current
   const visible = view !== null
-  const waitForNativeDismiss = Platform.OS === 'ios'
-  const [phase, setPhase] = useState<PopoverPhase>(() => (visible ? 'open' : 'unmounted'))
-  const phaseRef = useRef<PopoverPhase>(phase)
-  phaseRef.current = phase
   const retainedViewRef = useRef<HeaderPopoverView>(view ?? 'menu')
   const retainedTitleRef = useRef<string>(sessionTitle)
   if (view !== null) {
     retainedViewRef.current = view
     retainedTitleRef.current = sessionTitle
   }
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const onDismissRef = useRef(onDismiss)
-  onDismissRef.current = onDismiss
+  const { phase, mounted, interactive, handleModalDismiss } = useNativeModalDismiss({
+    visible,
+    fallbackMs: CHAT_HEADER_POPOVER_DISMISS_FALLBACK_MS,
+    onDismiss,
+  })
+  const { opacity, scale } = usePopoverEntranceAnimation(visible, phase)
 
-  const settleNativeDismiss = useCallback(() => {
-    if (phaseRef.current !== 'dismissing') return
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
-    setPhase(current => (current === 'dismissing' ? 'unmounted' : current))
-    onDismissRef.current?.()
-  }, [])
+  if (!mounted) return null
 
-  useEffect(() => {
-    if (visible) {
-      // Wait for an in-flight native iOS Modal dismissal to settle through
-      // `unmounted` before re-opening so UIKit never receives a concurrent present.
-      if (phase === 'dismissing') return
-      if (phase !== 'open') setPhase('open')
-      return
-    }
-    if (phase === 'open') {
-      if (waitForNativeDismiss) {
-        setPhase('dismissing')
-      } else {
-        setPhase('unmounted')
-        onDismissRef.current?.()
-      }
-    }
-  }, [visible, phase, waitForNativeDismiss])
-
-  useEffect(() => {
-    if (phase !== 'dismissing' || phaseRef.current !== 'dismissing') return
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-    }
-    const timer = setTimeout(() => {
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-      settleNativeDismiss()
-    }, CHAT_HEADER_POPOVER_DISMISS_FALLBACK_MS)
-    dismissTimerRef.current = timer
-    return () => {
-      clearTimeout(timer)
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-    }
-  }, [phase, settleNativeDismiss])
-
-  useEffect(() => () => {
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
-  }, [])
-
-  useEffect(() => {
-    if (phase !== 'open' || !visible) {
-      anim.stopAnimation()
-      anim.setValue(0)
-      return
-    }
-    if (reduceMotion) {
-      anim.stopAnimation()
-      anim.setValue(1)
-      return
-    }
-    anim.setValue(0)
-    const animation = Animated.timing(anim, {
-      toValue: 1,
-      duration: 150,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    })
-    animation.start()
-    return () => animation.stop()
-  }, [anim, phase, reduceMotion, visible])
-
-  if (phase === 'unmounted' || (!visible && !waitForNativeDismiss)) return null
-
-  const interactive = visible && phase === 'open'
   const activeView = view ?? retainedViewRef.current
   const displayTitle = visible ? sessionTitle : retainedTitleRef.current
   const cardWidth = Math.min(288, Math.max(228, windowWidth - spacing.md * 2))
-  const scale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] })
   const isWorkspaceView = activeView === 'workspace-from-menu' || activeView === 'workspace-standalone'
   const filteredWorkspaces = workspaces.filter(
     workspace => (workspace.backend ?? 'harness') === (sessionBackend ?? 'harness'),
@@ -293,7 +207,7 @@ export function ChatHeaderMenuPopover({
         if (activeView === 'workspace-from-menu') onChangeView('menu')
         else onChangeView(null)
       }}
-      onDismiss={waitForNativeDismiss ? settleNativeDismiss : onDismiss}
+      onDismiss={handleModalDismiss}
       statusBarTranslucent
     >
       {phase === 'dismissing' ? null : (
@@ -313,7 +227,7 @@ export function ChatHeaderMenuPopover({
               top: insets.top + 54,
               right: spacing.md,
               width: cardWidth,
-              opacity: anim,
+              opacity,
               transform: [{ scale }],
             },
           ]}
@@ -334,34 +248,30 @@ export function ChatHeaderMenuPopover({
                 {menuRows.map(row => {
                   const Icon = row.icon
                   const iconColor = row.danger ? colors.danger : colors.ink
-                  const rowDisabled = Boolean(row.disabled) || !interactive
                   return (
                     <View key={row.key}>
                       {row.dividerBefore && <View style={styles.divider} />}
-                      <Pressable
-                        accessibilityRole="menuitem"
-                        accessibilityLabel={row.accessibilityLabel ?? row.label}
-                        accessibilityState={{ disabled: rowDisabled }}
-                        disabled={rowDisabled}
+                      <MenuActionRow
+                        label={row.label}
+                        accessibilityLabel={row.accessibilityLabel}
+                        icon={<Icon size={19} color={iconColor} strokeWidth={1.9} />}
+                        trailing={
+                          row.trailingChevron
+                            ? <ChevronRight size={17} color={colors.muted} strokeWidth={1.9} />
+                            : undefined
+                        }
+                        danger={row.danger}
+                        disabled={row.disabled}
+                        interactive={interactive}
                         onPress={row.onPress}
-                        style={({ pressed }) => [
-                          styles.row,
-                          pressed && !rowDisabled && styles.rowPressed,
-                          row.disabled && styles.rowDisabled,
-                        ]}
-                      >
-                        <Icon size={19} color={iconColor} strokeWidth={1.9} />
-                        <Text
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                          style={[styles.rowLabel, row.danger && styles.rowLabelDanger]}
-                        >
-                          {row.label}
-                        </Text>
-                        {row.trailingChevron && (
-                          <ChevronRight size={17} color={colors.muted} strokeWidth={1.9} />
-                        )}
-                      </Pressable>
+                        style={styles.row}
+                        pressedStyle={styles.rowPressed}
+                        disabledStyle={styles.rowDisabled}
+                        labelStyle={styles.rowLabel}
+                        dangerLabelStyle={styles.rowLabelDanger}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      />
                     </View>
                   )
                 })}
@@ -456,18 +366,16 @@ export function ChatHeaderMenuPopover({
                 )}
               </ScrollView>
               <View style={styles.divider} />
-              <Pressable
-                accessibilityRole="menuitem"
-                accessibilityLabel={strings.chat.manageWorkspaces}
-                disabled={!interactive}
+              <MenuActionRow
+                label={strings.chat.manageWorkspaces}
+                icon={<FolderCog size={19} color={colors.ink} strokeWidth={1.9} />}
+                interactive={interactive}
                 onPress={() => runAfterClose(onManageWorkspaces)}
-                style={({ pressed }) => [styles.row, pressed && interactive && styles.rowPressed]}
-              >
-                <FolderCog size={19} color={colors.ink} strokeWidth={1.9} />
-                <Text numberOfLines={1} style={styles.rowLabel}>
-                  {strings.chat.manageWorkspaces}
-                </Text>
-              </Pressable>
+                style={styles.row}
+                pressedStyle={styles.rowPressed}
+                labelStyle={styles.rowLabel}
+                numberOfLines={1}
+              />
             </>
           )}
         </Animated.View>
