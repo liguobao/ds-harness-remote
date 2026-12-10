@@ -173,6 +173,8 @@ node scripts/verify-packed-webrtc.mjs
 - **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** 在 `push` 与 `pull_request` 时触发，并配置了 **`paths-ignore: ["**.md", "docs/**"]`**（纯 Markdown 或 `docs/**` PR 跳过该工作流）。
   - 代码或配置变更会运行：`changes`（变更路径检测）、`quality`（构建、dist 差异校验、类型检查、Oxlint 类型感知检查、非 `zsh` `*.sh` 脚本 ShellCheck、`verify-dsh-plugin.mjs`、全量静态架构契约 `check-repository-contracts.mjs` 及自测、workspace 测试、HarmonyOS Node 契约/多语言/版本检查、生产构建、产物复验与 release-bundle WebSocket Origin 测试、`verify-packed-webrtc.mjs`）、`xfs-refresh`（Linux XFS 凭据刷新锁测试）以及 `plugin-package`（`.tgz` 与浏览器扩展打包）。
   - 路径触发任务：`android-apk`（触发路径：`apps/android/**`、`packages/{app-core,client-core,crypto,protocol,webrtc}/**`、`patches/**`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.github/workflows/ci.yml`；PR 仅编译 `arm64-v8a`）与 `ios-build`（同共享路径外加 `apps/ios/**`；macOS 无签名编译，不依赖 Apple 凭据，fork PR 也可运行）。
+  - 手动运行 `CI` 时，在上游仓库 `main` 分支可分别用 `linux_runner` 和 `macos_runner` 选择 `github-hosted`（默认）或 `self-hosted`。上游 `main` 的自动 push 可通过 Actions 仓库变量 `CI_LINUX_RUNNER`、`CI_MACOS_RUNNER` 设为 `self-hosted`，手动运行以表单选择为准。Linux 选择用于 `quality`、`plugin-package` 和 `android-apk`，macOS 选择用于 `ios-build`。PR、其他分支、fork、变更检测和 XFS 专项使用 GitHub 托管机器。
+  - 自托管机器须加 `dsh-ci` 标签。Linux 需要 x64、ShellCheck、zip、Android SDK 及对应 NDK，macOS 需要 Xcode 和 CocoaPods。开启前先确认有匹配的在线 runner。
 - **[`.github/workflows/harmony-hap.yml`](.github/workflows/harmony-hap.yml)** 仅在上游仓库的自托管 `harmonyos` runner 上通过手动触发或发布调用执行，不会自动在 fork PR 上运行。
 
 ### CI 失败排查与复验闭环
