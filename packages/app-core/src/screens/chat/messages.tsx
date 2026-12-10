@@ -104,7 +104,7 @@ function renderPlainSearchRuns(
   })
 }
 
-function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
+export function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
   const files: PresentedFileItem[] = []
   const seen = new Set<string>()
   for (const item of items) {
@@ -132,11 +132,12 @@ function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
       }
       let path: string | undefined
       let action: 'created' | 'edited' = 'edited'
-      if (name === 'write' || name === 'write_file') {
-        path = (args.file_path || args.path || args.filename) as string | undefined
+      if (name === 'write' || name === 'write_file' || name === 'write_to_file') {
+        path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
         action = 'created'
-      } else if (name === 'edit' || name === 'edit_file' || name === 'patch') {
-        path = (args.file_path || args.path || args.filename) as string | undefined
+      } else if (name === 'edit' || name === 'edit_file' || name === 'patch'
+        || name === 'replace_file_content' || name === 'multi_replace_file_content') {
+        path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
         action = 'edited'
       } else if (name === 'str_replace_editor') {
         const cmd = args.command as string | undefined

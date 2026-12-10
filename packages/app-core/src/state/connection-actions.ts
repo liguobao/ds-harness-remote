@@ -181,6 +181,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
               void runtime.closeActiveCodexStream(false)
+              runtime.flushPendingCursorFrames()
               void runtime.closeActiveCursorStream(false)
               runtime.clearHarnessCatalogSync()
               if (get().connection.phase !== 'disconnected') {
@@ -394,6 +395,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           // The live subscription is still open. Closing it via openSession drops
           // in-flight deltas, approvals and prompt_completed, and the reopen would
           // discard the already streamed reply. Reconcile read-only with Host truth.
+          runtime.flushPendingCursorFrames()
           const stream = runtime.activeCursorStream
           const frameRevision = runtime.acpFrameRevision
           const sessionGeneration = runtime.sessionLoadGeneration
@@ -484,6 +486,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
 
     async disconnect() {
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
@@ -544,6 +547,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     setOffline() {
       if (get().connection.phase !== 'disconnected') {
         runtime.flushPendingMuxFrames()
+        runtime.flushPendingCursorFrames()
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
         runtime.clearPendingMuxFrames()

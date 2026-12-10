@@ -145,8 +145,9 @@ vi.mock('../src/state/store', () => ({
 import {
   ChatItemView,
   ChatProcessGroup,
+  collectEditedFiles,
 } from '../src/screens/chat/messages'
-import type { ApprovalActivity, ChatMessage, QuestionActivity } from '../src/types'
+import type { ApprovalActivity, ChatMessage, QuestionActivity, ToolActivity } from '../src/types'
 
 type ElementNode = { type: unknown; props?: Record<string, unknown> }
 
@@ -301,5 +302,27 @@ describe('approval and question busy state', () => {
     expect(questionBusyButtons.some(el => (el.props?.accessibilityState as { busy?: boolean } | undefined)?.busy === true)).toBe(true)
 
     storeState.busyAction = undefined
+  })
+
+  it('collects AGY write_to_file, replace_file_content, and multi_replace_file_content edited files via TargetFile', () => {
+    const tool = (id: string, name: string, targetFile: string): ToolActivity => ({
+      kind: 'tool',
+      id,
+      sessionId: 'antigravity:s1',
+      toolName: name,
+      toolKey: name,
+      arguments: JSON.stringify({ TargetFile: targetFile }),
+      state: 'finished',
+      createdAt: 1000,
+    })
+    expect(collectEditedFiles([
+      tool('1', 'write_to_file', 'src/created.ts'),
+      tool('2', 'replace_file_content', 'src/edited-one.ts'),
+      tool('3', 'multi_replace_file_content', 'src/edited-two.ts'),
+    ])).toEqual([
+      { path: 'src/created.ts', action: 'created' },
+      { path: 'src/edited-one.ts', action: 'edited' },
+      { path: 'src/edited-two.ts', action: 'edited' },
+    ])
   })
 })

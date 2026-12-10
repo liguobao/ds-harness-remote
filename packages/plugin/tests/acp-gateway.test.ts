@@ -17,6 +17,7 @@ import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import { sliceAcpHistoryEvents } from '../src/acp/history-pagination.js'
 import { AcpWorkspaceStore } from '../src/acp/workspace-store.js'
 import { AntigravityAcpError } from '../src/acp/adapters/antigravity-process.js'
+import { attachSessionUpstreamFailure } from '../src/session-upstream-failure.js'
 import { CursorAcpError, type CursorAcpInbound, type CursorAcpLike } from '../src/acp/adapters/cursor-process.js'
 import { OpencodeAcpError } from '../src/acp/adapters/opencode-process.js'
 import { resolveConfig } from '../src/config.js'
@@ -2284,7 +2285,7 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it('converts OpenCode and Cursor adapter failures into safe RpcErrors while keeping Antigravity errors fail-closed', async () => {
+  it('converts OpenCode, Cursor, and Antigravity adapter failures into safe RpcErrors while keeping unknown errors fail-closed', async () => {
     const cwd = await realpath(process.cwd())
     await runScenarios([
       {
@@ -2320,9 +2321,41 @@ describe('AcpRemoteGateway', () => {
         forbiddenSubstring: '/srv/secret',
       },
       {
-        name: 'AntigravityAcpError stays internal',
+        name: 'ANTIGRAVITY_TURN_FAILED redacts raw guidance',
         backend: 'antigravity',
         error: new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', 'RAW_SECRET_PATH'),
+        expectRpc: true,
+        expectedCode: 'ANTIGRAVITY_TURN_FAILED',
+        forbiddenSubstring: 'RAW_SECRET_PATH',
+      },
+      {
+        name: 'ANTIGRAVITY_INIT_TIMEOUT maps to safe RpcError',
+        backend: 'antigravity',
+        error: new AntigravityAcpError('ANTIGRAVITY_INIT_TIMEOUT', 'raw init detail:/home/user/agy'),
+        expectRpc: true,
+        expectedCode: 'ANTIGRAVITY_INIT_TIMEOUT',
+        forbiddenSubstring: '/home/user/agy',
+      },
+      {
+        name: 'PROMPT_IN_PROGRESS maps to safe RpcError',
+        backend: 'antigravity',
+        error: new AntigravityAcpError('PROMPT_IN_PROGRESS', 'raw prompt detail'),
+        expectRpc: true,
+        expectedCode: 'PROMPT_IN_PROGRESS',
+        forbiddenSubstring: 'raw prompt detail',
+      },
+      {
+        name: 'SESSION_MISMATCH maps to safe RpcError',
+        backend: 'antigravity',
+        error: new AntigravityAcpError('SESSION_MISMATCH', 'raw session mismatch'),
+        expectRpc: true,
+        expectedCode: 'SESSION_MISMATCH',
+        forbiddenSubstring: 'raw session mismatch',
+      },
+      {
+        name: 'unmapped plain Error stays internal',
+        backend: 'antigravity',
+        error: Object.assign(new Error('RAW_SECRET_PATH'), { code: 'UNMAPPED_ERROR' }),
         expectRpc: false,
         expectedCode: 'INTERNAL_ERROR',
         forbiddenSubstring: 'RAW_SECRET_PATH',
@@ -3069,6 +3102,171 @@ describe('AcpRemoteGateway', () => {
         },
       },
     ])
+  })
+
+  it('attaches sanitized upstream diagnostics on ANTIGRAVITY_TURN_FAILED and honors negotiated 16 MiB frame limits', async () => {
+    const cwd = await realpath(process.cwd())
+    const acp = readyAcp()
+    let inbound!: (message: CursorAcpInbound) => void
+    acp.onInbound = listener => { inbound = listener; return () => undefined }
+    acp.call = vi.fn(async (method: string) => {
+      if (method === 'session/new') return { sessionId: 'sess-big' }
+      if (method === 'session/load') {
+        throw attachSessionUpstreamFailure(
+          new AntigravityAcpError('ANTIGRAVITY_TURN_FAILED', 'raw /home/secret/path'),
+          { statusCode: 429, message: 'Quota exceeded for model' },
+        )
+      }
+      return {}
+    })
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }] },
+      silentLogger(),
+      () => acp,
+    )
+    await gateway.start()
+    try {
+      const publish16m = vi.fn(async (_event: string, _data: unknown) => undefined)
+      const peer16m = gateway.createPeer({
+        connectionId: 'conn-16m',
+        peerDeviceId: 'dev-16m',
+        maxSecureMessageBytes: () => 16 * 1024 * 1024,
+      } as never, publish16m)!
+      await peer16m.call({ method: 'session/new', params: { backend: 'antigravity', cwd } })
+      await peer16m.openStream({ streamId: 'stream-16m', sessionId: 'sess-big' })
+
+      // Verify ANTIGRAVITY_TURN_FAILED propagates RpcError with attached sanitized upstream detail.
+      let caught: unknown
+      try {
+        await peer16m.call({ method: 'session/load', params: { backend: 'antigravity', sessionId: 'sess-big' } })
+      } catch (error) {
+        caught = error
+      }
+      expect(caught).toBeInstanceOf(RpcError)
+      expect((caught as RpcError).code).toBe('ANTIGRAVITY_TURN_FAILED')
+      expect((caught as RpcError).message).toBe('Antigravity turn failed.')
+      expect((caught as RpcError).details).toMatchObject({
+        upstream: { statusCode: 429, message: 'Quota exceeded for model' },
+      })
+
+      // Now test live delivery + catchUp while prompt is in progress on 16m vs 4m peer.
+      const largeText = 'x'.repeat(MAX_SECURE_MESSAGE_BYTES + 200_000)
+      let resolvePrompt!: (value: unknown) => void
+      acp.call = vi.fn(async (method: string) => {
+        if (method === 'session/new') return { sessionId: 'sess-4m' }
+        if (method === 'session/prompt') return new Promise(resolve => { resolvePrompt = resolve })
+        return {}
+      })
+      await peer16m.call({ method: 'session/prompt', params: { backend: 'antigravity', sessionId: 'sess-big', prompt: [{ type: 'text', text: 'go' }] } })
+      await vi.waitFor(() => expect(resolvePrompt).toBeTypeOf('function'))
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: {
+          sessionId: 'sess-big',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: largeText } },
+        },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      expect(publish16m).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
+        streamId: 'session:sess-big',
+      }))
+      resolvePrompt({ stopReason: 'end_turn' })
+      await vi.waitFor(() => expect(publish16m.mock.calls.some(([, data]) => (
+        (data as { frame?: { params?: { update?: { sessionUpdate?: string } } } })?.frame?.params?.update?.sessionUpdate === 'prompt_completed'
+      ))).toBe(true))
+      const terminal16m = publish16m.mock.calls.at(-1) as unknown as [string, { frame: { params: { update: { catchUp?: unknown[] } } } }]
+      expect(terminal16m[1].frame.params.update.catchUp).toHaveLength(1)
+
+      // A 4 MiB peer must still drop the > 4 MiB frame without delivering or buffering it.
+      const publish4m = vi.fn(async () => undefined)
+      const peer4m = gateway.createPeer({
+        connectionId: 'conn-4m',
+        peerDeviceId: 'dev-4m',
+      } as never, publish4m)!
+      await peer4m.call({ method: 'session/new', params: { backend: 'antigravity', cwd } })
+      await peer4m.openStream({ streamId: 'stream-4m', sessionId: 'sess-4m' })
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: {
+          sessionId: 'sess-4m',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: largeText } },
+        },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      expect(publish4m).not.toHaveBeenCalledWith('agent.acp.frame', expect.anything())
+      expect(publish4m).toHaveBeenCalledWith('agent.acp.stream.closed', {
+        streamId: 'stream-4m',
+        reason: 'failed',
+      })
+
+      // Buffered >4 MiB frames (and >4 MiB terminal catchUp) from a 16 MiB peer must not break a 4 MiB reconnecting peer's stream.
+      const publish16Drop = vi.fn(async (eventName: string) => {
+        if (eventName === 'agent.acp.frame') throw new Error('Transient socket drop')
+      })
+      const peer16Drop = gateway.createPeer({
+        connectionId: 'conn-16-drop',
+        peerDeviceId: 'dev-16-drop',
+        maxSecureMessageBytes: () => 16 * 1024 * 1024,
+      } as never, publish16Drop)!
+      acp.call = vi.fn(async (method: string) => {
+        if (method === 'session/new') return { sessionId: 'sess-handoff' }
+        if (method === 'session/prompt') return {}
+        return {}
+      })
+      await peer16Drop.call({ method: 'session/new', params: { backend: 'antigravity', cwd } })
+      await peer16Drop.openStream({ streamId: 'stream-16-drop', sessionId: 'sess-handoff' })
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: {
+          sessionId: 'sess-handoff',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: largeText } },
+        },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      // Also push an oversized buffered terminal catchUp frame directly to verify re-trimming for a 4 MiB peer.
+      const recentFrames = (gateway as unknown as {
+        recentFrames: Map<string, Array<{ method: string; params: unknown; at: number }>>
+      }).recentFrames
+      recentFrames.get('sess-handoff')?.push({
+        method: 'session/update',
+        params: {
+          sessionId: 'sess-handoff',
+          update: {
+            sessionUpdate: 'prompt_completed',
+            stopReason: 'end_turn',
+            catchUp: [{
+              method: 'session/update',
+              params: { sessionId: 'sess-handoff', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: largeText } } },
+            }],
+          },
+        },
+        at: Date.now(),
+      })
+      gateway.dropPeer('conn-16-drop')
+
+      const publish4mReclaim = vi.fn(async () => undefined)
+      const peer4mReclaim = gateway.createPeer({
+        connectionId: 'conn-4m-reclaim',
+        peerDeviceId: 'dev-4m-reclaim',
+      } as never, publish4mReclaim)!
+      await expect(peer4mReclaim.openStream({ streamId: 'stream-4m-reclaim', sessionId: 'sess-handoff' })).resolves.toMatchObject({ opened: true })
+      expect(peer4mReclaim.hasStreamFor('sess-handoff')).toBe(true)
+      expect(publish4mReclaim).not.toHaveBeenCalledWith('agent.acp.stream.closed', expect.anything())
+      expect(publish4mReclaim).toHaveBeenCalledWith('agent.acp.frame', expect.objectContaining({
+        streamId: 'session:sess-handoff',
+        frame: expect.objectContaining({
+          method: 'session/update',
+          params: expect.objectContaining({
+            update: expect.objectContaining({ sessionUpdate: 'prompt_completed' }),
+          }),
+        }),
+      }))
+    } finally {
+      await gateway.close()
+    }
   })
 })
 

@@ -1799,9 +1799,18 @@ export class AcpRemoteGateway {
       sessionId: shortSessionId(sessionId),
       count: buffered.length,
     })
+    const maxBytes = this.sessionMaxSecureMessageBytes(sessionId, peer)
     for (const frame of buffered) {
+      const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame)
+      if (isOversizedAcpFrame(sessionId, resolved, maxBytes)) {
+        this.logger.warn('Skipped oversized buffered ACP frame during replay', {
+          sessionId: shortSessionId(sessionId),
+          method: frame.method,
+        })
+        continue
+      }
       try {
-        await peer.publishInbound(sessionId, this.resolveReplayedFrame(connectionId, peer, sessionId, frame))
+        await peer.publishInbound(sessionId, resolved)
       } catch (error) {
         if (isResponseTooLarge(error)) {
           this.logger.warn('Skipped oversized buffered ACP frame during replay', {
@@ -2243,28 +2252,26 @@ export class AcpRemoteGateway {
     sessionId: string,
     frame: BufferedAcpFrame,
   ): { method: string; params: unknown } {
-    if (
-      frame.origin === undefined
-      || frame.origin.connectionId !== connectionId
-      || (frame.origin.peer !== undefined && frame.origin.peer !== peer)
-      || !isRecord(frame.params)
-      || !isRecord(frame.params.update)
-    ) {
-      return { method: frame.method, params: frame.params }
+    const isOrigin = frame.origin !== undefined
+      && frame.origin.connectionId === connectionId
+      && (frame.origin.peer === undefined || frame.origin.peer === peer)
+    const params = frame.params
+    const update = isRecord(params) && isRecord(params.update) ? params.update : undefined
+    const effectiveUpdate = update === undefined
+      ? undefined
+      : (isOrigin ? { ...update, clientRequestId: frame.origin!.clientRequestId } : update)
+    const candidate = effectiveUpdate === undefined
+      ? { method: frame.method, params: frame.params }
+      : { method: frame.method, params: { ...(params as Record<string, unknown>), update: effectiveUpdate } }
+    const maxBytes = this.sessionMaxSecureMessageBytes(sessionId, peer)
+    if (!isOversizedAcpFrame(sessionId, candidate, maxBytes) || effectiveUpdate === undefined || !Array.isArray(effectiveUpdate.catchUp)) {
+      return candidate
     }
-    const updateWithOrigin: Record<string, unknown> = { ...frame.params.update, clientRequestId: frame.origin.clientRequestId }
-    const candidate = {
-      method: frame.method,
-      params: { ...frame.params, update: updateWithOrigin },
-    }
-    if (!isOversizedAcpFrame(sessionId, candidate)) return candidate
-    const catchUp = Array.isArray(frame.params.update.catchUp)
-      ? frame.params.update.catchUp.filter(
-        (item): item is { method: string; params: unknown } => isRecord(item) && typeof item.method === 'string',
-      )
-      : []
-    const { catchUp: _ignored, ...baseUpdate } = updateWithOrigin
-    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp)
+    const catchUp = effectiveUpdate.catchUp.filter(
+      (item): item is { method: string; params: unknown } => isRecord(item) && typeof item.method === 'string',
+    )
+    const { catchUp: _ignored, ...baseUpdate } = effectiveUpdate
+    return this.buildTerminalPromptFrame(sessionId, baseUpdate, catchUp, maxBytes)
   }
 
   private async publishToSession(
@@ -2272,10 +2279,10 @@ export class AcpRemoteGateway {
     frame: { method: string; params: unknown },
     originFrame?: { origin: BufferedAcpFrameOrigin; build: () => { method: string; params: unknown } },
   ): Promise<void> {
-    const oversized = isOversizedAcpFrame(sessionId, frame)
-    if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     const ownerId = this.sessionOwners.get(sessionId)
     const owner = ownerId === undefined ? undefined : this.peers.get(ownerId)
+    const oversized = isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId, owner))
+    if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     // A session belongs to exactly one connection (claimSession rejects a second
     // owner), so its live output must never reach another device. Unclaimed or
     // departed owners buffer for the next claimer instead of broadcasting.
@@ -2311,10 +2318,18 @@ export class AcpRemoteGateway {
     }
   }
 
+  private sessionMaxSecureMessageBytes(sessionId: string, peer?: AcpPeerBridge): number {
+    if (peer !== undefined) return peer.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
+    const ownerId = this.sessionOwners.get(sessionId)
+    const owner = ownerId === undefined ? undefined : this.peers.get(ownerId)
+    return owner?.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
+  }
+
   private buildTerminalPromptFrame(
     sessionId: string,
     baseUpdate: Record<string, unknown>,
     catchUp: Array<{ method: string; params: unknown }>,
+    maxBytes = this.sessionMaxSecureMessageBytes(sessionId),
   ): { method: string; params: unknown } {
     const build = (items: Array<{ method: string; params: unknown }>) => ({
       method: 'session/update',
@@ -2328,14 +2343,14 @@ export class AcpRemoteGateway {
     })
     if (catchUp.length === 0) return build([])
     const full = build(catchUp)
-    if (!isOversizedAcpFrame(sessionId, full)) return full
+    if (!isOversizedAcpFrame(sessionId, full, maxBytes)) return full
     let low = 1
     let high = catchUp.length - 1
     let best: { method: string; params: unknown } = build([])
     while (low <= high) {
       const mid = Math.floor((low + high) / 2)
       const candidate = build(catchUp.slice(catchUp.length - mid))
-      if (!isOversizedAcpFrame(sessionId, candidate)) {
+      if (!isOversizedAcpFrame(sessionId, candidate, maxBytes)) {
         best = candidate
         low = mid + 1
       } else {
@@ -2368,7 +2383,7 @@ export class AcpRemoteGateway {
     frame: { method: string; params: unknown },
     origin?: BufferedAcpFrameOrigin,
   ): void {
-    if (isOversizedAcpFrame(sessionId, frame)) {
+    if (isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
       this.logger.warn('Dropped oversized ACP frame without buffering', {
         sessionId: shortSessionId(sessionId),
         method: frame.method,
@@ -3062,6 +3077,12 @@ const SAFE_ACP_ERROR_MESSAGES: Record<string, string> = {
   ACP_SESSION_ARCHIVED: 'This ACP session is archived.',
   ACP_AUTH_REQUIRED: 'Authentication is required for the ACP backend.',
   PROMPT_IN_PROGRESS: 'An ACP reply is already in progress.',
+  ANTIGRAVITY_INIT_TIMEOUT: 'Antigravity initialization timed out.',
+  ANTIGRAVITY_EXITED: 'Antigravity ACP exited unexpectedly.',
+  ANTIGRAVITY_TURN_FAILED: 'Antigravity turn failed.',
+  SESSION_MISMATCH: 'The ACP session does not match the active conversation.',
+  METHOD_NOT_SUPPORTED: 'The ACP backend does not support this method.',
+  INVALID_MESSAGE: 'The ACP request parameters are invalid.',
 }
 
 const SAFE_ACP_ERROR_SUFFIXES: ReadonlyArray<readonly [string, string]> = [
@@ -3077,7 +3098,7 @@ const SAFE_ACP_ERROR_SUFFIXES: ReadonlyArray<readonly [string, string]> = [
   ['_INVALID_RESPONSE', 'The ACP backend emitted an invalid response.'],
 ]
 
-function safeAcpRpcMessage(error: CursorAcpError | OpencodeAcpError): string {
+function safeAcpRpcMessage(error: CursorAcpError | OpencodeAcpError | AntigravityAcpError): string {
   if (error instanceof CursorAcpError && error.authDiagnostic?.authStatus === 'auth_required') {
     return 'The ACP backend authentication failed.'
   }
@@ -3093,16 +3114,16 @@ function safeAcpRpcMessage(error: CursorAcpError | OpencodeAcpError): string {
 }
 
 /**
- * Convert typed OpenCode/Cursor adapter failures into safe RpcErrors at the
- * gateway boundary so RpcRouter preserves specific error codes without ever
+ * Convert typed OpenCode/Cursor/Antigravity adapter failures into safe RpcErrors
+ * at the gateway boundary so RpcRouter preserves specific error codes without ever
  * leaking raw upstream guidance, host paths, or causes onto the wire.
  */
 function mapAcpError(error: unknown, includeUpstreamDetails = false): unknown {
   if (error instanceof RpcError) return error
-  if (!(error instanceof OpencodeAcpError || error instanceof CursorAcpError)) return error
+  if (!(error instanceof OpencodeAcpError || error instanceof CursorAcpError || error instanceof AntigravityAcpError)) return error
   const code = /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : 'INTERNAL_ERROR'
   if (code === 'INTERNAL_ERROR') return new RpcError('INTERNAL_ERROR', 'The Host could not complete the request.')
-  const upstream = includeUpstreamDetails && (code.endsWith('_UPSTREAM_ERROR') || code === 'ACP_AUTH_REQUIRED')
+  const upstream = includeUpstreamDetails && (code.endsWith('_UPSTREAM_ERROR') || code === 'ACP_AUTH_REQUIRED' || code === 'ANTIGRAVITY_TURN_FAILED')
     ? readSessionUpstreamFailure(error)
     : undefined
   return new RpcError(code, safeAcpRpcMessage(error), upstream !== undefined ? { upstream } : undefined)
@@ -3115,11 +3136,15 @@ function errorCode(error: unknown): string {
 
 const OVERSIZED_FRAME_ERROR_CODES = new Set(['RESPONSE_TOO_LARGE', 'FRAME_TOO_LARGE', 'PAYLOAD_TOO_LARGE'])
 
-function isOversizedAcpFrame(sessionId: string, frame: { method: string; params: unknown }): boolean {
+function isOversizedAcpFrame(
+  sessionId: string,
+  frame: { method: string; params: unknown },
+  maxBytes = MAX_SECURE_MESSAGE_BYTES,
+): boolean {
   return encodeMessage(createEvent('agent.acp.frame', {
     streamId: `session:${sessionId}`,
     frame,
-  })).byteLength > MAX_SECURE_MESSAGE_BYTES
+  })).byteLength > maxBytes
 }
 
 function isResponseTooLarge(error: unknown): boolean {
