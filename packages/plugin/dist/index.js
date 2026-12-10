@@ -124109,7 +124109,9 @@ function isDshV022OrNewer(version2) {
 function isDshV02OrNewer(version2) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
   if (match === null) return false;
-  return Number(match[1]) === 0 && Number(match[2]) >= 2;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 0 || major === 0 && minor >= 2;
 }
 function requiresWorkspaceChangePath(version2) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version2?.trim() ?? "");
