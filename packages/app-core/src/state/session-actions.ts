@@ -471,6 +471,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
     async openSession(session, options) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCodexFrames()
+      runtime.flushPendingCursorFrames()
       const compact = get().compactHistory
       const historyModeChanged = runtime.historyCompactMode !== undefined && runtime.historyCompactMode !== compact
       if (historyModeChanged) {
@@ -903,6 +904,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }),
           ])
           if (!current()) return
+          runtime.flushPendingCursorFrames()
           // Every native-catalog ACP backend serves `dsh/sessionHistory`: a read
           // that reports an idle turn with no events means the session has no
           // history yet, so its first prompt has no predecessor to reconcile

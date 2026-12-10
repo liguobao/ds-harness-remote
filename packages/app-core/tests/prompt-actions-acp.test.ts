@@ -93,6 +93,7 @@ describe('prompt-actions ACP dispatch', () => {
         runtime: {
           sessionLoadGeneration: 1,
           flushPendingMuxFrames: vi.fn(),
+          flushPendingCursorFrames: vi.fn(),
           ensureCursorStream: vi.fn(async () => undefined),
           connection: {
             requireKimi,
@@ -212,6 +213,7 @@ describe('prompt-actions ACP dispatch', () => {
         set,
         runtime: {
           flushPendingMuxFrames: vi.fn(),
+          flushPendingCursorFrames: vi.fn(),
           connection: {
             requireCursor: () => ({ respond }),
             requireCodex: () => ({ respond }),

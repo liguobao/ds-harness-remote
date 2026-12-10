@@ -29,6 +29,7 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
     async sendMessage(input, images = [], reuseRpcId, files = []) {
       if (get().busyAction?.startsWith('session:')) return 'rejected'
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       set({ commandResult: undefined })
       const session = get().selectedSession
       const text = input.trim()
@@ -314,6 +315,7 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
               },
             }))
           } else if (!inProgress) {
+            runtime.flushPendingCursorFrames()
             set(state => ({
               sessions: state.sessions.map(item => item.sessionId === session.sessionId ? { ...item, running: false } : item),
               selectedSession: state.selectedSession?.sessionId === session.sessionId
@@ -534,6 +536,7 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
           if (turnId === undefined) throw new Error(zhCN.runtime.codexTurnUnavailable)
           await client.interrupt(threadId, turnId)
         } else if (isAcpManagedBackend(session.backend)) {
+          runtime.flushPendingCursorFrames()
           const acpClient = acpClientForBackend(runtime.connection, session.backend)
           await acpClient.cancel(cursorNativeId(session))
           set(state => ({
@@ -554,6 +557,7 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
 
     async respondApproval(itemId, outcome, sessionId) {
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       set({ busyAction: `approval:${itemId}`, error: undefined })
       const item = get().messages[sessionId]?.find(value => value.kind === 'approval' && value.id === itemId)
       try {
@@ -594,6 +598,7 @@ export function createPromptActions({ get, set, runtime }: SessionAccess): Pick<
 
     async respondQuestion(itemId, selected, custom) {
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       set({ busyAction: `question:${itemId}`, error: undefined })
       try {
         const item = findQuestion(get().messages, itemId)
