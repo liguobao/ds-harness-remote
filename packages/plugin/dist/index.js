@@ -119950,6 +119950,7 @@ var AcpPeerBridge = class {
   compactHistoryEnabled = false;
   toolControllers = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
+  pendingReleaseSessions = /* @__PURE__ */ new Set();
   transfers = new PeerTransferStore({
     label: "ACP",
     responseLabel: "Cursor",
@@ -119995,9 +119996,9 @@ var AcpPeerBridge = class {
     if (this.streams.size >= MAX_ACTIVE_STREAMS2) {
       throw new RpcError("RATE_LIMITED", "Too many ACP streams are active for this connection.", void 0, true);
     }
-    this.domain.assertStreamable(this.context.connectionId, params.sessionId);
-    this.streams.set(params.streamId, params.sessionId);
+    const token = Symbol("acp-stream");
     if (params.tool) {
+      this.streams.set(params.streamId, { sessionId: params.sessionId, token });
       const controller = new AbortController();
       this.toolControllers.set(params.streamId, controller);
       try {
@@ -120009,39 +120010,62 @@ var AcpPeerBridge = class {
           params.tool.args,
           controller.signal
         );
-        if (controller.signal.aborted || this.closed) {
+        if (controller.signal.aborted || this.closed || this.streams.get(params.streamId)?.token !== token) {
           controller.abort();
+          if (this.streams.get(params.streamId)?.token === token) {
+            this.streams.delete(params.streamId);
+            this.toolControllers.delete(params.streamId);
+            this.maybeReleaseSession(params.sessionId);
+          }
           return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
         }
-        void this.followTool(params.streamId, source, controller);
+        void this.followTool(params.streamId, params.sessionId, token, source, controller);
       } catch (error62) {
         controller.abort();
-        this.streams.delete(params.streamId);
-        this.toolControllers.delete(params.streamId);
+        if (this.streams.get(params.streamId)?.token === token) {
+          this.streams.delete(params.streamId);
+          this.toolControllers.delete(params.streamId);
+          this.maybeReleaseSession(params.sessionId);
+        }
         throw error62;
       }
     } else {
+      this.domain.assertStreamable(this.context.connectionId, params.sessionId);
+      this.pendingReleaseSessions.delete(params.sessionId);
+      this.streams.set(params.streamId, { sessionId: params.sessionId, token });
       try {
         await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId);
+        if (this.closed || this.streams.get(params.streamId)?.token !== token) {
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
+        }
         if (typeof this.domain.deliverPendingApprovals === "function") {
           await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId);
+        }
+        if (this.closed || this.streams.get(params.streamId)?.token !== token) {
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
         }
         if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
           this.streams.delete(params.streamId);
           await this.publish("agent.acp.stream.closed", { streamId: params.streamId, reason: "failed" }).catch(() => void 0);
+          if (!this.hasStreamFor(params.sessionId)) {
+            this.pendingReleaseSessions.delete(params.sessionId);
+            this.domain.releaseSession?.(this.context.connectionId, params.sessionId);
+          }
         }
       } catch (error62) {
-        this.streams.delete(params.streamId);
+        if (this.streams.get(params.streamId)?.token === token) {
+          this.streams.delete(params.streamId);
+        }
         throw error62;
       }
     }
     return { opened: true, streamId: params.streamId, sessionId: params.sessionId };
   }
-  async followTool(streamId, source, controller) {
+  async followTool(streamId, sessionId, token, source, controller) {
     let reason = "completed";
     try {
       for await (const value of source) {
-        if (controller.signal.aborted || this.closed) break;
+        if (controller.signal.aborted || this.closed || this.streams.get(streamId)?.token !== token) break;
         const data2 = { streamId, frame: { method: "dsh/workspaceTool", params: { value } } };
         if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) throw new Error("Oversized workspace tool frame");
         await this.publish("agent.acp.frame", data2);
@@ -120049,24 +120073,40 @@ var AcpPeerBridge = class {
     } catch {
       reason = "failed";
     } finally {
-      this.streams.delete(streamId);
-      this.toolControllers.delete(streamId);
       controller.abort();
-      if (!this.closed) await this.publish("agent.acp.stream.closed", { streamId, reason }).catch(() => void 0);
+      if (this.streams.get(streamId)?.token === token) {
+        this.streams.delete(streamId);
+        this.toolControllers.delete(streamId);
+        this.maybeReleaseSession(sessionId);
+        if (!this.closed) await this.publish("agent.acp.stream.closed", { streamId, reason }).catch(() => void 0);
+      }
     }
   }
   /** Whether this peer has at least one live stream observing the session. */
   hasStreamFor(sessionId) {
-    for (const target3 of this.streams.values()) {
-      if (target3 === sessionId) return true;
+    for (const entry of this.streams.values()) {
+      if (entry.sessionId === sessionId) return true;
     }
     return false;
   }
+  maybeReleaseSession(sessionId) {
+    if (this.closed || !this.pendingReleaseSessions.has(sessionId) || this.hasStreamFor(sessionId)) return;
+    this.pendingReleaseSessions.delete(sessionId);
+    this.domain.releaseSession?.(this.context.connectionId, sessionId);
+  }
   closeStream(input4) {
     const params = streamCloseSchema2.parse(input4);
+    const sessionId = this.streams.get(params.streamId)?.sessionId;
+    const wasTool = this.toolControllers.has(params.streamId);
     this.streams.delete(params.streamId);
     this.toolControllers.get(params.streamId)?.abort();
     this.toolControllers.delete(params.streamId);
+    if (!wasTool && sessionId !== void 0) {
+      this.pendingReleaseSessions.add(sessionId);
+    }
+    if (sessionId !== void 0) {
+      this.maybeReleaseSession(sessionId);
+    }
     return { closed: true, streamId: params.streamId };
   }
   openTransfer(input4) {
@@ -120125,7 +120165,7 @@ var AcpPeerBridge = class {
   }
   async publishInbound(sessionId, frame) {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
-    const streamIds = [...this.streams.entries()].filter(([id7, targetSessionId]) => !this.toolControllers.has(id7) && targetSessionId === sessionId).map(([streamId]) => streamId);
+    const streamIds = [...this.streams.entries()].filter(([id7, entry]) => !this.toolControllers.has(id7) && entry.sessionId === sessionId).map(([streamId]) => streamId);
     if (streamIds.length === 0) {
       this.logger?.warn("Publishing ACP frame without an open stream; using session-scoped delivery", {
         method: frame.method
@@ -120152,14 +120192,17 @@ var AcpPeerBridge = class {
   }
   async failStreams(reason = "failed", sessions) {
     if (this.closed) return;
-    const streamIds = [...this.streams].filter(([, sessionId]) => sessions === void 0 || sessions.has(sessionId)).map(([id7]) => id7);
+    const streamIds = [...this.streams].filter(([, entry]) => sessions === void 0 || sessions.has(entry.sessionId)).map(([id7]) => id7);
     for (const id7 of streamIds) {
       this.streams.delete(id7);
       this.toolControllers.get(id7)?.abort();
       this.toolControllers.delete(id7);
     }
     if (sessions === void 0) {
+      this.pendingReleaseSessions.clear();
       this.transfers.clear();
+    } else {
+      for (const sessionId of sessions) this.pendingReleaseSessions.delete(sessionId);
     }
     await Promise.all(streamIds.map((streamId) => this.publish("agent.acp.stream.closed", {
       streamId,
@@ -120171,6 +120214,7 @@ var AcpPeerBridge = class {
     this.closed = true;
     const streamIds = [...this.streams.keys()];
     this.streams.clear();
+    this.pendingReleaseSessions.clear();
     for (const controller of this.toolControllers.values()) controller.abort();
     this.toolControllers.clear();
     for (const controller of this.historyCommits.values()) {
@@ -120436,6 +120480,8 @@ function isRecord27(value) {
 var PINNED_SESSION_METHODS = /* @__PURE__ */ new Set(["dsh/sessionModels", "dsh/sessionModes", "dsh/selectModel", "session/set_mode", "session/fork", "dsh/selectPermission"]);
 var APPROVAL_TTL_MS2 = 5 * 6e4;
 var MAX_SESSION_TITLE_ENTRIES = 256;
+var MAX_PROMPT_FALLBACK_TITLE_CHARS = 60;
+var OPENCODE_DEFAULT_TITLE2 = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
   "session/request_permission",
   "cursor/ask_question"
@@ -120545,6 +120591,9 @@ var AcpRemoteGateway = class {
   backendDiagnostics = /* @__PURE__ */ new Map();
   backendErrors = /* @__PURE__ */ new Map();
   sessionTitles = /* @__PURE__ */ new Map();
+  sessionTitleOverrides = /* @__PURE__ */ new Set();
+  promptFallbackTitles = /* @__PURE__ */ new Set();
+  pendingCatalogRefresh = /* @__PURE__ */ new Map();
   detachedApprovalGraceMs;
   customCreateAcp;
   hasStarted = false;
@@ -120660,13 +120709,10 @@ var AcpRemoteGateway = class {
     this.peers.set(context.connectionId, bridge);
     const workspaceBridge = new WorkspaceBridge(async (rawId) => {
       const parsed = parsePublicSessionId(rawId);
-      const session2 = parsed ? this.sessionCwds.get(parsed.nativeId) : void 0;
-      if (!parsed || !session2 || session2.backend !== parsed.backend) {
+      if (!parsed) {
         throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
       }
-      this.requireAcp(parsed.backend);
-      this.requireSessionOwner(context.connectionId, parsed.nativeId);
-      return session2.cwd;
+      return this.resolveAuthorizedSessionCwd(context.connectionId, bridge, parsed.backend, parsed.nativeId);
     }, this.terminalEnabled, this.workspaceState, this.terminalSpawner, {
       domain: "ACP",
       canReadOutside: (rawId) => {
@@ -120884,9 +120930,21 @@ var AcpRemoteGateway = class {
       const sessionId2 = String(call.params.sessionId);
       const title = String(call.params.title);
       this.requireAcp(backend);
-      const knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
+      let knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
+      if (knownBackend === void 0 && this.isNativeCatalogBackend(backend)) {
+        const resolved = await this.catalogSessionCwd(backend, sessionId2).catch((error62) => {
+          if (error62 instanceof RpcError && error62.code === "ACP_WORKSPACE_UNAVAILABLE") return void 0;
+          throw error62;
+        });
+        assertCurrent();
+        if (resolved !== void 0) {
+          knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
+        }
+      }
       if (knownBackend !== backend) throw new RpcError("INVALID_MESSAGE", "Unknown session for this ACP backend.");
       await this.workspaceStore.renameSession(backend, sessionId2, title);
+      assertCurrent();
+      this.rememberSessionTitle(sessionId2, title, { backend, override: true });
       return { sessionId: sessionId2, title };
     }
     if (call.method === "dsh/sessionPin") {
@@ -120958,7 +121016,7 @@ var AcpRemoteGateway = class {
         merged.set(canonical, { path: canonical, title: item.title ?? (basename8(canonical) || "workspace") });
       }
       if (this.isNativeCatalogBackend(requestedBackend)) {
-        const sessions = await this.listCatalogSessions(requestedBackend);
+        const sessions = await this.refreshCatalogSessionsCoalesced(requestedBackend);
         for (const item of sessions) {
           if (deletedPaths.has(item.cwd)) continue;
           if (!merged.has(item.cwd)) {
@@ -121020,7 +121078,6 @@ var AcpRemoteGateway = class {
       const offset2 = Number(call.params.offset ?? 0);
       const path = String(call.params.path || "");
       const backend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
-      const titles = await this.workspaceStore.getSessionTitles(backend);
       if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
         if (path.trim() !== "" && call.params.prewarm !== false) {
           const cwd2 = await this.requireExistingDirectory(path);
@@ -121042,6 +121099,16 @@ var AcpRemoteGateway = class {
             this.sessionCwds.set(conversationId, { backend, cwd: cwd2 });
           }
         }
+        const titles = await this.workspaceStore.getSessionTitles(backend);
+        assertCurrent();
+        for (const item of items) {
+          const overridden = titles.get(item.conversationId);
+          if (overridden !== void 0) {
+            this.rememberSessionTitle(item.conversationId, overridden, { backend, override: true });
+          } else {
+            this.rememberSessionTitle(item.conversationId, item.title, { backend });
+          }
+        }
         this.logger.info("ACP session list fetched", { count: items.length });
         return {
           ...paged ? { hasMore: found.length > offset2 + limit } : {},
@@ -121050,7 +121117,15 @@ var AcpRemoteGateway = class {
       }
       if (this.isNativeCatalogBackend(backend)) {
         const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
-        const sessions = await this.listCatalogSessions(backend, cwd2);
+        const sessions = cwd2 === void 0 ? await this.refreshCatalogSessionsCoalesced(backend) : await this.listCatalogSessions(backend, cwd2);
+        const titles = await this.workspaceStore.getSessionTitles(backend);
+        assertCurrent();
+        for (const item of sessions) {
+          const overridden = titles.get(item.sessionId);
+          if (overridden !== void 0) {
+            this.rememberSessionTitle(item.sessionId, overridden, { backend, override: true });
+          }
+        }
         if (call.params.prewarm !== false && sessions.length > 0) {
           this.requireAcp(backend).prewarmHistory?.();
         }
@@ -121204,14 +121279,17 @@ var AcpRemoteGateway = class {
         this.sessionOwners.set(sessionId2, connectionId);
         this.sessionBackends.set(sessionId2, requestedBackend);
         this.sessionCwds.set(sessionId2, { backend: requestedBackend, cwd: cwd2 });
+        if (isRecord28(result)) this.rememberSessionTitle(sessionId2, result.title, { backend: requestedBackend });
       }
       return sanitizeSessionResult(result);
     }
     const sessionId = sessionIdFromParams(call.method, call.params);
-    if (sessionId !== void 0 && call.method !== "session/load") this.requireSessionAccess(connectionId, sessionId, call.method);
+    if (sessionId !== void 0 && call.method !== "session/load" && call.method !== "dsh/toolCall") this.requireSessionAccess(connectionId, sessionId, call.method);
     if (call.method === "dsh/toolCall") {
-      this.requireSessionOwner(connectionId, sessionId);
-      return this.tools(connectionId).call(sessionId, String(call.params.backend), String(call.params.endpoint), call.params.args);
+      const toolBackend = String(call.params.backend);
+      await this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), toolBackend, sessionId);
+      assertCurrent();
+      return this.tools(connectionId).call(sessionId, toolBackend, String(call.params.endpoint), call.params.args);
     }
     if (call.method === "session/prompt") {
       const selected = this.sessionBackends.get(sessionId);
@@ -121241,7 +121319,7 @@ var AcpRemoteGateway = class {
       }
       if (this.requiresCatalogCwd(targetBackend)) await this.catalogSessionCwd(targetBackend, sessionId);
       else if (this.isNativeCatalogBackend(targetBackend) && !this.sessionCwds.has(sessionId)) {
-        await this.listCatalogSessions(targetBackend).catch(() => void 0);
+        await this.refreshCatalogSessionsCoalesced(targetBackend).catch(() => void 0);
       }
       assertCurrent();
       const existingOwner = this.sessionOwners.get(sessionId);
@@ -121263,8 +121341,14 @@ var AcpRemoteGateway = class {
           throw new RpcError("ACP_SESSION_COLLISION", "The ACP backend returned a different session identifier.");
         }
         let persistedPreset;
-        if (!this.sessionPermissions.has(loadedId)) {
-          persistedPreset = await this.workspaceStore.getSessionPermission(loadedId);
+        let persistedTitle;
+        if (!this.sessionPermissions.has(loadedId) || !this.sessionTitleOverrides.has(loadedId)) {
+          if (!this.sessionPermissions.has(loadedId)) {
+            persistedPreset = await this.workspaceStore.getSessionPermission(loadedId);
+          }
+          if (!this.sessionTitleOverrides.has(loadedId)) {
+            persistedTitle = (await this.workspaceStore.getSessionTitles(targetBackend)).get(loadedId);
+          }
           assertCurrent();
           const postOwner = this.sessionOwners.get(loadedId);
           if (postOwner !== void 0 && postOwner !== connectionId) {
@@ -121278,6 +121362,8 @@ var AcpRemoteGateway = class {
         this.sessionOwners.set(loadedId, connectionId);
         this.sessionBackends.set(loadedId, targetBackend);
         if (persistedPreset) this.sessionPermissions.set(loadedId, persistedPreset);
+        if (isRecord28(result)) this.rememberSessionTitle(loadedId, result.title, { backend: targetBackend });
+        if (persistedTitle) this.rememberSessionTitle(loadedId, persistedTitle, { backend: targetBackend, override: true });
       }
       return sanitizeSessionResult(result);
     }
@@ -121306,7 +121392,7 @@ var AcpRemoteGateway = class {
           assertCurrent();
         } else if (preloadBackend === "cursor" && metadataField !== "commands") {
           if (!this.sessionCwds.has(sessionId) && this.isNativeCatalogBackend("cursor")) {
-            await this.listCatalogSessions("cursor").catch(() => void 0);
+            await this.refreshCatalogSessionsCoalesced("cursor").catch(() => void 0);
             assertCurrent();
           }
           const entry = this.sessionCwds.get(sessionId);
@@ -121362,7 +121448,7 @@ var AcpRemoteGateway = class {
         if (this.requiresCatalogCwd(backend)) {
           await this.catalogSessionCwd(backend, sessionId);
         } else if (this.isNativeCatalogBackend(backend)) {
-          await this.listCatalogSessions(backend).catch(() => void 0);
+          await this.refreshCatalogSessionsCoalesced(backend).catch(() => void 0);
         }
         assertCurrent();
       }
@@ -121379,6 +121465,7 @@ var AcpRemoteGateway = class {
         this.sessionOwners.set(forkedId, connectionId);
         this.sessionBackends.set(forkedId, backend);
         if (session2) this.sessionCwds.set(forkedId, { backend, cwd: session2.cwd });
+        if (isRecord28(result)) this.rememberSessionTitle(forkedId, result.title, { backend });
       }
       return sanitizeSessionResult(result);
     }
@@ -121466,17 +121553,42 @@ var AcpRemoteGateway = class {
           sessionId: shortSessionId(sessionId)
         });
       }
-      await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId);
-      if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
-        if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
-        this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, "stopped", task.turnId);
-        return { accepted: false, stopReason: "cancelled" };
+      let started = false;
+      let turnDiffStarted = false;
+      try {
+        let persistedTitle;
+        if (!this.sessionTitleOverrides.has(sessionId)) {
+          persistedTitle = (await this.workspaceStore.getSessionTitles(backend)).get(sessionId);
+        }
+        if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
+          return { accepted: false, stopReason: "cancelled" };
+        }
+        assertCurrent();
+        if (persistedTitle !== void 0) {
+          this.rememberSessionTitle(sessionId, persistedTitle, { backend, override: true });
+        } else if (!this.sessionTitles.has(sessionId)) {
+          const fallbackTitle = extractPromptFallbackTitle(upstreamPromptParams.prompt);
+          if (fallbackTitle !== void 0) {
+            this.rememberSessionTitle(sessionId, fallbackTitle, { backend, fromPrompt: true });
+          }
+        }
+        turnDiffStarted = true;
+        await raceTurnStarting(this.turnDiff, `${backend}:${sessionId}`, task.turnId);
+        if (this.promptsInProgress.get(sessionId) !== task || this.cancelledSessions.has(sessionId) || this.closed) {
+          return { accepted: false, stopReason: "cancelled" };
+        }
+        assertCurrent();
+        this.turnCatchUp.set(sessionId, []);
+        this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
+        started = true;
+        void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
+        return { accepted: true, stopReason: "in_progress", turnId: task.turnId };
+      } finally {
+        if (!started) {
+          if (this.promptsInProgress.get(sessionId) === task) this.promptsInProgress.delete(sessionId);
+          if (turnDiffStarted) this.turnDiff?.onTurnEnded(`${backend}:${sessionId}`, "stopped", task.turnId);
+        }
       }
-      assertCurrent();
-      this.turnCatchUp.set(sessionId, []);
-      this.attention?.onSessionRunning(this.attentionSessionInfo(backend, sessionId));
-      void this.runPromptInBackground(sessionId, upstreamPromptParams, task);
-      return { accepted: true, stopReason: "in_progress", turnId: task.turnId };
     }
     if (call.method === "session/cancel" && sessionId !== void 0) {
       this.invalidateSessionHistory(sessionId);
@@ -121488,6 +121600,7 @@ var AcpRemoteGateway = class {
         this.preparingPrompts.delete(sessionId);
         this.promptsInProgress.delete(sessionId);
         if (cancelBackend !== void 0) {
+          this.pendingCatalogRefresh.delete(cancelBackend);
           this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
           this.turnDiff?.onTurnEnded(`${cancelBackend}:${sessionId}`, "stopped", preparation.turnId);
         }
@@ -121755,16 +121868,11 @@ var AcpRemoteGateway = class {
     await acp.respond(pending.upstreamId, result);
     return { resolved: true };
   }
-  dropPeer(connectionId) {
-    this.peers.delete(connectionId);
-    void this.workspaceTools.get(connectionId)?.close();
-    this.workspaceTools.delete(connectionId);
-    for (const [sessionId, owner] of this.sessionOwners) {
-      if (owner === connectionId) this.sessionOwners.delete(sessionId);
-    }
+  detachPeerApprovals(connectionId, disconnectReason, sessionId) {
     for (const [handle, approval] of [...this.approvals.entries()]) {
       if (approval.ownerConnectionId !== connectionId) continue;
-      if (this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(approval.method) && this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(approval.backend, handle))) {
+      if (sessionId !== void 0 && approval.sessionId !== sessionId) continue;
+      if (!this.closed && this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(approval.method) && this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(approval.backend, handle))) {
         const detachedExpiresAt = Date.now() + this.detachedApprovalGraceMs;
         approval.ownerConnectionId = null;
         approval.detachedExpiresAt = detachedExpiresAt;
@@ -121773,10 +121881,24 @@ var AcpRemoteGateway = class {
       } else {
         this.deleteApproval(handle);
         this.attention?.onInteractionResolved(acpApprovalItemId(approval.backend, handle));
-        void approval.client.respondError(approval.upstreamId, -32800, "Remote peer disconnected.").catch(() => void 0);
+        void approval.client.respondError(approval.upstreamId, -32800, disconnectReason).catch(() => void 0);
       }
     }
     this.scheduleApprovalExpiry();
+  }
+  releaseSession(connectionId, sessionId) {
+    if (this.sessionOwners.get(sessionId) !== connectionId) return;
+    this.sessionOwners.delete(sessionId);
+    this.detachPeerApprovals(connectionId, "Remote peer released session.", sessionId);
+  }
+  dropPeer(connectionId) {
+    this.peers.delete(connectionId);
+    void this.workspaceTools.get(connectionId)?.close();
+    this.workspaceTools.delete(connectionId);
+    for (const [sessionId, owner] of this.sessionOwners) {
+      if (owner === connectionId) this.sessionOwners.delete(sessionId);
+    }
+    this.detachPeerApprovals(connectionId, "Remote peer disconnected.");
   }
   /** Synthesize live pending approvals on stream re-open without polluting `recentFrames`. */
   async deliverPendingApprovals(connectionId, sessionId) {
@@ -121812,31 +121934,71 @@ var AcpRemoteGateway = class {
     if (!tools) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP workspace connection is closed.");
     return tools;
   }
-  /** Trusted, connection-scoped authority for the dedicated workspace uploader. */
-  resolveUploadWorkspace(connectionId, publicId) {
+  /** Trusted, connection-scoped authority for the dedicated workspace uploader and Git host. */
+  async resolveUploadWorkspace(connectionId, publicId, signal) {
     const parsed = parsePublicSessionId(publicId);
-    const session2 = parsed ? this.sessionCwds.get(parsed.nativeId) : void 0;
-    if (!this.peers.has(connectionId) || !parsed || !session2 || session2.backend !== parsed.backend || this.closed) {
+    if (!parsed) {
       throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
     }
-    this.requireAcp(parsed.backend);
-    this.requireSessionOwner(connectionId, parsed.nativeId);
-    return session2.cwd;
+    return this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), parsed.backend, parsed.nativeId, signal);
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
-  resolveSessionWorkspaceForHost(publicId) {
-    if (this.closed) return void 0;
+  async resolveSessionWorkspaceForHost(publicId, signal) {
+    if (this.closed || signal?.aborted) return void 0;
     const parsed = parsePublicSessionId(publicId);
-    const session2 = parsed ? this.sessionCwds.get(parsed.nativeId) : void 0;
-    if (!parsed || !session2 || session2.backend !== parsed.backend) return void 0;
-    return session2.cwd;
+    if (!parsed) return void 0;
+    const session2 = this.sessionCwds.get(parsed.nativeId);
+    if (session2 !== void 0) {
+      return session2.backend === parsed.backend ? session2.cwd : void 0;
+    }
+    if (!this.isNativeCatalogBackend(parsed.backend)) return void 0;
+    const boundBackend = this.sessionBackends.get(parsed.nativeId);
+    if (boundBackend !== void 0 && boundBackend !== parsed.backend) return void 0;
+    try {
+      const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(parsed.backend, parsed.nativeId), signal);
+      if (this.closed || signal?.aborted) return void 0;
+      return cwd2;
+    } catch {
+      return void 0;
+    }
   }
   async openToolStream(connectionId, sessionId, backend, endpoint, args, signal) {
-    const session2 = this.sessionCwds.get(sessionId);
-    if (!session2 || session2.backend !== backend) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    await this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), backend, sessionId, signal);
+    return this.tools(connectionId).open(sessionId, backend, endpoint, args, signal);
+  }
+  async resolveAuthorizedSessionCwd(connectionId, peer, backend, sessionId, signal) {
+    signal?.throwIfAborted();
+    if (this.closed || peer === void 0 || this.peers.get(connectionId) !== peer) {
+      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    }
+    const boundBackend = this.sessionBackends.get(sessionId);
+    if (boundBackend !== void 0 && boundBackend !== backend) {
+      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    }
+    const existingOwner = this.sessionOwners.get(sessionId);
+    if (existingOwner !== void 0 && existingOwner !== connectionId) {
+      throw new RpcError("CURSOR_SESSION_OWNED", "Another Remote connection owns this session.");
+    }
+    const known = this.sessionCwds.get(sessionId);
+    if (known !== void 0) {
+      if (known.backend !== backend) {
+        throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+      }
+      this.requireAcp(backend);
+      this.requireSessionOwner(connectionId, sessionId);
+      return known.cwd;
+    }
+    if (!this.isNativeCatalogBackend(backend)) {
+      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    }
+    const cwd2 = await raceCatalogWithAbort(this.catalogSessionCwd(backend, sessionId), signal);
+    signal?.throwIfAborted();
+    if (this.closed || this.peers.get(connectionId) !== peer) {
+      throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
+    }
     this.requireAcp(backend);
     this.requireSessionOwner(connectionId, sessionId);
-    return this.tools(connectionId).open(sessionId, backend, endpoint, args, signal);
+    return cwd2;
   }
   /** Used by peer stream open to prove this connection may observe the session. */
   assertStreamable(connectionId, sessionId) {
@@ -121932,7 +122094,10 @@ var AcpRemoteGateway = class {
     await this.startPromise?.catch(() => void 0);
     const inFlightLaunching = [...changed].map((id7) => this.launching.get(id7)?.promise).filter((task) => task !== void 0);
     if (inFlightLaunching.length > 0) await Promise.allSettled(inFlightLaunching);
-    const sessions = new Set([...this.sessionBackends].filter(([, backend]) => changed.has(backend)).map(([id7]) => id7));
+    const sessions = /* @__PURE__ */ new Set([
+      ...[...this.sessionBackends].filter(([, backend]) => changed.has(backend)).map(([id7]) => id7),
+      ...[...this.sessionCwds].filter(([, session2]) => changed.has(session2.backend)).map(([id7]) => id7)
+    ]);
     if (sessions.size > 0) await Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
     for (const [id7, session2] of this.sessionCwds) if (changed.has(session2.backend)) this.sessionCwds.delete(id7);
     const terminalError = await this.workspaceState.dispose((sessionId) => {
@@ -121948,6 +122113,9 @@ var AcpRemoteGateway = class {
       this.sessionBackends.delete(id7);
       this.recentFrames.delete(id7);
       this.turnCatchUp.delete(id7);
+      this.sessionTitles.delete(id7);
+      this.sessionTitleOverrides.delete(id7);
+      this.promptFallbackTitles.delete(id7);
     }
     const removedApprovals = [];
     for (const [id7, approval] of [...this.approvals.entries()]) {
@@ -121958,6 +122126,7 @@ var AcpRemoteGateway = class {
       }
     }
     for (const id7 of changed) {
+      this.pendingCatalogRefresh.delete(id7);
       this.clearPagedHistoryCachePrefix(`${id7}:`);
       this.detachedApprovalBudget.releasePrefix(`acp:${id7}:`);
     }
@@ -122008,6 +122177,9 @@ var AcpRemoteGateway = class {
     this.peers.clear();
     this.sessionCwds.clear();
     this.sessionTitles.clear();
+    this.sessionTitleOverrides.clear();
+    this.promptFallbackTitles.clear();
+    this.pendingCatalogRefresh.clear();
     this.pagedHistoryCache.clear();
     this.pagedHistoryCacheBytes = 0;
     const terminals = this.workspaceState.dispose().then(() => void 0, () => new RpcError("TERMINAL_CLEANUP_FAILED", "Some ACP terminal processes could not be stopped."));
@@ -122190,12 +122362,22 @@ var AcpRemoteGateway = class {
       if (!this.sessionBackends.has(sessionId2)) {
         this.sessionBackends.set(sessionId2, backend);
       }
+      if (message.method === "session/update" && isRecord28(message.params) && isRecord28(message.params.update)) {
+        const update = message.params.update;
+        if ((update.sessionUpdate === "session_info_update" || update.type === "session_info_update") && typeof update.title === "string") {
+          this.rememberSessionTitle(sessionId2, update.title, { backend });
+        }
+      }
       await this.publishToSession(sessionId2, { method: message.method, params: message.params });
       return;
     }
     const sessionId = incomingId;
-    const owner = sessionId === void 0 ? void 0 : this.sessionOwners.get(sessionId);
-    const peer = owner === void 0 ? void 0 : this.peers.get(owner);
+    const rawOwner = sessionId === void 0 ? void 0 : this.sessionOwners.get(sessionId);
+    const peer = rawOwner === void 0 ? void 0 : this.peers.get(rawOwner);
+    if (rawOwner !== void 0 && peer === void 0 && sessionId !== void 0) {
+      this.sessionOwners.delete(sessionId);
+    }
+    const owner = peer === void 0 ? void 0 : rawOwner;
     const client = this.requireAcp(backend);
     const supportedMethod = ["session/request_permission", "cursor/create_plan", "cursor/ask_question"].includes(message.method) && !(message.method.startsWith("cursor/") && backend !== "cursor");
     const hasLiveOwner = owner !== void 0 && peer !== void 0;
@@ -122272,7 +122454,18 @@ var AcpRemoteGateway = class {
         method: message.method,
         params: buildAcpApprovalFrameParams(message.params, requestHandle, sessionId, message.method)
       });
-    } catch {
+    } catch (error62) {
+      const current = this.approvals.get(requestHandle);
+      if (current === void 0 || current.ownerConnectionId !== owner) return;
+      if (!this.closed && !this.pendingReconfiguration.has(backend) && this.backendInstances.get(backend)?.client === client && !this.cancelledSessions.has(sessionId) && !isResponseTooLarge(error62) && this.detachedApprovalGraceMs > 0 && DETACHED_ACP_APPROVAL_METHODS.has(message.method) && this.detachedApprovalBudget.tryAcquire(acpDetachedBudgetKey(backend, requestHandle))) {
+        const detachedExpiresAt = Date.now() + this.detachedApprovalGraceMs;
+        current.ownerConnectionId = null;
+        current.detachedExpiresAt = detachedExpiresAt;
+        current.expiresAt = detachedExpiresAt;
+        this.scheduleApprovalExpiry();
+        this.attention?.onInteractionDetached(acpApprovalItemId(backend, requestHandle), detachedExpiresAt);
+        return;
+      }
       if (this.deleteApproval(requestHandle)) {
         this.scheduleApprovalExpiry();
         this.attention?.onInteractionResolved(acpApprovalItemId(backend, requestHandle));
@@ -122433,6 +122626,7 @@ var AcpRemoteGateway = class {
       if (ownerBackend === backend && !this.promptsInProgress.has(sessionId)) sessions.add(sessionId);
     }
     const failures = sessions.size === 0 ? Promise.resolve() : Promise.all([...this.peers.values()].map((peer) => peer.failStreams("failed", sessions)));
+    this.pendingCatalogRefresh.delete(backend);
     this.clearPagedHistoryCachePrefix(`${backend}:`);
     const instance = this.backendInstances.get(backend);
     if (instance !== void 0) await this.disposeInstance(instance).catch(() => void 0);
@@ -122539,14 +122733,27 @@ var AcpRemoteGateway = class {
     this.detachedApprovalBudget.release(acpDetachedBudgetKey(existing.backend, handle));
     return true;
   }
-  rememberSessionTitle(sessionId, title) {
-    if (title === void 0 || title.trim().length === 0) return;
+  rememberSessionTitle(sessionId, title, options = {}) {
+    const normalized = options.override === true ? typeof title === "string" && title.trim().length > 0 ? title.trim() : void 0 : normalizeSessionTitle(title, options.backend);
+    if (normalized === void 0) return;
+    if (options.override !== true && this.sessionTitleOverrides.has(sessionId)) return;
+    if (options.fromPrompt === true && this.sessionTitles.has(sessionId)) return;
     this.sessionTitles.delete(sessionId);
-    this.sessionTitles.set(sessionId, title.trim());
+    this.sessionTitles.set(sessionId, normalized);
+    if (options.override === true) {
+      this.sessionTitleOverrides.add(sessionId);
+      this.promptFallbackTitles.delete(sessionId);
+    } else if (options.fromPrompt === true) {
+      this.promptFallbackTitles.add(sessionId);
+    } else {
+      this.promptFallbackTitles.delete(sessionId);
+    }
     while (this.sessionTitles.size > MAX_SESSION_TITLE_ENTRIES) {
       const oldest = this.sessionTitles.keys().next().value;
       if (oldest === void 0) break;
       this.sessionTitles.delete(oldest);
+      this.sessionTitleOverrides.delete(oldest);
+      this.promptFallbackTitles.delete(oldest);
     }
   }
   attentionSessionInfo(backend, sessionId) {
@@ -122559,7 +122766,7 @@ var AcpRemoteGateway = class {
       mode: "agent",
       sessionId: `${backend}:${sessionId}`,
       ...title === void 0 ? {} : { sessionTitle: title },
-      ...cwd2 === void 0 ? {} : { workspaceId: `${backend}:cwd:${cwd2}` },
+      ...cwd2 === void 0 ? {} : { workspaceId: acpCwdWorkspaceId(cwd2, backend) },
       ...workspaceLabel === void 0 ? {} : { workspaceLabel }
     };
   }
@@ -122716,7 +122923,7 @@ var AcpRemoteGateway = class {
         if (trusted && (trusted.backend !== backend || trusted.cwd !== canonical)) continue;
         this.sessionCwds.set(item.sessionId, { backend, cwd: canonical });
         this.sessionBackends.set(item.sessionId, backend);
-        if (typeof item.title === "string") this.rememberSessionTitle(item.sessionId, item.title);
+        if (typeof item.title === "string") this.rememberSessionTitle(item.sessionId, item.title, { backend });
         if (backend === "opencode" && item.archived === true) continue;
         items.push({
           sessionId: item.sessionId,
@@ -122734,9 +122941,32 @@ var AcpRemoteGateway = class {
     }
     return items;
   }
+  async refreshCatalogSessionsCoalesced(backend) {
+    const { client, assertCurrent } = this.captureCatalogClient(backend);
+    const existing = this.pendingCatalogRefresh.get(backend);
+    if (existing !== void 0 && existing.client === client) {
+      const result = await existing.promise;
+      assertCurrent();
+      return result;
+    }
+    const entry = {
+      client,
+      promise: this.listCatalogSessions(backend)
+    };
+    this.pendingCatalogRefresh.set(backend, entry);
+    try {
+      const result = await entry.promise;
+      assertCurrent();
+      return result;
+    } finally {
+      if (this.pendingCatalogRefresh.get(backend) === entry) {
+        this.pendingCatalogRefresh.delete(backend);
+      }
+    }
+  }
   async catalogSessionCwd(backend, sessionId) {
     const { assertCurrent } = this.captureCatalogClient(backend);
-    if (!this.sessionCwds.has(sessionId)) await this.listCatalogSessions(backend);
+    if (!this.sessionCwds.has(sessionId)) await this.refreshCatalogSessionsCoalesced(backend);
     assertCurrent();
     const session2 = this.sessionCwds.get(sessionId);
     if (!session2 || session2.backend !== backend) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
@@ -123093,6 +123323,48 @@ function acpApprovalSummary(method, params) {
 }
 function acpDetachedBudgetKey(backend, handle) {
   return `acp:${backend}:${handle}`;
+}
+function normalizeSessionTitle(title, backend) {
+  if (typeof title !== "string") return void 0;
+  const trimmed = title.trim();
+  if (trimmed.length === 0 || trimmed === "Untitled Session") return void 0;
+  if (backend === "opencode" && OPENCODE_DEFAULT_TITLE2.test(trimmed)) return void 0;
+  return trimmed;
+}
+function extractPromptFallbackTitle(prompt) {
+  if (!Array.isArray(prompt)) return void 0;
+  for (const part of prompt) {
+    if (!isRecord28(part) || part.type !== "text" || typeof part.text !== "string") continue;
+    const normalized = part.text.replace(/\s+/g, " ").trim();
+    if (normalized.length > 0) {
+      return Array.from(normalized).slice(0, MAX_PROMPT_FALLBACK_TITLE_CHARS).join("");
+    }
+  }
+  return void 0;
+}
+function raceCatalogWithAbort(promise2, signal) {
+  if (signal === void 0) return promise2;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolvePromise, rejectPromise) => {
+    const onAbort = () => {
+      cleanup();
+      rejectPromise(signal.reason);
+    };
+    const cleanup = () => {
+      signal.removeEventListener("abort", onAbort);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise2.then(
+      (value) => {
+        cleanup();
+        resolvePromise(value);
+      },
+      (error62) => {
+        cleanup();
+        rejectPromise(error62);
+      }
+    );
+  });
 }
 
 // packages/plugin/src/acp/backend-installer.ts
@@ -126163,7 +126435,7 @@ function resolveSessionWorkspaceRoot(gateway, supportsHarnessSessions, codex, ac
     if (colonIndex > 0) {
       const prefix = sessionId.slice(0, colonIndex);
       if (prefix === "acp" || prefix !== "codex" && prefix !== "harness" && prefix === prefix.trim() && isValidAcpBackendId(prefix)) {
-        return acp(sessionId);
+        return acp(sessionId, signal);
       }
     }
     if (!gateway?.supportsCarrier || !supportsHarnessSessions()) throw unavailableError();
@@ -131686,7 +131958,7 @@ var HostPluginRuntime = class {
       localGateway,
       () => harnessSessionGeneration(this.harnessVersion) === "v3",
       (threadId) => this.codex.resolveThreadWorkspaceForHost(threadId),
-      async (sessionId) => this.acp.resolveSessionWorkspaceForHost(sessionId),
+      (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal),
       () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
       lookupHarnessSessionRoot
     ));
@@ -131785,7 +132057,7 @@ var HostPluginRuntime = class {
           peerGateway,
           () => harnessSessionGeneration(this.harnessVersion) === "v3",
           (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-          (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+          (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
           lookupHarnessSessionRoot
         ),
         this.schedule,
@@ -131824,14 +132096,14 @@ var HostPluginRuntime = class {
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === "v3",
         (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
         lookupHarnessSessionRoot
       ), void 0, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload);
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === "v3",
         (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        (sessionId) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
         () => workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable"),
         lookupHarnessSessionRoot
       ), { turnDiffStore: this.turnDiff });

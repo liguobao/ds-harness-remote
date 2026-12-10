@@ -148,16 +148,16 @@ describe('AcpRemoteGateway', () => {
     const sessionId = `${backend}:upload-session`
     try {
       await gateway.call('owner', { method: 'session/new', params: { backend, cwd } })
-      expect(gateway.resolveUploadWorkspace('owner', sessionId)).toBe(cwd)
-      if (backend === 'antigravity') expect(gateway.resolveUploadWorkspace('owner', 'acp:upload-session')).toBe(cwd)
-      expect(() => gateway.resolveUploadWorkspace('other', sessionId)).toThrow()
-      expect(() => gateway.resolveUploadWorkspace('owner', 'claude:upload-session')).toThrow()
-      expect(() => gateway.resolveUploadWorkspace('owner', `${backend}:unknown`)).toThrow()
+      await expect(gateway.resolveUploadWorkspace('owner', sessionId)).resolves.toBe(cwd)
+      if (backend === 'antigravity') await expect(gateway.resolveUploadWorkspace('owner', 'acp:upload-session')).resolves.toBe(cwd)
+      await expect(gateway.resolveUploadWorkspace('other', sessionId)).rejects.toThrow()
+      await expect(gateway.resolveUploadWorkspace('owner', 'claude:upload-session')).rejects.toThrow()
+      await expect(gateway.resolveUploadWorkspace('owner', `${backend}:unknown`)).rejects.toThrow()
       await owner.closeAll()
-      expect(() => gateway.resolveUploadWorkspace('owner', sessionId)).toThrow()
-      expect(gateway.resolveUploadWorkspace('other', sessionId)).toBe(cwd)
+      await expect(gateway.resolveUploadWorkspace('owner', sessionId)).rejects.toThrow()
+      await expect(gateway.resolveUploadWorkspace('other', sessionId)).resolves.toBe(cwd)
       await gateway.reconfigure({ enabled: false, backends: [] })
-      expect(() => gateway.resolveUploadWorkspace('other', sessionId)).toThrow()
+      await expect(gateway.resolveUploadWorkspace('other', sessionId)).rejects.toThrow()
     } finally { await gateway.close() }
   })
 
@@ -3264,6 +3264,330 @@ describe('AcpRemoteGateway', () => {
           }),
         }),
       }))
+    } finally {
+      await gateway.close()
+    }
+  })
+
+  it('recovers sessionCwds from native catalog after restart/reconfigure with singleflight coalescing and strict ownership/stale-authority guards', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'dsh-acp-cwd-recover-'))
+    const cwd = await realpath(temp)
+    await writeFile(join(cwd, 'note.txt'), 'ok')
+    let listCalls = 0
+    let holdList: { promise: Promise<void>; resolve: () => void } | undefined
+    const makeAdapter = () => {
+      const adapter = readyAcp()
+      adapter.call = vi.fn(async (method: string) => {
+        if (method === 'session/list') {
+          listCalls += 1
+          if (holdList) await holdList.promise
+          return { sessions: [{ sessionId: 'sess-recovered', cwd, title: 'Recovered Session' }] }
+        }
+        return {}
+      })
+      return adapter
+    }
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude', args: [] }] },
+      silentLogger(),
+      () => makeAdapter(),
+      undefined,
+      () => true,
+    )
+    await gateway.start()
+    const peerA = gateway.createPeer({ connectionId: 'peer-a', peerDeviceId: 'dev-a' } as never, async () => undefined)!
+    const peerB = gateway.createPeer({ connectionId: 'peer-b', peerDeviceId: 'dev-b' } as never, async () => undefined)!
+    try {
+      // Simulate post-restart cold state (sessionCwds empty). Coalesce concurrent toolCall + upload + rename into 1 session/list.
+      let releaseHold!: () => void
+      holdList = { promise: new Promise<void>(resolve => { releaseHold = resolve }), resolve: () => releaseHold() }
+      const pTool = peerA.call({
+        method: 'dsh/toolCall',
+        params: { backend: 'claude', sessionId: 'sess-recovered', endpoint: 'workspaceFiles/list', args: { workspaceFileScopeId: 'claude:sess-recovered', path: '.' } },
+      })
+      const pUpload = gateway.resolveUploadWorkspace('peer-a', 'claude:sess-recovered')
+      const pRename = peerA.call({
+        method: 'dsh/sessionRename',
+        params: { backend: 'claude', sessionId: 'sess-recovered', title: 'Renamed After Restart' },
+      })
+      await vi.waitFor(() => expect(listCalls).toBe(1))
+      releaseHold()
+      holdList = undefined
+
+      await expect(pTool).resolves.toMatchObject({ path: '.', entries: expect.arrayContaining([expect.objectContaining({ name: 'note.txt' })]) })
+      await expect(pUpload).resolves.toBe(cwd)
+      await expect(pRename).resolves.toEqual({ sessionId: 'sess-recovered', title: 'Renamed After Restart' })
+      expect(listCalls).toBe(1)
+
+      // Non-owner peer must be rejected BEFORE any catalog I/O.
+      const callsBefore = listCalls
+      await expect(gateway.resolveUploadWorkspace('peer-b', 'claude:sess-recovered')).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      await expect(peerB.call({
+        method: 'dsh/toolCall',
+        params: { backend: 'claude', sessionId: 'sess-recovered', endpoint: 'workspaceFiles/list', args: { workspaceFileScopeId: 'claude:sess-recovered', path: '.' } },
+      })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      expect(listCalls).toBe(callsBefore)
+
+      // Unknown session must fail closed without polluting sessionOwners.
+      await expect(gateway.resolveUploadWorkspace('peer-b', 'claude:does-not-exist')).rejects.toMatchObject({ code: 'ACP_WORKSPACE_UNAVAILABLE' })
+      await expect(peerB.call({
+        method: 'dsh/sessionRename',
+        params: { backend: 'claude', sessionId: 'does-not-exist', title: 'Nope' },
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      expect((gateway as unknown as { sessionOwners: Map<string, string> }).sessionOwners.has('does-not-exist')).toBe(false)
+
+      // After reconfigure clears sessionCwds, openToolStream and host-level turn-diff lookup also recover cleanly.
+      await gateway.reconfigure({ enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude', args: ['--reconfigured'] }] })
+      await expect(gateway.resolveSessionWorkspaceForHost('claude:sess-recovered')).resolves.toBe(cwd)
+      await expect(peerA.openStream({
+        streamId: 'watch-after-reconfig',
+        sessionId: 'sess-recovered',
+        tool: { backend: 'claude', endpoint: 'workspaceFiles/changes', args: { workspaceFileScopeId: 'claude:sess-recovered' } },
+      })).resolves.toMatchObject({ opened: true })
+      peerA.closeStream({ streamId: 'watch-after-reconfig' })
+
+      // AbortSignal aborts a single waiter promptly without breaking another concurrent waiter,
+      // and a failed session/list does not poison subsequent retries.
+      await gateway.reconfigure({ enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude', args: ['--v2'] }] })
+      let releaseAbortTest!: () => void
+      holdList = { promise: new Promise<void>(resolve => { releaseAbortTest = resolve }), resolve: () => releaseAbortTest() }
+      const abortController = new AbortController()
+      const beforeAbort = listCalls
+      const abortedWaiter = gateway.resolveUploadWorkspace('peer-a', 'claude:sess-recovered', abortController.signal)
+      const healthyWaiter = gateway.resolveUploadWorkspace('peer-a', 'claude:sess-recovered')
+      await vi.waitFor(() => expect(listCalls).toBe(beforeAbort + 1))
+      abortController.abort(new Error('client-cancelled'))
+      await expect(abortedWaiter).rejects.toThrow('client-cancelled')
+      releaseAbortTest()
+      holdList = undefined
+      await expect(healthyWaiter).resolves.toBe(cwd)
+
+      // Stale catalog authority arriving after reconfigure/disable must be rejected.
+      await gateway.reconfigure({ enabled: true, backends: [{ id: 'claude', enabled: true, command: 'claude', args: ['--v3'] }] })
+      let releaseStale!: () => void
+      holdList = { promise: new Promise<void>(resolve => { releaseStale = resolve }), resolve: () => releaseStale() }
+      const beforeStale = listCalls
+      const staleLookup = gateway.resolveUploadWorkspace('peer-a', 'claude:sess-recovered')
+      await vi.waitFor(() => expect(listCalls).toBe(beforeStale + 1))
+      const disablePromise = gateway.reconfigure({ enabled: false, backends: [] })
+      releaseStale()
+      holdList = undefined
+      await expect(staleLookup).rejects.toMatchObject({ code: 'CURSOR_UNAVAILABLE' })
+      await disablePromise
+    } finally {
+      await gateway.close()
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+
+  it('encodes Attention Inbox workspaceId and propagates sessionTitle across prompt fallback, session_info_update, new, and manual rename without logging prompts', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'dsh-acp-attn-'))
+    const specialDir = join(temp, '中文 dir %20')
+    await mkdir(specialDir, { recursive: true })
+    const cwd = await realpath(specialDir)
+
+    const runningEvents: Array<Record<string, unknown>> = []
+    const pendingEvents: Array<Record<string, unknown>> = []
+    const completedEvents: Array<Record<string, unknown>> = []
+    const attention = {
+      onSessionRunning: vi.fn((info: Record<string, unknown>) => { runningEvents.push(info) }),
+      onSessionCompleted: vi.fn((info: Record<string, unknown>) => { completedEvents.push(info) }),
+      onSessionCancelled: vi.fn(),
+      onInteractionPending: vi.fn((info: Record<string, unknown>) => { pendingEvents.push(info) }),
+      onInteractionDetached: vi.fn(),
+      onInteractionResolved: vi.fn(),
+      onBackendCleared: vi.fn(),
+    }
+
+    const logger = silentLogger()
+    const acp = Object.assign(readyAcp(), { history: vi.fn(async () => []) })
+    let inbound!: (message: CursorAcpInbound) => void
+    acp.onInbound = listener => { inbound = listener; return () => undefined }
+    let nextNew = 0
+    acp.call = vi.fn(async (method: string) => {
+      if (method === 'session/new') {
+        nextNew += 1
+        return nextNew === 1
+          ? { sessionId: 'sess-blank' }
+          : { sessionId: 'sess-titled', title: 'Explicit New Title' }
+      }
+      if (method === 'session/list') {
+        return { sessions: [{ sessionId: 'sess-blank', cwd, title: 'Stale Upstream Title' }] }
+      }
+      if (method === 'session/prompt') return { stopReason: 'end_turn' }
+      return {}
+    })
+
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }] },
+      logger,
+      () => acp,
+      undefined,
+      undefined,
+      undefined,
+      new AcpWorkspaceStore(),
+      60,
+      attention as never,
+    )
+    await gateway.start()
+    const peer = gateway.createPeer({ connectionId: 'peer-1', peerDeviceId: 'dev-1' } as never, async () => undefined)!
+    try {
+      await peer.call({ method: 'session/new', params: { backend: 'antigravity', cwd } })
+      await peer.openStream({ streamId: 's-1', sessionId: 'sess-blank' })
+
+      // 1) Prompt fallback title (first 60 chars, whitespace normalized) + encoded workspaceId, and NEVER logged.
+      const secretPrompt = '   Fix   Antigravity   attention   title   fallback   exceeding   sixty   characters   token-secret-xyz   '
+      await peer.call({
+        method: 'session/prompt',
+        params: { backend: 'antigravity', sessionId: 'sess-blank', prompt: [{ type: 'text', text: secretPrompt }] },
+      })
+      await vi.waitFor(() => expect(completedEvents.length).toBe(1))
+      const expectedWorkspaceId = acpCwdWorkspaceId(cwd, 'antigravity')
+      expect(expectedWorkspaceId).toBe(`antigravity:cwd:${encodeURIComponent(cwd)}`)
+      expect(runningEvents[0]).toMatchObject({
+        workspaceId: expectedWorkspaceId,
+        sessionTitle: 'Fix Antigravity attention title fallback exceeding sixty cha',
+      })
+      expect(completedEvents[0]).toMatchObject({
+        workspaceId: expectedWorkspaceId,
+        sessionTitle: 'Fix Antigravity attention title fallback exceeding sixty cha',
+      })
+      for (const method of ['debug', 'info', 'warn', 'error'] as const) {
+        expect(JSON.stringify((logger[method] as ReturnType<typeof vi.fn>).mock.calls)).not.toContain('token-secret-xyz')
+      }
+
+      // 2) Placeholder session_info_update is ignored; real session_info_update replaces prompt fallback.
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: { sessionId: 'sess-blank', update: { sessionUpdate: 'session_info_update', title: 'Untitled Session' } },
+      })
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: { sessionId: 'sess-blank', update: { sessionUpdate: 'session_info_update', title: 'Dynamic Info Title' } },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      await peer.call({
+        method: 'session/prompt',
+        params: { backend: 'antigravity', sessionId: 'sess-blank', prompt: [{ type: 'text', text: 'second' }] },
+      })
+      await vi.waitFor(() => expect(completedEvents.length).toBe(2))
+      expect(runningEvents[1]).toMatchObject({ sessionTitle: 'Dynamic Info Title', workspaceId: expectedWorkspaceId })
+
+      // 3) Manual dsh/sessionRename takes priority over later session_info_update and dsh/sessionList upstream titles.
+      await peer.call({
+        method: 'dsh/sessionRename',
+        params: { backend: 'antigravity', sessionId: 'sess-blank', title: 'Manual Custom Name' },
+      })
+      inbound({
+        kind: 'notification',
+        method: 'session/update',
+        params: { sessionId: 'sess-blank', update: { sessionUpdate: 'session_info_update', title: 'Late Upstream Override' } },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      await peer.call({ method: 'dsh/sessionList', params: { backend: 'antigravity', path: cwd } })
+      inbound({
+        kind: 'request',
+        id: 801,
+        method: 'session/request_permission',
+        params: { sessionId: 'sess-blank', options: [{ kind: 'allow_once', optionId: 'a' }] },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      expect(pendingEvents[0]).toMatchObject({
+        workspaceId: expectedWorkspaceId,
+        sessionTitle: 'Manual Custom Name',
+      })
+
+      // 4) session/new explicit title is remembered immediately.
+      await peer.call({ method: 'session/new', params: { backend: 'antigravity', cwd } })
+      await peer.call({
+        method: 'session/prompt',
+        params: { backend: 'antigravity', sessionId: 'sess-titled', prompt: [{ type: 'text', text: 'ignored fallback' }] },
+      })
+      await vi.waitFor(() => expect(completedEvents.length).toBe(3))
+      expect(runningEvents[2]).toMatchObject({
+        workspaceId: expectedWorkspaceId,
+        sessionTitle: 'Explicit New Title',
+      })
+
+      // 5) reconfigure clears cached titles; after cold workspaceList populates upstream title,
+      //    session/prompt still restores the persisted manual rename from workspaceStore.
+      await gateway.reconfigure({ enabled: true, backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp', '--v2'] }] })
+      expect((gateway as unknown as { sessionTitles: Map<string, string> }).sessionTitles.size).toBe(0)
+      await peer.call({ method: 'dsh/workspaceList', params: { backend: 'antigravity' } })
+      await peer.call({
+        method: 'session/prompt',
+        params: { backend: 'antigravity', sessionId: 'sess-blank', prompt: [{ type: 'text', text: 'after reconfig' }] },
+      })
+      await vi.waitFor(() => expect(completedEvents.length).toBe(4))
+      expect(runningEvents[3]).toMatchObject({
+        workspaceId: expectedWorkspaceId,
+        sessionTitle: 'Manual Custom Name',
+      })
+    } finally {
+      await gateway.close()
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+
+  it('does not leak promptsInProgress when peer disconnects or getSessionTitles fails before prompt starts', async () => {
+    const cwd = await realpath(process.cwd())
+    const acp = readyAcp()
+    acp.call = vi.fn(async (method: string) => {
+      if (method === 'session/new') return { sessionId: 'sess-leak' }
+      if (method === 'session/prompt') return { stopReason: 'end_turn' }
+      return {}
+    })
+    let releaseTitles!: () => void
+    let failTitles = false
+    const store = new AcpWorkspaceStore()
+    vi.spyOn(store, 'getSessionTitles').mockImplementation(async () => {
+      if (failTitles) throw new Error('store read failed')
+      await new Promise<void>(resolve => { releaseTitles = resolve })
+      return new Map()
+    })
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'agent', args: [] }] },
+      silentLogger(),
+      () => acp,
+      undefined,
+      undefined,
+      undefined,
+      store,
+    )
+    await gateway.start()
+    const peerA = gateway.createPeer({ connectionId: 'peer-a', peerDeviceId: 'dev-a' } as never, async () => undefined)!
+    const peerB = gateway.createPeer({ connectionId: 'peer-b', peerDeviceId: 'dev-b' } as never, async () => undefined)!
+    try {
+      await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+
+      // 1) Peer disconnects while getSessionTitles is suspended -> assertCurrent throws and promptsInProgress is cleaned.
+      const pendingPrompt = peerA.call({
+        method: 'session/prompt',
+        params: { backend: 'cursor', sessionId: 'sess-leak', prompt: [{ type: 'text', text: 'will disconnect' }] },
+      })
+      await vi.waitFor(() => expect(releaseTitles).toBeTypeOf('function'))
+      gateway.dropPeer('peer-a')
+      releaseTitles()
+      await expect(pendingPrompt).rejects.toMatchObject({ code: 'ACP_CONNECTION_CLOSED' })
+      expect((gateway as unknown as { promptsInProgress: Map<string, unknown> }).promptsInProgress.has('sess-leak')).toBe(false)
+
+      // 2) getSessionTitles throws -> promptsInProgress is cleaned and next prompt can proceed.
+      failTitles = true
+      await expect(peerB.call({
+        method: 'session/prompt',
+        params: { backend: 'cursor', sessionId: 'sess-leak', prompt: [{ type: 'text', text: 'store fails' }] },
+      })).rejects.toThrow('store read failed')
+      expect((gateway as unknown as { promptsInProgress: Map<string, unknown> }).promptsInProgress.has('sess-leak')).toBe(false)
+
+      // 3) Next prompt succeeds without PROMPT_IN_PROGRESS.
+      failTitles = false
+      vi.mocked(store.getSessionTitles).mockResolvedValueOnce(new Map())
+      await expect(peerB.call({
+        method: 'session/prompt',
+        params: { backend: 'cursor', sessionId: 'sess-leak', prompt: [{ type: 'text', text: 'recovers' }] },
+      })).resolves.toMatchObject({ accepted: true })
     } finally {
       await gateway.close()
     }

@@ -159,7 +159,7 @@ export class HostPluginRuntime {
       localGateway,
       () => harnessSessionGeneration(this.harnessVersion) === 'v3',
       threadId => this.codex.resolveThreadWorkspaceForHost(threadId),
-      async sessionId => this.acp.resolveSessionWorkspaceForHost(sessionId),
+      (sessionId, signal) => this.acp.resolveSessionWorkspaceForHost(sessionId, signal),
       () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
       lookupHarnessSessionRoot,
     ))
@@ -263,7 +263,7 @@ export class HostPluginRuntime {
               peerGateway,
               () => harnessSessionGeneration(this.harnessVersion) === 'v3',
               threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-              sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+              (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
               lookupHarnessSessionRoot,
             ),
             this.schedule,
@@ -310,14 +310,14 @@ export class HostPluginRuntime {
           peerGateway,
           () => harnessSessionGeneration(this.harnessVersion) === 'v3',
           threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-          sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+          (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
           lookupHarnessSessionRoot,
         ), undefined, context.transportMode, Date.now, this.uploadBudget, context.memberRelayUpload)
       const workspaceGit = new WorkspaceGitHost(resolveSessionWorkspaceRoot(
         peerGateway,
         () => harnessSessionGeneration(this.harnessVersion) === 'v3',
         threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
-        sessionId => this.acp.resolveUploadWorkspace(context.connectionId, sessionId),
+        (sessionId, signal) => this.acp.resolveUploadWorkspace(context.connectionId, sessionId, signal),
         () => workspaceFileFailure('WORKSPACE_UNAVAILABLE', 'The session workspace is unavailable.', 'authority-unavailable'),
         lookupHarnessSessionRoot,
       ), { turnDiffStore: this.turnDiff })

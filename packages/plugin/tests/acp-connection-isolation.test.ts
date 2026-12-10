@@ -1,4 +1,6 @@
-import { realpath } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { AcpRemoteGateway } from '../src/acp/gateway.js'
 import { AcpPeerBridge } from '../src/acp/peer-bridge.js'
@@ -394,5 +396,189 @@ describe('ACP connection isolation', () => {
       await vi.waitFor(() => expect(frames.some(([event, data]) => event === 'agent.acp.frame'
         && JSON.stringify(data).includes('still-alive'))).toBe(true))
     } finally { await gateway.close() }
+  })
+
+  it('releases session ownership on closeStream only after all streams for that session close and detaches active approvals safely', async () => {
+    const temp = await mkdtemp(join(tmpdir(), 'dsh-acp-release-'))
+    const cwd = await realpath(temp)
+    await writeFile(join(cwd, 'a.txt'), 'hello')
+    const adapter = fakeAcp(method => {
+      if (method === 'session/new') return { sessionId: 'rel-1' }
+      if (method === 'session/load') return { sessionId: 'rel-1' }
+      return {}
+    })
+    const gateway = new AcpRemoteGateway(
+      { enabled: true, backends: [{ id: 'cursor', enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(),
+      () => adapter,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      60,
+    )
+    await gateway.start()
+    const framesA: Array<[string, any]> = []
+    const framesB: Array<[string, any]> = []
+    const framesC: Array<[string, any]> = []
+    const peerA = gateway.createPeer({ connectionId: 'peer-a', peerDeviceId: 'desktop' } as never, async (event, data) => { framesA.push([event, data]) })!
+    const peerB = gateway.createPeer({ connectionId: 'peer-b', peerDeviceId: 'phone' } as never, async (event, data) => { framesB.push([event, data]) })!
+    gateway.createPeer({ connectionId: 'peer-c', peerDeviceId: 'bystander' } as never, async (event, data) => { framesC.push([event, data]) })!
+    try {
+      await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd } })
+
+      // Pure tool stream open/close without any session stream must NOT release ownership.
+      await peerA.openStream({
+        streamId: 'tool-only',
+        sessionId: 'rel-1',
+        tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: { workspaceFileScopeId: 'cursor:rel-1' } },
+      })
+      peerA.closeStream({ streamId: 'tool-only' })
+      await expect(peerB.call({ method: 'session/load', params: { backend: 'cursor', sessionId: 'rel-1' } }))
+        .rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+
+      // Forged closeStream/releaseSession from another peer must not release Peer A's session.
+      peerB.closeStream({ streamId: 'non-existent' })
+      gateway.releaseSession('peer-b', 'rel-1')
+      await expect(peerB.call({ method: 'session/load', params: { backend: 'cursor', sessionId: 'rel-1' } }))
+        .rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+
+      // Multiple session streams + tool stream: ownership releases only after ALL streams close.
+      await peerA.openStream({ streamId: 'sess-1', sessionId: 'rel-1' })
+      await peerA.openStream({ streamId: 'sess-2', sessionId: 'rel-1' })
+      await peerA.openStream({
+        streamId: 'tool-2',
+        sessionId: 'rel-1',
+        tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: { workspaceFileScopeId: 'cursor:rel-1' } },
+      })
+      peerA.closeStream({ streamId: 'sess-1' })
+      await expect(peerB.openStream({ streamId: 'b-try-1', sessionId: 'rel-1' }))
+        .rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      peerA.closeStream({ streamId: 'sess-2' })
+      await expect(peerB.openStream({ streamId: 'b-try-2', sessionId: 'rel-1' }))
+        .rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      peerA.closeStream({ streamId: 'tool-2' })
+
+      // Now Peer A is still connected, but Peer B can immediately load and stream the session.
+      await expect(peerB.call({ method: 'session/load', params: { backend: 'cursor', sessionId: 'rel-1' } }))
+        .resolves.toMatchObject({ sessionId: 'rel-1' })
+      await expect(peerB.openStream({ streamId: 'b-stream-1', sessionId: 'rel-1' }))
+        .resolves.toMatchObject({ opened: true })
+
+      // Mid-turn release: Peer B starts a prompt, gets an allowlisted permission and a non-allowlisted plan request,
+      // then closes its stream while staying connected. Peer A takes over mid-turn and resolves the detached approval.
+      await peerB.call({ method: 'session/prompt', params: { backend: 'cursor', sessionId: 'rel-1', prompt: [{ type: 'text', text: 'run' }] } })
+      adapter.emit({
+        kind: 'request',
+        id: 501,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'rel-1',
+          options: [{ kind: 'allow_once', optionId: 'allow-1' }, { kind: 'reject_once', optionId: 'reject-1' }],
+        },
+      })
+      adapter.emit({
+        kind: 'request',
+        id: 502,
+        method: 'cursor/create_plan',
+        params: { sessionId: 'rel-1', plan: 'step 1' },
+      })
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      const permFrameB = framesB.find(([ev, data]) => ev === 'agent.acp.frame' && data?.frame?.method === 'session/request_permission')
+      const requestHandle = permFrameB?.[1]?.frame?.params?.requestHandle as string
+      expect(requestHandle).toBeTypeOf('string')
+
+      peerB.closeStream({ streamId: 'b-stream-1' })
+      // Non-allowlisted cursor/create_plan is rejected immediately on release; allowlisted permission stays detached.
+      expect(adapter.respondError).toHaveBeenCalledWith(502, -32800, 'Remote peer released session.')
+      expect(adapter.respondError).not.toHaveBeenCalledWith(501, expect.anything(), expect.anything())
+
+      // Live updates emitted while unclaimed buffer without leaking to connected bystander Peer C.
+      adapter.emit(sessionUpdate('rel-1', 'buffered-between-peers'))
+      await (gateway as unknown as { inboundChain: Promise<void> }).inboundChain
+      expect(framesC).toEqual([])
+
+      // Peer A reclaims mid-turn, receives buffered frame + pending permission, and resolves it once.
+      await peerA.openStream({ streamId: 'a-takeover', sessionId: 'rel-1' })
+      expect(JSON.stringify(framesA)).toContain('buffered-between-peers')
+      const permFrameA = framesA.find(([ev, data]) => ev === 'agent.acp.frame' && data?.frame?.method === 'session/request_permission')
+      expect(permFrameA?.[1]?.frame?.params?.requestHandle).toBe(requestHandle)
+
+      await expect(peerA.respond({ requestHandle, decision: 'allow-once' }))
+        .resolves.toEqual({ resolved: true })
+      expect(adapter.respond).toHaveBeenCalledWith(501, { outcome: { outcome: 'selected', optionId: 'allow-1' } })
+    } finally {
+      await gateway.close()
+      await rm(temp, { recursive: true, force: true })
+    }
+  })
+
+  it('guards stream token identity when reusing a streamId across concurrent closeStream, followTool, and openStream', async () => {
+    let finishFirstIter!: () => void
+    let finishReplay!: () => void
+    const released: string[] = []
+    const delivered: string[] = []
+    let openToolCall = 0
+    const domain = {
+      assertStreamable: () => undefined,
+      releaseSession: (_conn: string, sessionId: string) => { released.push(sessionId) },
+      replayBufferedFrames: () => new Promise<void>(resolve => { finishReplay = resolve }),
+      deliverPendingApprovals: async (_conn: string, sessionId: string) => { delivered.push(sessionId) },
+      isSessionBackendReady: () => true,
+      hasTurnInFlight: () => false,
+      openToolStream: async () => {
+        openToolCall += 1
+        if (openToolCall === 1) {
+          return {
+            async *[Symbol.asyncIterator]() {
+              await new Promise<void>(resolve => { finishFirstIter = resolve })
+            },
+          }
+        }
+        return {
+          async *[Symbol.asyncIterator]() {
+            await new Promise<void>(() => undefined)
+          },
+        }
+      },
+    }
+    const published: Array<[string, any]> = []
+    const peer = new AcpPeerBridge(domain as never, { connectionId: 'peer-1' } as never, async (ev, data) => {
+      published.push([ev, data])
+    })
+
+    // 1) Tool stream reuse: close 'shared-tool' then reuse it for 'sess-new' before old iterator exits.
+    await peer.openStream({
+      streamId: 'shared-tool',
+      sessionId: 'sess-old',
+      tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: {} },
+    })
+    peer.closeStream({ streamId: 'shared-tool' })
+    await peer.openStream({
+      streamId: 'shared-tool',
+      sessionId: 'sess-new',
+      tool: { backend: 'cursor', endpoint: 'workspaceFiles/changes', args: {} },
+    })
+    finishFirstIter()
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(peer.hasStreamFor('sess-new')).toBe(true)
+    expect(released).toEqual([])
+    expect(published.some(([ev, data]) => ev === 'agent.acp.stream.closed' && data.streamId === 'shared-tool')).toBe(false)
+
+    // 2) Session stream reuse: close 'shared-sess' while replay is pending, then reuse 'shared-sess'.
+    const firstOpen = peer.openStream({ streamId: 'shared-sess', sessionId: 'sess-old' })
+    peer.closeStream({ streamId: 'shared-sess' })
+    expect(released).toEqual(['sess-old'])
+    const releaseFirstReplay = finishReplay
+    const secondOpen = peer.openStream({ streamId: 'shared-sess', sessionId: 'sess-new' })
+    const releaseSecondReplay = finishReplay
+    releaseFirstReplay()
+    await firstOpen
+    // Stale firstOpen must NOT deliver approvals or delete the new stream.
+    expect(delivered).toEqual([])
+    expect(peer.hasStreamFor('sess-new')).toBe(true)
+    releaseSecondReplay()
+    await secondOpen
+    expect(delivered).toEqual(['sess-new'])
   })
 })
