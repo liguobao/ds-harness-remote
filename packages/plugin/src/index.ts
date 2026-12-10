@@ -540,6 +540,16 @@ async function activate(
         },
         // Lending factory for this Host connection.
         lendingFactory,
+        () => {
+          const registry = (safeGetService(ctx, 'workspaceRegistry')
+            ?? safeGetService(rootContext(ctx), 'workspaceRegistry')) as { archivedSessionIds?: unknown } | undefined
+          try {
+            const ids = registry?.archivedSessionIds
+            return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : undefined
+          } catch {
+            return undefined
+          }
+        },
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined

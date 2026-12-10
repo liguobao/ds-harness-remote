@@ -75,6 +75,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   favoriteWorkspaces: [],
   recentWorkspaces: [],
   archivedSessionIds: [],
+  archivedSessionsLoading: false,
   pinnedSessionIds: [],
   sessions: [],
   currentWorkSessionIds: [],

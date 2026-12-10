@@ -198,6 +198,9 @@ export class AppRuntime {
   private lastDeviceId: string = '';
   /** 会话列表失败后是否已经排过一次自动重试（防抖，别循环）。 */
   private sessionListAutoRetried: boolean = false;
+  private archivedSessionsLoaded: boolean = false;
+  private archivedSessionsLoading: boolean = false;
+  private archivedSessionsLoadedSignature: string = '';
   /** 上一次成功拉到的会话列表（按主机记）：抖动时侧栏不要一下清空。 */
   private sessionsSnapshot: HarnessRemoteSession[] = [];
   private sessionsSnapshotHost: string = '';
@@ -2050,6 +2053,7 @@ export class AppRuntime {
       this.archivedSessionIds = snapshot.archivedSessionIds;
       this.pinnedSessionIds = snapshot.pinnedSessionIds;
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
     } catch (error) {
       logWarn('workspace/list unavailable');
     }
@@ -2581,6 +2585,9 @@ export class AppRuntime {
     this.sessionFilterMode = filterMode;
     this.store.saveSessionView(groupBy, orderBy, filterMode);
     this.notify();
+    if (filterMode === 'all' || filterMode === 'archivedOnly') {
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
+    }
   }
 
   /** 右侧详情栏开关。 */
@@ -2640,6 +2647,9 @@ export class AppRuntime {
       this.archivedSessionIds = await harness.sessionUnarchive(sessionId);
       this.clearRetry();
       this.notify();
+      if (!this.sessions.some((item: HarnessRemoteSession) => item.sessionId === sessionId)) {
+        await this.refreshSessions();
+      }
     } catch (error) {
       this.errorMsg = errorMessage(error);
       this.setRetry('重新取消归档', () => {
@@ -3351,12 +3361,49 @@ export class AppRuntime {
     try {
       const sessions: HarnessRemoteSession[] = await harness.sessionList(12000);
       if (this.harness === harness && this.phase === PHASE_CHAT) {
-        this.sessions = sortSessions(sessions);
+        this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
         this.rememberSessions(this.sessions);
         this.notify();
+        if (this.sessionFilterMode === 'all' || this.sessionFilterMode === 'archivedOnly') {
+          this.ensureArchivedSessionsLoaded(true).catch(() => undefined);
+        }
       }
     } catch (error) {
       return;
+    }
+  }
+
+  private async ensureArchivedSessionsLoaded(force: boolean = false): Promise<void> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    if (harness === undefined || this.phase !== PHASE_CHAT || !harness.supportsSessionListArchiveFilter) {
+      return;
+    }
+    if (this.sessionFilterMode !== 'all' && this.sessionFilterMode !== 'archivedOnly') {
+      return;
+    }
+    if (this.archivedSessionIds.length === 0 || this.archivedSessionsLoading) {
+      return;
+    }
+    const signature: string = this.archivedSessionIds.slice().sort().join('\u0000');
+    if (!force && this.archivedSessionsLoaded && this.archivedSessionsLoadedSignature === signature) {
+      return;
+    }
+    this.archivedSessionsLoading = true;
+    try {
+      const archivedRows: HarnessRemoteSession[] = await harness.sessionList(AppRuntime.SESSION_LIST_BUDGET_MS, 'archived');
+      if (this.harness !== harness || this.phase !== PHASE_CHAT) {
+        return;
+      }
+      this.archivedSessionsLoaded = true;
+      this.archivedSessionsLoadedSignature = signature;
+      this.sessions = sortSessions(mergeHarnessArchivedSessions(this.sessions, archivedRows, this.archivedSessionIds));
+      this.rememberSessions(this.sessions);
+      this.persistSessionSnapshot(this.sessions);
+      this.notify();
+    } catch (error) {
+      logWarn('archived session/list unavailable');
+    } finally {
+      this.archivedSessionsLoading = false;
     }
   }
 
@@ -3858,13 +3905,14 @@ export class AppRuntime {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
         return;
       }
-      this.sessions = sortSessions(sessions);
+      this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
       this.rememberSessions(this.sessions);
       this.persistSessionSnapshot(this.sessions);
       this.lastListError = undefined;
       this.setBusy(false);
       this.sessionsLoadFailed = false;
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
       if (earlyResume !== undefined) {
         // 已经在原会话里了，不再按更新时间另挑一个（那会把用户切到别的会话）
         await earlyResume;
@@ -3937,7 +3985,7 @@ export class AppRuntime {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
         return;
       }
-      this.sessions = sortSessions(sessions);
+      this.sessions = sortSessions(mergeHarnessActiveSessions(this.sessions, sessions, this.archivedSessionIds));
       this.rememberSessions(this.sessions);
       this.persistSessionSnapshot(this.sessions);
       this.setBusy(false);
@@ -3947,6 +3995,7 @@ export class AppRuntime {
         this.pushLinkEvent('会话列表已自动恢复（累计 ' + NetTrace.stats().listAutoRecovered + ' 次）');
       }
       this.notify();
+      this.ensureArchivedSessionsLoaded().catch(() => undefined);
       await this.pickInitialSession();
     } catch (error) {
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
@@ -4124,6 +4173,9 @@ export class AppRuntime {
     this.currentSessionId = '';
     this.currentSessionTitle = '';
     this.sessions = [];
+    this.archivedSessionsLoaded = false;
+    this.archivedSessionsLoading = false;
+    this.archivedSessionsLoadedSignature = '';
     this.messages = [];
     this.generating = false;
     if (harness !== undefined) {
@@ -6231,4 +6283,45 @@ function boundedText(text: string): string {
     return text;
   }
   return text.substring(0, MAX_TOOL_DETAIL_CHARS);
+}
+
+function mergeHarnessActiveSessions(
+  existingSessions: HarnessRemoteSession[],
+  activeHarnessSessions: HarnessRemoteSession[],
+  archivedSessionIds: string[],
+): HarnessRemoteSession[] {
+  const archivedSet: Set<string> = new Set<string>(archivedSessionIds);
+  const activeIds: Set<string> = new Set<string>();
+  for (const item of activeHarnessSessions) {
+    activeIds.add(item.sessionId);
+  }
+  const merged: HarnessRemoteSession[] = activeHarnessSessions.slice();
+  for (const existing of existingSessions) {
+    if (archivedSet.has(existing.sessionId) && !activeIds.has(existing.sessionId)) {
+      merged.push(existing);
+    }
+  }
+  return merged;
+}
+
+function mergeHarnessArchivedSessions(
+  existingSessions: HarnessRemoteSession[],
+  archivedHarnessSessions: HarnessRemoteSession[],
+  archivedSessionIds: string[],
+): HarnessRemoteSession[] {
+  const archivedSet: Set<string> = new Set<string>(archivedSessionIds);
+  const incomingIds: Set<string> = new Set<string>();
+  for (const item of archivedHarnessSessions) {
+    incomingIds.add(item.sessionId);
+  }
+  const merged: HarnessRemoteSession[] = [];
+  for (const existing of existingSessions) {
+    if (!archivedSet.has(existing.sessionId) && !incomingIds.has(existing.sessionId)) {
+      merged.push(existing);
+    }
+  }
+  for (const item of archivedHarnessSessions) {
+    merged.push(item);
+  }
+  return merged;
 }

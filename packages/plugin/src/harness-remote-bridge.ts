@@ -26,6 +26,7 @@ import {
   MAX_HARNESS_API_TRANSFER_BYTES,
   MAX_COMPLETE_WORKSPACE_READ_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
+  sessionListArchivedFilters,
   TRANSFER_IDLE_MS,
   type WorkspaceGitTurnOutcome,
 } from '@dsh-remote/protocol'
@@ -47,7 +48,9 @@ import {
   countSessionListRows,
   filterSessionListProjections,
   isDefaultSessionListPayload,
+  readArchivedSessionIdsSafe,
   type HostSessionListCache,
+  type ReadArchivedSessionIds,
   type SessionListLookupResult,
 } from './session-list-cache.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
@@ -64,7 +67,12 @@ interface ActiveRemoteStream {
 }
 
 const endpointSchema = z.string().min(1).max(128).regex(/^(?:\$events(?:\/result)?|[A-Za-z0-9_$.-]+\/[A-Za-z0-9_$.-]+)$/)
-const callSchema = z.object({ endpoint: endpointSchema, payload: z.unknown() }).strict()
+const archivedFilterSchema = z.enum(sessionListArchivedFilters)
+const callSchema = z.object({
+  endpoint: endpointSchema,
+  payload: z.unknown(),
+  archivedFilter: archivedFilterSchema.optional(),
+}).strict()
 const streamOpenSchema = z.object({
   streamId: z.string().min(1).max(128),
   endpoint: endpointSchema,
@@ -401,12 +409,16 @@ export class HarnessRemoteBridge {
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly fullAccessPresetEnabled?: () => boolean,
+    private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
 
   async call(input: unknown, binaryWorkspaceRead = false): Promise<TypertRpcResult> {
     let params = callSchema.parse(input) as HarnessRemoteCallParams
+    if (params.archivedFilter !== undefined && params.endpoint !== 'session/list') {
+      throw new RpcError('INVALID_MESSAGE', 'archivedFilter is only supported for session/list.')
+    }
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
       return { ok: true, value: await this.uploadAttachment(payload.args) }
@@ -542,13 +554,16 @@ export class HarnessRemoteBridge {
         this.sessionListCache?.invalidate()
         dispatchedInvalidatingCall = true
       }
+      const effectiveArchivedFilter = params.endpoint === 'session/list'
+        ? (params.archivedFilter ?? 'all')
+        : undefined
       let sessionListLookup: SessionListLookupResult | undefined
       let nativeResult = params.endpoint === 'commands/execute'
         ? await dispatchCommandForHost(this.gateway, params.payload, signal, this.harnessVersion)
         : this.terminalCarrier !== undefined && (params.endpoint === 'terminal/write' || params.endpoint === 'terminal/resize')
           ? await this.terminalCarrier.call(params.endpoint, nativePayload, signal)
           : params.endpoint === 'session/list' && this.sessionListCache !== undefined && isDefaultSessionListPayload(nativePayload)
-            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal)).result
+            ? (sessionListLookup = await this.sessionListCache.get(nativePayload, signal, effectiveArchivedFilter)).result
             : await this.dispatchWithEndpointFallback(params.endpoint, nativePayload, signal)
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
@@ -598,9 +613,18 @@ export class HarnessRemoteBridge {
       if (params.endpoint === 'directoryPicker/list' && result.ok && isRecord(result.value)) {
         return { ...result, value: { ...result.value, canCreateDirectory: true } }
       }
+      const archivedSessionIds = params.endpoint === 'session/list' && sessionListLookup === undefined
+        ? readArchivedSessionIdsSafe(this.readArchivedSessionIds)
+        : undefined
       const filteredResult = sessionListLookup !== undefined
         ? result
-        : filterSessionListProjections(params.endpoint, result)
+        : filterSessionListProjections(
+            params.endpoint,
+            result,
+            params.endpoint === 'session/list'
+              ? { archivedSessionIds, archivedFilter: effectiveArchivedFilter }
+              : undefined,
+          )
       if (params.endpoint === 'session/list') {
         const cache = sessionListLookup?.cache ?? 'miss'
         const logFields = {

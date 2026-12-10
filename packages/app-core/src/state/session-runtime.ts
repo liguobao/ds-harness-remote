@@ -109,6 +109,9 @@ export class SessionRuntime {
   emptyAcpHistory: { sessionId: string; loadGeneration: number; connectionGeneration: number } | undefined
   reconnectFlight: Promise<boolean> | undefined
   createSessionFlight: Promise<boolean> | undefined
+  archivedSessionsLoadedGeneration?: number
+  archivedSessionsLoadedSignature?: string
+  archivedSessionsFlight?: Promise<void>
   private catalogSyncTimer: ReturnType<typeof setTimeout> | undefined
   private catalogSyncInFlight = false
   private catalogSyncQueued = false
@@ -228,6 +231,12 @@ export class SessionRuntime {
       this.catalogSyncTimer = undefined
     }
     this.catalogSyncQueued = false
+  }
+
+  clearArchivedSessionsState(): void {
+    this.archivedSessionsLoadedGeneration = undefined
+    this.archivedSessionsLoadedSignature = undefined
+    this.archivedSessionsFlight = undefined
   }
 
   private acpCatalogOptions(): AcpCatalogFilterOptions {

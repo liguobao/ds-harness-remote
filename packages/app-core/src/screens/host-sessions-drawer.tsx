@@ -631,6 +631,7 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const forkSession = useStoreGateSelector(useAppStore, state => state.forkSession, gate)
   const archiveSession = useStoreGateSelector(useAppStore, state => state.archiveSession, gate)
   const unarchiveSession = useStoreGateSelector(useAppStore, state => state.unarchiveSession, gate)
+  const loadArchivedSessions = useStoreGateSelector(useAppStore, state => state.loadArchivedSessions, gate)
 
   const hostScope = useStoreGateSelector(useAppStore, browseScope, gate)
   const handoffOrigins = useStoreGateSelector(useBrowseMemory, state => state.handoffOrigins[hostScope], gate)
@@ -784,6 +785,12 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     const devPrefs = deviceId ? memoryPreferencesByDevice[deviceId] : undefined
     return devPrefs?.filterMode ?? memoryGlobalPreferences.filterMode
   })
+
+  useEffect(() => {
+    if (connected && backend === 'harness' && (filterMode === 'all' || filterMode === 'archivedOnly') && archivedIds.length > 0) {
+      void loadArchivedSessions?.()
+    }
+  }, [connected, backend, filterMode, archivedIds, loadArchivedSessions])
 
   const updateGroupBy = (nextGroupBy: SessionGroupBy) => {
     setGroupBy(nextGroupBy)
