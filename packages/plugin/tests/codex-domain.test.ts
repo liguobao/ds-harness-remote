@@ -3268,13 +3268,23 @@ describe('CodexRemoteDomain', () => {
           })
 
           if (scenario === 'closeStream' || scenario === 'removeThreadSubscriptions') {
+            let removed: Promise<void> | undefined
+            if (scenario === 'removeThreadSubscriptions') {
+              let markRemoved!: () => void
+              removed = new Promise<void>(resolve => { markRemoved = resolve })
+              const originalRemove = peer.removeThreadSubscriptions.bind(peer)
+              peer.removeThreadSubscriptions = (threadId: string) => {
+                originalRemove(threadId)
+                markRemoved()
+              }
+            }
             const unsubscribe = scenario === 'removeThreadSubscriptions'
               ? peer.call({ method: 'thread/unsubscribe', params: { threadId: 'allowed-thread' } })
               : undefined
             if (scenario === 'closeStream') {
               await peer.closeStream({ streamId: 'stream-race' })
             } else {
-              await flush()
+              await removed
             }
             releaseRead?.()
             await expect(firstOpen).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
