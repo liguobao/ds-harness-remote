@@ -201,6 +201,7 @@ export class AppRuntime {
   private archivedSessionsLoaded: boolean = false;
   private archivedSessionsLoading: boolean = false;
   private archivedSessionsLoadedSignature: string = '';
+  private sessionCatalogRevision: number = 0;
   /** 上一次成功拉到的会话列表（按主机记）：抖动时侧栏不要一下清空。 */
   private sessionsSnapshot: HarnessRemoteSession[] = [];
   private sessionsSnapshotHost: string = '';
@@ -2336,6 +2337,8 @@ export class AppRuntime {
     }
     try {
       await harness.sessionRename(sessionId, trimmed);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
       this.currentSessionTitle = trimmed;
       const next: HarnessRemoteSession[] = this.sessions.slice();
       for (const session of next) {
@@ -2618,7 +2621,10 @@ export class AppRuntime {
       return;
     }
     try {
-      this.archivedSessionIds = await harness.sessionArchive(sessionId);
+      const archivedIds: string[] = await harness.sessionArchive(sessionId);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
+      this.archivedSessionIds = archivedIds;
       // 归档同时会取消置顶，别让旧置顶留在本地
       this.pinnedSessionIds = this.pinnedSessionIds.filter((id: string) => id !== sessionId);
       if (this.currentSessionId === sessionId) {
@@ -2644,7 +2650,10 @@ export class AppRuntime {
       return;
     }
     try {
-      this.archivedSessionIds = await harness.sessionUnarchive(sessionId);
+      const archivedIds: string[] = await harness.sessionUnarchive(sessionId);
+      if (this.harness !== harness) return;
+      this.sessionCatalogRevision++;
+      this.archivedSessionIds = archivedIds;
       this.clearRetry();
       this.notify();
       if (!this.sessions.some((item: HarnessRemoteSession) => item.sessionId === sessionId)) {
@@ -3385,6 +3394,7 @@ export class AppRuntime {
       return;
     }
     const signature: string = this.archivedSessionIds.slice().sort().join('\u0000');
+    const revision: number = this.sessionCatalogRevision;
     if (!force && this.archivedSessionsLoaded && this.archivedSessionsLoadedSignature === signature) {
       return;
     }
@@ -3392,6 +3402,9 @@ export class AppRuntime {
     try {
       const archivedRows: HarnessRemoteSession[] = await harness.sessionList(AppRuntime.SESSION_LIST_BUDGET_MS, 'archived');
       if (this.harness !== harness || this.phase !== PHASE_CHAT) {
+        return;
+      }
+      if (revision !== this.sessionCatalogRevision || signature !== this.archivedSessionIds.slice().sort().join('\u0000')) {
         return;
       }
       this.archivedSessionsLoaded = true;
@@ -3403,7 +3416,14 @@ export class AppRuntime {
     } catch (error) {
       logWarn('archived session/list unavailable');
     } finally {
-      this.archivedSessionsLoading = false;
+      if (this.harness === harness) {
+        this.archivedSessionsLoading = false;
+        // A mutation may have changed the archive set while this read was pending.
+        // Refresh only the read; never replay the archive/unarchive operation.
+        if (revision !== this.sessionCatalogRevision || signature !== this.archivedSessionIds.slice().sort().join('\u0000')) {
+          await this.ensureArchivedSessionsLoaded(true);
+        }
+      }
     }
   }
 

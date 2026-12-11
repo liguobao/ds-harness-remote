@@ -495,6 +495,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (runtime.archivedSessionsFlight !== undefined) {
         return runtime.archivedSessionsFlight
       }
+      const metadataVersion = catalogMutationVersion(runtime.connection, 'harness')
       const deviceId = get().selectedDevice?.deviceId
       const { config, identity } = get()
       const isCurrent = () => generation === runtime.connectionGeneration
@@ -509,6 +510,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         try {
           const archivedRows = await proxy.sessionList({ archivedFilter: 'archived' })
           if (!isCurrent()) return
+          if (metadataVersion !== catalogMutationVersion(runtime.connection, 'harness')
+            || signature !== [...(get().archivedSessionIds ?? [])].sort().join('\0')) return
           runtime.archivedSessionsLoadedGeneration = generation
           runtime.archivedSessionsLoadedSignature = signature
           set(state => ({
@@ -521,6 +524,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         } finally {
           if (runtime.archivedSessionsFlight === flight) {
             runtime.archivedSessionsFlight = undefined
+            if (isCurrent()) {
+              set({ archivedSessionsLoading: false })
+              // Archive mutations may have joined this flight. Discard its stale
+              // snapshot and refresh once for the new catalog, never replay a write.
+              if (metadataVersion !== catalogMutationVersion(runtime.connection, 'harness')
+                || signature !== [...(get().archivedSessionIds ?? [])].sort().join('\0')) {
+                runtime.archivedSessionsLoadedSignature = undefined
+                await get().loadArchivedSessions()
+              }
+            }
           }
         }
       })()
@@ -1862,6 +1875,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const proxy = runtime.connection.requireProxy()
         const result = await proxy.sessionRename(sessionId, trimmed)
         if (generation !== runtime.connectionGeneration) return false
+        invalidateCatalogMetadata(runtime.connection, 'harness')
         const updatedTitle = result?.title ?? trimmed
         set(state => ({
           busyAction: undefined,

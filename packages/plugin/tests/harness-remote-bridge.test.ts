@@ -36,6 +36,10 @@ describe('HarnessRemoteBridge', () => {
   it('rejects plugin-management bypasses before native mutation', async () => {
     await runScenarios([
       { name: 'Remote entry', endpoint: 'pluginManager/setPluginEnabled', args: { id: 'remote', enabled: false }, rows: [{ entryId: 'remote', moduleName: 'ds-harness-remote' }] },
+      { name: 'Remote alias entry', endpoint: 'pluginManager/setPluginEnabled', args: { id: 'remote', enabled: false }, rows: [{ entryId: 'remote', moduleName: 'ds-remote' }] },
+      { name: 'Remote alias bundle', endpoint: 'pluginManager/setBundleEnabled', args: { name: 'ds-remote', enabled: false }, rows: [{ name: 'ds-remote', rows: [] }] },
+      { name: 'bundle contains Remote alias', endpoint: 'pluginManager/setBundleEnabled', args: { name: 'bundle', enabled: true }, rows: [{ name: 'bundle', rows: [{ moduleName: 'ds-remote/client' }] }] },
+      { name: 'bundle overrides Remote alias', endpoint: 'pluginManager/setBundleEnabled', args: { name: 'bundle', enabled: true }, rows: [{ name: 'bundle', rows: [], overrides: ['ds-remote'] }] },
       { name: 'Remote bundle', endpoint: 'pluginManager/setBundleEnabled', args: { name: 'ds-harness-remote', enabled: false }, rows: [{ name: 'ds-harness-remote', rows: [] }] },
       { name: 'bundle contains Remote', endpoint: 'pluginManager/setBundleEnabled', args: { name: 'bundle', enabled: true }, rows: [{ name: 'bundle', rows: [{ moduleName: 'ds-harness-remote/client' }] }] },
       { name: 'protected entry', endpoint: 'pluginManager/setPluginEnabled', args: { id: 'core', enabled: false }, rows: [{ entryId: 'core', moduleName: 'core', readOnlyReason: 'management-required' }] },
@@ -88,6 +92,7 @@ describe('HarnessRemoteBridge', () => {
         value: [
           { name: 'third-party', updatable: true, rows: [{ moduleName: 'third-party' }] },
           { name: 'ds-harness-remote', updatable: true, rows: [] },
+          { name: 'ds-remote', updatable: true, rows: [] },
           { name: 'remote-owned', updatable: true, rows: [{ moduleName: 'ds-harness-remote' }] },
           { name: 'static', updatable: false, rows: [{ moduleName: 'static' }] },
           { name: 'protected', updatable: true, readOnlyReason: 'management-required', rows: [] },
@@ -99,7 +104,7 @@ describe('HarnessRemoteBridge', () => {
       endpoint: 'pluginManager/updateBundle',
       payload: { args: { name: 'third-party', version: '1.1.0' } },
     })).resolves.toEqual({ ok: true, value: { from: '1.0.0', to: '1.1.0' } })
-    await runScenarios(['ds-harness-remote', 'remote-owned', 'static', 'protected', 'missing'].map(name => ({
+    await runScenarios(['ds-harness-remote', 'ds-remote', 'remote-owned', 'static', 'protected', 'missing'].map(name => ({
       name, run: async () => {
         await expect(bridge.call({
           endpoint: 'pluginManager/updateBundle',

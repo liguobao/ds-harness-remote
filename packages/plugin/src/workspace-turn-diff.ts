@@ -52,7 +52,7 @@ const MAX_MYERS_PATHOLOGICAL_LINES = 8_192
 const MAX_MYERS_PATHOLOGICAL_D = 2_048
 
 export interface TurnDiffLifecycleObserver {
-  onTurnStarting(sessionId: string, nativeTurnId?: string): Promise<void> | void
+  onTurnStarting(sessionId: string, nativeTurnId?: string, signal?: AbortSignal): Promise<void> | void
   onTurnStarted(sessionId: string, nativeTurnId?: string): void
   onTurnEnded(sessionId: string, outcome: WorkspaceGitTurnOutcome, nativeTurnId?: string): void
 }
@@ -119,6 +119,7 @@ interface DirtyStatusInfo {
 
 interface ActiveTurnState {
   startedAt: number
+  baselineIncomplete?: boolean
   nativeTurnId?: string
   baseHeadSha?: string
   preDirtyFiles: Map<string, FileSnapshot>
@@ -137,6 +138,7 @@ interface StoredTurnFile {
 
 interface StoredTurnRecord {
   turnId: string
+  baselineIncomplete?: boolean
   nativeTurnId?: string
   turnIndex: number
   startedAt: number
@@ -169,7 +171,7 @@ interface DiffOp {
 
 /**
  * Bound `onTurnStarting` so prompt dispatch never stalls on slow git metadata
- * inspection while allowing the baseline capture to continue on the session chain.
+ * inspection. Once dispatch proceeds, a late snapshot is no longer a valid baseline.
  */
 export async function raceTurnStarting(
   observer: TurnDiffLifecycleObserver | undefined,
@@ -178,12 +180,13 @@ export async function raceTurnStarting(
   timeoutMs = DEFAULT_TURN_STARTING_TIMEOUT_MS,
 ): Promise<void> {
   if (observer === undefined) return
+  const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
-      Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => undefined),
+      Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId, controller.signal)).catch(() => undefined),
       new Promise<void>(resolve => {
-        timer = setTimeout(resolve, timeoutMs)
+        timer = setTimeout(() => { controller.abort(); resolve() }, timeoutMs)
         timer.unref?.()
       }),
     ])
@@ -329,9 +332,9 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     this.now = options.now ?? Date.now
   }
 
-  onTurnStarting(sessionId: string, nativeTurnId?: string): Promise<void> {
+  onTurnStarting(sessionId: string, nativeTurnId?: string, signal?: AbortSignal): Promise<void> {
     if (this.closed || sessionId.length === 0) return Promise.resolve()
-    return this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId)))
+    return this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId), signal))
   }
 
   onTurnStarted(sessionId: string, nativeTurnId?: string): void {
@@ -399,7 +402,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       turnId: turn.turnId,
       files: scopedFiles,
       totalFiles: scope === 'all' ? turn.totalFiles : scopedFiles.length,
-      truncated: scope === 'all' ? turn.truncated : false,
+      truncated: turn.baselineIncomplete === true || (scope === 'all' && turn.truncated),
       totalAdditions,
       totalDeletions,
     }
@@ -417,6 +420,9 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     this.assertLive()
     const turn = this.findAndTouchTurn(sessionId, turnId)
     const scopedFiles = turn.files.filter(file => matchesScope(file.entry, scope))
+    if (turn.baselineIncomplete) {
+      return { ...emptyTurnDiffResult(scope, turn.turnId, path), truncated: true }
+    }
 
     if (path !== undefined) {
       const target = scopedFiles.find(file => file.entry.path === path)
@@ -656,7 +662,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     return turn
   }
 
-  private async handleTurnStart(sessionId: string, nativeTurnId?: string): Promise<void> {
+  private async handleTurnStart(sessionId: string, nativeTurnId?: string, dispatchSignal?: AbortSignal): Promise<void> {
     const session = this.getOrCreateSession(sessionId)
     if (session.activeTurn !== undefined) {
       if (nativeTurnId !== undefined) {
@@ -666,16 +672,30 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     }
 
     const startedAt = this.now()
-    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs)])
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs), ...(dispatchSignal ? [dispatchSignal] : [])])
+    // Retain an explicitly incomplete turn even if cancellation interrupts discovery.
+    // The following live turn/start event must not take a new baseline after edits.
+    session.activeTurn = {
+      startedAt,
+      ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
+      baselineIncomplete: true,
+      preDirtyFiles: new Map(),
+      omittedPreDirtyPaths: new Set(),
+    }
+    if (signal.aborted) return
 
     let repo: ResolvedTurnDiffRepo | undefined
     try {
       repo = await this.resolveRepo(sessionId, signal)
     } catch {
+      if (signal.aborted) return
+      session.activeTurn = undefined
       this.pruneSessionIfEmpty(sessionId)
       return
     }
+    if (signal.aborted) return
     if (this.closed || repo === undefined || !repo.isGitRepo) {
+      session.activeTurn = undefined
       this.pruneSessionIfEmpty(sessionId)
       return
     }
@@ -690,12 +710,12 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     const omittedPreDirtyPaths = new Set<string>()
     let preBytes = 0
     for (const relPath of status.entries.keys()) {
-      if (this.closed) return
+      if (signal.aborted) return
       if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
         omittedPreDirtyPaths.add(relPath)
         continue
       }
-      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath))
+      const snapshot = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath), signal)
       if (snapshot.kind === 'text') {
         const textBytes = Buffer.byteLength(snapshot.text, 'utf8')
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -713,7 +733,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       preDirtyFiles.set(relPath, snapshot)
     }
 
-    if (this.closed) return
+    if (signal.aborted) return
     session.activeTurn = {
       startedAt,
       ...(nativeTurnId === undefined ? {} : { nativeTurnId }),
@@ -746,6 +766,29 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     }
     if (this.closed || repo === undefined || !repo.isGitRepo) {
       this.pruneSessionIfEmpty(sessionId)
+      return
+    }
+
+    if (activeTurn.baselineIncomplete) {
+      session.lastEndSnapshots = undefined
+      this.insertTurnRecord(sessionId, session, {
+        turnId: randomUUID(),
+        baselineIncomplete: true,
+        ...(resolvedNativeTurnId === undefined ? {} : { nativeTurnId: resolvedNativeTurnId }),
+        turnIndex: session.nextTurnIndex++,
+        startedAt: activeTurn.startedAt,
+        endedAt,
+        outcome,
+        ...(repo.branch === undefined ? {} : { branch: repo.branch }),
+        ...(repo.headShortSha === undefined ? {} : { headShortSha: repo.headShortSha }),
+        hasHead: repo.hasHead,
+        files: [],
+        totalFiles: 0,
+        truncated: true,
+        totalAdditions: 0,
+        totalDeletions: 0,
+        storedBytes: 0,
+      })
       return
     }
 
@@ -1135,6 +1178,7 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
     canonicalRoot: string,
     relPath: string,
     cached?: FileSnapshot,
+    signal?: AbortSignal,
   ): Promise<FileSnapshot> {
     let check
     try {
@@ -1180,6 +1224,8 @@ export class WorkspaceTurnDiffStore implements TurnDiffLifecycleObserver {
       let sniffed = 0
 
       while (true) {
+        signal?.throwIfAborted()
+        this.lifetime.signal.throwIfAborted()
         const { bytesRead } = await handle.read(buf, 0, chunkSize, totalBytes)
         if (bytesRead === 0) break
         const slice = buf.subarray(0, bytesRead)

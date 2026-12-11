@@ -205,8 +205,9 @@ function abort(message) { const error = new Error(message); error.installerSafe 
       return true;
     });
     if (!shouldAuthorize) return;
-    // HostServerApi takes the credential lock when it saves tokens.
-    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
+    if(typeof store.requireNoCredentials !== 'function') abort('Remote version lacks guarded Host registration; upgrade Remote before using a registration Token.');
+    // Recheck absence under the API's lock and fence concurrent logins through token saving.
+    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token, { requireMissingCredentials: true });
     if (!await store.load(config.serverUrl, identity.deviceId)) abort('Host registration did not leave readable credentials for this Server and device.');
     process.stdout.write('Host registration completed.\n');
     return;

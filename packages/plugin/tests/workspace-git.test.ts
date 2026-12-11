@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_TURN_CAPABILITY,
@@ -30,6 +31,7 @@ import {
   MAX_TURN_SNAPSHOT_FILE_BYTES,
   WorkspaceTurnDiffStore,
   computeUnifiedDiff,
+  raceTurnStarting,
   type TurnDiffLifecycleObserver,
 } from '../src/workspace-turn-diff.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
@@ -44,11 +46,13 @@ const hosts: WorkspaceGitHost[] = []
 const turnStores: WorkspaceTurnDiffStore[] = []
 const directories: string[] = []
 
-afterEach(async () => {
+async function cleanupFixtures(): Promise<void> {
   for (const store of turnStores.splice(0)) store.close()
   await Promise.all(hosts.splice(0).map(host => host.closeAll()))
   await Promise.all(directories.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })))
-})
+}
+
+afterEach(cleanupFixtures)
 
 async function createTempDir(prefix = 'dsh-git-test-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix))
@@ -1005,6 +1009,61 @@ function createTurnStore(
 }
 
 describe('WorkspaceTurnDiffStore & Per-Turn Git Diff', { timeout: 30_000 }, () => {
+  it('marks late baselines incomplete and recovers next turn', async () => {
+    await runScenarios((['discovery', 'status'] as const).map(stage => ({
+      name: stage,
+      run: async () => {
+        const repo = await initRepo(true)
+        await writeFile(join(repo, 'late.txt'), 'before\n')
+        const host = createHost(async () => repo)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        let pending = true
+        let entered = false
+        const store = new WorkspaceTurnDiffStore(async (sessionId, signal) => {
+          const resolved = await host.inspectSessionRepo(sessionId, signal)
+          if (pending && stage === 'discovery') {
+            pending = false
+            entered = true
+            await gate
+          }
+          if (!resolved) return resolved
+          return {
+            ...resolved,
+            runGit: async (args, options) => {
+              if (pending && stage === 'status' && args.includes('status')) {
+                pending = false
+                entered = true
+                await gate
+              }
+              return resolved.runGit(args, options)
+            },
+          }
+        })
+        turnStores.push(store)
+        const starting = raceTurnStarting(store, 'late', 'first', 1000)
+        await vi.waitFor(() => expect(entered).toBe(true))
+        await starting
+        await writeFile(join(repo, 'late.txt'), 'after\n')
+        release()
+        store.onTurnStarted('late', 'first')
+        store.onTurnEnded('late', 'completed', 'first')
+        const incomplete = (await store.listTurns('late')).turns
+        expect(incomplete).toMatchObject([
+          { nativeTurnId: 'first', files: [], truncated: true },
+        ])
+        expect(await store.getTurnStatus('late', incomplete[0]!.turnId, 'staged')).toMatchObject({ truncated: true })
+        expect(await store.getTurnDiff('late', incomplete[0]!.turnId, 'late.txt', 'all', 3)).toMatchObject({ truncated: true })
+
+        await store.onTurnStarting('late', 'second')
+        await writeFile(join(repo, 'late.txt'), 'next\n')
+        store.onTurnEnded('late', 'completed', 'second')
+        const turns = (await store.listTurns('late')).turns
+        expect(turns[1]).toMatchObject({ nativeTurnId: 'second', truncated: false, totalFiles: 1 })
+      },
+    })), cleanupFixtures)
+  })
+
   it('computeUnifiedDiff produces exact Myers unified diffs with context merging, add/delete, no-newline, and truncation', () => {
     const unchanged = computeUnifiedDiff('a\nb\n', 'a\nb\n', 'same.txt')
     expect(unchanged).toEqual({

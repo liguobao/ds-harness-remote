@@ -411,7 +411,7 @@ export class HostServerApi {
     }
   }
 
-  async authorizeHostWithCode(identity: HostIdentity, code: string): Promise<DeviceAuthorization> {
+  async authorizeHostWithCode(identity: HostIdentity, code: string, options?: { requireMissingCredentials?: boolean }): Promise<DeviceAuthorization> {
     if (this.role !== 'host') {
       throw new ServerApiError('METHOD_NOT_ALLOWED', 'Host registration codes can only authorize a Host device.', false)
     }
@@ -421,7 +421,14 @@ export class HostServerApi {
     }
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    const generation = await this.store.authorizationGeneration()
+    const generation = options?.requireMissingCredentials
+      ? await this.withRefreshLock(async () => {
+          this.assertCredentialsEpoch(epoch)
+          await this.store.requireIdentity(identity.deviceId)
+          await this.store.requireNoCredentials()
+          return this.store.authorizationGeneration()
+        })
+      : await this.store.authorizationGeneration()
     const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register-with-code', {
       method: 'POST',
       body: JSON.stringify({ v: 1, code: registrationCode, device: this.deviceDescriptor(identity) }),

@@ -144,6 +144,17 @@ export class ServerCredentialStore {
     if (await this.authorizationGeneration() !== expected) throw new AuthorizationChangedError()
   }
 
+  /** Enrollment precondition; caller holds the refresh lock. Reject any existing file, including invalid credentials. */
+  async requireNoCredentials(): Promise<void> {
+    try {
+      await lstat(this.path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    throw new AuthorizationChangedError()
+  }
+
   async requireIdentity(deviceId: string): Promise<void> {
     const path = join(dirname(this.path), 'device.json')
     if (!await exists(path)) return

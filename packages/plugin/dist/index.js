@@ -74497,6 +74497,16 @@ var ServerCredentialStore = class {
   async requireGeneration(expected) {
     if (await this.authorizationGeneration() !== expected) throw new AuthorizationChangedError();
   }
+  /** Enrollment precondition; caller holds the refresh lock. Reject any existing file, including invalid credentials. */
+  async requireNoCredentials() {
+    try {
+      await lstat(this.path);
+    } catch (error62) {
+      if (error62.code === "ENOENT") return;
+      throw error62;
+    }
+    throw new AuthorizationChangedError();
+  }
   async requireIdentity(deviceId) {
     const path = join(dirname(this.path), "device.json");
     if (!await exists(path)) return;
@@ -76232,7 +76242,7 @@ var HostServerApi = class {
       authorization: { method: "account", account: account.account, isAdmin: account.isAdmin }
     };
   }
-  async authorizeHostWithCode(identity3, code) {
+  async authorizeHostWithCode(identity3, code, options) {
     if (this.role !== "host") {
       throw new ServerApiError("METHOD_NOT_ALLOWED", "Host registration codes can only authorize a Host device.", false);
     }
@@ -76242,7 +76252,12 @@ var HostServerApi = class {
     }
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
-    const generation = await this.store.authorizationGeneration();
+    const generation = options?.requireMissingCredentials ? await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch);
+      await this.store.requireIdentity(identity3.deviceId);
+      await this.store.requireNoCredentials();
+      return this.store.authorizationGeneration();
+    }) : await this.store.authorizationGeneration();
     const tokens = await this.publicRequest("/api/v1/devices/register-with-code", {
       method: "POST",
       body: JSON.stringify({ v: 1, code: registrationCode, device: this.deviceDescriptor(identity3) })
@@ -111235,12 +111250,16 @@ var MAX_MYERS_PATHOLOGICAL_LINES = 8192;
 var MAX_MYERS_PATHOLOGICAL_D = 2048;
 async function raceTurnStarting(observer, sessionId, nativeTurnId, timeoutMs = DEFAULT_TURN_STARTING_TIMEOUT_MS) {
   if (observer === void 0) return;
+  const controller = new AbortController();
   let timer2;
   try {
     await Promise.race([
-      Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId)).catch(() => void 0),
+      Promise.resolve(observer.onTurnStarting(sessionId, nativeTurnId, controller.signal)).catch(() => void 0),
       new Promise((resolve13) => {
-        timer2 = setTimeout(resolve13, timeoutMs);
+        timer2 = setTimeout(() => {
+          controller.abort();
+          resolve13();
+        }, timeoutMs);
         timer2.unref?.();
       })
     ]);
@@ -111352,9 +111371,9 @@ var WorkspaceTurnDiffStore = class {
   now;
   totalBytes = 0;
   closed = false;
-  onTurnStarting(sessionId, nativeTurnId) {
+  onTurnStarting(sessionId, nativeTurnId, signal) {
     if (this.closed || sessionId.length === 0) return Promise.resolve();
-    return this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId)));
+    return this.enqueue(sessionId, () => this.handleTurnStart(sessionId, normalizeNativeTurnId(nativeTurnId), signal));
   }
   onTurnStarted(sessionId, nativeTurnId) {
     if (this.closed || sessionId.length === 0) return;
@@ -111411,7 +111430,7 @@ var WorkspaceTurnDiffStore = class {
       turnId: turn.turnId,
       files: scopedFiles,
       totalFiles: scope3 === "all" ? turn.totalFiles : scopedFiles.length,
-      truncated: scope3 === "all" ? turn.truncated : false,
+      truncated: turn.baselineIncomplete === true || scope3 === "all" && turn.truncated,
       totalAdditions,
       totalDeletions
     };
@@ -111422,6 +111441,9 @@ var WorkspaceTurnDiffStore = class {
     this.assertLive();
     const turn = this.findAndTouchTurn(sessionId, turnId);
     const scopedFiles = turn.files.filter((file2) => matchesScope(file2.entry, scope3));
+    if (turn.baselineIncomplete) {
+      return { ...emptyTurnDiffResult(scope3, turn.turnId, path), truncated: true };
+    }
     if (path !== void 0) {
       const target3 = scopedFiles.find((file2) => file2.entry.path === path);
       if (target3 === void 0) {
@@ -111642,7 +111664,7 @@ var WorkspaceTurnDiffStore = class {
     }
     return turn;
   }
-  async handleTurnStart(sessionId, nativeTurnId) {
+  async handleTurnStart(sessionId, nativeTurnId, dispatchSignal) {
     const session2 = this.getOrCreateSession(sessionId);
     if (session2.activeTurn !== void 0) {
       if (nativeTurnId !== void 0) {
@@ -111651,15 +111673,27 @@ var WorkspaceTurnDiffStore = class {
       return;
     }
     const startedAt = this.now();
-    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs)]);
+    const signal = AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(this.operationTimeoutMs), ...dispatchSignal ? [dispatchSignal] : []]);
+    session2.activeTurn = {
+      startedAt,
+      ...nativeTurnId === void 0 ? {} : { nativeTurnId },
+      baselineIncomplete: true,
+      preDirtyFiles: /* @__PURE__ */ new Map(),
+      omittedPreDirtyPaths: /* @__PURE__ */ new Set()
+    };
+    if (signal.aborted) return;
     let repo;
     try {
       repo = await this.resolveRepo(sessionId, signal);
     } catch {
+      if (signal.aborted) return;
+      session2.activeTurn = void 0;
       this.pruneSessionIfEmpty(sessionId);
       return;
     }
+    if (signal.aborted) return;
     if (this.closed || repo === void 0 || !repo.isGitRepo) {
+      session2.activeTurn = void 0;
       this.pruneSessionIfEmpty(sessionId);
       return;
     }
@@ -111670,12 +111704,12 @@ var WorkspaceTurnDiffStore = class {
     const omittedPreDirtyPaths = /* @__PURE__ */ new Set();
     let preBytes = 0;
     for (const relPath of status2.entries.keys()) {
-      if (this.closed) return;
+      if (signal.aborted) return;
       if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
         omittedPreDirtyPaths.add(relPath);
         continue;
       }
-      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath), signal);
       if (snapshot2.kind === "text") {
         const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -111692,7 +111726,7 @@ var WorkspaceTurnDiffStore = class {
       }
       preDirtyFiles.set(relPath, snapshot2);
     }
-    if (this.closed) return;
+    if (signal.aborted) return;
     session2.activeTurn = {
       startedAt,
       ...nativeTurnId === void 0 ? {} : { nativeTurnId },
@@ -111718,6 +111752,28 @@ var WorkspaceTurnDiffStore = class {
     }
     if (this.closed || repo === void 0 || !repo.isGitRepo) {
       this.pruneSessionIfEmpty(sessionId);
+      return;
+    }
+    if (activeTurn.baselineIncomplete) {
+      session2.lastEndSnapshots = void 0;
+      this.insertTurnRecord(sessionId, session2, {
+        turnId: randomUUID17(),
+        baselineIncomplete: true,
+        ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
+        turnIndex: session2.nextTurnIndex++,
+        startedAt: activeTurn.startedAt,
+        endedAt,
+        outcome,
+        ...repo.branch === void 0 ? {} : { branch: repo.branch },
+        ...repo.headShortSha === void 0 ? {} : { headShortSha: repo.headShortSha },
+        hasHead: repo.hasHead,
+        files: [],
+        totalFiles: 0,
+        truncated: true,
+        totalAdditions: 0,
+        totalDeletions: 0,
+        storedBytes: 0
+      });
       return;
     }
     const postHeadSha = repo.hasHead ? await this.readFullHeadSha(repo) : void 0;
@@ -112040,7 +112096,7 @@ var WorkspaceTurnDiffStore = class {
       return { kind: "missing" };
     }
   }
-  async readDiskSnapshot(canonicalRoot, relPath, cached2) {
+  async readDiskSnapshot(canonicalRoot, relPath, cached2, signal) {
     let check2;
     try {
       check2 = await validateTargetPath(canonicalRoot, relPath);
@@ -112072,6 +112128,8 @@ var WorkspaceTurnDiffStore = class {
       let binary = false;
       let sniffed = 0;
       while (true) {
+        signal?.throwIfAborted();
+        this.lifetime.signal.throwIfAborted();
         const { bytesRead } = await handle.read(buf, 0, chunkSize, totalBytes);
         if (bytesRead === 0) break;
         const slice = buf.subarray(0, bytesRead);
@@ -131834,7 +131892,7 @@ function needsDirectoryFallback(result) {
 }
 function filterRemotePluginInventory(endpoint, result) {
   if (!result.ok) return result;
-  const isRemote = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote)(?:\/|$)/.test(value);
+  const isRemote = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
   const filterEntries = (entries) => entries.filter((entry) => !isRecord32(entry) || !isRemote(entry.moduleName));
   if (endpoint === "pluginManager/listPlugins" && Array.isArray(result.value)) {
     return { ...result, value: filterEntries(result.value) };
@@ -131895,7 +131953,7 @@ function isCompactSnapshot(value) {
   return value !== null && typeof value === "object" && value.type === "snapshot";
 }
 function remoteOwnedBundleRow(row, plugin) {
-  const remoteModule = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote)(?:\/|$)/.test(value);
+  const remoteModule = (value) => typeof value === "string" && /^(?:ds-harness-remote|dsh-remote|ds-remote)(?:\/|$)/.test(value);
   if (remoteModule(plugin ? row.moduleName : row.name)) return true;
   return !plugin && (!Array.isArray(row.rows) || row.rows.some((value) => !isRecord32(value) || remoteModule(value.moduleName)) || Array.isArray(row.overrides) && row.overrides.some((value) => remoteModule(value)));
 }

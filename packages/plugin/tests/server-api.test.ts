@@ -1217,6 +1217,43 @@ it('keeps a new grant when the old control connection reports revocation', async
   expect(await store.load(url, identity.deviceId)).toBeUndefined()
 })
 
+it('only enrolls an empty installer credential slot and fences concurrent authorization', async () => {
+  await runScenarios(['before enrollment', 'during enrollment', 'empty slot'].map(change => ({
+    name: change,
+    run: async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-installer-grant-'))
+      directories.push(directory)
+      const store = new ServerCredentialStore(directory)
+      const otherStore = new ServerCredentialStore(directory)
+      const url = 'https://server.example'
+      const identity = hostIdentity()
+      // The installer's preliminary check has already observed an empty slot.
+      await store.withRefreshLock(() => store.requireNoCredentials())
+      const replacement = {
+        serverUrl: url, deviceId: identity.deviceId, authorizationMethod: 'account' as const,
+        account: 'new-account@example.com',
+        ...tokens({ accessToken: 'replacement-access-token', refreshToken: 'replacement-refresh-token' }),
+      }
+      const saveReplacement = () => otherStore.withRefreshLock(() => otherStore.save(replacement))
+      const fetcher = vi.fn(async () => {
+        if (change === 'during enrollment') await saveReplacement()
+        return json(tokens())
+      })
+      const api = new HostServerApi(url, store, fetcher)
+      if (change === 'before enrollment') await saveReplacement()
+      const pending = api.authorizeHostWithCode(identity, 'TEST-CODE', { requireMissingCredentials: true })
+      if (change === 'empty slot') {
+        await expect(pending).resolves.toEqual({ method: 'host_registration_code' })
+        expect(await store.load(url, identity.deviceId)).toMatchObject({ authorizationMethod: 'host_registration_code' })
+      } else {
+        await expect(pending).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+        expect(await store.load(url, identity.deviceId)).toMatchObject(replacement)
+      }
+      expect(fetcher).toHaveBeenCalledTimes(change === 'before enrollment' ? 0 : 1)
+    },
+  })))
+})
+
 it.each(['logout', 'logout from another instance', 'identity switch'])('discards a registration code response after %s', async change => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-stale-grant-'))
   directories.push(directory)

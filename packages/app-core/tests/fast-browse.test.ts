@@ -945,6 +945,49 @@ describe('Codex stream recovery and turn lifecycle', () => {
 })
 
 describe('Harness archived sessions on-demand loading & merge helpers', () => {
+  it('reloads a stale archive read after archive mutations without replaying the mutation', async () => {
+    await runScenarios(['archive', 'unarchive', 'rename'].map(operation => ({
+      name: operation,
+      run: async () => {
+        const a = session('a', false), b = session('b', false)
+        state.sessions = [a, b]
+        state.workspaces = []
+        state.archivedSessionIds = operation === 'archive' ? ['a'] : ['a', 'b']
+        proxy.supportsSessionListArchiveFilter.mockReturnValue(true)
+        const oldRead = deferred<RemoteSession[]>()
+        const freshRead = deferred<RemoteSession[]>()
+        proxy.sessionList.mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(freshRead.promise)
+        const loading = state.loadArchivedSessions()
+        if (operation === 'archive') {
+          proxy.workspaceArchiveSession.mockResolvedValueOnce(['a', 'b'])
+          expect(await state.archiveSession('b')).toBe(true)
+        } else if (operation === 'unarchive') {
+          proxy.workspaceUnarchiveSession.mockResolvedValueOnce(['a'])
+          expect(await state.unarchiveSession('b')).toBe(true)
+          state.sessions = [a, { ...b, title: 'Current active title' }]
+        } else {
+          proxy.sessionRename.mockResolvedValueOnce({ title: 'Renamed archived session' })
+          expect(await state.renameSession('b', 'Renamed archived session')).toBe(true)
+        }
+        // The drawer observes the changed archive IDs while the first read is pending.
+        const overlapping = state.loadArchivedSessions()
+        oldRead.resolve(operation === 'archive' ? [a] : [a, b])
+        await tick()
+        expect(state.sessions.map(item => item.sessionId)).toEqual(['a', 'b'])
+        if (operation === 'unarchive') expect(state.sessions[1]?.title).toBe('Current active title')
+        if (operation === 'rename') expect(state.sessions[1]?.title).toBe('Renamed archived session')
+        expect(proxy.sessionList).toHaveBeenCalledTimes(2)
+        freshRead.resolve(operation === 'archive' ? [a, b] : operation === 'rename' ? [a, { ...b, title: 'Renamed archived session' }] : [a])
+        await Promise.all([loading, overlapping])
+        expect(state.sessions.map(item => item.sessionId).sort()).toEqual(['a', 'b'])
+        expect(state.archivedSessionsLoading).toBe(false)
+        await state.loadArchivedSessions()
+        expect(proxy.sessionList).toHaveBeenCalledTimes(2)
+        expect(operation === 'archive' ? proxy.workspaceArchiveSession : operation === 'rename' ? proxy.sessionRename : proxy.workspaceUnarchiveSession).toHaveBeenCalledTimes(1)
+      },
+    })), prepareScenario)
+  })
+
   it('retains loaded archived sessions across active refreshes, loads archived sessions on demand when capable, and syncs catalog when unarchiving an unloaded session', async () => {
     await runScenarios([
       {

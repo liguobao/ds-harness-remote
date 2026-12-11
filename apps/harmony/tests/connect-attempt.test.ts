@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
@@ -60,6 +61,57 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (directory !== undefined) rmSync(directory, { recursive: true, force: true })
+})
+
+describe('AppRuntime archived catalog read isolation', () => {
+  it('refreshes stale archive reads after archive/unarchive/rename without replaying writes', async () => {
+    await runScenarios(['archive', 'unarchive', 'rename'].map(operation => ({
+      name: operation,
+      run: async () => {
+        const app = new Runtime()
+        const a = { sessionId: 'a', updatedAt: 1 }, b = { sessionId: 'b', updatedAt: 2 }
+        const oldRead = deferred<object[]>(), freshRead = deferred<object[]>()
+        const harness = {
+          supportsSessionListArchiveFilter: true,
+          sessionList: vi.fn().mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(freshRead.promise),
+          sessionArchive: vi.fn(async () => ['a', 'b']),
+          sessionUnarchive: vi.fn(async () => ['a']),
+          sessionRename: vi.fn(async () => undefined),
+        }
+        app.harness = harness
+        app.phase = 'chat'
+        app.sessionFilterMode = 'all'
+        app.sessions = [{ ...a }, { ...b }]
+        app.archivedSessionIds = operation === 'archive' ? ['a'] : ['a', 'b']
+        app.notify = vi.fn()
+        app.rememberSessions = vi.fn()
+        app.persistSessionSnapshot = vi.fn()
+        const loading = app.ensureArchivedSessionsLoaded()
+        if (operation === 'archive') await app.archiveSession('b')
+        else if (operation === 'unarchive') {
+          await app.unarchiveSession('b')
+          app.sessions = [a, { ...b, title: 'Current active title' }]
+        } else {
+          app.currentSessionId = 'b'
+          await app.renameCurrentSession('Renamed archived session')
+        }
+        await app.ensureArchivedSessionsLoaded()
+        oldRead.resolve(operation === 'archive' ? [a] : [a, b])
+        for (let i = 0; i < 12; i++) await Promise.resolve()
+        expect(app.sessions.map((row: any) => row.sessionId)).toEqual(['a', 'b'])
+        if (operation === 'unarchive') expect(app.sessions[1].title).toBe('Current active title')
+        if (operation === 'rename') expect(app.sessions[1].title).toBe('Renamed archived session')
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        freshRead.resolve(operation === 'archive' ? [a, b] : operation === 'rename' ? [a, { ...b, title: 'Renamed archived session' }] : [a])
+        await loading
+        expect(app.sessions.map((row: any) => row.sessionId).sort()).toEqual(['a', 'b'])
+        expect(app.archivedSessionsLoading).toBe(false)
+        await app.ensureArchivedSessionsLoaded()
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        expect(operation === 'archive' ? harness.sessionArchive : operation === 'rename' ? harness.sessionRename : harness.sessionUnarchive).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
 })
 
 function deferred<T = void>() {
