@@ -128061,6 +128061,7 @@ var HostServerConnection = class {
     return !this.online && !this.stopped && this.running !== void 0;
   }
   reconnect() {
+    this.online = false;
     this.terminalError = void 0;
     this.stopped = false;
     if (this.running === void 0) {
@@ -128275,6 +128276,10 @@ var HostServerConnection = class {
             this.authRecoveryAttempted = true;
             this.terminalError = void 0;
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry hello with refreshed credentials."));
+            return;
+          }
+          if (this.reconnectRequested && event2.code === 4e3 && event2.reason === "manual reconnect" && socketError === void 0) {
+            finish();
             return;
           }
           const finalCode = socketError ?? closeCode(event2.code);
