@@ -40,7 +40,7 @@ export function ModePicker({ visible, options, current, loading, selecting, onCl
         >
           {options === undefined || options.length === 0 ? (
             loading
-              ? <View style={styles.modeLoading}><ActivityIndicator color={colors.primary} /></View>
+              ? <View style={styles.modeLoading}><ActivityIndicator color={colors.muted} /></View>
               : <Text style={styles.modelFailures}>{zhCN.chat.modeLoadFailed}</Text>
           ) : options.map(option => {
             const isCurrent = option.id === current
@@ -90,7 +90,7 @@ export function PermissionPicker({ visible, permissions, onClose, onPick, loadin
           keyboardShouldPersistTaps="handled"
           nestedScrollEnabled
         >
-          {loading && <ActivityIndicator color={colors.primary} />}
+          {loading && <ActivityIndicator color={colors.muted} />}
           {error && <View><Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text><Button label={zhCN.tools.retry} onPress={onRetry} /></View>}
           {permissions.options.filter(option => option.value !== 'custom').map(option => {
             const current = option.value === permissions.currentValue
@@ -140,7 +140,7 @@ export function ToolAccessPicker({ visible, supportsChanges = true, onClose, onP
                 onPress={() => onPick(option.id)}
                 style={({ pressed }) => [styles.permissionOption, pressed && styles.plusMenuOptionPressed]}
               >
-                <Icon size={20} color={colors.primary} />
+                <Icon size={20} color={colors.muted} />
                 <View style={styles.permissionOptionCopy}>
                   <Text style={styles.permissionOptionName}>{option.name}</Text>
                   <Text style={styles.permissionOptionDescription}>{option.description}</Text>
@@ -209,7 +209,7 @@ export function PromptsPicker({ visible, prompts, actionMode = 'fill', onToggleA
             style={({ pressed }) => [styles.effortRow, pressed && styles.plusMenuOptionPressed]}
           >
             <View style={styles.plusMenuOptionValue}>
-              <Zap size={15} color={colors.primary} />
+              <Zap size={15} color={colors.muted} />
               <Text style={styles.effortRowLabel}>{zhCN.settings.quickPromptActionMode}</Text>
             </View>
             <View style={styles.plusMenuOptionValue}>
@@ -254,7 +254,7 @@ export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClo
             <Text style={styles.modalTitle} numberOfLines={1}>{zhCN.chat.toolPromptEdit}</Text>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-            <IconButton label={zhCN.chat.toolPromptAdd} icon={Plus} tint={colors.primary} onPress={onAdd} disabled={promptsLoading} />
+            <IconButton label={zhCN.chat.toolPromptAdd} icon={Plus} tint={colors.ink} onPress={onAdd} disabled={promptsLoading} />
             <IconButton label={zhCN.common.close} icon={X} onPress={onClose} />
           </View>
         </View>

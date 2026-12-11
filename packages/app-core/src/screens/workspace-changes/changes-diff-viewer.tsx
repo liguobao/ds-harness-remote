@@ -109,7 +109,7 @@ export function ChangesDiffViewer({
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          borderLeftColor: colors.primary,
+          borderLeftColor: colors.border,
         },
         elevationStyle(colors, 1),
         pressed && styles.pressed,
@@ -117,9 +117,9 @@ export function ChangesDiffViewer({
     >
       <View style={styles.inlineCommentHeader}>
         <View style={styles.inlineCommentMeta}>
-          <View style={[styles.inlineAnchorBadge, { backgroundColor: colors.primarySoft }]}>
-            <MessageSquare size={11} color={colors.primary} />
-            <Text style={[styles.inlineCommentAnchor, { color: colors.primary }]} numberOfLines={1}>
+          <View style={[styles.inlineAnchorBadge, { backgroundColor: colors.surfaceStrong }]}>
+            <MessageSquare size={11} color={colors.muted} />
+            <Text style={[styles.inlineCommentAnchor, { color: colors.muted }]} numberOfLines={1}>
               {formatDiffLineAnchorLabel(comment.anchor)}
             </Text>
           </View>
@@ -318,7 +318,7 @@ export function ChangesDiffViewer({
 
       {diffLoading && (
         <View style={styles.centerNotice}>
-          <ActivityIndicator color={colors.primary} />
+          <ActivityIndicator color={colors.muted} />
           <Text style={[styles.noticeText, { color: colors.muted }]}>{t.tools.changesDiffLoading}</Text>
         </View>
       )}

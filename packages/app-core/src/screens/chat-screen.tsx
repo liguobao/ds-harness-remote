@@ -1753,7 +1753,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 <View style={[styles.list, readableColumn, styles.emptyList, { paddingTop: headerHeight + spacing.xl }]}>
                   {busy !== undefined ? (
                     <View style={{ padding: spacing.xl, alignItems: 'center' }}>
-                      <ActivityIndicator size="large" color={colors.primary} />
+                      <ActivityIndicator size="large" color={colors.muted} />
                     </View>
                   ) : (
                     <WelcomeMessage />
@@ -2327,7 +2327,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onPress={() => setPendingHandoffPreviewOpen(true)}
               style={styles.handoffDraftChipTrigger}
             >
-              <ArrowRightLeft size={14} color={colors.primary} />
+              <ArrowRightLeft size={14} color={colors.muted} />
               <Text numberOfLines={1} style={styles.handoffDraftChipText}>
                 {strings.handoff.pendingChipTitle(
                   harnessDisplayName(pendingHandoff.meta.sourceBackend),
@@ -2342,7 +2342,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onPress={() => setPendingHandoff(undefined)}
               style={styles.handoffDraftChipRemove}
             >
-              <X size={13} color={colors.primary} />
+              <X size={13} color={colors.muted} />
             </Pressable>
           </View>
         </View>
@@ -2373,7 +2373,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               : formatFileBytes(file.size)
             return (
               <View key={`${file.id}:${index}`} style={styles.fileCard}>
-                {video ? <Film size={16} color={colors.primary} /> : <FileText size={16} color={colors.primary} />}
+                {video ? <Film size={16} color={colors.muted} /> : <FileText size={16} color={colors.muted} />}
                 <View style={styles.fileCardMeta}>
                   <Text style={styles.fileCardName} numberOfLines={1}>{file.name}</Text>
                   <Text style={styles.fileCardSize}>{sizeLine}</Text>
@@ -2413,7 +2413,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               uploadControllerRef.current?.abort()
             }}
           >
-            <Text style={[styles.fileCardSize, { color: colors.primary, fontWeight: '600' }]}>{strings.chat.cancelUpload}</Text>
+            <Text style={[styles.fileCardSize, { color: colors.ink, fontWeight: '600' }]}>{strings.chat.cancelUpload}</Text>
           </Pressable>
         </View>
       )}
@@ -2465,7 +2465,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                   label={strings.trajectory.close}
                   icon={MessageSquare}
                   dense
-                  tint={colors.primary}
+                  tint={colors.ink}
                   onPress={() => { Keyboard.dismiss(); setMentionType(null); setTrajectory(false) }}
                 />
               )
@@ -2527,7 +2527,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         <>
         {showSyncBanner && (
           <View pointerEvents="none" style={[styles.syncBanner, { position: 'absolute', top: headerHeight, left: 0, right: 0, zIndex: 5 }]} accessibilityRole="summary">
-            <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
+            <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
             <Text style={styles.connectionBannerText} numberOfLines={1}>
               {strings.chat.syncingHistory}
             </Text>
@@ -2559,7 +2559,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
           ListEmptyComponent={busy === `session:${session.sessionId}`
-            ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.primary} /></View>
+            ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
             <ReplyStatusBanner
@@ -2572,7 +2572,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           ListHeaderComponent={historyHasMore ? (
             <View>
               {historyLoadingOlder ? (
-                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.primary} />
+                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.muted} />
               ) : <>
                 {historyTurnIncomplete && (
                   <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory('turn')} style={styles.olderButton}>
@@ -2603,7 +2603,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                     a real BlurView here would record on every scroll frame
                     on top of the header's own recording. */}
                 <View style={styles.latestTurnGlass} collapsable={false} pointerEvents="none" />
-                <ArrowDown size={20} color={colors.primary} strokeWidth={2.4} />
+                <ArrowDown size={20} color={colors.ink} strokeWidth={2.4} />
               </Pressable>
             </View>
           </View>

@@ -1111,12 +1111,12 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
               paddingVertical: 6,
               paddingHorizontal: 12,
               borderRadius: 14,
-              backgroundColor: colors.primarySoft,
+              backgroundColor: colors.surfaceStrong,
             },
             pressed && { opacity: 0.72 },
           ]}
         >
-          <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>
+          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>
             {text(view.title) || s.bots.viewCardJump}
           </Text>
         </Pressable>
@@ -1254,7 +1254,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             pressed && { opacity: 0.72 },
           ]}
         >
-          <MessageCircle size={13} color={colors.primary} />
+          <MessageCircle size={13} color={colors.muted} />
           <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>
             {s.bots.sideChat} ({objects(state.sideChats?.[bot.id]).length})
           </Text>
@@ -1276,7 +1276,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingBottom: 6 }}>
             {stagedImages.map(img => (
               <View key={img.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
-                <ImageIcon size={13} color={colors.primary} />
+                <ImageIcon size={13} color={colors.muted} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{img.name || s.chat.unnamedImage}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedImages(cur => cur.filter(item => item.id !== img.id))}>
                   <X size={13} color={colors.muted} />
@@ -1285,7 +1285,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             ))}
             {stagedFiles.map(file => (
               <View key={file.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
-                <Paperclip size={13} color={colors.primary} />
+                <Paperclip size={13} color={colors.muted} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{file.name}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedFiles(cur => cur.filter(item => item.id !== file.id))}>
                   <X size={13} color={colors.muted} />

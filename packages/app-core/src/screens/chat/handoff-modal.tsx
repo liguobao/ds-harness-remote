@@ -662,7 +662,7 @@ export const HandoffModal = memo(function HandoffModal({
                   detail={workspaceRowInfo.detail}
                   value={refreshingTargetWorkspaces ? undefined : workspaceRowInfo.value}
                   accessory={refreshingTargetWorkspaces
-                    ? <ActivityIndicator size="small" color={colors.primary} />
+                    ? <ActivityIndicator size="small" color={colors.muted} />
                     : undefined}
                   chevron={hasWorkspaceOptions}
                   disabled={submitting || !hasWorkspaceOptions}
@@ -699,7 +699,7 @@ export const HandoffModal = memo(function HandoffModal({
               {loadingHistory ? (
                 <GroupCard>
                   <View style={styles.loadingCard}>
-                    <ActivityIndicator size="small" color={colors.primary} />
+                    <ActivityIndicator size="small" color={colors.muted} />
                     <Text style={styles.loadingText}>{strings.handoff.loadingHistory}</Text>
                   </View>
                 </GroupCard>

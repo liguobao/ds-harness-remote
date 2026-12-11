@@ -170,7 +170,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
                   label={exportingLog ? zhCN.settings.logExporting : zhCN.settings.exportLog}
                   detail={zhCN.settings.exportLogNote}
                   disabled={exportingLog}
-                  accessory={exportingLog ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+                  accessory={exportingLog ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
                   chevron={!exportingLog}
                   onPress={() => void exportLog()}
                 />

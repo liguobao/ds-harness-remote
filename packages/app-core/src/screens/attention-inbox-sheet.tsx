@@ -115,10 +115,10 @@ export function attentionSurfacePalette(
         dot: sky[400],
       },
       running: {
-        fg: colors.primary,
-        bg: colors.primarySoft,
-        border: hexToRgba(colors.primary, 0.36),
-        dot: colors.primary,
+        fg: colors.info,
+        bg: colors.infoSoft,
+        border: hexToRgba(colors.info, 0.36),
+        dot: colors.info,
       },
       completed: {
         fg: sage[300],
@@ -148,10 +148,10 @@ export function attentionSurfacePalette(
       dot: sky[600],
     },
     running: {
-      fg: colors.primary,
-      bg: colors.primarySoft,
+      fg: colors.info,
+      bg: colors.infoSoft,
       border: colors.border,
-      dot: colors.primary,
+      dot: colors.info,
     },
     completed: {
       fg: sage[700],
@@ -607,7 +607,7 @@ export function AttentionInboxSheet({
       <View style={styles.bodyStage}>
         {isConnectedHostView && loading && displayItems.length === 0 ? (
           <View style={styles.emptyState}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
           </View>
         ) : !isConnectedHostView && inspectedHost !== undefined ? (
           <ScrollView

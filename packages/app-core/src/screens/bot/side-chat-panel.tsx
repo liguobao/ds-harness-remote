@@ -111,7 +111,7 @@ export function BotSideChatSheet({
                     disabled={busy}
                     onPress={() => void handleCloseChat(cid)}
                   >
-                    <Trash2 size={13} color={selected ? colors.primary : colors.muted} />
+                    <Trash2 size={13} color={colors.muted} />
                   </Pressable>
                 </View>
               )
@@ -133,7 +133,7 @@ export function BotSideChatSheet({
                   {text(entry.answer) !== '' && <NativeMarkdown text={text(entry.answer)} />}
                   {isAnswering && (
                     <View style={styles.row}>
-                      <ActivityIndicator size="small" color={colors.primary} />
+                      <ActivityIndicator size="small" color={colors.muted} />
                       <Text style={[styles.muted, styles.grow]}>{s.bots.btwAnswering}</Text>
                       <Button
                         variant="quiet"
@@ -198,15 +198,15 @@ const createSideStyles = (colors: ThemeColors) =>
       borderColor: colors.separator,
     },
     tabChipActive: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primary,
+      backgroundColor: colors.surfaceStrong,
+      borderColor: colors.border,
     },
     tabLabel: {
       ...type.caption,
       color: colors.muted,
     },
     tabLabelActive: {
-      color: colors.primary,
+      color: colors.ink,
       fontWeight: '600',
     },
     body: {

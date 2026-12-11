@@ -113,7 +113,7 @@ export function DsBotConnectorsSubpage({
             pressed && { opacity: 0.75 },
           ]}
         >
-          <Text style={[styles.connectBtnText, isConnected && { color: colors.primary }]}>
+          <Text style={[styles.connectBtnText, isConnected && { color: colors.success }]}>
             {isConnected ? s.dsBotSettings.connected : s.dsBotSettings.connect}
           </Text>
         </Pressable>
@@ -404,7 +404,7 @@ export function DsBotImSubpage({
                   pressed && { opacity: 0.75 },
                 ]}
               >
-                <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.primary }]}>
+                <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.ink }]}>
                   {configuredCount > 0 ? s.dsBotSettings.imConnectedCount(configuredCount) : s.dsBotSettings.connect}
                 </Text>
               </Pressable>
@@ -706,7 +706,7 @@ export function DsBotUsageSubpage({
       {usageLoading && !usageData ? (
         <GroupCard>
           <View style={sharedStyles.loadingCardRow}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
             <Text style={sharedStyles.mutedText}>{s.dsBotSettings.loadingUsage}</Text>
           </View>
         </GroupCard>
@@ -753,7 +753,7 @@ export function DsBotUsageSubpage({
           <GroupCard style={{ padding: 15, gap: 10 }}>
             {usageView.scanning && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 }}>
-                <ActivityIndicator size="small" color={colors.primary} />
+                <ActivityIndicator size="small" color={colors.muted} />
                 <Text style={sharedStyles.rowSub}>{s.dsBotSettings.usageScanning}</Text>
               </View>
             )}
@@ -819,7 +819,7 @@ export function DsBotUsageSubpage({
                                 style={{
                                   width: '100%',
                                   height: `${Math.max(4, Math.round((segTokens / b.tokens) * 100))}%`,
-                                  backgroundColor: colorByKey.get(segKey) ?? colors.primary,
+                                  backgroundColor: colorByKey.get(segKey) ?? colors.chartSeries[0],
                                 }}
                               />
                             ))}
@@ -830,7 +830,7 @@ export function DsBotUsageSubpage({
                               styles.chartBarFill,
                               {
                                 height: `${Math.round(totalRatio * 100)}%`,
-                                backgroundColor: colors.primary,
+                                backgroundColor: colors.chartSeries[0],
                               },
                             ]}
                           />
@@ -959,13 +959,7 @@ export function DsBotUsageSubpage({
                 {activityYear.weeks.map((week, wIdx) => (
                   <View key={wIdx} style={{ gap: 3 }}>
                     {week.map(cell => {
-                      const cellColors = [
-                        colors.grouped,
-                        `${colors.primary}38`,
-                        `${colors.primary}70`,
-                        `${colors.primary}B0`,
-                        colors.primary,
-                      ]
+                      const cellColors = colors.chartHeatmap
                       return (
                         <View
                           key={cell.date}
@@ -984,13 +978,7 @@ export function DsBotUsageSubpage({
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.less}</Text>
               {[0, 1, 2, 3, 4].map(lvl => {
-                const cellColors = [
-                  colors.grouped,
-                  `${colors.primary}38`,
-                  `${colors.primary}70`,
-                  `${colors.primary}B0`,
-                  colors.primary,
-                ]
+                const cellColors = colors.chartHeatmap
                 return (
                   <View
                     key={lvl}
@@ -1159,8 +1147,8 @@ const createSubStyles = (colors: ThemeColors) =>
       borderColor: colors.separator,
     },
     connectBtnConnected: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primarySoft,
+      backgroundColor: colors.successSoft,
+      borderColor: colors.successSoft,
     },
     connectBtnText: {
       fontSize: 12.5,

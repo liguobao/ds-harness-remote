@@ -51,8 +51,8 @@ export function BotApprovalCard({
       </View>
 
       {reviewStatus !== '' && (
-        <View style={[styles.badge, { alignSelf: 'flex-start', backgroundColor: colors.primarySoft }]}>
-          <Text style={[styles.badgeText, { color: colors.primary }]}>
+        <View style={[styles.badge, { alignSelf: 'flex-start', backgroundColor: colors.surfaceStrong }]}>
+          <Text style={[styles.badgeText, { color: colors.muted }]}>
             {s.bots.autoReviewStatus(reviewStatus)}
           </Text>
         </View>
@@ -499,7 +499,7 @@ const createInteractiveStyles = (colors: ThemeColors) =>
     kicker: {
       fontSize: 12,
       fontWeight: '600',
-      color: colors.primary,
+      color: colors.muted,
     },
     heading: {
       ...type.bodyStrong,

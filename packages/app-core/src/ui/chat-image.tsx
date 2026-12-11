@@ -78,7 +78,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
         : <View style={styles.placeholder}>
             {current?.error !== undefined
               ? <Text numberOfLines={4} style={[styles.errorText, { color: colors.muted }]}>{current.error}</Text>
-              : <ActivityIndicator color={colors.primary} />}
+              : <ActivityIndicator color={colors.muted} />}
             <Text numberOfLines={2} style={{ color: colors.muted }}>{label}</Text>
           </View>}
     </Pressable>
