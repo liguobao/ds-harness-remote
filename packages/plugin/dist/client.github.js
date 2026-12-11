@@ -2589,7 +2589,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
     agentBackends: "\u66F4\u591A Coding Agent",
     acpDocumentation: "\u8BE6\u7EC6\u8BF7\u67E5\u9605",
-    acpHint: "\u8FDE\u63A5\u4E3B\u673A\u4E0A\u7684 Agent\uFF0C",
+    acpHint: "\u8FDE\u63A5\u4E3B\u673A\u4E0A\u7684\u66F4\u591AAgent\uFF0C\u8FDC\u7A0B\u53EF\u7528\u3002",
     backendImplementation: "\u57FA\u4E8E {implementation}",
     acpCheckPassed: "\u68C0\u6D4B\u901A\u8FC7",
     acpCheckFailed: "\u68C0\u6D4B\u5931\u8D25",

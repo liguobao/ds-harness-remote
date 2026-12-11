@@ -809,7 +809,7 @@ export const zh: Record<keyof typeof en, string> = {
   acpUnavailable: 'ACP 不可用',
   agentBackends: '更多 Coding Agent',
   acpDocumentation: '详细请查阅',
-  acpHint: '连接主机上的 Agent，',
+  acpHint: '连接主机上的更多Agent，远程可用。',
   backendImplementation: '基于 {implementation}',
   acpCheckPassed: '检测通过',
   acpCheckFailed: '检测失败',
