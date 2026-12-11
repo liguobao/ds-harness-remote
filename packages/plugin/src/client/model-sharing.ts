@@ -420,20 +420,20 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              React.createElement('button', {
+              React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
+              connected ? React.createElement('button', {
                 type: 'button',
-                className: 'dshRemoteAcpName dshRemoteBorrowHostLink',
-                title: device.name,
-                'aria-label': `${t('connectionRouteTitle')} · ${device.name}`,
+                className: 'dshRemoteBorrowPresence dshRemoteBorrowStatusLink',
+                'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${presenceLabel}`,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': detailsOpen,
                 onClick: (event: MouseEvent) => {
                   detailTrigger.current = event.currentTarget as HTMLElement
                   setDetailHostId(device.deviceId)
                 },
-              }, React.createElement('span', null, device.name)),
-              React.createElement('span', {
-                className: `dshRemoteBorrowPresence${connected || device.online ? ' isOnline' : ' isOffline'}`,
+              }, React.createElement('span', null, presenceLabel))
+                : React.createElement('span', {
+                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : ' isOffline'}`,
               }, React.createElement('i', { 'aria-hidden': true }), presenceLabel),
               models.length > 0
                 ? React.createElement('ul', {
