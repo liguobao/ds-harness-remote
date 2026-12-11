@@ -2502,7 +2502,7 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   }
 })
 
-it('attaches the assigned Relay data socket and ControlLease when handleRtcFailed falls back before transport.selected', async () => {
+it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when the %s selects Relay', async selector => {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(83))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(84))
   const identity: HostIdentity = {
@@ -2535,6 +2535,12 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     closeConnection: vi.fn(async () => true),
     close: vi.fn(async () => undefined),
   } as unknown as ConnectionController
+  const log = logger()
+  const stats = new Map([
+    ['local', { id: 'local', type: 'local-candidate', candidateType: 'srflx', address: '203.0.113.10' }],
+    ['remote', { id: 'remote', type: 'remote-candidate', candidateType: 'relay', address: '198.51.100.20' }],
+    ['pair', { id: 'pair', type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote', state: 'failed' }],
+  ])
   const pc = {
     connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
     onicecandidate: null, ondatachannel: null,
@@ -2545,7 +2551,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     createAnswer: async () => ({ type: 'answer' as const, sdp: 'v=0\r\nanswer' }),
     setLocalDescription: async () => undefined,
     addIceCandidate: async () => undefined,
-    getStats: async () => [],
+    getStats: async () => stats,
     close: vi.fn(),
   }
   const server = new HostServerConnection(
@@ -2563,7 +2569,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
       turnCredentials: vi.fn(async () => []),
     } as unknown as HostServerApi,
     connections,
-    logger(),
+    log,
     createWebSocket,
     async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory,
   )
@@ -2611,21 +2617,42 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     await flush()
     expect(accepted).toBeUndefined()
 
-    // WebRTC fails on Host BEFORE transport.selected(relay) arrives.
-    pc.iceConnectionState = 'failed'
-    pc.oniceconnectionstatechange?.()
-    await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
-    expect(accepted).toBeUndefined()
-
-    // Concurrent transport.selected(relay) while relay.ready is pending must deduplicate and not open a second dataSocket.
-    control.receive(createControlFrame('transport.selected', {
+    const selectRelay = () => control.receive(createControlFrame('transport.selected', {
       connectionId: 'conn-rtc-fallback',
       targetDeviceId: identity.deviceId,
       transport: 'relay',
     }))
+    if (selector === 'host') {
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      expect(accepted).toBeUndefined()
+      selectRelay()
+    } else {
+      selectRelay()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+    }
     await flush()
     expect(dataSockets).toHaveLength(1)
     expect(accepted).toBeUndefined()
+    const summaries = vi.mocked(log.warn).mock.calls.filter(([message]) =>
+      message === 'webrtc negotiation failed; falling back to relay'
+      || message === 'client selected relay during webrtc negotiation')
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]?.[1]).toMatchObject({
+      rtcOfferCount: 1,
+      rtcIceConnectionState: selector === 'host' ? 'failed' : 'new',
+      rtcCandidatePairCount: selector === 'host' ? 1 : 0,
+    })
+    if (selector === 'host') {
+      expect(summaries[0]?.[1]).toMatchObject({
+        rtcCandidatePairLocalTypes: { srflx: 1 },
+        rtcCandidatePairRemoteTypes: { relay: 1 },
+      })
+    }
+    expect(JSON.stringify(summaries)).not.toMatch(/203\.0\.113\.10|198\.51\.100\.20|fallback-ticket|access-token-value/)
 
     const ds = dataSockets[0]!
     ds.open()

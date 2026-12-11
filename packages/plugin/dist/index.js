@@ -128719,6 +128719,7 @@ var HostServerConnection = class {
       this.logger.warn("webrtc offer ignored: forceRelay is enabled", { connectionId: shortId3(tunnel.connectionId) });
       return;
     }
+    tunnel.rtcOfferCount = (tunnel.rtcOfferCount ?? 0) + 1;
     if (this.rtcFactory === void 0 && this.rtcFactoryProvider !== void 0) {
       this.rtcFactory = await this.rtcFactoryProvider().catch(() => void 0);
     }
@@ -128809,6 +128810,13 @@ var HostServerConnection = class {
     }
     if (payload.transport === "relay") {
       const rtc = tunnel.rtc;
+      if (tunnel.transport !== "relay" && (rtc !== void 0 || (tunnel.rtcOfferCount ?? 0) > 0)) {
+        this.logger.warn("client selected relay during webrtc negotiation", {
+          connectionId: shortId3(tunnel.connectionId),
+          rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+          ...webrtcSummaryLogFields(rtc === void 0 ? void 0 : rtcDiagnostics(rtc))
+        });
+      }
       tunnel.rtc = void 0;
       tunnel.transport = "relay";
       tunnel.transportMode = void 0;
@@ -128911,7 +128919,8 @@ var HostServerConnection = class {
     if (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn") {
       this.logger.warn("webrtc data channel failed; disconnecting peer", {
         connectionId: shortId3(tunnel.connectionId),
-        reason: diagnosticReason3(error62)
+        reasonCode: rtcFailureCode(error62),
+        ...webrtcSummaryLogFields(diagnostics)
       });
       if (diagnostics !== void 0) {
         this.logger.debug("webrtc data channel failure diagnostics", {
@@ -128927,7 +128936,9 @@ var HostServerConnection = class {
     await rtc.close();
     this.logger.warn("webrtc negotiation failed; falling back to relay", {
       connectionId: shortId3(tunnel.connectionId),
-      reason: diagnosticReason3(error62)
+      reasonCode: rtcFailureCode(error62),
+      rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+      ...webrtcSummaryLogFields(diagnostics)
     });
     if (diagnostics !== void 0) {
       this.logger.debug("webrtc negotiation failure diagnostics", {
@@ -129540,6 +129551,41 @@ function diagnosticReason3(error62) {
   const message = asError2(error62).message.replace(/[\r\n]+/g, " ").slice(0, 160);
   return message || "Unknown Server connection error.";
 }
+function rtcFailureCode(error62) {
+  const code = error62.code;
+  return typeof code === "string" && /^RTC_(?:FAILED|CLOSED|ABORTED|INVALID_STATE|CONNECT_TIMEOUT|SEND_TIMEOUT)$/.test(code) ? code : "RTC_FAILED";
+}
+function safeRtcState(state2) {
+  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed)$/.test(state2) ? state2 : "unknown";
+}
+function candidateTypeCounts(types22) {
+  const counts = {};
+  for (const type of ["host", "srflx", "prflx", "relay"]) {
+    const count = types22[type];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count >= 0) counts[type] = count;
+  }
+  return counts;
+}
+function webrtcSummaryLogFields(diagnostics) {
+  if (diagnostics === void 0) return {};
+  const selected = diagnostics.selectedPath;
+  return {
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
+    rtcCandidatePairCount: diagnostics.candidatePairs.total,
+    rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
+    rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType),
+    rtcLocalCandidateTypes: candidateTypeCounts(diagnostics.localCandidates.byType),
+    rtcRemoteCandidateTypes: candidateTypeCounts(diagnostics.remoteCandidates.byType),
+    ...selected === void 0 ? {} : {
+      rtcSelectedCandidateTypes: {
+        local: selected.localCandidateType && /^(?:host|srflx|prflx|relay)$/.test(selected.localCandidateType) ? selected.localCandidateType : "unknown",
+        remote: selected.remoteCandidateType && /^(?:host|srflx|prflx|relay)$/.test(selected.remoteCandidateType) ? selected.remoteCandidateType : "unknown"
+      }
+    }
+  };
+}
 function webrtcDiagnosticsLogFields2(diagnostics) {
   if (diagnostics === void 0) return {};
   return {
@@ -129551,7 +129597,9 @@ function webrtcDiagnosticsLogFields2(diagnostics) {
     rtcCandidatePairs: diagnostics.candidatePairs,
     rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
     rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics.selectedPath }
+    ...diagnostics.selectedPath === void 0 ? {} : {
+      rtcSelectedCandidateTypes: webrtcSummaryLogFields(diagnostics).rtcSelectedCandidateTypes
+    }
   };
 }
 function rtcDiagnostics(rtc) {
