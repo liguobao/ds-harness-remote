@@ -302,7 +302,7 @@ describe('CodeX workspace and terminal bridge', () => {
       cols: 90,
       rows: 30,
       terminalType: 'xterm-256color',
-      env: { DSH_SESSION_ID: 'codex:one' },
+      env: { DSH_SESSION_ID: 'codex:one', GIT_CONFIG_COUNT: '0' },
       shellActivity: true, graceMs: 1000, signal: expect.any(AbortSignal),
     }])
     allocation.abort()

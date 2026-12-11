@@ -100,7 +100,7 @@ export function pipeTerminalSpawner(): RemoteTerminalSpawner {
     spec.signal.throwIfAborted()
     const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
       cwd: spec.cwd, stdio: 'pipe', windowsHide: true,
-      env: { ...process.env, ...spec.env, TERM: spec.terminalType },
+      env: { ...process.env, ...spec.env, GIT_CONFIG_COUNT: '0', TERM: spec.terminalType },
     })
     const output = new PassThrough()
     output.setEncoding('utf8')
@@ -141,7 +141,10 @@ export function subprocessTerminalSpawner(subprocess: HostSubprocessLike): Remot
     spec.signal.addEventListener('abort', abort, { once: true })
     let handle: HostTerminalHandleLike
     try {
-      handle = await subprocess.spawnTerminal({ ...spec, signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
+      // Older Harness providers scrub GIT_CONFIG_KEY_n as credentials but leave
+      // COUNT behind. Disable inherited numbered config without restoring secrets.
+      handle = await subprocess.spawnTerminal({ ...spec, env: { ...spec.env, GIT_CONFIG_COUNT: '0' },
+        signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
     } finally {
       // A completed allocation belongs to the Host, not the request timeout or
       // the physical connection, including on older subprocess providers.

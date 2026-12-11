@@ -115780,7 +115780,7 @@ function pipeTerminalSpawner() {
       cwd: spec.cwd,
       stdio: "pipe",
       windowsHide: true,
-      env: { ...process.env, ...spec.env, TERM: spec.terminalType }
+      env: { ...process.env, ...spec.env, GIT_CONFIG_COUNT: "0", TERM: spec.terminalType }
     });
     const output2 = new PassThrough();
     output2.setEncoding("utf8");
@@ -115843,7 +115843,14 @@ function subprocessTerminalSpawner(subprocess) {
     spec.signal.addEventListener("abort", abort, { once: true });
     let handle;
     try {
-      handle = await subprocess.spawnTerminal({ ...spec, signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1e3 });
+      handle = await subprocess.spawnTerminal({
+        ...spec,
+        env: { ...spec.env, GIT_CONFIG_COUNT: "0" },
+        signal: allocation.signal,
+        argv: [...spec.argv],
+        shellActivity: true,
+        graceMs: 1e3
+      });
     } finally {
       spec.signal.removeEventListener("abort", abort);
     }
