@@ -1,9 +1,14 @@
+import type { ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import headless from '@xterm/headless'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { RemoteTerminalController, RemoteTerminalState } from '../src/remote-terminal-controller.js'
-import { discoverTerminalShells, type RemoteTerminalProcess, type RemoteTerminalSpawner, type RemoteTerminalSpec } from '../src/remote-terminal-provider.js'
+import { discoverTerminalShells, pipeTerminalSpawner, type RemoteTerminalProcess, type RemoteTerminalSpawner, type RemoteTerminalSpec } from '../src/remote-terminal-provider.js'
 import { RpcError } from '../src/safe-error.js'
 import { TerminalPolicy } from '../src/terminal-policy.js'
 
@@ -241,4 +246,309 @@ it('reclaims only positively idle unheld shells; busy, unknown and changing revi
       if (kind === 'retained') expect(f.activity).not.toHaveBeenCalled()
     } finally { vi.useRealTimers(); await f.state.dispose() }
   } })))
+})
+
+describe('pipeTerminalSpawner lifecycle hardening', () => {
+  it('ignores writes to a closed pipe without emitting unhandled EPIPE', async () => {
+    const spawner = pipeTerminalSpawner()
+    const uncaught: Error[] = []
+    const onUncaught = (error: Error) => { uncaught.push(error) }
+    process.on('uncaughtException', onUncaught)
+    try {
+      const proc = await spawner({
+        argv: [process.execPath, '-e', 'process.stdin.destroy(); setTimeout(() => process.exit(0), 50)'],
+        cwd: process.cwd(),
+        cols: 80,
+        rows: 24,
+        terminalType: 'xterm-256color',
+        env: {},
+        signal,
+      })
+      // Write both while stdin is closing/closed before exit and after process completion.
+      await proc.write('x'.repeat(64 * 1024))
+      const result = await proc.completed
+      expect(result).toEqual({ exitCode: 0 })
+      await proc.write('after-exit\n')
+      await new Promise(resolve => setTimeout(resolve, 50))
+      expect(uncaught).toEqual([])
+    } finally {
+      process.off('uncaughtException', onUncaught)
+    }
+  })
+
+  it('terminates a shell and its background child process tree without hanging', async () => {
+    await runScenarios(['graceful', 'ignores-sigterm', 'real-shell'].map(mode => ({ name: mode, run: async () => {
+      const spawner = pipeTerminalSpawner()
+      const childScript = mode === 'ignores-sigterm'
+        ? "process.on('SIGTERM', () => {}); setTimeout(() => {}, 30000)"
+        : 'setTimeout(() => {}, 30000)'
+      const parentScript = [
+        "const { spawn } = require('node:child_process');",
+        `const child = spawn(process.execPath, ['-e', ${JSON.stringify(childScript)}], { stdio: 'inherit' });`,
+        "console.log('READY:' + child.pid);",
+        mode === 'ignores-sigterm' ? "process.on('SIGTERM', () => {});" : '',
+        'setTimeout(() => {}, 30000);',
+      ].join(' ')
+      const tempDir = mode === 'real-shell' ? mkdtempSync(join(tmpdir(), 'dsh-pipe-term-')) : undefined
+      try {
+        let argv: string[]
+        if (mode === 'real-shell') {
+          const scriptPath = join(tempDir!, 'spawn-child.cjs')
+          writeFileSync(scriptPath, parentScript)
+          argv = process.platform === 'win32'
+            ? [process.env.ComSpec || 'cmd.exe', '/d', '/c', process.execPath, scriptPath]
+            : ['/bin/sh', '-c', '"$0" "$1"', process.execPath, scriptPath]
+        } else {
+          argv = [process.execPath, '-e', parentScript]
+        }
+        const proc = await spawner({
+          argv,
+          cwd: process.cwd(),
+          cols: 80,
+          rows: 24,
+          terminalType: 'xterm-256color',
+          env: {},
+          signal,
+        })
+        let childPid: number | undefined
+        const iterator = proc.output[Symbol.asyncIterator]()
+        let buffer = ''
+        while (childPid === undefined) {
+          const next = await iterator.next()
+          if (next.done) break
+          buffer += next.value
+          const match = /READY:(\d+)/u.exec(buffer)
+          if (match) childPid = Number(match[1])
+        }
+        expect(childPid).toBeTypeOf('number')
+        const startedAt = Date.now()
+        await proc.terminate()
+        const elapsedMs = Date.now() - startedAt
+        expect(elapsedMs).toBeLessThan(5000)
+        await vi.waitFor(() => {
+          expect(() => process.kill(childPid!, 0)).toThrow()
+        }, { timeout: 2000 })
+      } finally {
+        if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+      }
+    } })))
+  })
+
+  it('uses taskkill /T /F first on win32 and awaits it before fallback or stream destruction', async () => {
+    const createFakeChild = (pid: number) => {
+      const child = Object.assign(new EventEmitter(), {
+        pid,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(() => true),
+      })
+      return child as unknown as ChildProcessWithoutNullStreams & EventEmitter & { kill: ReturnType<typeof vi.fn> }
+    }
+
+    await runScenarios(['taskkill-first', 'taskkill-fallback', 'spawn-abort'].map(mode => ({ name: mode, run: async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const child = createFakeChild(4242)
+      let taskkillCallback: ((error: Error | null) => void) | undefined
+      const execFileCalls: Array<{ file: string; args: readonly string[] }> = []
+      const fakeSpawn = vi.fn(() => {
+        if (mode !== 'spawn-abort') queueMicrotask(() => child.emit('spawn'))
+        return child
+      }) as unknown as typeof spawn
+      const fakeExecFile = vi.fn((file: string, args: readonly string[], _opts: unknown, cb: (error: Error | null) => void) => {
+        execFileCalls.push({ file, args })
+        taskkillCallback = cb
+      }) as unknown as typeof execFile
+      const spawner = pipeTerminalSpawner({ platform: 'win32', spawn: fakeSpawn, execFile: fakeExecFile })
+      try {
+        if (mode === 'spawn-abort') {
+          const controller = new AbortController()
+          const pending = spawner({
+            argv: ['cmd.exe'],
+            cwd: process.cwd(),
+            cols: 80,
+            rows: 24,
+            terminalType: 'xterm-256color',
+            env: {},
+            signal: controller.signal,
+          })
+          // Emit spawn then immediately abort before catch runs.
+          child.emit('spawn')
+          controller.abort(new Error('aborted'))
+          await vi.waitFor(() => expect(execFileCalls).toHaveLength(1))
+          expect(execFileCalls[0]).toEqual({ file: 'taskkill', args: ['/PID', '4242', '/T', '/F'] })
+          expect(child.kill).not.toHaveBeenCalled()
+          expect(child.stdout.destroyed).toBe(false)
+          taskkillCallback!(null)
+          await expect(pending).rejects.toThrow('aborted')
+          expect(child.stdin.destroyed).toBe(true)
+          expect(child.stdout.destroyed).toBe(true)
+          expect(child.stderr.destroyed).toBe(true)
+          return
+        }
+
+        const proc = await spawner({
+          argv: ['cmd.exe'],
+          cwd: process.cwd(),
+          cols: 80,
+          rows: 24,
+          terminalType: 'xterm-256color',
+          env: {},
+          signal,
+        })
+        const terminating = proc.terminate()
+        expect(execFileCalls).toEqual([{ file: 'taskkill', args: ['/PID', '4242', '/T', '/F'] }])
+        expect(child.kill).not.toHaveBeenCalled()
+        expect(child.stdin.destroyed).toBe(false)
+        expect(child.stdout.destroyed).toBe(false)
+        expect(child.stderr.destroyed).toBe(false)
+
+        if (mode === 'taskkill-first') {
+          child.emit('close', 0)
+          taskkillCallback!(null)
+          await terminating
+          expect(child.kill).not.toHaveBeenCalled()
+          expect(child.stdout.destroyed).toBe(false)
+        } else {
+          taskkillCallback!(new Error('taskkill failed'))
+          await vi.waitFor(() => expect(child.kill).toHaveBeenCalledTimes(1))
+          expect(child.stdout.destroyed).toBe(false)
+          child.stdout.once('close', () => child.emit('close', 1))
+          await vi.advanceTimersByTimeAsync(1000)
+          await terminating
+          expect(child.stdin.destroyed).toBe(true)
+          expect(child.stdout.destroyed).toBe(true)
+          expect(child.stderr.destroyed).toBe(true)
+        }
+      } finally {
+        vi.useRealTimers()
+      }
+    } })))
+  })
+
+  it('cleanly closes a failed pipeTerminalSpawner terminal whose completed promise rejected', async () => {
+    await runScenarios(['post-spawn-error', 'error-during-close', 'error-during-dispose'].map(mode => ({ name: mode, run: async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+      const removed = vi.fn()
+      const state = new RemoteTerminalState(removed); states.push(state)
+      const child = Object.assign(new EventEmitter(), {
+        pid: 5151,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        stdin: new PassThrough(),
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: vi.fn(() => true),
+      }) as unknown as ChildProcessWithoutNullStreams & EventEmitter & { kill: ReturnType<typeof vi.fn> }
+      const fakeSpawn = vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child
+      }) as unknown as typeof spawn
+      const fakeExecFile = vi.fn((_file: string, _args: readonly string[], _opts: unknown, cb: (error: Error | null) => void) => {
+        cb(null)
+      }) as unknown as typeof execFile
+      const spawner = Object.assign(
+        pipeTerminalSpawner({ platform: 'win32', spawn: fakeSpawn, execFile: fakeExecFile }),
+        { shells: async () => [{ path: '/verified/bash', args: ['-i'], name: 'bash' }] },
+      )
+      const controller = new RemoteTerminalController(state, spawner, () => true, (code, message) => new RpcError(`TEST_${code}`, message))
+      try {
+        await controller.call('terminal/create', 'session', '/trusted', { request: { id: 'term', cols: 80, rows: 24 } }, signal)
+        const proc = state.terminals.get('session/term')?.process
+        expect(proc).toBeDefined()
+
+        if (mode === 'post-spawn-error') {
+          child.emit('error', new Error('post-spawn pipe error'))
+          await expect(proc!.completed).rejects.toThrow('post-spawn pipe error')
+          await vi.waitFor(() => expect(state.terminals.size).toBe(0))
+          await expect(proc!.terminate()).resolves.toBeUndefined()
+        } else if (mode === 'error-during-close') {
+          const closing = controller.call('terminal/close', 'session', '/trusted', { id: 'term' }, signal)
+          child.emit('error', new Error('close-time pipe error'))
+          await expect(closing).resolves.toEqual({ ok: true })
+        } else {
+          const disposing = state.dispose()
+          child.emit('error', new Error('dispose-time pipe error'))
+          await expect(disposing).resolves.toBeUndefined()
+        }
+
+        expect(state.terminals.size).toBe(0)
+        expect(removed).toHaveBeenCalledTimes(1)
+        expect(removed).toHaveBeenCalledWith('session/term')
+      } finally {
+        vi.useRealTimers()
+        await state.dispose()
+      }
+    } })))
+  })
+})
+
+describe('exited terminal reaping', () => {
+  it('reaps unheld exited or failed pipe and subprocess terminals after IDLE_TIMEOUT_MS while keeping held ones alive', async () => {
+    await runScenarios(['pipe-exited', 'subprocess-unknown', 'subprocess-throws', 'failed', 'retained', 'followed'].map(kind => ({ name: kind, run: async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+      const removed = vi.fn()
+      const state = new RemoteTerminalState(removed); states.push(state)
+      const inspectActivity = vi.fn(async () => {
+        if (kind === 'subprocess-throws') throw new Error('activity probe unavailable')
+        return { state: 'unknown' as const, revision: 0 }
+      })
+      let output!: PassThrough
+      let settle!: (value: { exitCode: number | null }) => void
+      let rejectCompleted!: (error: Error) => void
+      const terminate = vi.fn(async () => {})
+      const start = vi.fn(async (_spec: RemoteTerminalSpec): Promise<RemoteTerminalProcess> => {
+        output = new PassThrough(); output.setEncoding('utf8')
+        const completed = new Promise<{ exitCode: number | null }>((resolve, reject) => {
+          settle = resolve
+          rejectCompleted = reject
+        })
+        return {
+          output: output as unknown as AsyncIterable<string>,
+          completed,
+          write: () => {},
+          resize: () => {},
+          terminate,
+          ...(kind === 'pipe-exited' || kind === 'retained' || kind === 'followed' ? {} : { inspectActivity }),
+        }
+      })
+      const spawn: RemoteTerminalSpawner = Object.assign(start, { shells: async () => [{ path: '/verified/bash', args: ['-i'], name: 'bash' }] })
+      const controller = new RemoteTerminalController(state, spawn, () => true, (code, message) => new RpcError(`TEST_${code}`, message))
+      try {
+        await controller.call('terminal/create', 'session', '/trusted', { request: { id: 'term', cols: 80, rows: 24 } }, signal)
+        if (kind === 'retained') await frame(await controller.open('terminal/retain', 'session', { id: 'term' }, signal))
+        if (kind === 'followed') await frame(await controller.open('terminal/follow', 'session', { id: 'term', attachmentId: 'att' }, signal))
+
+        // Transition process to exited or failed.
+        output.end()
+        if (kind === 'failed') rejectCompleted(new Error('process crashed'))
+        else settle({ exitCode: 0 })
+        await vi.waitFor(() => expect(state.terminals.get('session/term')?.state).toBe(kind === 'failed' ? 'failed' : 'exited'))
+
+        // Must survive before IDLE_TIMEOUT_MS elapses.
+        await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000 - 60_000)
+        expect(state.terminals.size).toBe(1)
+
+        // Advance past IDLE_TIMEOUT_MS.
+        await vi.advanceTimersByTimeAsync(120_000)
+        if (kind === 'retained' || kind === 'followed') {
+          expect(state.terminals.size).toBe(1)
+          expect(removed).not.toHaveBeenCalled()
+          // Detach holder/follower; terminal should now reap after IDLE_TIMEOUT_MS.
+          controller.closeAll()
+          await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000 + 60_000)
+          expect(state.terminals.size).toBe(0)
+          expect(removed).toHaveBeenCalledWith('session/term')
+        } else {
+          expect(state.terminals.size).toBe(0)
+          expect(removed).toHaveBeenCalledWith('session/term')
+        }
+      } finally {
+        vi.useRealTimers()
+        await state.dispose()
+      }
+    } })))
+  })
 })

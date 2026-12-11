@@ -146,8 +146,10 @@ class OwnedTerminal {
       this.exitCode = ended.value?.exitCode ?? null
       if (failed || ended.value === undefined) { this.state = 'failed'; this.error = 'The terminal process or output stream failed.' }
       else this.state = 'exited'
+      this.invalidate()
       this.emit({ type: 'state', info: this.info() })
       for (const follower of this.followers) follower.finish()
+      this.monitor()
     })
   }
 
@@ -163,7 +165,7 @@ class OwnedTerminal {
   }
 
   monitor(): void {
-    if (this.timer || this.disposed || (!this.closing && !this.process?.inspectActivity)) return
+    if (this.timer || this.disposed || (!this.closing && this.state === 'running' && !this.process?.inspectActivity)) return
     this.timer = setTimeout(() => {
       this.timer = undefined
       void this.observe().finally(() => this.monitor())
@@ -173,16 +175,26 @@ class OwnedTerminal {
   private async observe(): Promise<void> {
     if (this.closing) { await this.close().catch(() => undefined); return }
     if (this.holders.size || this.followers.size) { this.invalidate(); return }
+    if (this.state !== 'running') {
+      const now = performance.now()
+      if (this.idle?.revision !== -1 || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: -1, observedAt: now }
+      else {
+        this.idle.observedAt = now
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => undefined)
+      }
+      return
+    }
+    if (!this.process?.inspectActivity) return
     const epoch = this.activityEpoch
     try {
-      const activity = await this.process!.inspectActivity!()
+      const activity = await this.process.inspectActivity()
       if (this.disposed || epoch !== this.activityEpoch) return
       if (activity.state !== 'idle') { this.idle = undefined; return }
       const now = performance.now()
       if (this.idle?.revision !== activity.revision || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: activity.revision, observedAt: now }
       else {
         this.idle.observedAt = now
-        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close()
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => undefined)
       }
     } catch { this.idle = undefined }
   }
@@ -287,6 +299,7 @@ export class RemoteTerminalController {
         terminal.controller = undefined; terminal.controllerId = undefined
         terminal.emit({ type: 'state', info: terminal.info() })
       }
+      terminal.monitor()
     })
     // Register before awaiting the serialized snapshot, so disconnect can also
     // revoke a follower whose open request has not returned yet.
