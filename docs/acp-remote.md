@@ -196,7 +196,7 @@ Web、Desktop 和 Android 共用独立 `agent.acp.*` RPC / stream / transfer / e
 
 已在配置中添加并通过 `settings.acp.add` 注册的自定义标准 ACP 后端（排除保留名 `codex`/`harness`/`acp`、内建 ACP ID 与 JS 原型链保留名）会通过标准 stdio ACP `initialize` / `session/*` / `dsh/*` 接入网关、工作区发现与内存投影。如需定制非标协议或专属行为，仍需按以下步骤实现独立 adapter：
 
-1. **实现进程 adapter**：参考 [adapter.ts](../packages/plugin/src/acp/adapter.ts) 的 `start / close / isReady / call / respond / respondError / onInbound / onUnavailable` 契约，在 `acp/adapters/` 实现固定后端 ID、请求关联、通知与退出清理。原生 ACP 可参考 Cursor；其他协议需像 AGY 一样明确适配。
+1. **实现进程 adapter**：参考 [cursor-process.ts](../packages/plugin/src/acp/adapters/cursor-process.ts) 的 `start / close / isReady / call / respond / respondError / onInbound / onUnavailable` 契约，在 `acp/adapters/` 实现固定后端 ID、请求关联、通知与退出清理。原生 ACP 可参考 Cursor；其他协议需像 AGY 一样明确适配。
 2. **注册 Host 生命周期**：在 [gateway.ts](../packages/plugin/src/acp/gateway.ts) 接入后端创建、支持列表、后台启动、就绪检测和 reconfigure。关闭时取消启动，迟到初始化不能重新注册；不可用后端不能静默降级。
 3. **定义安全契约**：在 [method-policy.ts](../packages/plugin/src/acp/method-policy.ts)、共享 Protocol 和 [协议](protocol.md) 同步固定方法、字段、backend capability、工作区/会话 ID 和限额。按连接隔离 stream、transfer 和审批；不扩大 Harness 或 Codex allowlist。
 4. **接入工作区与展示**：在 Host 实现 backend 明确的 catalog 和 session scope，Client 只消费 Host 接口。更新 [虚拟 carrier](../packages/plugin/src/acp/virtual-harness.ts)、Client 类型/就绪判断和 Android 内存投影；不引入 Node 依赖到浏览器，不写 Harness 持久化。
@@ -211,7 +211,7 @@ Web、Desktop 和 Android 共用独立 `agent.acp.*` RPC / stream / transfer / e
 | --- | --- |
 | [gateway.ts](../packages/plugin/src/acp/gateway.ts) | 后端生命周期、归属与审批 |
 | [method-policy.ts](../packages/plugin/src/acp/method-policy.ts) | 固定方法和参数 schema |
-| [adapter.ts](../packages/plugin/src/acp/adapter.ts) / adapters/ | 进程 adapter 契约与实现 |
+| [cursor-process.ts](../packages/plugin/src/acp/adapters/cursor-process.ts) / adapters/ | 进程 adapter 契约与实现 |
 | [peer-bridge.ts](../packages/plugin/src/acp/peer-bridge.ts) | 每连接流与 transfer |
 | [virtual-harness.ts](../packages/plugin/src/acp/virtual-harness.ts) | 浏览器/Desktop 内存展示 |
 | [acp-client.ts](../packages/client-core/src/acp-client.ts) | 共享 Client |
