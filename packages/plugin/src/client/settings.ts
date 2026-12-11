@@ -21,6 +21,7 @@ import {
 } from './presentation.js'
 import type {
   ClientReact,
+  PortalRenderer,
   LoginMethod,
   OAuthProvider,
   OAuthQrPollResult,
@@ -56,12 +57,12 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
 
 const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
-export function createRemotePluginOptions(React: ClientReact) {
+export function createRemotePluginOptions(React: ClientReact, portal?: PortalRenderer) {
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   // section component, built once per options factory.
   // 独立配置区块，沿用 ACP 卡片的视觉样式。
-  const ModelSharingSection = createModelSharingSection(React)
+  const ModelSharingSection = createModelSharingSection(React, portal)
   function RemotePluginOptions(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>
@@ -851,15 +852,26 @@ export function createRemotePluginOptions(React: ClientReact) {
                           ? 'dshRemoteLogLine isDebug'
                           : 'dshRemoteLogLine',
                   }, entry.line))))),
-      React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-        React.createElement('div', null,
-          React.createElement('strong', null, t('terminalRemote')),
-          React.createElement('p', null, t('terminalRemoteHint'))),
-        React.createElement('input', {
-          type: 'checkbox', role: 'switch', checked: terminalEnabled,
-          disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
-          onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
-        })),
+      association === undefined ? null : React.createElement('div', { className: 'dshRemoteHostControls' },
+        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+          React.createElement('div', null,
+            React.createElement('strong', null, t('allowControlCurrentDevice')),
+            React.createElement('p', null, t('thisMachineHost'))),
+          React.createElement('input', {
+            type: 'checkbox', role: 'switch', disabled: busy,
+            'aria-label': t('allowControlCurrentDevice'),
+            checked: hostStatus?.authorized === true,
+            onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
+          })),
+        React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+          React.createElement('div', null,
+            React.createElement('strong', null, t('terminalRemote')),
+            React.createElement('p', null, t('terminalRemoteHint'))),
+          React.createElement('input', {
+            type: 'checkbox', role: 'switch', checked: terminalEnabled,
+            disabled: busy || terminalBusy || !writable, 'aria-label': t('terminalRemote'),
+            onChange: (event: Event) => void setTerminalRemote((event.target as HTMLInputElement).checked),
+          }))),
       React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
         React.createElement('div', null,
           React.createElement('strong', null, t('remoteTools')),
@@ -1038,7 +1050,7 @@ export function createRemotePluginOptions(React: ClientReact) {
               viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
               stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
             }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
-      acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList' }, acpBackends.map(item => {
+      acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList dshRemoteAgentList' }, acpBackends.map(item => {
         const diag = acpDiagnostics?.[item.id]
         const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined
         const implementation = builtin && t('backendImplementation', { implementation: builtin.implementation })
@@ -1371,16 +1383,6 @@ export function createRemotePluginOptions(React: ClientReact) {
                 t,
                 available: writable,
               }),
-              React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
-                React.createElement('div', null,
-                  React.createElement('strong', null, t('allowControlCurrentDevice')),
-                  React.createElement('p', null, t('thisMachineHost'))),
-                React.createElement('input', {
-                  type: 'checkbox', role: 'switch', disabled: busy,
-                  'aria-label': t('allowControlCurrentDevice'),
-                  checked: hostStatus?.authorized === true,
-                  onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
-                })),
               React.createElement('div', { className: 'dshRemoteConnection', 'aria-live': 'polite' },
                 React.createElement('div', { className: 'dshRemoteConnectionSummary' },
                   React.createElement('span', null, t('connection')),
@@ -1397,7 +1399,9 @@ export function createRemotePluginOptions(React: ClientReact) {
                       : t('lastActive', { time: formatLocalTime(hostStatus.lastActiveAt) }))),
                 reconnectButton),
               hostStatus?.authorized && !hostStatus.accountRequired ? React.createElement(ServerNotice, {
-                offline: !hostStatus.online && hostStatus.reconnecting,
+                scope: 'host',
+                offline: !hostStatus.online,
+                connecting: !hostStatus.online && hostStatus.reconnecting && hostStatus.error === undefined,
                 linked: (hostStatus.connectedClients?.length ?? 0) > 0,
                 expiresAt: hostStatus.recoveryExpiresAt, t,
               }) : null,

@@ -353,7 +353,9 @@ describe('transient catalog failures', () => {
       await borrower.refresh('host-1', 'DESK-TEST', transport)
       expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
       expect(borrower.describeBorrower()[0]?.models).toEqual([])
-      expect(release).toHaveBeenCalled()
+      expect(release).not.toHaveBeenCalled()
+      borrower.unregister('host-1')
+      expect(release).toHaveBeenCalledTimes(1)
     } finally {
       borrower.close()
     }
@@ -405,7 +407,9 @@ describe('transient catalog failures', () => {
       // A definitive empty answer still withdraws.
       await borrower.refresh('host-1', 'DESK-TEST', { ...transport, list: async () => ({ enabled: true, models: [] }) })
       expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
-      expect(release).toHaveBeenCalled()
+      expect(release).not.toHaveBeenCalled()
+      borrower.close()
+      expect(release).toHaveBeenCalledTimes(1)
     } finally {
       borrower.close()
     }
@@ -2151,6 +2155,36 @@ describe('borrower stale signal', () => {
     borrower.close()
   })
 
+  it('cancels a withdrawn model stream while retaining the enabled source connection', async () => {
+    const { borrower, adapters } = await borrowingRuntime()
+    let finish!: (value: { chunks: StreamChunk[]; done: boolean }) => void
+    let lending = true
+    const release = vi.fn()
+    const close = vi.fn(async () => { finish({ chunks: [], done: true }) })
+    const transport = {
+      hostId: 'host-1', hostName: 'DESK', release, close,
+      list: async () => ({ enabled: lending, models: lending ? [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] : [] }),
+      open: async (request: { streamId: string }) => ({ streamId: request.streamId }),
+      drain: () => new Promise<{ chunks: StreamChunk[]; done: boolean }>(resolve => { finish = resolve }),
+    }
+    try {
+      await borrower.refresh('host-1', 'DESK', transport)
+      const adapter = adapters[0] as LlmAdapter
+      const iterator = adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)[Symbol.asyncIterator]()
+      const pending = iterator.next()
+      await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+      lending = false
+      await borrower.refresh('host-1', 'DESK', transport)
+      expect(close).toHaveBeenCalledTimes(1)
+      expect(release).not.toHaveBeenCalled()
+      expect(borrower.activeHosts()).toEqual([])
+      await pending
+      await iterator.return?.()
+      borrower.unregister('host-1')
+      expect(release).toHaveBeenCalledTimes(1)
+    } finally { borrower.close() }
+  })
+
   it('uses a new transport for new streams while retaining an active old stream', async () => {
     const { borrower, adapters } = await borrowingRuntime()
     const lent: SharedModel[] = [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }]
@@ -2179,7 +2213,7 @@ describe('borrower stale signal', () => {
   })
 })
 
-describe('borrower releases connections that never became a provider', () => {
+describe('borrower connection lifetime without a provider', () => {
   async function runtimeFor(store: ModelShareStoreFile): Promise<BorrowerRuntime> {
     return new BorrowerRuntime({ registerAdapter: () => { throw new Error('must not register') } }, store)
   }
@@ -2196,10 +2230,8 @@ describe('borrower releases connections that never became a provider', () => {
     }
   }
 
-  it('releases the list connection when the Host lends nothing', async () => {
-    // `list()` holds the connection it polls on. With no provider registered,
-    // `unregister` returns early, so this path must release explicitly or the
-    // connection survives until the runtime shuts down.
+  it('keeps the list connection when the Host lends nothing, until shutdown', async () => {
+    // Enabling a source owns the connection independently of model availability.
     const store = await temporaryStore()
     await store.update(current => ({
       ...current,
@@ -2209,12 +2241,13 @@ describe('borrower releases connections that never became a provider', () => {
     const release = vi.fn()
     await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => ({ enabled: false, models: [] }), release))
     expect(borrower.describeBorrower()[0]?.outcome).toBe('host-disabled')
-    expect(release).toHaveBeenCalledTimes(1)
+    expect(release).not.toHaveBeenCalled()
     expect(borrower.activeHosts()).toEqual([])
     borrower.close()
+    expect(release).toHaveBeenCalledTimes(1)
   })
 
-  it('releases the list connection when the Host lends no selectable model', async () => {
+  it('keeps an empty catalog connection until the source is disabled', async () => {
     const store = await temporaryStore()
     await store.update(current => ({
       ...current,
@@ -2224,8 +2257,65 @@ describe('borrower releases connections that never became a provider', () => {
     const release = vi.fn()
     await borrower.refresh('host-1', 'DESK-TEST', stubTransport(async () => ({ enabled: true, models: [] }), release))
     expect(borrower.describeBorrower()[0]?.outcome).toBe('no-models')
+    expect(release).not.toHaveBeenCalled()
+    borrower.unregister('host-1')
     expect(release).toHaveBeenCalledTimes(1)
     borrower.close()
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps one connection across empty, registered and host-disabled catalogs, then releases on disable', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({ ...current, borrower: { sources: { 'host-1': { enabled: true } } } }))
+    const release = vi.fn()
+    let catalog: { enabled: boolean; models: SharedModel[] } = { enabled: true, models: [] }
+    const create = vi.fn(() => ({ ...stubTransport(async () => catalog, release), models: () => [] }))
+    const coordinator = new BorrowerCoordinator({
+      store, isClosed: () => false,
+      client: { createModelShareTransport: create },
+      llm: { registerAdapter: () => {
+        const handle = (() => undefined) as AdapterRegistrationHandle
+        handle.replace = () => undefined
+        return handle
+      } },
+    })
+    try {
+      await coordinator.resync()
+      expect(coordinator.describe()[0]).toMatchObject({ registered: false, outcome: 'no-models' })
+      catalog = { enabled: true, models: [{ id: 'p::m', provider: 'p', model: 'm', name: 'M' }] }
+      await coordinator.resync()
+      expect(coordinator.describe()[0]).toMatchObject({ registered: true, outcome: 'registered' })
+      catalog = { enabled: false, models: [] }
+      await coordinator.resync()
+      expect(coordinator.describe()[0]).toMatchObject({ registered: false, outcome: 'host-disabled' })
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(release).not.toHaveBeenCalled()
+      await store.update(current => ({ ...current, borrower: { sources: {} } }))
+      await coordinator.resync()
+      expect(release).toHaveBeenCalled()
+      expect(coordinator.describe()[0]?.outcome).toBe('disabled')
+    } finally { coordinator.close() }
+  })
+
+  it('does not create a connection when device discovery finishes after shutdown', async () => {
+    const store = await temporaryStore()
+    await store.update(current => ({ ...current, borrower: { sources: { 'host-1': { enabled: true } } } }))
+    let finish!: (name: string) => void
+    const name = new Promise<string>(resolve => { finish = resolve })
+    let started!: () => void
+    const entered = new Promise<void>(resolve => { started = resolve })
+    const create = vi.fn(() => ({ ...stubTransport(async () => ({ enabled: true, models: [] }), vi.fn()), models: () => [] }))
+    const coordinator = new BorrowerCoordinator({
+      store, isClosed: () => false,
+      llm: { registerAdapter: () => { throw new Error('must not register') } },
+      client: { deviceName: () => { started(); return name }, createModelShareTransport: create },
+    })
+    const pending = coordinator.resync()
+    await entered
+    coordinator.close()
+    finish('DESK')
+    await pending
+    expect(create).not.toHaveBeenCalled()
   })
 
   it('releases the list connection when the listing fails', async () => {

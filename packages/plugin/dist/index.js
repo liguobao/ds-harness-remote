@@ -101891,6 +101891,8 @@ var BorrowerRuntime = class {
     this.logger = logger2;
   }
   registered = /* @__PURE__ */ new Map();
+  /** Enabled sources keep their connection even while their catalog is empty. */
+  idleTransports = /* @__PURE__ */ new Map();
   /**
    * The one adapter registered under {@link REMOTE_HOST_PROVIDER_ID}.
    *
@@ -101943,7 +101945,7 @@ var BorrowerRuntime = class {
       }
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: "host-disabled" });
-        dropTransport();
+        this.unregister(hostId, null, transport);
         return;
       }
       lent = listed.models;
@@ -101974,23 +101976,15 @@ var BorrowerRuntime = class {
     };
     await this.reconcileWithEpoch(hostId, hostName, bound, lent, incomplete, epoch);
   }
-  /**
-   * Withdraw a Host and make sure its transport's connection is dropped.
-   *
-   * `unregister` already releases the transport of a *registered* Host. When
-   * nothing was registered (first sync, or a Host that never lent anything),
-   * `unregister` returns early and the transport keeps the connection that
-   * `list()` opened, so this releases it directly. Streams still running on a
-   * previously registered transport are handled by `unregister`'s retire path.
-   */
+  /** Withdraw failed or disabled sources, including a connection with no provider. */
   releaseIfUnregistered(hostId, transport) {
-    if (this.registered.has(hostId)) {
-      this.unregister(hostId, null);
-      return;
-    }
-    try {
-      transport.release?.();
-    } catch {
+    const releases = /* @__PURE__ */ new Set([this.registered.get(hostId)?.transport?.release, this.idleTransports.get(hostId)?.release]);
+    this.unregister(hostId, null);
+    if (!releases.has(transport.release)) {
+      try {
+        transport.release?.();
+      } catch {
+      }
     }
   }
   /**
@@ -102037,8 +102031,16 @@ var BorrowerRuntime = class {
     }
     if (selected.length === 0) {
       this.states.set(hostId, { outcome: "no-models" });
-      this.releaseIfUnregistered(hostId, transport);
+      this.unregister(hostId, null, transport);
       return;
+    }
+    const idle = this.idleTransports.get(hostId);
+    this.idleTransports.delete(hostId);
+    if (idle?.release !== transport.release) {
+      try {
+        idle?.release?.();
+      } catch {
+      }
     }
     const existing = this.registered.get(hostId);
     if (existing !== void 0) {
@@ -102156,6 +102158,7 @@ var BorrowerRuntime = class {
         models: holder.models.length
       });
     } catch (error62) {
+      this.idleTransports.set(hostId, transport);
       this.logger?.warn("model-share: provider registration failed", {
         hostId,
         providerId: REMOTE_HOST_PROVIDER_ID,
@@ -102168,15 +102171,30 @@ var BorrowerRuntime = class {
     }
   }
   /** Withdraw one Host's provider. Safe to call when nothing is registered. */
-  unregister(hostId, outcome = "disabled") {
+  unregister(hostId, outcome = "disabled", keepConnection) {
     this.bumpHostEpoch(hostId);
     if (outcome !== null) this.states.set(hostId, { outcome });
+    const idle = this.idleTransports.get(hostId);
+    this.idleTransports.delete(hostId);
+    if (idle?.release !== keepConnection?.release) {
+      try {
+        idle?.release?.();
+      } catch {
+      }
+    }
+    if (keepConnection !== void 0) this.idleTransports.set(hostId, keepConnection);
     const existing = this.registered.get(hostId);
     if (existing === void 0) return;
     this.aggregate?.removeSource(hostId);
-    try {
-      existing.transport?.release?.();
-    } catch {
+    for (const [streamId, link3] of existing.holder.streams) {
+      void link3.close(streamId).catch(() => void 0);
+    }
+    existing.holder.streams.clear();
+    if (existing.transport?.release !== keepConnection?.release) {
+      try {
+        existing.transport?.release?.();
+      } catch {
+      }
     }
     for (const retired of existing.holder.retired) {
       try {
@@ -102206,7 +102224,7 @@ var BorrowerRuntime = class {
   /** Withdraw everything; used on plugin unload. */
   close() {
     this.closed = true;
-    for (const hostId of [...this.registered.keys()]) this.unregister(hostId);
+    for (const hostId of /* @__PURE__ */ new Set([...this.registered.keys(), ...this.idleTransports.keys()])) this.unregister(hostId);
     try {
       this.aggregateHandle?.();
     } catch {
@@ -102285,9 +102303,13 @@ var BorrowerCoordinator = class {
     if (this.closed || this.options.isClosed()) return;
     const { borrower: policy } = await this.options.store.read();
     if (this.closed || this.options.isClosed()) return;
-    for (const hostId of this.borrower.activeHosts()) {
+    for (const hostId of this.transports.keys()) {
       if (policy.sources[hostId]?.enabled !== true) {
         this.borrower.unregister(hostId);
+        try {
+          this.transports.get(hostId)?.release?.();
+        } catch {
+        }
         this.transports.delete(hostId);
         this.lastSyncAt.delete(hostId);
       }
@@ -102302,6 +102324,7 @@ var BorrowerCoordinator = class {
       if (!force && !modelShareSyncDue(this.lastSyncAt.get(hostId), lastOk, now)) continue;
       this.lastSyncAt.set(hostId, now);
       const resolved = await this.options.client.deviceName?.(hostId).catch(() => void 0);
+      if (this.closed || this.options.isClosed()) return;
       const deviceName = resolved ?? source.hostName ?? hostId;
       if (resolved !== void 0 && resolved !== source.hostName) renamed.set(hostId, resolved);
       let transport = this.transports.get(hostId);
@@ -102972,6 +102995,28 @@ var ClientModeRuntime = class {
     const preview = this.preview;
     this.preview = void 0;
     await preview?.close();
+  }
+  /** Observe only the existing borrower lease; never dial or select a workspace. */
+  async modelShareConnection(hostId, includeDetails = false) {
+    const dial = this.peerSlots.get(hostId)?.dial;
+    const connecting = !this.closed && dial !== void 0 && !dial.aborted && [...dial.waiters].some((waiter) => waiter.leaseKind === "borrow");
+    const disconnected = { connected: false, transport: "Disconnected", ...connecting ? { connecting: true } : {} };
+    const remote = this.peerSlots.get(hostId)?.remote;
+    const isCurrent = () => !this.closed && remote !== void 0 && this.peerSlots.get(hostId)?.remote === remote && (this.remoteLeases.get(remote)?.borrow ?? 0) > 0 && isRemoteAlive(remote);
+    if (remote === void 0 || !isCurrent()) return disconnected;
+    const details2 = includeDetails ? await remote.transport.connectionDetails() : void 0;
+    if (!isCurrent()) return disconnected;
+    return {
+      connected: true,
+      transport: remote.client.getStats().mode,
+      ...details2 === void 0 || this.identity === void 0 ? {} : {
+        network: {
+          ...details2,
+          local: { deviceId: this.identity.deviceId, name: this.identity.name, platform: process.platform },
+          remote: { deviceId: remote.target.deviceId, name: remote.target.name, platform: remote.target.platform }
+        }
+      }
+    };
   }
   async detailedStatus() {
     const connected = this.connected;
@@ -124339,6 +124384,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
       if (endpoint === "settings.logs.get") return ok3(await this.getLogs(payload));
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
+      if (endpoint === "modelshare.connections") return ok3(await this.modelShareConnections(payload));
       if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
       if (endpoint === "modelshare.resync") return ok3(await this.modelShareResync());
@@ -125015,6 +125061,18 @@ var PluginControlRuntime = class {
         ...model.name === void 0 ? {} : { name: model.name }
       }))
     })));
+  }
+  async modelShareConnections(payload) {
+    const value = record10(payload);
+    if (value.hostId !== void 0 && (typeof value.hostId !== "string" || value.hostId.length > 256)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid Host device id.");
+    }
+    const binding = this.modelShareBinding();
+    const client = this.client;
+    const policy = await binding.store.read();
+    const entries = await Promise.all(Object.entries(policy.borrower.sources).filter(([, source]) => source.enabled).map(async ([hostId]) => [hostId, await client?.modelShareConnection(hostId, value.hostId === hostId) ?? { connected: false, transport: "Disconnected" }]));
+    if (this.client !== client || this.modelShareBinding().store !== binding.store) return {};
+    return Object.fromEntries(entries);
   }
   async modelShareGet() {
     const { store, llm, describe: describe3 } = this.modelShareBinding();
@@ -128061,6 +128119,7 @@ var HostServerConnection = class {
     return !this.online && !this.stopped && this.running !== void 0;
   }
   reconnect() {
+    this.online = false;
     this.terminalError = void 0;
     this.stopped = false;
     if (this.running === void 0) {
@@ -128275,6 +128334,10 @@ var HostServerConnection = class {
             this.authRecoveryAttempted = true;
             this.terminalError = void 0;
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry hello with refreshed credentials."));
+            return;
+          }
+          if (this.reconnectRequested && event2.code === 4e3 && event2.reason === "manual reconnect" && socketError === void 0) {
+            finish();
             return;
           }
           const finalCode = socketError ?? closeCode(event2.code);

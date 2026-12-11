@@ -639,10 +639,13 @@ describe('HostServerConnection', () => {
     expect(server.lastActivity()).toEqual(expect.any(Number))
 
     server.reconnect()
+    expect(server.isOnline()).toBe(false)
+    expect(server.lastError()).toBeUndefined()
     expect(sockets[0]!.readyState).toBe(3)
     await flush()
     expect(createWebSocket).toHaveBeenCalledTimes(2)
     expect(server.isReconnecting()).toBe(true)
+    expect(server.lastError()).toBeUndefined()
 
     sockets[1]!.open()
     sockets[1]!.receive(createControlFrame('hello.ack', helloAck('control-2')))
@@ -650,6 +653,33 @@ describe('HostServerConnection', () => {
     expect(server.isOnline()).toBe(true)
     expect(server.lastError()).toBeUndefined()
     await server.stop()
+  })
+
+  it('reports a real connection failure on the attempt after a manual reconnect', async () => {
+    const sockets: FakeWebSocket[] = []
+    const server = new HostServerConnection(config(),
+      { schemaVersion: 1, deviceId: 'manual-host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore,
+      { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+        authenticate: async () => ({ accessToken: 'test-token' }) } as unknown as HostServerApi,
+      { close: async () => {} } as unknown as ConnectionController, logger(),
+      () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket })
+    try {
+      server.start()
+      await flush()
+      sockets[0]!.open()
+      sockets[0]!.receive(createControlFrame('hello.ack', helloAck('before-manual')))
+      await flush()
+      expect(server.isOnline()).toBe(true)
+      server.reconnect()
+      await flush()
+      expect(sockets).toHaveLength(2)
+      expect(server.lastError()).toBeUndefined()
+      sockets[1]!.close(1006, '')
+      await flush()
+      expect(server.isOnline()).toBe(false)
+      expect(server.lastError()).toBe('CONNECTION_FAILED')
+    } finally { await server.stop() }
   })
 
   it('recovers control authentication only within the authorized retry budget', async () => {

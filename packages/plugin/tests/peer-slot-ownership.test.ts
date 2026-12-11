@@ -287,3 +287,74 @@ it('closing the session closes a replaced connection that still holds a lease', 
     expect((runtime as any).peerSlots.size).toBe(0)
   } finally { await cleanup() }
 })
+
+it('borrow connection diagnostics read the matching live lease without dialing or changing foreground authority', async () => {
+  const { runtime, cleanup } = await setup()
+  const peer = remote('borrowed host')
+  let alive = true
+  peer.client.getStats = () => ({ connected: alive, mode: 'P2P' })
+  const details = vi.fn(async () => ({ connectionId: 'borrow-connection', controlChannelState: 'open' }))
+  peer.transport = { connectionDetails: details } as never
+  const connect = vi.spyOn((runtime as any).connection, 'connect').mockResolvedValue(peer)
+  try {
+    expect(await runtime.modelShareConnection('host-1', true)).toEqual({ connected: false, transport: 'Disconnected' })
+    expect(connect).not.toHaveBeenCalled()
+    const borrow = runtime.createModelShareTransport('host-1', 'host')
+    await borrow.list()
+    expect(await runtime.modelShareConnection('host-1')).toEqual({ connected: true, transport: 'P2P' })
+    expect(details).not.toHaveBeenCalled()
+    expect(await runtime.modelShareConnection('host-1', true)).toMatchObject({
+      connected: true, transport: 'P2P', network: { connectionId: 'borrow-connection', remote: { deviceId: 'host-1' } },
+    })
+    expect(await runtime.modelShareConnection('other-host', true)).toEqual({ connected: false, transport: 'Disconnected' })
+    expect(runtime.status().mode).toBe('local')
+    expect(peer.client.rpc).toHaveBeenCalledTimes(1)
+    expect(connect).toHaveBeenCalledTimes(1)
+    alive = false
+    expect(await runtime.modelShareConnection('host-1', true)).toEqual({ connected: false, transport: 'Disconnected' })
+    expect(details).toHaveBeenCalledTimes(1)
+    borrow.release?.()
+  } finally { await cleanup() }
+})
+
+it('late borrow connection details are discarded after the borrower releases its lease', async () => {
+  const { runtime, cleanup } = await setup()
+  const peer = remote('borrowed host')
+  const pending = deferred<unknown>()
+  const details = vi.fn(() => pending.promise)
+  peer.transport = { connectionDetails: details } as never
+  const connect = vi.spyOn((runtime as any).connection, 'connect').mockResolvedValue(peer)
+  try {
+    const borrow = runtime.createModelShareTransport('host-1', 'host')
+    await borrow.list()
+    // The foreground may retain the carrier after borrowing is disabled.
+    peer.features.remoteGateway = true
+    await runtime.setMode('remote', 'host-1')
+    const result = runtime.modelShareConnection('host-1', true)
+    expect(details).toHaveBeenCalledTimes(1)
+    borrow.release?.()
+    pending.resolve({ connectionId: 'old-borrow-connection' })
+    expect(await result).toEqual({ connected: false, transport: 'Disconnected' })
+    expect(await runtime.modelShareConnection('host-1')).toEqual({ connected: false, transport: 'Disconnected' })
+    expect(peer.client.close).not.toHaveBeenCalled()
+    expect(connect).toHaveBeenCalledTimes(1)
+  } finally { await cleanup() }
+})
+
+it('borrow diagnostics report an in-flight dial without starting another connection', async () => {
+  const { runtime, cleanup } = await setup()
+  const entered = deferred<void>()
+  const dial = deferred<unknown>()
+  const connect = vi.spyOn((runtime as any).connection, 'connect').mockImplementation(async () => { entered.resolve(undefined); return dial.promise })
+  try {
+    const transport = runtime.createModelShareTransport('host-1', 'host')
+    const listing = transport.list()
+    await entered.promise
+    expect(await runtime.modelShareConnection('host-1')).toMatchObject({ connected: false, connecting: true })
+    expect(connect).toHaveBeenCalledTimes(1)
+    dial.resolve(remote('host'))
+    await listing
+    expect(await runtime.modelShareConnection('host-1')).toEqual({ connected: true, transport: 'Relay' })
+    transport.release?.()
+  } finally { await cleanup() }
+})

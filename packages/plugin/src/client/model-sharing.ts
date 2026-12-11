@@ -1,6 +1,9 @@
 import type { Translate } from '../client-locale.js'
+import { renderConnectionDetails } from './connection-details.js'
+import type { RemoteStatus } from './types.js'
 import { messageOf } from './presentation.js'
-import type { ClientReact } from './types.js'
+import { renderBodyPortal } from './portal.js'
+import type { ClientReact, PortalRenderer } from './types.js'
 
 export interface ModelShareView {
   store: {
@@ -54,7 +57,7 @@ function Chevron(React: ClientReact): unknown {
   }))
 }
 
-export function createModelSharingSection(React: ClientReact) {
+export function createModelSharingSection(React: ClientReact, portal?: PortalRenderer) {
   return function ModelSharingSection(props: {
     control: Control
     t: Translate
@@ -65,6 +68,12 @@ export function createModelSharingSection(React: ClientReact) {
     const [view, setView] = React.useState<ModelShareView | undefined>(undefined)
     const [draftRows, setDraftRows] = React.useState<number[]>([])
     const nextDraftId = React.useRef(0)
+    const [borrowingOpen, setBorrowingOpen] = React.useState(false)
+    const [detailHostId, setDetailHostId] = React.useState<string | undefined>(undefined)
+    const [connections, setConnections] = React.useState<Record<string, Pick<RemoteStatus, 'connected' | 'transport' | 'network'> & { connecting?: boolean }>>({})
+    const detailPanel = React.useRef<HTMLElement | null>(null)
+    const detailTrigger = React.useRef<HTMLElement | null>(null)
+    const [networkError, setNetworkError] = React.useState<string | undefined>(undefined)
     const [busy, setBusy] = React.useState(false)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [concurrencyDraft, setConcurrencyDraft] = React.useState<string | undefined>(undefined)
@@ -98,6 +107,43 @@ export function createModelSharingSection(React: ClientReact) {
     }, [control, t])
 
     React.useEffect(() => { void load() }, [load])
+
+    React.useEffect(() => {
+      if (detailHostId === undefined) return
+      const trigger = detailTrigger.current
+      detailPanel.current?.querySelector<HTMLButtonElement>('button')?.focus()
+      const onKey = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape') { event.preventDefault(); setDetailHostId(undefined) }
+        // The read-only dialog has a single interactive control: Close.
+        if (event.key === 'Tab') {
+          event.preventDefault()
+          detailPanel.current?.querySelector<HTMLButtonElement>('button')?.focus()
+        }
+      }
+      document.addEventListener('keydown', onKey)
+      return () => { document.removeEventListener('keydown', onKey); trigger?.focus() }
+    }, [detailHostId])
+
+    // Poll only while visible. This endpoint observes the existing connection
+    // pool; it does not sync catalogs, contact the Server, or dial a Host.
+    React.useEffect(() => {
+      if (!borrowingOpen || !available) return
+      let stopped = false
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const poll = async (): Promise<void> => {
+        if (!document.hidden) {
+          try {
+            const next = await control<typeof connections>('modelshare.connections', { hostId: detailHostId })
+            if (!stopped) { setConnections(next); setNetworkError(undefined) }
+          } catch (reason) {
+            if (!stopped) { setConnections({}); setNetworkError(messageOf(reason, t)) }
+          }
+        }
+        if (!stopped) timer = setTimeout(() => { void poll() }, 5_000)
+      }
+      void poll()
+      return () => { stopped = true; clearTimeout(timer) }
+    }, [available, borrowingOpen, control, detailHostId, t, view?.store])
 
     /**
      * Enqueue a mutation. `mutate` receives the latest saved store and returns
@@ -357,20 +403,46 @@ export function createModelSharingSection(React: ClientReact) {
 
     // Borrowing: one row per known peer — a switch, and a refresh button so a
     // stale catalog no longer requires toggling the Host off and on again.
-    const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
+    const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList dshRemoteBorrowList' },
       ...view.peers.map(device => {
         const source = borrower.sources[device.deviceId]
         const status = borrowStatus(device.deviceId, source)
+        const connection = connections[device.deviceId]
+        const transport = connection?.connected === true ? connection.network?.webRtc?.mode ?? connection.transport : undefined
+        const networkLabel = connection === undefined
+          ? t(networkError === undefined ? 'remoteNetworkLoading' : 'remoteNetworkUnavailable')
+          : connection.connecting === true ? t('connecting')
+          : transport === 'LAN' ? t('remoteNetworkLan')
+          : transport === 'P2P' ? t('remoteNetworkP2p')
+            : transport === 'TURN' ? t('remoteNetworkTurn')
+              : transport === 'Relay' ? t('remoteNetworkRelay') : t('modelShareNetworkIdle')
+        const detailsOpen = detailHostId === device.deviceId
         const models = source?.enabled === true
           ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
           : []
         return React.createElement('div', {
           key: `borrow-${device.deviceId}`,
-          className: 'dshRemoteAcpRow',
+          className: 'dshRemoteAcpRow dshRemoteBorrowRow',
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              React.createElement('strong', { className: 'dshRemoteAcpName' }, label(device)),
+              React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
+              React.createElement('span', {
+                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : device.known ? ' isOffline' : ''}`,
+              }, device.online || device.known ? React.createElement('i', { 'aria-hidden': true }) : null,
+                device.online ? t('modelShareOnline') : device.known ? t('modelShareOffline') : ''),
+              source?.enabled !== true ? null : React.createElement('button', {
+                type: 'button',
+                className: 'dshRemoteBorrowNetwork',
+                title: connection?.connected === true ? t('connectionRouteTitle') : t('modelShareNetworkIdleHint'),
+                'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${networkLabel}`,
+                'aria-haspopup': 'dialog',
+                'aria-expanded': detailsOpen,
+                onClick: (event: MouseEvent) => {
+                  detailTrigger.current = event.currentTarget as HTMLElement
+                  setDetailHostId(device.deviceId)
+                },
+              }, React.createElement('span', null, networkLabel)),
               models.length > 0
                 ? React.createElement('ul', {
                   className: 'dshRemoteModelShareLabels',
@@ -388,7 +460,7 @@ export function createModelSharingSection(React: ClientReact) {
                   onClick: refreshSources,
                 }, t('modelShareRefresh'))
                 : null,
-              React.createElement('input', {
+              !device.online ? null : React.createElement('input', {
                 type: 'checkbox',
                 role: 'switch',
                 className: 'dshRemoteSwitch',
@@ -425,7 +497,31 @@ export function createModelSharingSection(React: ClientReact) {
         : null,
     )
 
+    const detailDevice = view.peers.find(device => device.deviceId === detailHostId)
+    const detailConnection = detailHostId === undefined ? undefined : connections[detailHostId]
+    const detailEnabled = detailHostId !== undefined && borrower.sources[detailHostId]?.enabled === true
+    const connectionDialog = detailDevice === undefined ? null : renderBodyPortal(portal,
+      React.createElement('div', {
+        className: 'dshRemoteRouteBackdrop',
+        role: 'presentation',
+        onMouseDown: (event: MouseEvent) => { if (event.target === event.currentTarget) setDetailHostId(undefined) },
+      }, React.createElement('section', {
+        className: 'dshRemoteRoutePanel',
+        ref: detailPanel,
+        role: 'dialog',
+        'aria-modal': true,
+        'aria-label': `${t('connectionRouteTitle')} · ${detailDevice.name}`,
+      }, React.createElement('header', null,
+        React.createElement('strong', null, `${t('connectionRouteTitle')} · ${detailDevice.name}`),
+        React.createElement('button', { type: 'button', 'aria-label': t('close'), onClick: () => setDetailHostId(undefined) }, '×')),
+      networkError !== undefined
+        ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, networkError)
+        : !detailEnabled || detailConnection?.connected !== true
+          ? React.createElement('p', null, detailConnection?.connecting === true ? t('connecting') : detailEnabled && detailConnection === undefined ? t('remoteNetworkLoading') : t('modelShareNetworkIdleHint'))
+          : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t))))
+
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
+      connectionDialog,
       React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
         React.createElement('summary', { className: 'dshRemoteModelShareHeading' },
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
@@ -439,7 +535,10 @@ export function createModelSharingSection(React: ClientReact) {
         ),
         lendingRows,
       ),
-      React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting' },
+      React.createElement('details', {
+        className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting',
+        onToggle: (event: Event) => setBorrowingOpen((event.currentTarget as HTMLDetailsElement).open),
+      },
         React.createElement('summary', null,
           React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
             React.createElement('strong', null, t('modelShareBorrowing')),

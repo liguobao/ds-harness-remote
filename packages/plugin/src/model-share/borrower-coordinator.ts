@@ -89,9 +89,10 @@ export class BorrowerCoordinator {
 
     // Withdraw sources that are no longer configured, so disabling a source
     // takes effect without waiting for a restart.
-    for (const hostId of this.borrower.activeHosts()) {
+    for (const hostId of this.transports.keys()) {
       if (policy.sources[hostId]?.enabled !== true) {
         this.borrower.unregister(hostId)
+        try { this.transports.get(hostId)?.release?.() } catch { /* best-effort */ }
         this.transports.delete(hostId)
         this.lastSyncAt.delete(hostId)
       }
@@ -112,6 +113,7 @@ export class BorrowerCoordinator {
       // shows "device / model", and that device label must match what the
       // Remote settings page shows for the same machine.
       const resolved = await this.options.client.deviceName?.(hostId).catch(() => undefined)
+      if (this.closed || this.options.isClosed()) return
       const deviceName = resolved ?? source.hostName ?? hostId
       if (resolved !== undefined && resolved !== source.hostName) renamed.set(hostId, resolved)
       let transport = this.transports.get(hostId)

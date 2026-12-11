@@ -256,6 +256,7 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
+      if (endpoint === 'modelshare.connections') return ok(await this.modelShareConnections(payload))
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
       // Force an immediate borrower resync. The settings page exposes it as a
@@ -1000,6 +1001,23 @@ export class PluginControlRuntime {
         ...(model.name === undefined ? {} : { name: model.name }),
       })),
     })))
+  }
+
+  private async modelShareConnections(payload: unknown) {
+    const value = record(payload)
+    if (value.hostId !== undefined && (typeof value.hostId !== 'string' || value.hostId.length > 256)) {
+      throw new ClientModeError('INVALID_MESSAGE', 'Invalid Host device id.')
+    }
+    const binding = this.modelShareBinding()
+    const client = this.client
+    const policy = await binding.store.read()
+    const entries = await Promise.all(Object.entries(policy.borrower.sources)
+      .filter(([, source]) => source.enabled)
+      .map(async ([hostId]) => [hostId, await client?.modelShareConnection(hostId, value.hostId === hostId)
+        ?? { connected: false, transport: 'Disconnected' as const }] as const))
+    // Never return an old Server's connection details after a configuration switch.
+    if (this.client !== client || this.modelShareBinding().store !== binding.store) return {}
+    return Object.fromEntries(entries)
   }
 
   private async modelShareGet(): Promise<ModelShareView> {
