@@ -1050,7 +1050,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
               stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
             }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
-      acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList' }, acpBackends.map(item => {
+      acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList dshRemoteAgentList' }, acpBackends.map(item => {
         const diag = acpDiagnostics?.[item.id]
         const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined
         const implementation = builtin && t('backendImplementation', { implementation: builtin.implementation })
