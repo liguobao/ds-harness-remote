@@ -68,7 +68,7 @@ var require_buffer_util = __commonJS({
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
-    function concat3(list2, totalLength) {
+    function concat2(list2, totalLength) {
       if (list2.length === 0) return EMPTY_BUFFER;
       if (list2.length === 1) return list2[0];
       const target3 = Buffer.allocUnsafe(totalLength);
@@ -114,7 +114,7 @@ var require_buffer_util = __commonJS({
       return buf;
     }
     module.exports = {
-      concat: concat3,
+      concat: concat2,
       mask: _mask,
       toArrayBuffer: toArrayBuffer3,
       toBuffer,
@@ -783,7 +783,7 @@ var require_receiver = __commonJS({
       kStatusCode,
       kWebSocket
     } = require_constants();
-    var { concat: concat3, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
+    var { concat: concat2, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
     var { isValidStatusCode, isValidUTF8 } = require_validation();
     var FastBuffer = Buffer[Symbol.species];
     var GET_INFO = 0;
@@ -1260,9 +1260,9 @@ var require_receiver = __commonJS({
         if (this._opcode === 2) {
           let data2;
           if (this._binaryType === "nodebuffer") {
-            data2 = concat3(fragments, messageLength);
+            data2 = concat2(fragments, messageLength);
           } else if (this._binaryType === "arraybuffer") {
-            data2 = toArrayBuffer3(concat3(fragments, messageLength));
+            data2 = toArrayBuffer3(concat2(fragments, messageLength));
           } else if (this._binaryType === "blob") {
             data2 = new Blob(fragments);
           } else {
@@ -1280,7 +1280,7 @@ var require_receiver = __commonJS({
             });
           }
         } else {
-          const buf = concat3(fragments, messageLength);
+          const buf = concat2(fragments, messageLength);
           if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
             const error62 = this.createError(
               Error,
@@ -4395,7 +4395,7 @@ var require_ip_codec = __commonJS({
 var require_dns_packet = __commonJS({
   "node_modules/dns-packet/index.js"(exports) {
     "use strict";
-    var Buffer12 = __require("buffer").Buffer;
+    var Buffer11 = __require("buffer").Buffer;
     var types22 = require_types();
     var rcodes = require_rcodes();
     var opcodes = require_opcodes();
@@ -4410,7 +4410,7 @@ var require_dns_packet = __commonJS({
     var NOT_QU_MASK = ~QU_MASK;
     var name2 = exports.name = {};
     name2.encode = function(str, buf, offset2, { mail = false } = {}) {
-      if (!buf) buf = Buffer12.alloc(name2.encodingLength(str));
+      if (!buf) buf = Buffer11.alloc(name2.encodingLength(str));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const n = str.replace(/^\.|\.$/gm, "");
@@ -4495,11 +4495,11 @@ var require_dns_packet = __commonJS({
     name2.decode.bytes = 0;
     name2.encodingLength = function(n) {
       if (n === "." || n === "..") return 1;
-      return Buffer12.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
+      return Buffer11.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
     };
     var string8 = {};
     string8.encode = function(s, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(string8.encodingLength(s));
+      if (!buf) buf = Buffer11.alloc(string8.encodingLength(s));
       if (!offset2) offset2 = 0;
       const len = buf.write(s, offset2 + 1);
       buf[offset2] = len;
@@ -4516,7 +4516,7 @@ var require_dns_packet = __commonJS({
     };
     string8.decode.bytes = 0;
     string8.encodingLength = function(s) {
-      return Buffer12.byteLength(s) + 1;
+      return Buffer11.byteLength(s) + 1;
     };
     var header = {};
     header.encode = function(h, buf, offset2) {
@@ -4563,7 +4563,7 @@ var require_dns_packet = __commonJS({
     };
     var runknown = exports.unknown = {};
     runknown.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(runknown.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(runknown.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.length, offset2);
       data2.copy(buf, offset2 + 2);
@@ -4584,7 +4584,7 @@ var require_dns_packet = __commonJS({
     };
     var rns = exports.ns = {};
     rns.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rns.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rns.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4605,7 +4605,7 @@ var require_dns_packet = __commonJS({
     };
     var rsoa = exports.soa = {};
     rsoa.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsoa.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rsoa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4659,13 +4659,13 @@ var require_dns_packet = __commonJS({
       if (!Array.isArray(data2)) data2 = [data2];
       for (let i = 0; i < data2.length; i++) {
         if (typeof data2[i] === "string") {
-          data2[i] = Buffer12.from(data2[i]);
+          data2[i] = Buffer11.from(data2[i]);
         }
-        if (!Buffer12.isBuffer(data2[i])) {
+        if (!Buffer11.isBuffer(data2[i])) {
           throw new Error("Must be a Buffer");
         }
       }
-      if (!buf) buf = Buffer12.alloc(rtxt.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rtxt.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4704,7 +4704,7 @@ var require_dns_packet = __commonJS({
       let length = 2;
       data2.forEach(function(buf) {
         if (typeof buf === "string") {
-          length += Buffer12.byteLength(buf) + 1;
+          length += Buffer11.byteLength(buf) + 1;
         } else {
           length += buf.length + 1;
         }
@@ -4713,10 +4713,10 @@ var require_dns_packet = __commonJS({
     };
     var rnull = exports.null = {};
     rnull.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnull.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rnull.encodingLength(data2));
       if (!offset2) offset2 = 0;
-      if (typeof data2 === "string") data2 = Buffer12.from(data2);
-      if (!data2) data2 = Buffer12.alloc(0);
+      if (typeof data2 === "string") data2 = Buffer11.from(data2);
+      if (!data2) data2 = Buffer11.alloc(0);
       const oldOffset = offset2;
       offset2 += 2;
       const len = data2.length;
@@ -4740,11 +4740,11 @@ var require_dns_packet = __commonJS({
     rnull.decode.bytes = 0;
     rnull.encodingLength = function(data2) {
       if (!data2) return 2;
-      return (Buffer12.isBuffer(data2) ? data2.length : Buffer12.byteLength(data2)) + 2;
+      return (Buffer11.isBuffer(data2) ? data2.length : Buffer11.byteLength(data2)) + 2;
     };
     var rhinfo = exports.hinfo = {};
     rhinfo.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rhinfo.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rhinfo.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4777,7 +4777,7 @@ var require_dns_packet = __commonJS({
     var rcname = exports.cname = rptr;
     var rdname = exports.dname = rptr;
     rptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rptr.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4797,7 +4797,7 @@ var require_dns_packet = __commonJS({
     };
     var rsrv = exports.srv = {};
     rsrv.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsrv.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rsrv.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.priority || 0, offset2 + 2);
       buf.writeUInt16BE(data2.weight || 0, offset2 + 4);
@@ -4828,7 +4828,7 @@ var require_dns_packet = __commonJS({
     rcaa.ISSUER_CRITICAL = 1 << 7;
     rcaa.encode = function(data2, buf, offset2) {
       const len = rcaa.encodingLength(data2);
-      if (!buf) buf = Buffer12.alloc(rcaa.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rcaa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       if (data2.issuerCritical) {
         data2.flags = rcaa.ISSUER_CRITICAL;
@@ -4840,7 +4840,7 @@ var require_dns_packet = __commonJS({
       string8.encode(data2.tag, buf, offset2);
       offset2 += string8.encode.bytes;
       buf.write(data2.value, offset2);
-      offset2 += Buffer12.byteLength(data2.value);
+      offset2 += Buffer11.byteLength(data2.value);
       rcaa.encode.bytes = len;
       return buf;
     };
@@ -4866,7 +4866,7 @@ var require_dns_packet = __commonJS({
     };
     var rmx = exports.mx = {};
     rmx.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rmx.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rmx.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4896,7 +4896,7 @@ var require_dns_packet = __commonJS({
     };
     var ra = exports.a = {};
     ra.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ra.encodingLength(host));
+      if (!buf) buf = Buffer11.alloc(ra.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(4, offset2);
       offset2 += 2;
@@ -4918,7 +4918,7 @@ var require_dns_packet = __commonJS({
     };
     var raaaa = exports.aaaa = {};
     raaaa.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(raaaa.encodingLength(host));
+      if (!buf) buf = Buffer11.alloc(raaaa.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(16, offset2);
       offset2 += 2;
@@ -4940,7 +4940,7 @@ var require_dns_packet = __commonJS({
     };
     var roption = exports.option = {};
     roption.encode = function(option, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(roption.encodingLength(option));
+      if (!buf) buf = Buffer11.alloc(roption.encodingLength(option));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const code = optioncodes.toCode(option.code);
@@ -4958,7 +4958,7 @@ var require_dns_packet = __commonJS({
           case 8:
             const spl = option.sourcePrefixLength || 0;
             const fam = option.family || ip.familyOf(option.ip);
-            const ipBuf = ip.encode(option.ip, Buffer12.alloc);
+            const ipBuf = ip.encode(option.ip, Buffer11.alloc);
             const ipLen = Math.ceil(spl / 8);
             buf.writeUInt16BE(ipLen + 4, offset2);
             offset2 += 2;
@@ -5023,7 +5023,7 @@ var require_dns_packet = __commonJS({
           offset2 += 2;
           option.sourcePrefixLength = buf.readUInt8(offset2++);
           option.scopePrefixLength = buf.readUInt8(offset2++);
-          const padded = Buffer12.alloc(option.family === 1 ? 4 : 16);
+          const padded = Buffer11.alloc(option.family === 1 ? 4 : 16);
           buf.copy(padded, 0, offset2, offset2 + len - 4);
           option.ip = ip.decode(padded);
           break;
@@ -5065,7 +5065,7 @@ var require_dns_packet = __commonJS({
     };
     var ropt = exports.opt = {};
     ropt.encode = function(options, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ropt.encodingLength(options));
+      if (!buf) buf = Buffer11.alloc(ropt.encodingLength(options));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const rdlen = encodingLengthList(options, roption);
@@ -5099,11 +5099,11 @@ var require_dns_packet = __commonJS({
     rdnskey.ZONE_KEY = 128;
     rdnskey.SECURE_ENTRYPOINT = 32768;
     rdnskey.encode = function(key, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rdnskey.encodingLength(key));
+      if (!buf) buf = Buffer11.alloc(rdnskey.encodingLength(key));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const keydata = key.key;
-      if (!Buffer12.isBuffer(keydata)) {
+      if (!Buffer11.isBuffer(keydata)) {
         throw new Error("Key must be a Buffer");
       }
       offset2 += 2;
@@ -5141,15 +5141,15 @@ var require_dns_packet = __commonJS({
     };
     rdnskey.decode.bytes = 0;
     rdnskey.encodingLength = function(key) {
-      return 6 + Buffer12.byteLength(key.key);
+      return 6 + Buffer11.byteLength(key.key);
     };
     var rrrsig = exports.rrsig = {};
     rrrsig.encode = function(sig, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrrsig.encodingLength(sig));
+      if (!buf) buf = Buffer11.alloc(rrrsig.encodingLength(sig));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const signature = sig.signature;
-      if (!Buffer12.isBuffer(signature)) {
+      if (!Buffer11.isBuffer(signature)) {
         throw new Error("Signature must be a Buffer");
       }
       offset2 += 2;
@@ -5205,11 +5205,11 @@ var require_dns_packet = __commonJS({
     };
     rrrsig.decode.bytes = 0;
     rrrsig.encodingLength = function(sig) {
-      return 20 + name2.encodingLength(sig.signersName) + Buffer12.byteLength(sig.signature);
+      return 20 + name2.encodingLength(sig.signersName) + Buffer11.byteLength(sig.signature);
     };
     var rrp = exports.rp = {};
     rrp.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrp.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rrp.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5240,7 +5240,7 @@ var require_dns_packet = __commonJS({
     };
     var typebitmap = {};
     typebitmap.encode = function(typelist, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(typebitmap.encodingLength(typelist));
+      if (!buf) buf = Buffer11.alloc(typebitmap.encodingLength(typelist));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       var typesByWindow = [];
@@ -5253,7 +5253,7 @@ var require_dns_packet = __commonJS({
       }
       for (i = 0; i < typesByWindow.length; i++) {
         if (typesByWindow[i] !== void 0) {
-          var windowBuf = Buffer12.from(typesByWindow[i]);
+          var windowBuf = Buffer11.from(typesByWindow[i]);
           buf.writeUInt8(i, offset2);
           offset2 += 1;
           buf.writeUInt8(windowBuf.length, offset2);
@@ -5306,7 +5306,7 @@ var require_dns_packet = __commonJS({
     };
     var rnsec = exports.nsec = {};
     rnsec.encode = function(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec.encodingLength(record13));
+      if (!buf) buf = Buffer11.alloc(rnsec.encodingLength(record13));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5338,15 +5338,15 @@ var require_dns_packet = __commonJS({
     };
     var rnsec3 = exports.nsec3 = {};
     rnsec3.encode = function(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec3.encodingLength(record13));
+      if (!buf) buf = Buffer11.alloc(rnsec3.encodingLength(record13));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const salt = record13.salt;
-      if (!Buffer12.isBuffer(salt)) {
+      if (!Buffer11.isBuffer(salt)) {
         throw new Error("salt must be a Buffer");
       }
       const nextDomain = record13.nextDomain;
-      if (!Buffer12.isBuffer(nextDomain)) {
+      if (!Buffer11.isBuffer(nextDomain)) {
         throw new Error("nextDomain must be a Buffer");
       }
       offset2 += 2;
@@ -5402,11 +5402,11 @@ var require_dns_packet = __commonJS({
     };
     var rds = exports.ds = {};
     rds.encode = function(digest, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rds.encodingLength(digest));
+      if (!buf) buf = Buffer11.alloc(rds.encodingLength(digest));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const digestdata = digest.digest;
-      if (!Buffer12.isBuffer(digestdata)) {
+      if (!Buffer11.isBuffer(digestdata)) {
         throw new Error("Digest must be a Buffer");
       }
       offset2 += 2;
@@ -5442,7 +5442,7 @@ var require_dns_packet = __commonJS({
     };
     rds.decode.bytes = 0;
     rds.encodingLength = function(digest) {
-      return 6 + Buffer12.byteLength(digest.digest);
+      return 6 + Buffer11.byteLength(digest.digest);
     };
     var rsshfp = exports.sshfp = {};
     rsshfp.getFingerprintLengthForHashType = function getFingerprintLengthForHashType(hashType) {
@@ -5454,7 +5454,7 @@ var require_dns_packet = __commonJS({
       }
     };
     rsshfp.encode = function encode21(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsshfp.encodingLength(record13));
+      if (!buf) buf = Buffer11.alloc(rsshfp.encodingLength(record13));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5462,7 +5462,7 @@ var require_dns_packet = __commonJS({
       offset2 += 1;
       buf[offset2] = record13.hash;
       offset2 += 1;
-      const fingerprintBuf = Buffer12.from(record13.fingerprint.toUpperCase(), "hex");
+      const fingerprintBuf = Buffer11.from(record13.fingerprint.toUpperCase(), "hex");
       if (fingerprintBuf.length !== rsshfp.getFingerprintLengthForHashType(record13.hash)) {
         throw new Error("Invalid fingerprint length");
       }
@@ -5490,11 +5490,11 @@ var require_dns_packet = __commonJS({
     };
     rsshfp.decode.bytes = 0;
     rsshfp.encodingLength = function(record13) {
-      return 4 + Buffer12.from(record13.fingerprint, "hex").byteLength;
+      return 4 + Buffer11.from(record13.fingerprint, "hex").byteLength;
     };
     var rnaptr = exports.naptr = {};
     rnaptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnaptr.encodingLength(data2));
+      if (!buf) buf = Buffer11.alloc(rnaptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5541,11 +5541,11 @@ var require_dns_packet = __commonJS({
     };
     var rtlsa = exports.tlsa = {};
     rtlsa.encode = function(cert, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rtlsa.encodingLength(cert));
+      if (!buf) buf = Buffer11.alloc(rtlsa.encodingLength(cert));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const certdata = cert.certificate;
-      if (!Buffer12.isBuffer(certdata)) {
+      if (!Buffer11.isBuffer(certdata)) {
         throw new Error("Certificate must be a Buffer");
       }
       offset2 += 2;
@@ -5581,7 +5581,7 @@ var require_dns_packet = __commonJS({
     };
     rtlsa.decode.bytes = 0;
     rtlsa.encodingLength = function(cert) {
-      return 5 + Buffer12.byteLength(cert.certificate);
+      return 5 + Buffer11.byteLength(cert.certificate);
     };
     var renc = exports.record = function(type) {
       switch (type.toUpperCase()) {
@@ -5636,7 +5636,7 @@ var require_dns_packet = __commonJS({
     };
     var answer = exports.answer = {};
     answer.encode = function(a, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(answer.encodingLength(a));
+      if (!buf) buf = Buffer11.alloc(answer.encodingLength(a));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(a.name, buf, offset2);
@@ -5701,7 +5701,7 @@ var require_dns_packet = __commonJS({
     };
     var question = exports.question = {};
     question.encode = function(q, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(question.encodingLength(q));
+      if (!buf) buf = Buffer11.alloc(question.encodingLength(q));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(q.name, buf, offset2);
@@ -5742,7 +5742,7 @@ var require_dns_packet = __commonJS({
     exports.DNSSEC_OK = 1 << 15;
     exports.encode = function(result, buf, offset2) {
       const allocing = !buf;
-      if (allocing) buf = Buffer12.alloc(exports.encodingLength(result));
+      if (allocing) buf = Buffer11.alloc(exports.encodingLength(result));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       if (!result.questions) result.questions = [];
@@ -5780,9 +5780,9 @@ var require_dns_packet = __commonJS({
     };
     exports.streamEncode = function(result) {
       const buf = exports.encode(result);
-      const sbuf = Buffer12.alloc(2);
+      const sbuf = Buffer11.alloc(2);
       sbuf.writeUInt16BE(buf.byteLength);
-      const combine = Buffer12.concat([sbuf, buf]);
+      const combine = Buffer11.concat([sbuf, buf]);
       exports.streamEncode.bytes = combine.byteLength;
       return combine;
     };
@@ -80267,6 +80267,69 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/chunked-transfer.js
+var utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+async function executeChunkedRpcTransfer(options) {
+  const { core, methods: methods2, transferId: transferId2, requestBytes, chunkBytes: chunkBytes2, maxBytes: maxBytes2, signal } = options;
+  if (requestBytes.byteLength === 0 || requestBytes.byteLength > maxBytes2) {
+    throw options.onRequestTooLarge();
+  }
+  const totalChunks = Math.ceil(requestBytes.byteLength / chunkBytes2);
+  const maxChunkB64Len = Math.ceil(chunkBytes2 / 3) * 4;
+  let opened = false;
+  try {
+    await core.rpc(methods2.open, {
+      transferId: transferId2,
+      totalBytes: requestBytes.byteLength,
+      totalChunks
+    }, signal);
+    opened = true;
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkBytes2;
+      const end = Math.min(start + chunkBytes2, requestBytes.byteLength);
+      await core.rpc(methods2.chunk, {
+        transferId: transferId2,
+        index,
+        data: bytesToBase64(requestBytes.subarray(start, end))
+      }, signal);
+    }
+    const commit = options.commitTimeoutMs === void 0 ? await core.rpc(methods2.commit, { transferId: transferId2 }, signal) : await core.rpc(methods2.commit, { transferId: transferId2 }, signal, options.commitTimeoutMs);
+    if (commit.kind === "inline")
+      return commit.response;
+    if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > maxBytes2 || commit.totalChunks !== Math.ceil(commit.totalBytes / chunkBytes2)) {
+      throw options.onInvalidDescriptor();
+    }
+    const response = new Uint8Array(commit.totalBytes);
+    let offset2 = 0;
+    for (let index = 0; index < commit.totalChunks; index += 1) {
+      const part = await core.rpc(methods2.read, { transferId: transferId2, index }, signal);
+      if (part.transferId !== transferId2 || part.index !== index) {
+        throw options.onInvalidChunk("ordering");
+      }
+      if (typeof part.data !== "string" || part.data.length > maxChunkB64Len) {
+        throw options.onInvalidChunk("encoding");
+      }
+      let chunk;
+      try {
+        chunk = options.canonicalBase64 ? base64ToBytes(part.data, { canonical: true }) : base64ToBytes(part.data);
+      } catch {
+        throw options.onInvalidChunk("encoding");
+      }
+      const expected = Math.min(chunkBytes2, commit.totalBytes - offset2);
+      if (chunk.byteLength !== expected) {
+        throw options.onInvalidChunk("size");
+      }
+      response.set(chunk, offset2);
+      offset2 += chunk.byteLength;
+    }
+    return JSON.parse(utf8Decoder.decode(response));
+  } finally {
+    if (!options.closeOnlyIfOpened || opened) {
+      await core.rpc(methods2.close, { transferId: transferId2 }).catch(() => void 0);
+    }
+  }
+}
+
 // packages/client-core/dist/codex-client.js
 var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 function parseCodexThreadGoal(value, threadId) {
@@ -80469,44 +80532,26 @@ var CodexRemoteClient = class {
     return this.callTransferred(new TextEncoder().encode(JSON.stringify(envelope)), signal);
   }
   async callTransferred(encoded, signal) {
-    if (encoded.byteLength === 0 || encoded.byteLength > MAX_CODEX_APP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit.");
-    }
-    const transferId2 = createCodexTransferId();
-    const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES);
-    let opened = false;
-    try {
-      await this.core.rpc("codex.app.transfer.open", { transferId: transferId2, totalBytes: encoded.byteLength, totalChunks }, signal);
-      opened = true;
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES;
-        const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength));
-        await this.core.rpc("codex.app.transfer.chunk", { transferId: transferId2, index, data: bytesToBase64(chunk) }, signal);
-      }
-      const committed = await this.core.rpc("codex.app.transfer.commit", { transferId: transferId2 }, signal);
-      if (committed.kind === "inline")
-        return committed.response;
-      if (committed.transferId !== transferId2 || committed.totalBytes <= 0 || committed.totalBytes > MAX_CODEX_APP_TRANSFER_BYTES || committed.totalChunks !== Math.ceil(committed.totalBytes / CODEX_APP_TRANSFER_CHUNK_BYTES)) {
-        throw invalidResponse("transfer descriptor");
-      }
-      const response = new Uint8Array(committed.totalBytes);
-      let offset2 = 0;
-      for (let index = 0; index < committed.totalChunks; index += 1) {
-        const result = await this.core.rpc("codex.app.transfer.read", { transferId: transferId2, index }, signal);
-        if (result.transferId !== transferId2 || result.index !== index)
-          throw invalidResponse("transfer ordering");
-        const chunk = base64ToBytes2(result.data);
-        const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
-        if (chunk.byteLength !== expected)
-          throw invalidResponse("transfer chunk");
-        response.set(chunk, offset2);
-        offset2 += chunk.byteLength;
-      }
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response));
-    } finally {
-      if (opened)
-        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "codex.app.transfer.open",
+        chunk: "codex.app.transfer.chunk",
+        commit: "codex.app.transfer.commit",
+        read: "codex.app.transfer.read",
+        close: "codex.app.transfer.close"
+      },
+      transferId: createCodexTransferId(),
+      requestBytes: encoded,
+      chunkBytes: CODEX_APP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_CODEX_APP_TRANSFER_BYTES,
+      canonicalBase64: true,
+      closeOnlyIfOpened: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit."),
+      onInvalidDescriptor: () => invalidResponse("transfer descriptor"),
+      onInvalidChunk: (reason) => invalidResponse(reason === "ordering" ? "transfer ordering" : reason === "encoding" ? "transfer data" : "transfer chunk")
+    });
   }
 };
 function hasImageInput(params) {
@@ -80906,9 +80951,6 @@ function normalizeTimestamp(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0)
     return 0;
   return value < 1e10 ? value * 1e3 : value;
-}
-function base64ToBytes2(value) {
-  return base64ToBytes(value, { canonical: true, createError: () => invalidResponse("transfer data") });
 }
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
@@ -81348,49 +81390,26 @@ var AgentAcpClient = class {
     };
   }
   async transferCall(method, params, signal) {
-    const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params }));
-    if (requestBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit.");
-    }
-    const transferId2 = createRemoteId();
-    const totalChunks = Math.ceil(requestBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES);
-    try {
-      await this.core.rpc("agent.acp.transfer.open", {
-        transferId: transferId2,
-        totalBytes: requestBytes.byteLength,
-        totalChunks
-      }, signal);
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * AGENT_ACP_TRANSFER_CHUNK_BYTES;
-        const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, requestBytes.byteLength);
-        await this.core.rpc("agent.acp.transfer.chunk", {
-          transferId: transferId2,
-          index,
-          data: bytesToCanonicalBase64(requestBytes.subarray(start, end))
-        }, signal);
-      }
-      const commit = await this.core.rpc("agent.acp.transfer.commit", { transferId: transferId2 }, signal, rpcTimeoutForMethod(method));
-      if (commit.kind === "inline")
-        return commit.response;
-      if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES))
-        throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor.");
-      const chunks = [];
-      for (let index = 0; index < commit.totalChunks; index += 1) {
-        const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
-        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !CANONICAL_BASE64_RE.test(part.data)) {
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk.");
-        }
-        const chunk = canonicalBase64ToBytes(part.data);
-        const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES);
-        if (chunk.length !== expected)
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk size or encoding.");
-        chunks.push(chunk);
-      }
-      const bytes = concat2(chunks, commit.totalBytes);
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    } finally {
-      await this.core.rpc("agent.acp.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "agent.acp.transfer.open",
+        chunk: "agent.acp.transfer.chunk",
+        commit: "agent.acp.transfer.commit",
+        read: "agent.acp.transfer.read",
+        close: "agent.acp.transfer.close"
+      },
+      transferId: createRemoteId(),
+      requestBytes: new TextEncoder().encode(JSON.stringify({ method, params })),
+      chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+      commitTimeoutMs: rpcTimeoutForMethod(method),
+      canonicalBase64: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit."),
+      onInvalidDescriptor: () => new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor."),
+      onInvalidChunk: (reason) => new RemoteGatewayError("INVALID_RESPONSE", reason === "size" ? "Invalid ACP transfer chunk size or encoding." : "Invalid ACP transfer chunk.")
+    });
   }
 };
 function rpcTimeoutForMethod(method) {
@@ -81422,30 +81441,6 @@ function frameMatchesSubscription(data2, streamId, sessionId) {
 }
 function sessionScopedStreamId(sessionId) {
   return `session:${sessionId}`;
-}
-function concat2(chunks, totalBytes) {
-  const output2 = new Uint8Array(totalBytes);
-  let offset2 = 0;
-  for (const chunk of chunks) {
-    output2.set(chunk, offset2);
-    offset2 += chunk.byteLength;
-  }
-  return output2;
-}
-var CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/;
-function bytesToCanonicalBase64(bytes) {
-  const parts = [];
-  for (let offset2 = 0; offset2 < bytes.length; offset2 += 32768) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset2, offset2 + 32768)));
-  }
-  return btoa(parts.join(""));
-}
-function canonicalBase64ToBytes(value) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 // packages/client-core/dist/index.js
@@ -92549,7 +92544,7 @@ var RemoteTypertGateway2 = class {
       if (result.transferId !== transferId2 || result.index !== index) {
         throw new Error("The remote Host returned an out-of-order Harness Remote transfer chunk.");
       }
-      const chunk = base64ToBytes3(result.data);
+      const chunk = base64ToBytes2(result.data);
       const expectedBytes = Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
       if (chunk.byteLength !== expectedBytes) {
         throw new Error("The remote Host returned an invalid Harness Remote transfer chunk.");
@@ -92652,7 +92647,7 @@ function remoteFailure(failure4) {
     details: failure4.details
   });
 }
-function base64ToBytes3(value) {
+function base64ToBytes2(value) {
   return base64ToBytes(value, {
     canonical: true,
     createError: (reason) => new Error(
@@ -92663,7 +92658,7 @@ function base64ToBytes3(value) {
 function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord10(value) || typeof value.data !== "string") return value;
-  return { ...value, data: base64ToBytes3(value.data) };
+  return { ...value, data: base64ToBytes2(value.data) };
 }
 function isCompleteWorkspaceRead(payload) {
   if (!isRecord10(payload) || !isRecord10(payload.args)) return false;
@@ -108943,7 +108938,6 @@ async function previewCall(peer, input4, invoke) {
 }
 
 // packages/plugin/src/virtual-peer-transfer.ts
-import { Buffer as Buffer4 } from "node:buffer";
 var INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_TRANSFER_IDLE_MS = 2 * 6e4;
 function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
@@ -108966,14 +108960,11 @@ function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
   };
 }
 function decodeCanonicalBase64(value, label = "Harness Remote") {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+  try {
+    return base64ToBytes(value, { canonical: true });
+  } catch {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
-  const bytes = Buffer4.from(value, "base64");
-  if (bytes.toString("base64") !== value) {
-    throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
-  }
-  return bytes;
 }
 function concatChunks(chunks, totalBytes) {
   const result = new Uint8Array(totalBytes);
@@ -109084,7 +109075,7 @@ var PeerTransferStore = class {
   }
   read(params) {
     const chunk = this.readBytes(params, false);
-    return { ...chunk, data: Buffer4.from(chunk.data).toString("base64") };
+    return { ...chunk, data: bytesToBase64(chunk.data) };
   }
   readBytes(params, binary) {
     this.prune();
@@ -114241,7 +114232,7 @@ var CodexRemoteDomain = class {
 };
 
 // packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer7 } from "node:buffer";
+import { Buffer as Buffer6 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/auth-diagnostics.ts
 var DEFAULT_LOGIN_COMMANDS = {
@@ -114548,20 +114539,20 @@ function record9(value) {
 }
 
 // packages/plugin/src/acp/adapters/cursor-process.ts
-import { Buffer as Buffer6 } from "node:buffer";
+import { Buffer as Buffer5 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/stdio-jsonrpc.ts
-import { Buffer as Buffer5 } from "node:buffer";
+import { Buffer as Buffer4 } from "node:buffer";
 var MAX_ACP_LINE_BYTES = 288 * 1024 * 1024;
 var AcpStdioJsonRpcChannel = class {
   constructor(options) {
     this.options = options;
   }
   nextId = 1;
-  stdoutBuffer = Buffer5.alloc(0);
+  stdoutBuffer = Buffer4.alloc(0);
   pending = /* @__PURE__ */ new Map();
   resetBuffer() {
-    this.stdoutBuffer = Buffer5.alloc(0);
+    this.stdoutBuffer = Buffer4.alloc(0);
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
@@ -114596,7 +114587,7 @@ var AcpStdioJsonRpcChannel = class {
 `);
   }
   consumeStdout(chunk) {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer5.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer4.concat([this.stdoutBuffer, chunk]);
     if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
       this.options.onProtocolFailure(
         this.options.errorCode("RESPONSE_TOO_LARGE"),
@@ -114960,11 +114951,11 @@ var CursorAcpClient = class {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer6.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer5.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer6.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer5.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), error62);
@@ -115525,7 +115516,7 @@ var IsolatedAcpClient = class {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer7.byteLength(JSON.stringify(message));
+        rawBytes += Buffer6.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -116839,7 +116830,7 @@ import { homedir as homedir6 } from "node:os";
 import { basename as basename9, isAbsolute as isAbsolute11, join as join17, relative as relative6, resolve as resolve9 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
-import { Buffer as Buffer8 } from "node:buffer";
+import { Buffer as Buffer7 } from "node:buffer";
 var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
 var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
 var MAX_LOAD_TOMBSTONES = 256;
@@ -117109,7 +117100,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     this.liveHistoryCollectors.set(sessionId, (message) => {
       if (overflow) return;
       rawCount++;
-      rawBytes += Buffer8.byteLength(JSON.stringify(message));
+      rawBytes += Buffer7.byteLength(JSON.stringify(message));
       if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
         overflow = true;
         return;
@@ -117281,7 +117272,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        rawBytes += Buffer7.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -117705,7 +117696,7 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity-process.ts
-import { Buffer as Buffer9 } from "node:buffer";
+import { Buffer as Buffer8 } from "node:buffer";
 import { access as access4 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
@@ -118035,7 +118026,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   inboundHandlers = /* @__PURE__ */ new Set();
   unavailableHandlers = /* @__PURE__ */ new Set();
   watcher;
-  stdoutBuffer = Buffer9.alloc(0);
+  stdoutBuffer = Buffer8.alloc(0);
   stderrBytes = 0;
   ready = false;
   closed = false;
@@ -118279,7 +118270,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const child = this.process;
     this.process = void 0;
     this.ready = false;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutBuffer = Buffer8.alloc(0);
     if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners("data");
       child.stderr.removeAllListeners("data");
@@ -118425,7 +118416,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     }
     this.process = child;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutBuffer = Buffer8.alloc(0);
     this.stderrBytes = 0;
     let streamFailure;
     let initResolved = false;
@@ -118467,7 +118458,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       child.stdout.on("data", (chunk) => {
         if (this.process !== child) return;
         try {
-          const bytes = Buffer9.isBuffer(chunk) ? chunk : Buffer9.from(chunk);
+          const bytes = Buffer8.isBuffer(chunk) ? chunk : Buffer8.from(chunk);
           if (!initResolved) checkInit(bytes);
           else this.consumeStdout(bytes);
         } catch (error62) {
@@ -118477,7 +118468,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           rejectInit?.(error62);
           this.ready = false;
           this.process = void 0;
-          this.stdoutBuffer = Buffer9.alloc(0);
+          this.stdoutBuffer = Buffer8.alloc(0);
           this.watcher?.stop();
           this.watcher = void 0;
           if (this.currentPromptPending) {
@@ -118499,7 +118490,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       });
     });
     child.stderr.on("data", (chunk) => {
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer9.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer8.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process !== child) return;
@@ -118570,7 +118561,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         event: "user",
         message: { content: promptText }
       };
-      const data2 = Buffer9.from(`${JSON.stringify(payload)}
+      const data2 = Buffer8.from(`${JSON.stringify(payload)}
 `, "utf8");
       this.process?.stdin.write(data2);
     });
@@ -118605,7 +118596,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
       throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
     }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer9.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer8.concat([this.stdoutBuffer, chunk]);
     while (true) {
       const newlineIndex = this.stdoutBuffer.indexOf(10);
       if (newlineIndex === -1) break;
@@ -118802,7 +118793,7 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
-import { Buffer as Buffer10 } from "node:buffer";
+import { Buffer as Buffer9 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
@@ -119175,7 +119166,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer10.byteLength(JSON.stringify(message));
+        rawBytes += Buffer9.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -119484,11 +119475,11 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer10.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer9.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer10.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer9.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure("OPENCODE_BINARY_UNAVAILABLE", error62);
@@ -119675,7 +119666,7 @@ function isRecord25(value) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
-import { Buffer as Buffer11 } from "node:buffer";
+import { Buffer as Buffer10 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute10, join as join15, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -119693,7 +119684,7 @@ async function readFirstLine(handle) {
   const chunks = [];
   let totalBytes = 0;
   while (totalBytes <= MAX_FIRST_LINE_BYTES) {
-    const chunk = Buffer11.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
+    const chunk = Buffer10.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, totalBytes);
     if (bytesRead === 0) break;
     const slice = chunk.subarray(0, bytesRead);
@@ -119702,13 +119693,13 @@ async function readFirstLine(handle) {
       const lineBytes = totalBytes + newlineIndex;
       if (lineBytes > MAX_FIRST_LINE_BYTES) return void 0;
       chunks.push(slice.subarray(0, newlineIndex));
-      return Buffer11.concat(chunks, lineBytes).toString("utf-8");
+      return Buffer10.concat(chunks, lineBytes).toString("utf-8");
     }
     totalBytes += bytesRead;
     if (totalBytes > MAX_FIRST_LINE_BYTES) return void 0;
     chunks.push(slice);
   }
-  return totalBytes > 0 ? Buffer11.concat(chunks, totalBytes).toString("utf-8") : void 0;
+  return totalBytes > 0 ? Buffer10.concat(chunks, totalBytes).toString("utf-8") : void 0;
 }
 function cleanUserPrompt(raw) {
   if (!raw) return "";
@@ -119733,7 +119724,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   if (cursorByte >= fileSize) return fileSize;
   let atLineStart = cursorByte === 0;
   if (!atLineStart) {
-    const prevByte = Buffer11.allocUnsafe(1);
+    const prevByte = Buffer10.allocUnsafe(1);
     const read = await readExact(handle, prevByte, cursorByte - 1, 1);
     atLineStart = read === 1 && prevByte[0] === 10;
   }
@@ -119745,7 +119736,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   while (pos < fileSize) {
     signal?.throwIfAborted();
     const chunkLen = Math.min(REVERSE_CHUNK_BYTES, fileSize - pos);
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer10.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, pos, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -119772,7 +119763,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     signal?.throwIfAborted();
     const readStart = Math.max(0, pos - REVERSE_CHUNK_BYTES);
     const chunkLen = pos - readStart;
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer10.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, readStart, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -119785,7 +119776,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         if (tailBytes > maxLineBytes) {
           throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
         }
-        if (segment2.length > 0) tailChunks.push(Buffer11.from(segment2));
+        if (segment2.length > 0) tailChunks.push(Buffer10.from(segment2));
         break;
       }
       const segment = slice.subarray(nl + 1, lineEnd);
@@ -119794,7 +119785,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
       }
       if (lineBytes > 0) {
-        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer11.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
+        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer10.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
         yield { offset: readStart + nl + 1, text };
         tailChunks = [];
         tailBytes = 0;
@@ -119804,7 +119795,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     pos = readStart;
   }
   if (tailBytes > 0) {
-    const text = Buffer11.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
+    const text = Buffer10.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
     yield { offset: 0, text };
   }
 }
@@ -119991,7 +119982,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
       readImage,
       signal: options.signal
     });
-    if (Buffer11.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
+    if (Buffer10.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
       throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
     }
     const oldestSeq = events[0]?.event.seq;
@@ -120030,7 +120021,7 @@ async function loadTranscriptEvents(conversationId, sessionId, baseDir = join15(
       if (turnEvents.length === 0) return true;
       let turnBytes = 0;
       for (const item of turnEvents) {
-        turnBytes += Buffer11.byteLength(JSON.stringify(item), "utf8") + 1;
+        turnBytes += Buffer10.byteLength(JSON.stringify(item), "utf8") + 1;
       }
       if (retainedTurnsRev.length === 0 && 2 + turnBytes > maxBytes2) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
