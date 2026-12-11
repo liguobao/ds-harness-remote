@@ -130516,6 +130516,7 @@ var MAX_ACTIVE_STREAMS3 = 64;
 var MAX_ACTIVE_TRANSFERS3 = MAX_ACTIVE_TRANSFERS_PER_DIRECTION;
 var DEFAULT_CALL_TIMEOUT_MS = 6e4;
 var SPEECH_TRANSCRIBE_TIMEOUT_MS3 = 3 * 6e4;
+var COMMAND_EXECUTE_TIMEOUT_MS = 30 * 6e4;
 var SESSION_LIST_INVALIDATING_ENDPOINTS = /* @__PURE__ */ new Set([
   "session/create",
   "session/fork",
@@ -130861,7 +130862,7 @@ var HarnessRemoteBridge = class {
       }
     }
     const startedAt = performance.now();
-    const timeoutMs = params.endpoint === "speech/transcribe" ? SPEECH_TRANSCRIBE_TIMEOUT_MS3 : DEFAULT_CALL_TIMEOUT_MS;
+    const timeoutMs = params.endpoint === "speech/transcribe" ? SPEECH_TRANSCRIBE_TIMEOUT_MS3 : params.endpoint === "commands/execute" ? COMMAND_EXECUTE_TIMEOUT_MS : DEFAULT_CALL_TIMEOUT_MS;
     const controller = new AbortController();
     const timer2 = setTimeout(() => {
       controller.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
