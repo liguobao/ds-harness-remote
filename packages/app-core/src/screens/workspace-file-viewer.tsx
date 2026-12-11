@@ -10,6 +10,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from 'react-native'
@@ -17,7 +18,7 @@ import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
-import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, RefreshCw, Share as ShareIcon, X } from 'lucide-react-native'
+import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, RefreshCw, Share as ShareIcon, TextSelect, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
@@ -41,6 +42,7 @@ import { Alert } from '../ui/alert'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
 import { MarkdownLinkProvider, NativeMarkdown } from '../ui/markdown'
+import { SelectableText } from '../ui/selectable-text'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
@@ -112,6 +114,7 @@ export function WorkspaceFileViewer({
   const [error, setError] = useState<{ message: string; retryable: boolean }>()
   const [notice, setNotice] = useState<string>()
   const [revision, setRevision] = useState(0)
+  const [selectingText, setSelectingText] = useState(false)
   const [fileBytes, setFileBytes] = useState<number>()
   const [downloading, setDownloading] = useState(false)
   const [sharing, setSharing] = useState(false)
@@ -172,6 +175,7 @@ export function WorkspaceFileViewer({
     setRailOpen(false)
     setDownloading(false)
     setSharing(false)
+    setSelectingText(false)
     return () => {
       downloadController.current?.abort()
       downloadController.current = undefined
@@ -385,6 +389,17 @@ export function WorkspaceFileViewer({
     showNotice(t.tools.pathCopied)
   }
 
+  const copyContent = async () => {
+    setMenuOpen(false)
+    if (loading || error !== undefined || text === undefined) return
+    try {
+      await Clipboard.setStringAsync(text)
+      showNotice(t.messageActions.copied)
+    } catch {
+      Alert.alert(t.tools.copyContent, t.tools.failed)
+    }
+  }
+
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
   const headerBar = (
     <TopBar
@@ -448,10 +463,35 @@ export function WorkspaceFileViewer({
 
             {!loading && error === undefined && text !== undefined && (
               <View style={[styles.textContainer, { paddingTop: headerHeight + spacing.xs }]}>
+                <View style={styles.textActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: selectingText }}
+                    onPress={() => setSelectingText(value => !value)}
+                    style={styles.textAction}
+                  >
+                    <TextSelect size={18} color={colors.ink} />
+                    <Text style={{ color: colors.ink }}>{selectingText ? t.tools.textPreview : t.messageActions.selectText}</Text>
+                  </Pressable>
+                  <IconButton label={t.tools.copyContent} icon={Copy} onPress={() => void copyContent()} />
+                </View>
                 <Text style={[styles.caption, { color: colors.muted }]}>
-                  {t.tools.readOnly}
+                  {selectingText ? t.tools.selectionHint : t.tools.readOnly}
                 </Text>
-                <ScrollView
+                {selectingText ? (
+                  <TextInput
+                    key={`${sessionId}:${file}:${revision}`}
+                    accessibilityLabel={filename}
+                    value={text}
+                    multiline
+                    editable={false}
+                    showSoftInputOnFocus={false}
+                    contextMenuHidden={false}
+                    scrollEnabled
+                    textAlignVertical="top"
+                    style={[styles.flex, styles.code, { color: colors.ink, paddingBottom: Math.max(spacing.md, insets.bottom) }]}
+                  />
+                ) : <ScrollView
                   style={styles.flex}
                   contentContainerStyle={[
                     markdown ? styles.markdown : undefined,
@@ -464,10 +504,10 @@ export function WorkspaceFileViewer({
                     </MarkdownLinkProvider>
                   ) : (
                     <ScrollView horizontal>
-                      <Text selectable style={[styles.code, { color: colors.ink }]}>{text}</Text>
+                      <SelectableText selectionText={text} style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
                     </ScrollView>
                   )}
-                </ScrollView>
+                </ScrollView>}
               </View>
             )}
 
@@ -544,6 +584,14 @@ export function WorkspaceFileViewer({
             </View>
 
             <View style={[styles.menuDivider, { backgroundColor: colors.separator }]} />
+
+            {!loading && error === undefined && text !== undefined && (
+              <Pressable accessibilityRole="button" onPress={() => void copyContent()}
+                style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: colors.surfaceStrong }]}>
+                <Copy size={18} color={colors.ink} strokeWidth={1.9} />
+                <Text style={[styles.menuRowText, { color: colors.ink }]}>{t.tools.copyContent}</Text>
+              </Pressable>
+            )}
 
             <Pressable
               accessibilityRole="button"
@@ -732,6 +780,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   textContainer: { flex: 1 },
+  textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
+  textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },
   caption: {
     ...type.caption,
     paddingHorizontal: spacing.md,

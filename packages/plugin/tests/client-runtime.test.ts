@@ -1508,74 +1508,83 @@ describe('ClientModeRuntime Host account control', () => {
           },
         },
         {
-          name: 'allows Session V3 clients to open legacy Typert Remote Host workspaces',
+          name: 'allows Session V3 clients including DSH 0.3 to open compatible Host workspaces',
           run: async () => {
-            const directory = await mkdtemp(join(tmpdir(), 'dsh-client-v3-legacy-remote-'))
-            directories.push(directory)
-            const runtime = new ClientModeRuntime(
-              config(),
-              new IdentityStore({ directory }),
-              { bindIdentity: vi.fn() } as unknown as ClientServerApi,
-              gatewayWithCarrier(),
-              logger(),
-              {
-                localHarnessVersion: () => '0.1.5-rc.1',
-                hostStatus: () => ({
-                  configured: true,
-                  online: false,
-                  reconnecting: false,
-                  authorized: false,
-                  accountRequired: false,
-                }),
-              } as unknown as HostAuthorizationControl,
-            )
-            await runtime.start()
-            const rpc = vi.fn(async (method: string, params: unknown) => {
-              if (
-                method === 'harness.remote.call' &&
-                (params as { endpoint?: string }).endpoint === 'workspace/create'
-              ) {
-                return { ok: true, value: { workspace: { workspaceId: 'workspace-v2-1' }, created: true } }
+            await runScenarios([
+              { local: '0.1.5-rc.1', remote: 1 },
+              { local: '0.3.0-alpha.1', remote: 1 },
+              { local: '0.3.0-alpha.1', remote: 3 },
+              { local: '0.4.0-alpha.1', remote: 3 },
+              { local: '1.0.0', remote: 3 },
+            ].map(({ local, remote }) => ({ name: `${local} to Session ${remote}`, run: async () => {
+              const directory = await mkdtemp(join(tmpdir(), 'dsh-client-v3-legacy-remote-'))
+              directories.push(directory)
+              const runtime = new ClientModeRuntime(
+                config(),
+                new IdentityStore({ directory }),
+                { bindIdentity: vi.fn() } as unknown as ClientServerApi,
+                gatewayWithCarrier(),
+                logger(),
+                {
+                  localHarnessVersion: () => local,
+                  hostStatus: () => ({
+                    configured: true,
+                    online: false,
+                    reconnecting: false,
+                    authorized: false,
+                    accountRequired: false,
+                  }),
+                } as unknown as HostAuthorizationControl,
+              )
+              await runtime.start()
+              const rpc = vi.fn(async (method: string, params: unknown) => {
+                if (
+                  method === 'harness.remote.call' &&
+                  (params as { endpoint?: string }).endpoint === 'workspace/create'
+                ) {
+                  return { ok: true, value: { workspace: { workspaceId: 'workspace-v2-1' }, created: true } }
+                }
+                return { ok: true, value: undefined }
+              })
+              ;(runtime as unknown as { connected: unknown }).connected = {
+                client: {
+                  rpc,
+                  close: vi.fn(async () => undefined),
+                  getStats: () => ({ mode: 'Relay', connected: true }),
+                },
+                target: {
+                  deviceId: 'host-device-v2',
+                  name: 'V2 Host',
+                  platform: 'linux',
+                  publicKey: 'peer-key',
+                  fingerprint: 'PEER',
+                  trustedAt: 1,
+                },
+                transport: {},
+                features: {
+                  commandList: true,
+
+                  remoteGateway: true,
+                  sessionFormat: remote,
+                  codex: false,
+                  pluginRoute: false,
+                },
               }
-              return { ok: true, value: undefined }
-            })
-            ;(runtime as unknown as { connected: unknown }).connected = {
-              client: {
-                rpc,
-                close: vi.fn(async () => undefined),
-                getStats: () => ({ mode: 'Relay', connected: true }),
-              },
-              target: {
-                deviceId: 'host-device-v2',
-                name: 'V2 Host',
-                platform: 'linux',
-                publicKey: 'peer-key',
-                fingerprint: 'PEER',
-                trustedAt: 1,
-              },
-              transport: {},
-              features: {
-                commandList: true,
 
-                remoteGateway: true,
-                codex: false,
-                pluginRoute: false,
-              },
-            }
-
-            await expect(runtime.openRemoteWorkspace('host-device-v2', '/srv/project')).resolves.toMatchObject({
-              mode: 'remote',
-              workspace: { created: true, workspace: { workspaceId: 'workspace-v2-1' } },
-            })
-            expect(rpc).toHaveBeenCalledWith(
-              'harness.remote.call',
-              {
-                endpoint: 'workspace/create',
-                payload: { args: { request: { path: '/srv/project' } } },
-              },
-              expect.any(AbortSignal),
-            )
-            await runtime.close()
+              await expect(runtime.openRemoteWorkspace('host-device-v2', '/srv/project')).resolves.toMatchObject({
+                mode: 'remote',
+                workspace: { created: true, workspace: { workspaceId: 'workspace-v2-1' } },
+              })
+              expect(rpc).toHaveBeenCalledWith(
+                'harness.remote.call',
+                {
+                  endpoint: 'workspace/create',
+                  payload: { args: { request: { path: '/srv/project' } } },
+                },
+                expect.any(AbortSignal),
+              )
+              await runtime.close()
+            } })))
           },
         },
       ],

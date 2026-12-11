@@ -11,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
+import { SelectableText } from './selectable-text'
 import { useTheme } from './theme-context'
 import { COLOR_PALETTES, hexToRgba, resolveChatMetrics } from './theme'
 import { monoFontFamily } from './platform-style'
@@ -292,9 +293,9 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
       ))}
     </View>
   ) : (
-    <Text selectable style={codeTextStyle}>
+    <SelectableText selectionText={cleanCode} style={codeTextStyle}>
       {tokenChildren}
-    </Text>
+    </SelectableText>
   )
 
   return (

@@ -58,6 +58,7 @@ import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
 import { aggregateTurnUsage, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, toolDisplayName } from '../chat-process'
 import { MessageActions } from '../message-actions'
+import { SelectableText } from '../../ui/selectable-text'
 import { IntelligentUiCard } from '../intelligent-ui-card'
 import { harnessDisplayName, handoffPresetLabel } from './handoff-modal'
 import { createStyles } from './styles'
@@ -893,9 +894,9 @@ function PagedUserText({
         activeLocalIndex: matchLoc !== undefined && matchLoc.page === page ? matchLoc.pageLocalActiveIndex : null,
       }
   return <View>
-    <Text selectable style={[styles.userMessageInlineText, { color: tint }]}>
+    <SelectableText selectionText={slice} style={[styles.userMessageInlineText, { color: tint }]}>
       {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`)}
-    </Text>
+    </SelectableText>
     <View style={styles.userTextPagination}>
       <IconButton dense label={zhCN.tools.previous} icon={ChevronLeft} tint={tint} disabled={page === 0} onPress={() => setSelectedPage(page - 1)} />
       <Text style={[styles.userTextPaginationLabel, { color: tint }]}>{page + 1} / {count}</Text>
@@ -1048,9 +1049,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               ))}
               {hasVisibleMessageText(displayBody) && (
                 pagedBody ?? (
-                  <Text selectable style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
+                  <SelectableText selectionText={displayBody} style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
                     {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`)}
-                  </Text>
+                  </SelectableText>
                 )
               )}
             </View>
