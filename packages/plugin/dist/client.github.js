@@ -4858,7 +4858,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   "aria-label": `${t("modelShareRefresh")}: ${label(device)}`,
                   onClick: refreshSources
                 }, t("modelShareRefresh")) : null,
-                React.createElement("input", {
+                device.online ? React.createElement("input", {
                   type: "checkbox",
                   role: "switch",
                   className: "dshRemoteSwitch",
@@ -4876,7 +4876,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                       hostName: device.name
                     }, patchSources(sources);
                   }
-                })
+                }) : null
               )
             ),
             status !== void 0 && (status.cls !== "" || models.length === 0) ? React.createElement("p", {

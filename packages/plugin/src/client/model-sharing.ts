@@ -460,7 +460,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                   onClick: refreshSources,
                 }, t('modelShareRefresh'))
                 : null,
-              React.createElement('input', {
+              !device.online ? null : React.createElement('input', {
                 type: 'checkbox',
                 role: 'switch',
                 className: 'dshRemoteSwitch',
