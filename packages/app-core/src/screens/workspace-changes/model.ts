@@ -94,9 +94,9 @@ export function statusBadgeMeta(
     case 'deleted':
       return { letter: 'D', background: colors.dangerSoft, foreground: colors.danger }
     case 'renamed':
-      return { letter: 'R', background: colors.primarySoft, foreground: colors.primary }
+      return { letter: 'R', background: colors.surfaceStrong, foreground: colors.muted }
     case 'copied':
-      return { letter: 'C', background: colors.primarySoft, foreground: colors.primary }
+      return { letter: 'C', background: colors.surfaceStrong, foreground: colors.muted }
     case 'untracked':
       return { letter: '?', background: colors.successSoft, foreground: colors.success }
     case 'unmerged':

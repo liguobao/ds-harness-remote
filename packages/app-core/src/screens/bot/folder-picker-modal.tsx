@@ -38,7 +38,7 @@ function FolderListStep({
     <ScrollView style={{ maxHeight: 380 }} contentContainerStyle={{ gap: 8 }}>
       {!teamMode && (
         <Pressable onPress={() => onPickAndClose('')} style={styles.listRow}>
-          <Folder size={18} color={colors.primary} />
+          <Folder size={18} color={colors.muted} />
           <Text style={[styles.rowTitle, { flex: 1 }]}>{s.bots.teamWorkspace}</Text>
           {!value && <Check size={18} color={colors.primary} />}
         </Pressable>
@@ -99,7 +99,7 @@ function FolderBrowseStep({
         ) : null}
         {browseEntries.map(entry => (
           <Pressable key={entry.path} onPress={() => onNavigate(entry.path)} style={styles.listRow}>
-            <Folder size={17} color={colors.primary} />
+            <Folder size={17} color={colors.muted} />
             <Text style={[styles.rowTitle, { flex: 1 }]}>{entry.name}</Text>
             <ChevronRight size={16} color={colors.muted} />
           </Pressable>

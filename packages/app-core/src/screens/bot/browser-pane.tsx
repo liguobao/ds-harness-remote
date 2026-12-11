@@ -106,7 +106,6 @@ function BrowserControlBanner({
 function BrowserAddressBar({
   frame,
   refreshing,
-  grantCount,
   colors,
   styles,
   onRefresh,
@@ -114,7 +113,6 @@ function BrowserAddressBar({
 }: {
   frame: BrowserFrameSnapshot | null
   refreshing: boolean
-  grantCount: number
   colors: ThemeColors
   styles: SharedPanelStyles
   onRefresh: () => void
@@ -130,7 +128,7 @@ function BrowserAddressBar({
         onPress={onRefresh}
         style={styles.browserNavIconBtn}
       >
-        {refreshing ? <ActivityIndicator size="small" color={colors.primary} /> : <RotateCw size={15} color={colors.ink} />}
+        {refreshing ? <ActivityIndicator size="small" color={colors.muted} /> : <RotateCw size={15} color={colors.ink} />}
       </Pressable>
 
       <View style={styles.browserAddressBox}>
@@ -146,7 +144,7 @@ function BrowserAddressBar({
         onPress={onOpenGrants}
         style={styles.browserNavIconBtn}
       >
-        <Download size={16} color={grantCount > 0 ? colors.primary : colors.ink} />
+        <Download size={16} color={colors.ink} />
       </Pressable>
     </View>
   )
@@ -205,7 +203,7 @@ function BrowserGrantsSheet({
         <View style={{ gap: 14 }}>
           <View style={styles.sheetHeader}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Shield size={18} color={colors.primary} />
+              <Shield size={18} color={colors.muted} />
               <Text style={styles.sheetTitle}>{s.bots.browserGrants}</Text>
             </View>
             <Pressable onPress={onClose} hitSlop={8}>
@@ -315,8 +313,6 @@ export function BotBrowserPane({
     await perform('browser-stop', { botId: bot.id }).catch(() => undefined)
   }
 
-  const grantCount = (bot.browserGrants ?? []).length
-
   return (
     <View style={styles.browserContainer}>
       <BrowserControlBanner
@@ -332,7 +328,6 @@ export function BotBrowserPane({
       <BrowserAddressBar
         frame={frame}
         refreshing={refreshing}
-        grantCount={grantCount}
         colors={colors}
         styles={styles}
         onRefresh={handleManualRefresh}

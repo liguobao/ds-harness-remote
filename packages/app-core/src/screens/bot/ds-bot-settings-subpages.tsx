@@ -113,7 +113,7 @@ export function DsBotConnectorsSubpage({
             pressed && { opacity: 0.75 },
           ]}
         >
-          <Text style={[styles.connectBtnText, isConnected && { color: colors.primary }]}>
+          <Text style={[styles.connectBtnText, isConnected && { color: colors.ink }]}>
             {isConnected ? s.dsBotSettings.connected : s.dsBotSettings.connect}
           </Text>
         </Pressable>
@@ -404,7 +404,7 @@ export function DsBotImSubpage({
                   pressed && { opacity: 0.75 },
                 ]}
               >
-                <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.primary }]}>
+                <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.ink }]}>
                   {configuredCount > 0 ? s.dsBotSettings.imConnectedCount(configuredCount) : s.dsBotSettings.connect}
                 </Text>
               </Pressable>
@@ -706,7 +706,7 @@ export function DsBotUsageSubpage({
       {usageLoading && !usageData ? (
         <GroupCard>
           <View style={sharedStyles.loadingCardRow}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
             <Text style={sharedStyles.mutedText}>{s.dsBotSettings.loadingUsage}</Text>
           </View>
         </GroupCard>
@@ -753,7 +753,7 @@ export function DsBotUsageSubpage({
           <GroupCard style={{ padding: 15, gap: 10 }}>
             {usageView.scanning && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 4 }}>
-                <ActivityIndicator size="small" color={colors.primary} />
+                <ActivityIndicator size="small" color={colors.muted} />
                 <Text style={sharedStyles.rowSub}>{s.dsBotSettings.usageScanning}</Text>
               </View>
             )}
@@ -1159,8 +1159,8 @@ const createSubStyles = (colors: ThemeColors) =>
       borderColor: colors.separator,
     },
     connectBtnConnected: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
+      borderColor: colors.border,
     },
     connectBtnText: {
       fontSize: 12.5,

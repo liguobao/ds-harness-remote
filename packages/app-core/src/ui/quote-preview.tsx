@@ -35,7 +35,7 @@ export {
 /** Exact upstream double-quote icon geometry from deepseek-harness QuotePreview. */
 export function QuoteMarkIcon({ size = 14, color }: { readonly size?: number; readonly color?: string }) {
   const { colors } = useTheme()
-  const iconColor = color ?? colors.primary
+  const iconColor = color ?? colors.muted
   return (
     <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
       <G transform="translate(4, 2)">
@@ -84,7 +84,7 @@ export function QuotePreview({ text, removal, compact = true, style }: QuotePrev
         onPress={() => setExpanded(prev => !prev)}
       >
         <View style={styles.marker} aria-hidden>
-          <QuoteMarkIcon size={14} color={colors.primary} />
+          <QuoteMarkIcon size={14} color={colors.muted} />
         </View>
         <Text
           numberOfLines={isCompact ? 1 : undefined}

@@ -248,7 +248,7 @@ export function BotMemoryPanel({
 
         {loading ? (
           <View style={[styles.groupCard, styles.emptyCardRow]}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
           </View>
         ) : entries.length === 0 ? (
           <View style={[styles.groupCard, { padding: 22, alignItems: 'center', gap: 8 }]}>

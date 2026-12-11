@@ -484,7 +484,7 @@ function ScheduleTaskRow({
     <View>
       {index > 0 && <View style={styles.divider} />}
       <View style={styles.listRow}>
-        <CalendarClock size={18} color={colors.primary} />
+        <CalendarClock size={18} color={colors.muted} />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Text style={styles.rowTitle}>
@@ -507,7 +507,7 @@ function ScheduleTaskRow({
             onPress={onTogglePause}
             style={styles.iconHit}
           >
-            {paused ? <Play size={16} color={colors.primary} /> : <Pause size={16} color={colors.muted} />}
+            {paused ? <Play size={16} color={colors.ink} /> : <Pause size={16} color={colors.muted} />}
           </Pressable>
         )}
         <Pressable
@@ -604,7 +604,7 @@ export function BotSchedulesPanel({
       <View style={styles.groupCard}>
         {controller.loading ? (
           <View style={styles.emptyCardRow}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
           </View>
         ) : controller.filteredTasks.length === 0 ? (
           <View style={styles.emptyCardRow}>

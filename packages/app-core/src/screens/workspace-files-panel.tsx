@@ -242,7 +242,7 @@ export function WorkspaceFilesPanel({
               <>
                 {path === '' && (
                   uploading
-                    ? <ActivityIndicator accessibilityLabel={t.tools.uploading} color={colors.primary} />
+                    ? <ActivityIndicator accessibilityLabel={t.tools.uploading} color={colors.muted} />
                     : <IconButton label={t.tools.upload} icon={Upload} onPress={() => void upload()} disabled={loading} />
                 )}
                 <IconButton label={t.tools.refresh} icon={RefreshCw} onPress={() => setRevision(v => v + 1)} disabled={loading || uploading} />
@@ -260,7 +260,7 @@ export function WorkspaceFilesPanel({
       </View>
       {loading && (
         <View style={styles.notice}>
-          <ActivityIndicator color={colors.primary} />
+          <ActivityIndicator color={colors.muted} />
           <Text style={{ color: colors.muted }}>{t.tools.previewLoading}</Text>
         </View>
       )}
@@ -292,7 +292,7 @@ export function WorkspaceFilesPanel({
                 }
               }}
             >
-              {item.type === 'directory' ? <Folder color={colors.primary} size={22} /> : <File color={colors.muted} size={22} />}
+              {item.type === 'directory' ? <Folder color={colors.muted} size={22} /> : <File color={colors.muted} size={22} />}
               <Text style={[styles.path, { color: colors.ink }]}>{item.name}</Text>
             </Pressable>
           )}

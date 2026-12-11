@@ -538,7 +538,7 @@ export function DsBotSettingsModal({
       return (
         <GroupCard>
           <View style={sharedStyles.loadingCardRow}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
             <Text style={sharedStyles.mutedText}>{s.dsBotSettings.checkingPlugin}</Text>
           </View>
         </GroupCard>
@@ -1066,7 +1066,7 @@ export function DsBotSettingsModal({
                               )}
                               {(bot.main || bot.id === effectiveState.mainBotId) && (
                                 <View style={[styles.statusBadge, styles.statusBadgeReady]}>
-                                  <Text style={[styles.statusBadgeText, { color: colors.primary }]}>{s.dsBotSettings.mainBot}</Text>
+                                  <Text style={[styles.statusBadgeText, { color: colors.muted }]}>{s.dsBotSettings.mainBot}</Text>
                                 </View>
                               )}
                               {bot.private && (
@@ -1533,7 +1533,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.grouped,
     },
     statusBadgeReady: {
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     statusBadgeText: {
       fontSize: 11.5,

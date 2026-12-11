@@ -175,7 +175,7 @@ function HomeMenuRow({ icon: Icon, label, subtitle, onPress, disabled = false, b
         {subtitle !== undefined && <Text style={styles.homeMenuRowSubtitle}>{subtitle}</Text>}
       </View>
       {busy
-        ? <ActivityIndicator size="small" color={colors.primary} />
+        ? <ActivityIndicator size="small" color={colors.muted} />
         : null}
     </Pressable>
   )

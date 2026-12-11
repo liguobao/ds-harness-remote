@@ -190,7 +190,7 @@ export const JobLogPanel = memo(function JobLogPanel({
 
       {loading && output.length === 0 && (
         <View style={styles.logLoadingRow}>
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.muted} />
           <Text style={styles.logLoadingText}>{copy.waitingOutput}</Text>
         </View>
       )}
@@ -420,7 +420,7 @@ export const BackgroundJobsCard = memo(function BackgroundJobsCard({
           testID={`${testID}-refresh-btn`}
         >
           {refreshing ? (
-            <ActivityIndicator size={14} color={colors.primary} />
+            <ActivityIndicator size={14} color={colors.muted} />
           ) : (
             <RefreshCw size={14} color={colors.muted} />
           )}
@@ -433,7 +433,7 @@ export const BackgroundJobsCard = memo(function BackgroundJobsCard({
     >
       {loading && jobs.length === 0 && (
         <View style={styles.statusRow}>
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.muted} />
           <Text style={styles.statusText}>{copy.loading}</Text>
         </View>
       )}
@@ -533,7 +533,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     jobProgressText: {
       ...typography.caption,
-      color: colors.primary,
+      color: colors.muted,
     },
     jobDetailText: {
       ...typography.caption,
@@ -656,6 +656,6 @@ const createStyles = (colors: ThemeColors) =>
     },
     retryText: {
       ...typography.small,
-      color: colors.primary,
+      color: colors.ink,
     },
   })

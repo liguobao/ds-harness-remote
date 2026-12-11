@@ -224,7 +224,7 @@ export function BotProfileSubPageOverlay({
       {mountedSubPage === 'usage' && (
         usageLoading && !runStats ? (
           <View style={styles.centeredEmptyWrap}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
           </View>
         ) : (
           <ScrollView

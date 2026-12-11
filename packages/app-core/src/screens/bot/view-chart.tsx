@@ -83,10 +83,10 @@ export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
               paddingHorizontal: 8,
               paddingVertical: 4,
               borderRadius: 12,
-              backgroundColor: selectedIndex === idx ? colors.primarySoft : colors.surfaceStrong,
+              backgroundColor: selectedIndex === idx ? colors.surfaceStrong : colors.surface,
             }}
           >
-            <Text style={[styles.muted, selectedIndex === idx && { color: colors.primary, fontWeight: '600' }]}>{cat}</Text>
+            <Text style={[styles.muted, selectedIndex === idx && { color: colors.ink, fontWeight: '600' }]}>{cat}</Text>
           </Pressable>
         ))}
       </ScrollView>

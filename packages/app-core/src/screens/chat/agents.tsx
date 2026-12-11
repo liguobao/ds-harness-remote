@@ -399,7 +399,7 @@ const createCardStyles = (colors: ThemeColors) =>
     },
     statusRunning: {
       ...typography.caption,
-      color: colors.primary,
+      color: colors.muted,
     },
     statusProvisioning: {
       ...typography.caption,

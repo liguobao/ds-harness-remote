@@ -186,11 +186,11 @@ function ExpandedComposerContent({
                 hitSlop={4}
                 style={styles.composerQuotePill}
               >
-                <QuoteMarkIcon size={12} color={colors.primary} />
+                <QuoteMarkIcon size={12} color={colors.muted} />
                 <Text numberOfLines={1} style={styles.composerQuotePillText}>
                   “{formatQuoteDraftSnippet(quoteText, 18)}”
                 </Text>
-                {onRemoveQuote !== undefined && <X size={12} color={colors.primary} />}
+                {onRemoveQuote !== undefined && <X size={12} color={colors.muted} />}
               </Pressable>
             ))}
           </View>

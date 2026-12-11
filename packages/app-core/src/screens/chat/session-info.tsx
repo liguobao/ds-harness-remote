@@ -228,7 +228,7 @@ function SessionUsageCard({ session }: { session: RemoteSession }) {
             <View
               style={[
                 styles.windowBarFill,
-                { backgroundColor: colors.primary, width: `${Math.min(100, Math.round(pressure.ratio * 100))}%` },
+                { backgroundColor: colors.muted, width: `${Math.min(100, Math.round(pressure.ratio * 100))}%` },
               ]}
             />
           </View>

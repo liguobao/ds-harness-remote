@@ -400,7 +400,7 @@ const WorkspaceSectionHeader = memo(function WorkspaceSectionHeader({
     >
       <View style={styles.workspaceRowLeft}>
         {expanded
-          ? <FolderOpen size={18} color={colors.primary} strokeWidth={1.8} />
+          ? <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
           : <Folder size={18} color={colors.muted} strokeWidth={1.8} />}
         <Text style={styles.workspaceRowTitle} numberOfLines={1}>
           {title}
@@ -1591,11 +1591,11 @@ const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       <RefreshControl
         refreshing={isListRefreshing}
         onRefresh={handleRefreshStable}
-        tintColor={colors.primary}
-        colors={[colors.primary]}
+        tintColor={colors.muted}
+        colors={[colors.muted]}
       />
     ),
-    [isListRefreshing, handleRefreshStable, colors.primary],
+    [isListRefreshing, handleRefreshStable, colors.muted],
   )
 
   const listHeaderComponent = useMemo(
@@ -3238,7 +3238,7 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    sessionRowSelected: { backgroundColor: colors.primarySoft },
+    sessionRowSelected: { backgroundColor: colors.surfaceStrong },
     sessionRowDragging: {
       backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,
@@ -3274,7 +3274,7 @@ const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    showMoreText: { ...type.caption, color: colors.primary, fontWeight: '500' },
+    showMoreText: { ...type.caption, color: colors.ink, fontWeight: '500' },
 
     pressedBg: { backgroundColor: colors.surfaceStrong },
     pressedFade: { opacity: 0.72 },

@@ -75,7 +75,7 @@ function ViewNode(props: NodeProps) {
       : resolvedTone === 'good'
         ? colors.success
         : resolvedTone === 'info'
-          ? colors.primary
+          ? colors.muted
           : resolvedTone === 'muted'
             ? colors.muted
             : colors.ink
@@ -106,7 +106,7 @@ function ViewNode(props: NodeProps) {
     case 'progress': {
       const percent = node.percent !== undefined ? Number(value(node.percent)) : Number(value(node.max)) > 0 ? Number(value(node.value)) / Number(value(node.max)) * 100 : 0
       const bounded = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
-      const barColor = resolvedTone === 'bad' || resolvedTone === 'warn' || resolvedTone === 'good' ? tone : colors.primary
+      const barColor = resolvedTone === 'bad' || resolvedTone === 'warn' || resolvedTone === 'good' ? tone : colors.muted
       return (
         <View style={{ gap: 6 }} accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 100, now: bounded }}>
           <Text style={styles.body}>{text(node.label)} · {Math.round(bounded)}%{node.valueLabel ? ` · ${display(node.valueLabel)}` : ''}</Text>

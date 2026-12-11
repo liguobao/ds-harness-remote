@@ -233,8 +233,8 @@ function ExtraFoldersField({
           onPress={onAdd}
           style={[styles.row, (busy || extraDirs.length >= 8) && { opacity: 0.4 }]}
         >
-          <Plus size={14} color={colors.primary} />
-          <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
+          <Plus size={14} color={colors.ink} />
+          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
         </Pressable>
       </View>
       {extraDirs.map(dir => (
@@ -745,7 +745,7 @@ const createEditorStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     defaultTagText: { ...type.caption, fontSize: 11, color: colors.muted },
-    effortValue: { ...type.small, fontWeight: '600', color: colors.primary },
+    effortValue: { ...type.small, fontWeight: '600', color: colors.ink },
     resetBtn: {
       width: 24,
       height: 24,
@@ -774,7 +774,7 @@ const createEditorStyles = (colors: ThemeColors) =>
       borderWidth: 2,
       borderColor: colors.separator,
     },
-    effortDotFilled: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+    effortDotFilled: { borderColor: colors.primary, backgroundColor: colors.surfaceStrong },
     effortKnob: {
       width: 16,
       height: 16,
@@ -807,7 +807,7 @@ const createEditorStyles = (colors: ThemeColors) =>
     },
     avatarTileSelected: {
       borderColor: colors.primary,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     colorSwatch: {
       width: 26,

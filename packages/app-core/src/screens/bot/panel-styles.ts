@@ -20,7 +20,7 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       gap: 10,
     },
     browserBannerHeld: {
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     browserBannerText: {
       flex: 1,
