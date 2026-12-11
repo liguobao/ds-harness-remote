@@ -4835,7 +4835,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   onClick: (event) => {
                     detailTrigger.current = event.currentTarget, setDetailHostId(device.deviceId);
                   }
-                }, React.createElement("i", { "aria-hidden": !0 }), React.createElement("span", null, presenceLabel)) : React.createElement("span", {
+                }, React.createElement("span", null, presenceLabel)) : React.createElement("span", {
                   className: `dshRemoteBorrowPresence${device.online ? " isOnline" : " isOffline"}`
                 }, React.createElement("i", { "aria-hidden": !0 }), presenceLabel),
                 models.length > 0 ? React.createElement("ul", {
@@ -6370,7 +6370,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteBorrowPresence>i { box-sizing: border-box; width: 8px; height: 8px; flex: 0 0 8px; border: 1.5px solid currentColor; border-radius: 50%; }
     .dshRemoteBorrowPresence.isOnline { color: var(--dsw-alias-state-success-primary); }
     .dshRemoteBorrowPresence.isOnline>i { background: currentColor; }
-    .dshRemoteBorrowRow .dshRemoteBorrowStatusLink { justify-self: start; color: var(--dsw-alias-state-success-primary); }
+    .dshRemoteBorrowRow .dshRemoteBorrowStatusLink { justify-self: start; padding-inline-start: 14px; color: var(--dsw-alias-state-success-primary); }
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteModelShareSetting>summary:focus-visible,

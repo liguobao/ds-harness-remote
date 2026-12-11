@@ -148,7 +148,7 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteBorrowPresence>i { box-sizing: border-box; width: 8px; height: 8px; flex: 0 0 8px; border: 1.5px solid currentColor; border-radius: 50%; }
     .dshRemoteBorrowPresence.isOnline { color: var(--dsw-alias-state-success-primary); }
     .dshRemoteBorrowPresence.isOnline>i { background: currentColor; }
-    .dshRemoteBorrowRow .dshRemoteBorrowStatusLink { justify-self: start; color: var(--dsw-alias-state-success-primary); }
+    .dshRemoteBorrowRow .dshRemoteBorrowStatusLink { justify-self: start; padding-inline-start: 14px; color: var(--dsw-alias-state-success-primary); }
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteModelShareSetting>summary:focus-visible,
