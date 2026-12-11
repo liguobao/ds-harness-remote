@@ -6034,7 +6034,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             ),
             hostStatus?.authorized && !hostStatus.accountRequired ? React.createElement(ServerNotice, {
               scope: "host",
-              offline: !hostStatus.online && hostStatus.reconnecting,
+              offline: !hostStatus.online,
               connecting: !hostStatus.online && hostStatus.reconnecting && hostStatus.error === void 0,
               linked: (hostStatus.connectedClients?.length ?? 0) > 0,
               expiresAt: hostStatus.recoveryExpiresAt,
