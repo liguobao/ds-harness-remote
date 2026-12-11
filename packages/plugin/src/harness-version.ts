@@ -70,8 +70,9 @@ function parseHarnessVersion(version: string | undefined): ParsedHarnessVersion 
 export function harnessSessionGeneration(version: string | undefined): HarnessSessionGeneration {
   const parsed = parseHarnessVersion(version)
   if (parsed === undefined) return 'legacy'
-  // 0.2.0 retains the existing Remote carrier; its on-disk format is unrelated.
-  return parsed.major === 0 && ((parsed.minor === 1 && parsed.patch >= 5) || parsed.minor === 2) ? 'v3' : 'legacy'
+  // Session V3 starts at 0.1.5; later releases must not regress to the legacy
+  // carrier. Connection-time Gateway capability checks still gate access.
+  return parsed.major > 0 || parsed.minor > 1 || (parsed.minor === 1 && parsed.patch >= 5) ? 'v3' : 'legacy'
 }
 /** True on DSH 0.2.x+ hosts whose Session Controller emits `api-session/*` events. */
 export function isLiveSessionEventsHarnessVersion(version: string | undefined): boolean {

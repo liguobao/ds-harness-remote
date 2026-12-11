@@ -91738,7 +91738,7 @@ function parseHarnessVersion(version3) {
 function harnessSessionGeneration(version3) {
   const parsed = parseHarnessVersion(version3);
   if (parsed === void 0) return "legacy";
-  return parsed.major === 0 && (parsed.minor === 1 && parsed.patch >= 5 || parsed.minor === 2) ? "v3" : "legacy";
+  return parsed.major > 0 || parsed.minor > 1 || parsed.minor === 1 && parsed.patch >= 5 ? "v3" : "legacy";
 }
 function isLiveSessionEventsHarnessVersion(version3) {
   const parsed = parseHarnessVersion(version3);
