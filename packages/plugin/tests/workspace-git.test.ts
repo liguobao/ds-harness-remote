@@ -1463,4 +1463,3 @@ describe('WorkspaceTurnDiffStore & Per-Turn Git Diff', { timeout: 30_000 }, () =
     expect(listed.turns[0]?.truncated).toBe(true)
   })
 })
-

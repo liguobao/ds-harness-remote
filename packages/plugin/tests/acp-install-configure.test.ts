@@ -56,7 +56,9 @@ describe('acp-backend-installer candidate paths & safety', () => {
     const kimiCandidates = candidateBinaryPaths('kimi', {
       platform: 'darwin',
       homedir: '/mock-env/fixture-user',
+      npmPrefix: '/mock-env/custom-npm',
     })
+    expect(kimiCandidates).toContain('/mock-env/custom-npm/bin/kimi')
     expect(kimiCandidates).toContain('/mock-env/fixture-user/.kimi-code/bin/kimi')
   })
 })
@@ -188,16 +190,19 @@ describe('settings.acp.installOrConfigure endpoint & workflow', () => {
     spy.mockRestore()
   })
 
-  it('backend-installer directly tests silent installer runner execution with mock execFile', async () => {
+  it.each([
+    ['pi', 'pi-acp', 'pi-acp.cmd'],
+    ['kimi', '@moonshot-ai/kimi-code', 'kimi.cmd'],
+  ])('installs the official npm package and resolves its Windows shim for %s', async (backend, npmPackage, shim) => {
     let installed = false
     const mockExec = vi.fn(async () => {
       installed = true
       return { stdout: 'added 1 package', stderr: '' }
     })
-    const checkExecutableMock = vi.fn((path: string) => installed && path.includes('pi-acp'))
+    const checkExecutableMock = vi.fn((path: string) => installed && path.endsWith(shim))
     const mockNpmCli = 'C:\\mock-env\\node_modules\\npm\\bin\\npm-cli.js'
 
-    const outcome = await installOrConfigureBackend('pi', {
+    const outcome = await installOrConfigureBackend(backend, {
       platform: 'win32',
       npmPrefix: 'D:\\npm-global',
       npmCliPath: mockNpmCli,
@@ -208,14 +213,14 @@ describe('settings.acp.installOrConfigure endpoint & workflow', () => {
     expect(mockExec).toHaveBeenCalled()
     const call = mockExec.mock.calls[0] as unknown as [string, string[], { timeout: number }]
     expect(call[0]).toBe(process.execPath)
-    expect(call[1]).toEqual([mockNpmCli, 'install', '-g', 'pi-acp', '--no-fund', '--no-audit'])
+    expect(call[1]).toEqual([mockNpmCli, 'install', '-g', npmPackage, '--no-fund', '--no-audit'])
     expect(call[2].timeout).toBe(120_000)
     // Verify no shell executable is passed
     expect(call[0]).not.toMatch(/cmd(?:\\.exe)?$/i)
     expect(call[0]).not.toMatch(/powershell(?:\\.exe)?$/i)
     expect(call[0]).not.toMatch(/bash(?:\\.exe)?$/i)
     expect(outcome.action).toBe('installed')
-    expect(outcome.detectedCommand).toContain('pi-acp')
+    expect(outcome.detectedCommand).toBe(`D:\\npm-global\\${shim}`)
   })
 
   it('backend-installer fails cleanly if installed binary cannot be located after npm install', async () => {

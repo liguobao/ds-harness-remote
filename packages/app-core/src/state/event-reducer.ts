@@ -6,6 +6,7 @@ type UnknownRecord = Record<string, unknown>
 const MAX_TOOL_DETAIL_CHARS = 64_000
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u
+const VISIBLE_MESSAGE_CHAR_RE = /[^\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u
 
 /** Fold a native history event window into ordered chat items. */
 export function foldHistory(events: HistoryEntry[], sessionId: string, captureContext = false): ChatItem[] {
@@ -435,7 +436,7 @@ function applyAssistantChunk(
 
 /** True when text contains something that can produce visible chat content. */
 export function hasVisibleMessageText(text: string): boolean {
-  return text.replace(/[\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu, '').length > 0
+  return VISIBLE_MESSAGE_CHAR_RE.test(text)
 }
 
 function applyToolCall(

@@ -108,11 +108,13 @@ export class AcpHistoryAccumulator {
   private toolPendingBytes = 0
   private truncated = false
   private overflowed = false
+  private reachedPageEnd = false
 
   constructor(
     private readonly sessionId: string,
     private readonly provider: string,
     private readonly limits: AcpHistoryLimits = {},
+    private readonly beforeSeq?: number,
   ) {}
 
   /**
@@ -121,6 +123,7 @@ export class AcpHistoryAccumulator {
    */
   push(message: CursorAcpInbound): boolean {
     if (this.overflowed) return false
+    if (this.reachedPageEnd) return true
     const params = message.params as { sessionId?: string; update?: Record<string, any> } | undefined
     if (message.kind !== 'notification' || message.method !== 'session/update' || params?.sessionId !== this.sessionId) {
       return true
@@ -139,6 +142,7 @@ export class AcpHistoryAccumulator {
       } else if (!this.turn) {
         this.startNewTurn(false)
       }
+      if (this.reachedPageEnd) return true
       if (this.pending && this.pending.role !== role) this.flushMessage()
       this.flushTools()
       if (role === 'assistant' && this.afterTools) {
@@ -186,6 +190,7 @@ export class AcpHistoryAccumulator {
     if ((kind === 'tool_call' || kind === 'tool_call_update') && typeof update.toolCallId === 'string') {
       this.flushMessage()
       if (!this.turn) this.startNewTurn(false)
+      if (this.reachedPageEnd) return true
       this.afterTools = true
       let tool = this.tools.get(update.toolCallId)
       if (!tool) {
@@ -263,14 +268,14 @@ export class AcpHistoryAccumulator {
     if (this.overflowed) {
       return { events: [], truncated: this.truncated, overflow: true }
     }
-    this.endTurn()
+    if (!this.reachedPageEnd) this.endTurn()
     if (!this.enforceLimits()) {
       return { events: [], truncated: this.truncated, overflow: true }
     }
     const events: HistoryEventEnvelope[] = []
     for (const bucket of this.completedTurns) events.push(...bucket.events)
     if (this.currentTurn) events.push(...this.currentTurn.events)
-    if (this.truncated) {
+    if (this.truncated && this.beforeSeq === undefined) {
       for (let i = 0; i < events.length; i += 1) {
         events[i]!.event.seq = i
       }
@@ -350,6 +355,12 @@ export class AcpHistoryAccumulator {
 
   private startNewTurn(resetStep: boolean): void {
     this.endTurn()
+    // Stop at a complete turn boundary so newer image-heavy turns cannot
+    // evict the requested page during replay. The gateway slices within it.
+    if (this.beforeSeq !== undefined && this.emittedCount >= this.beforeSeq) {
+      this.reachedPageEnd = true
+      return
+    }
     if (this.currentTurn && this.currentTurn.events.length > 0) {
       this.completedTurns.push(this.currentTurn)
       this.completedBytes += this.currentTurn.bytes

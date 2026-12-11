@@ -160,7 +160,7 @@ export type ProcessActivity = 'thinking' | 'read' | 'readImage' | 'write' | 'sea
 /** Official ui-chat/process-activity.ts categories, retaining display-title fallbacks for old Hosts. */
 export function toolActivity(tool: ToolActivity): ProcessActivity {
   const name = (tool.toolKey ?? tool.toolName).toLowerCase().split(/[./]/).at(-1)!
-  if (['read', 'view_file', 'read_file'].includes(name)) return 'read'
+  if (['read', 'view_file', 'read_file', 'view_file_outline', 'view_code_item'].includes(name)) return 'read'
   if (name === 'str_replace_editor') {
     try {
       const command = JSON.parse(tool.arguments ?? '{}').command
@@ -168,16 +168,16 @@ export function toolActivity(tool: ToolActivity): ProcessActivity {
     } catch { return 'tools' }
   }
   if (name === 'read_image') return 'readImage'
-  if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'
-  if (name === 'write' || name === 'write_file') return 'write'
-  if (['edit', 'edit_file', 'apply_patch', 'patch'].includes(name)) return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin', 'run_command'].includes(name) || name.startsWith('terminal_')) return 'commands'
+  if (['grep', 'glob', 'grep_search', 'find_by_name', 'list_dir'].includes(name) || name.endsWith('_inspect')) return 'search'
+  if (['write', 'write_file', 'write_to_file'].includes(name)) return 'write'
+  if (['edit', 'edit_file', 'apply_patch', 'patch', 'replace_file_content', 'multi_replace_file_content'].includes(name)) return 'edit'
+  if (['bash', 'pwsh', 'exec_command', 'write_stdin', 'run_command', 'command_status', 'send_command_input'].includes(name) || name.startsWith('terminal_')) return 'commands'
   if (name === 'run_code') return 'code'
-  if (name === 'web_search') return 'webSearch'
-  if (name === 'web_fetch') return 'webFetch'
-  if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
-  if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
-  if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
+  if (name === 'web_search' || name === 'search_web') return 'webSearch'
+  if (name === 'web_fetch' || name === 'read_url_content') return 'webFetch'
+  if (name === 'subagent' || name === 'browser_subagent' || name.startsWith('subagent_')) return 'subagents'
+  if (['todo_write', 'create_goal', 'update_goal', 'get_goal', 'task_boundary', 'update_steps'].includes(name)) return 'plan'
+  if (['ask_user_question', 'request_user_input', 'ask_question'].includes(name)) return 'questions'
   if (tool.toolKey === undefined && /运行命令|run command|shell|bash/i.test(name)) return 'commands'
   return 'tools'
 }
@@ -204,8 +204,9 @@ export function processDetail(tool: ToolActivity): string | undefined {
         const active = validTodos.find(t => t.status === 'in_progress')?.content
         return active ? `${done}/${total} · ${normalize(active)}` : `${done}/${total}`
       }
-      for (const key of ['title', 'description', 'objective', 'task', 'task_name', 'name', 'question', 'questions', 'prompt',
-        'message', 'command', 'cmd', 'queries', 'query', 'pattern', 'url', 'uri', 'file_path', 'path', 'target', 'action', 'status']) {
+      for (const key of ['title', 'description', 'objective', 'task', 'task_name', 'TaskName', 'name', 'question', 'questions', 'prompt',
+        'message', 'command', 'cmd', 'CommandLine', 'queries', 'query', 'Query', 'pattern', 'Pattern', 'url', 'Url', 'uri',
+        'file_path', 'path', 'target', 'TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'action', 'status']) {
         const detail: unknown = Reflect.get(args, key)
         if (key === 'questions' && Array.isArray(detail)) {
           for (const question of detail) {

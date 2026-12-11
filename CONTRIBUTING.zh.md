@@ -4,7 +4,7 @@
 
 感谢你关注并参与 `ds-harness-remote`！无论你是反馈 Bug、完善文档与多语言、在不同设备上实测，还是提交 Pull Request，本文档都会介绍本仓库的结构、本地验证方式以及协作边界。
 
-如需深入了解架构不变量与编码 Agent 规范，请参阅 [`AGENTS.md`](AGENTS.md)（移动端细节另见 [`apps/android/AGENTS.md`](apps/android/AGENTS.md)）。全部文档入口与待办路线分别见 [`docs/README.md`](docs/README.md) 与 [`docs/TODO.md`](docs/TODO.md)。
+职责分工：[`AGENTS.md`](AGENTS.md)（及移动端 [`packages/app-core/AGENTS.md`](packages/app-core/AGENTS.md)、[`apps/android/AGENTS.md`](apps/android/AGENTS.md)、[`apps/ios/AGENTS.md`](apps/ios/AGENTS.md)）定义架构约束与任务完成标准；本文档提供本地执行命令与最小验证矩阵；`.github/workflows/` 负责实际 CI 强制校验。全部文档入口与待办路线见 [`docs/README.md`](docs/README.md) 与 [`docs/TODO.md`](docs/TODO.md)。
 
 ## 参与方式与仓库范围
 
@@ -33,8 +33,8 @@
 
 ### 基础工具链
 
-- **Node.js `^24.22.3 || >=26.13.1`**（CI 使用 `24.22.3`）
-- **`pnpm@9.15.4`**（已在根 `package.json` 的 `packageManager` 字段声明，可运行 `corepack enable` 自动匹配）
+- **Node.js `^24.22.3 || >=26.13.1`**（由 `packages/tui/package.json` `engines` 声明；CI 使用 `24.22.3`）
+- **`pnpm@9.15.4`**（已在根 `package.json` 的 `packageManager` 字段声明；Node 24 可用 `corepack enable`，Node 26+ 或未预装 Corepack 的环境请直接安装 `pnpm@9.15.4`，如 `npm install -g pnpm@9.15.4`）
 - `.npmrc` 配置了 `node-linker=hoisted`，以兼容 Windows 路径长度限制。
 
 克隆后先按锁文件安装依赖并构建共享包：
@@ -51,67 +51,78 @@ pnpm --filter './packages/**' -r build
 - **Host 插件（`packages/plugin`）**：可执行 `pnpm --filter ./packages/plugin build`、`check`、`test`（按路径过滤可避免匹配到同名为 `ds-harness-remote` 的根 `package.json`）。详见 [`packages/plugin/README.md`](packages/plugin/README.md) 与 [`docs/plugin-integration.md`](docs/plugin-integration.md)。
 - **TUI 包（`packages/tui` 与 `packages/tui-plugin`）**：两者包名同为 `ds-harness-remote-tui`，使用 `pnpm --filter` 时**必须按路径过滤**（如 `pnpm --filter ./packages/tui-plugin check` / `test`）；`./packages/tui` 不含 `scripts`。详见 [`packages/tui/README.md`](packages/tui/README.md)。
 - **自部署最小 Server（`apps/server`）**：独立验证前请先构建 `@dsh-remote/protocol`；切勿提交 `apps/server/data/` 或 `.env`。详见 [`apps/server/README.zh.md`](apps/server/README.zh.md)（[English](apps/server/README.md)）。
-- **移动端（`packages/app-core`、`apps/android`、`apps/ios`）**：共享源码、离线渲染器脚本与单测均位于 `packages/app-core`；修改共享包后请先重编 `./packages/**`。
+- **移动端（`packages/app-core`、`apps/android`、`apps/ios`）**：共享源码、离线渲染器脚本与单测均位于 `packages/app-core`（详见 [`packages/app-core/AGENTS.md`](packages/app-core/AGENTS.md)）；修改共享包后请先重编 `./packages/**`。
   - **Android**：原生构建需 JDK 17 与 Android SDK。因依赖 `react-native-webrtc` 与原生模块，**不支持 Expo Go**，须使用 Development Build 或原生 APK。详见 [`apps/android/README.md`](apps/android/README.md) 与 [`apps/android/AGENTS.md`](apps/android/AGENTS.md)。
-  - **iOS**：原生构建需 macOS 与 Xcode。`apps/ios/ios/` 原生工程**已提交入库**供 Xcode Cloud 构建，重生成必须运行 `pnpm --dir apps/ios run generate:ios`（内置 `--no-clean`），切勿直接运行裸 `expo prebuild --platform ios`（会删除 `ci_scripts/` 并重置团队与版本配置）。详见 [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md)。
+  - **iOS**：原生构建需 macOS 与 Xcode。`apps/ios/ios/` 原生工程**已提交入库**供 Xcode Cloud 构建，重生成必须运行 `pnpm --dir apps/ios run generate:ios`（内置 `--no-clean`），切勿直接运行裸 `expo prebuild --platform ios`（会删除 `ci_scripts/` 并重置团队与版本配置）。详见 [`apps/ios/AGENTS.md`](apps/ios/AGENTS.md) 与 [`docs/ios-build-and-release.md`](docs/ios-build-and-release.md)。
 - **HarmonyOS（`apps/harmony`）**：独立于 pnpm workspace，需安装包含 API 26 SDK 的 DevEco Studio（`ohpm`、`hvigorw`）。打开工程前请先在仓库根目录生成共享终端资源：
   ```bash
   node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
   ```
   未签名/签名构建与真机烟测流程见 [`docs/harmony-client.md`](docs/harmony-client.md)。
 
-## 构建、验证与受跟踪产物
+## 构建、验证矩阵与受跟踪产物
 
-与 CI `quality` 任务对齐的完整本地验证命令如下：
+### 按改动范围的最小验证矩阵
+
+日常开发与提交前按改动影响范围选择最小充分验证，无需每次修改都执行全仓生产构建：
+
+| 修改范围 | 前置依赖 | 最小必需验证命令 | 条件 / CI 触发项 |
+| --- | --- | --- | --- |
+| 纯文档 / Markdown（含 `locale/README.*.md`） | 无（零依赖） | `node scripts/check-repository-contracts.mjs --manifests-only`、`git diff --check` | 仅触发 `repository-contracts.yml`（`ci.yml` 跳过 `**.md` 与 `docs/**`） |
+| Host Plugin（`packages/plugin`、`locale/*.json`） | 已有共享包 `dist/`（未建先跑 `pnpm --filter './packages/**' -r build`） | `pnpm --filter ./packages/plugin build`、`pnpm --filter ./packages/plugin check`、`pnpm --filter ./packages/plugin test`、`pnpm exec oxlint --type-aware --quiet packages/plugin`、`node scripts/verify-dsh-plugin.mjs`、`node scripts/check-repository-contracts.mjs`，按下方「受跟踪生成产物」流程核对 `dist/{index,client.github}.js` | 涉及打包配置、条件编译（`NODE_ENV`）、内联依赖或运行时依赖时，另跑 `NODE_ENV=production pnpm --filter ./packages/plugin build`、`node scripts/verify-dsh-plugin.mjs`、`DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts`、`node scripts/verify-packed-webrtc.mjs` 并复核产物一致性；凭据锁/迁移测试已包含在完整 Plugin 测试中，仅 Linux XFS 专项验证或故障定位时单跑 |
+| 共享协议与传输包（`packages/{protocol,crypto,webrtc,client-core}`、`fixtures/`） | `pnpm --filter './packages/**' -r build` | 受影响共享包 `check`/`test`、`pnpm --filter ./packages/plugin check`、`pnpm --filter ./packages/plugin test`、`pnpm exec oxlint --type-aware --quiet packages`、`node scripts/verify-dsh-plugin.mjs`、`node scripts/check-repository-contracts.mjs`，按下方流程核对 `dist/{index,client.github}.js` | 修改 `packages/{protocol,crypto,webrtc,client-core}` 触发 `ci.yml` `android-apk` 与 `ios-build`（单独修改 `fixtures/` 不触发原生构建）；改 `protocol` 另跑 `@dsh-remote/server` 与 `@dsh-remote/app-core` 的 `check`/`test`；涉及打包配置、条件编译或内联/运行时依赖时另跑生产构建、`DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts` 与 `verify-packed-webrtc.mjs` |
+| 共享移动端（`packages/app-core`） | 已有共享包 `dist/` | `pnpm --filter @dsh-remote/app-core check`、`pnpm --filter @dsh-remote/app-core test`、`pnpm --filter @dsh-remote/android check`、`pnpm --dir apps/ios check`、`pnpm exec oxlint --type-aware --quiet packages/app-core apps/android apps/ios`、`node scripts/check-repository-contracts.mjs` | 触发 `ci.yml` `android-apk` 与 `ios-build`；Node 测试不替代真机验证 |
+| Android 原生壳（`apps/android`） | 已有共享包 `dist/` | `pnpm --filter @dsh-remote/android check`、`pnpm --filter @dsh-remote/app-core test`、`pnpm exec oxlint --type-aware --quiet apps/android`、`node scripts/check-repository-contracts.mjs` | 触发 `ci.yml` `android-apk`；改原生模块或手动 Gradle 构建须重建 APK |
+| iOS 原生壳（`apps/ios`） | 已有共享包 `dist/` | `pnpm --dir apps/ios check`、`pnpm --filter @dsh-remote/app-core test`、`pnpm exec oxlint --type-aware --quiet apps/ios`、`node scripts/check-repository-contracts.mjs`、`git status --short apps/ios/ios` | 触发 `ci.yml` `ios-build`；改原生配置/依赖须跑 `generate:ios` + `pod install` |
+| HarmonyOS（`apps/harmony`） | 改终端资源先跑 `build-terminal.mjs` | `pnpm exec vitest run apps/harmony/tests`、`node apps/harmony/scripts/check-i18n.mjs`、`node apps/harmony/scripts/bump-version.mjs --check` | `ci.yml` `quality` 自动执行上述 3 项；原生 HAP 仅在自托管 `harmony-hap.yml` 运行 |
+| Server / Browser / TUI（`apps/server`、`apps/browser`、`packages/tui*`） | `apps/server` 先建 `@dsh-remote/protocol` | 对应包 `build`/`check`/`test`（TUI 用 `./packages/tui-plugin`）、`pnpm exec oxlint --type-aware --quiet <改动目录>`、`node scripts/check-repository-contracts.mjs` | 受 `check-repository-contracts.mjs` 依赖与隔离契约约束 |
+| CI、脚本、打包与锁文件（`.github/workflows/`、`scripts/`、`package.json`、`pnpm-lock.yaml`、`patches/`） | `pnpm install --frozen-lockfile` | 完整 `quality` 序列（已含 `check-repository-contracts.mjs` 及自测）；改非 `zsh` `*.sh` 运行 `shellcheck -S warning <script.sh>` | 改 `ci.yml`/`package.json`/`pnpm-lock.yaml`/`patches/` 同时触发 `android-apk` 与 `ios-build` |
+
+### 完整本地验证（与 CI `quality` 顺序一致）
+
+跨多包大改动或发版前，按以下与 `.github/workflows/ci.yml` `quality` 对齐的完整顺序验证：
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
+git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
 pnpm -r check
 pnpm exec oxlint --type-aware --quiet packages apps scripts
+# 如修改受跟踪的非 zsh *.sh 脚本且已安装 shellcheck：
+# shellcheck -S warning <script.sh>
 node scripts/verify-dsh-plugin.mjs
+node scripts/check-repository-contracts.mjs
+node --test scripts/check-repository-contracts.test.mjs
 pnpm -r test
+pnpm exec vitest run apps/harmony/tests
+node apps/harmony/scripts/check-i18n.mjs
+node apps/harmony/scripts/bump-version.mjs --check
 NODE_ENV=production pnpm --workspace-concurrency=1 -r build
-node scripts/verify-packed-webrtc.mjs
 git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
+node scripts/verify-dsh-plugin.mjs
+DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
+node scripts/verify-packed-webrtc.mjs
 ```
 
 - 全仓生产构建必须附加 `--workspace-concurrency=1`，避免移动端构建步骤与插件打包并发竞争。
-- 如修改了受跟踪的 Shell 脚本（`*.sh`，不含 `apps/ios/ios/ci_scripts/ci_post_clone.sh` 等 `zsh` 脚本）且本机安装了 `shellcheck`，请运行 `shellcheck -S warning <script.sh>`（CI 会对全部受跟踪的非 `zsh` `*.sh` 脚本执行该检查）。
+- 上述 `git diff --exit-code` 假设处于干净的已提交状态（如 CI checkout）；本地修改插件或共享包后，请先暂存或提交预期产物更新，再按下方流程验证无二次漂移。
 - `node scripts/verify-packed-webrtc.mjs` 会在临时目录对根包与 `packages/plugin` 执行 `npm pack` 并生产安装，需在已构建 `./packages/**` 且可执行 `npm install` 的环境下运行。
 
 ### 受跟踪生成产物与忽略文件
 
-- **必须随源码同步重编并提交**：只要修改了 `packages/plugin` 或其内联的共享包（`packages/{protocol,crypto,webrtc,client-core}`），就必须先运行 `pnpm --filter './packages/**' -r build`（插件打包脚本直接消费共享包编译后的 `dist/` 产物），再通过 `node scripts/verify-dsh-plugin.mjs` 校验，并将更新后的 `packages/plugin/dist/index.js` 与 `packages/plugin/dist/client.github.js` 一并提交。推送前请确认全仓生产构建后 `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 无残留差异。
+- **必须随源码同步重编并提交（区分 CI 与本地校验基准）**：修改 `packages/plugin` 或其内联共享包（`packages/{protocol,crypto,webrtc,client-core}`）后，必须运行 `pnpm --filter './packages/**' -r build` 并通过 `node scripts/verify-dsh-plugin.mjs`。
+  - **CI 干净工作区**：`git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 对比工作区与已提交 `HEAD`，确保构建无漂移。
+  - **本地提交前**：预期产物更新会改变工作区，先 `git add packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 暂存（或随源码提交），再用 `git diff --cached --stat -- packages/plugin/dist/` 核对暂存区仅含预期更新；随后重跑构建（涉及打包配置、条件编译或内联/运行时依赖时跑 `NODE_ENV=production pnpm --filter ./packages/plugin build`）并用 `git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js` 确认工作区相对暂存区无二次漂移。
 - **不要提交的忽略文件**：`packages/plugin/dist/client.js`（构建产物且会被 `verify-dsh-plugin.mjs` 校验，但已被 `.gitignore` 忽略）、`packages/app-core/src/generated/`、`apps/server/data/`、`.env`、`apps/harmony/build-profile.local.json5`、`*.hap`、`*.tgz`、`artifacts/` 与 `docs/screenshots/`。
-- **根清单边界**：根 `package.json` 严禁添加 `scripts`、`private: true` 或 `repository.directory`。根与 `packages/plugin` 的 `package.json`、`dsh-plugin.json` 及 `packages/plugin/src/version.ts` 等元数据约束请以 [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) 与 [`AGENTS.md`](AGENTS.md) 为准。
+- **清单与仓库契约**：根 `package.json`、`dsh-plugin.json`、子包边界及受跟踪产物规则统一由 [`scripts/check-repository-contracts.mjs`](scripts/check-repository-contracts.mjs) 与 [`scripts/verify-dsh-plugin.mjs`](scripts/verify-dsh-plugin.mjs) 校验。
 
 ## 测试规范与可选检查
 
-- **测试框架与发现机制**：pnpm workspace 内的 TypeScript/JavaScript 包统一使用 **Vitest** 默认发现机制（不设独立 `vitest.config.*`）；`packages/tui-plugin` 的 `test` 脚本执行 `node scripts/verify-bundle.mjs` 校验依赖与注入契约。
+- **测试框架与发现机制**：pnpm workspace 内的 TypeScript/JavaScript 包统一使用 **Vitest** 默认发现机制（不设独立 `vitest.config.*`）；`packages/tui-plugin` 的 `test` 脚本执行 `node scripts/verify-bundle.mjs`；仓库契约自测使用 `node --test scripts/check-repository-contracts.test.mjs`。
 - **按包局部验证**：开发时可执行 `pnpm --filter <包名或路径> check` 与 `pnpm --filter <包名或路径> test`。注意：`packages/app-core` 的 `check`/`test` 会自动串联 `build:renderers` 与 `verify:workspace`；`packages/plugin` 的 `build`/`check`/`test` 均前置执行 `verify-version-sync.mjs`。
-- **移动端测试位置**：Android 与 iOS 共用 `packages/app-core` 的测试，可在仓库根目录执行 `pnpm --filter @dsh-remote/app-core test`（`apps/ios` 的 `package.json` 不含 `test` 脚本）。`apps/android` 已定义 `"test": "vitest run tests"`，Android 通知资源校验测试（`apps/android/tests/live-task-notification-locales.test.ts`）已接入 `pnpm -r test`，也可通过 `pnpm --filter @dsh-remote/android test` 单独运行。
-- **HarmonyOS Node 侧契约检查**（不在 `pnpm -r test` 范围内，但在 CI `quality` 中执行）：
-  ```bash
-  pnpm exec vitest run apps/harmony/tests
-  node apps/harmony/scripts/check-i18n.mjs
-  node apps/harmony/scripts/bump-version.mjs --check
-  ```
 - **平台专项与可选检查**：
   - CI 的 `xfs-refresh` 任务会在 Linux loopback XFS 文件系统上运行 `pnpm --dir packages/plugin exec vitest run tests/server-credentials.test.ts tests/identity-store.test.ts`，用于验证 V2 硬链接刷新锁。
-  - Node 侧单测不替代 Android、iOS 或 HarmonyOS 的原生编译与真机验证；提交 PR 时请如实注明已验与未验平台。
-
-### 测试编写原则
-
-测试预算应聚焦真实行为不变量（详见 [`AGENTS.md`](AGENTS.md#test-policy)）：
-
-- 线协议编解码与 schema 校验
-- 身份认证、端到端加密、篡改与重放防护
-- 鉴权、配对、凭据刷新锁与目录迁移
-- RPC 关联、fail-closed 边界、路由白名单与异步压缩状态机
-- 传输切换与重连核心状态机
-
-不要为纯展示文案、图标、配色、排版或源码字符串匹配编写脆弱单测。多变体用例请优先通过 [`scripts/test-scenarios.mjs`](scripts/test-scenarios.mjs) 组织为隔离的场景矩阵，禁止用 `skip` 或 `exclude` 隐藏失败测试。
+  - 测试预算与编写边界见 [`AGENTS.md`](AGENTS.md#test-policy)；多变体用例优先用 [`scripts/test-scenarios.mjs`](scripts/test-scenarios.mjs) 组织为隔离场景矩阵。
 
 ## 代码风格与仓内约定
 
@@ -142,9 +153,9 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 | 模块 | 路径 | 语言数与校验方式 |
 | --- | --- | --- |
-| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/remote-notification-strings.cjs`（由 `apps/android/plugins/with-remote-foreground-service.js` 加载）。 |
+| 移动端共享 UI（Android / iOS） | `packages/app-core/src/locales/` | 9 种语言；`Messages` 类型由 `zh-CN.ts` 派生，其余 8 份通过 `satisfies Messages` 或 `i18n.ts` 中的类型化 `messageCatalogs` 在 `tsc --noEmit` 编译期强制键与参数对齐。如修改 Android 前台服务通知文案，请同步检查 `apps/android/plugins/with-remote-foreground-service.js`。 |
 | Host 插件注入 UI | `packages/plugin/src/client-locale.ts` | 4 种语言（`en`、`zh`、`ru`、`uk`），由 TypeScript 编译期校验键完整性。 |
-| 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。**当前无自动同步校验脚本**，改动时请务必保证两处目录内容字节完全一致。 |
+| 插件市场元数据 | `locale/` 与 `packages/plugin/locale/` | 5 种语言（`en`、`ja`、`ru`、`uk`、`zh`），含 `*.json` 与 `README.*.md`。由 `scripts/check-repository-contracts.mjs`（`repository-contracts.yml` 与 `ci.yml`）强制校验两处目录文件集合与字节完全一致。 |
 | HarmonyOS 客户端 | `apps/harmony/entry/src/main/ets/services/I18n.ets` | 2 种语言（中/英），由 `node apps/harmony/scripts/check-i18n.mjs` 强制校验。 |
 | 浏览器扩展 | `apps/browser/_locales/*/messages.json` | 2 种语言（中/英），人工保持同步。 |
 
@@ -158,10 +169,22 @@ git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/clien
 
 以下说明仓库 workflow 实际运行的任务（最终合入以维护者审查与检查结果为准）：
 
-- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** 在 `push` 与 `pull_request` 时触发，并配置了 **`paths-ignore: ["**.md", "docs/**"]`**——纯 Markdown 或 `docs/**` 文档 PR 不会自动触发该工作流。
-  - 代码或配置变更会运行：`changes`（变更路径检测）、`quality`（构建、dist 差异校验、类型检查、Oxlint 类型感知检查、非 `zsh` `*.sh` 脚本 ShellCheck、`verify-dsh-plugin.mjs`、workspace 测试、HarmonyOS Node 契约/多语言/版本检查、生产构建及 `verify-packed-webrtc.mjs`）、`xfs-refresh`（Linux XFS 凭据刷新锁测试）以及 `plugin-package`（`.tgz` 与浏览器扩展打包）。
-  - 路径触发任务：`android-apk`（PR 仅编译 `arm64-v8a`）与 `ios-build`（macOS 无签名编译，不依赖 Apple 签名凭据，fork PR 也可运行）。
+- **[`.github/workflows/repository-contracts.yml`](.github/workflows/repository-contracts.yml)** 在**全部** `push` 与 `pull_request` 上触发（无路径过滤，纯 Markdown 与 `docs/**` PR 同样运行），零依赖执行 `node scripts/check-repository-contracts.mjs --manifests-only`，校验根清单、子包边界、`locale/` 字节一致性、`app-core` peers、iOS 插件顺序/`generate:ios` 与受跟踪产物卫生。
+- **[`.github/workflows/ci.yml`](.github/workflows/ci.yml)** 在 `push` 与 `pull_request` 时触发，并配置了 **`paths-ignore: ["**.md", "docs/**"]`**（纯 Markdown 或 `docs/**` PR 跳过该工作流）。
+  - 代码或配置变更会运行：`changes`（变更路径检测）、`quality`（构建、dist 差异校验、类型检查、Oxlint 类型感知检查、非 `zsh` `*.sh` 脚本 ShellCheck、`verify-dsh-plugin.mjs`、全量静态架构契约 `check-repository-contracts.mjs` 及自测、workspace 测试、HarmonyOS Node 契约/多语言/版本检查、生产构建、产物复验与 release-bundle WebSocket Origin 测试、`verify-packed-webrtc.mjs`）、`xfs-refresh`（Linux XFS 凭据刷新锁测试）以及 `plugin-package`（`.tgz` 与浏览器扩展打包）。
+  - 路径触发任务：`android-apk`（触发路径：`apps/android/**`、`packages/{app-core,client-core,crypto,protocol,webrtc}/**`、`patches/**`、`package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`.github/workflows/ci.yml`；PR 仅编译 `arm64-v8a`）与 `ios-build`（同共享路径外加 `apps/ios/**`；macOS 无签名编译，不依赖 Apple 凭据，fork PR 也可运行）。
+  - 手动运行上游仓库 `main` 分支的 `CI` 时，可用 `linux_runner` 选择 `github-hosted`（默认）或 `self-hosted`。上游 `main` 的自动 push 可将 Actions 仓库变量 `CI_LINUX_RUNNER` 设为 `self-hosted`，手动运行以表单选择为准。此选项用于 `quality`、`plugin-package` 和 `android-apk`。PR、其他分支、fork、变更检测、XFS 专项和 iOS 构建使用 GitHub 托管机器。
+  - Linux 自托管任务可分配到任意同时带有 `self-hosted`、`linux`、`x64` 标签的在线 runner，包括带 `harmonyos` 标签的机器。每台匹配的 runner 都需要 ShellCheck、zip、Android SDK 及对应 NDK。
+  - 工作流在提交任务前检查北京时间。23:00 到次日 09:00，Linux CI 使用 GitHub 托管，Haru E2E 跳过真机任务，HarmonyOS HAP 构建会报告 runner 不可用。可在开放时段重跑失败的 HAP 任务。23:00 前已排队的自托管任务仍可能在 23:00 后分配。
 - **[`.github/workflows/harmony-hap.yml`](.github/workflows/harmony-hap.yml)** 仅在上游仓库的自托管 `harmonyos` runner 上通过手动触发或发布调用执行，不会自动在 fork PR 上运行。
+
+### CI 失败排查与复验闭环
+
+1. **定位失败 job 与 step**：通过 PR Checks 页面或 `gh pr checks <PR>` 查看失败 job 及具体报错 step（必要时用 `gh run view <run-id> --log-failed` 拉取日志）。
+2. **本地复现**：在本地直接执行失败 step 对应的同一条命令复现问题，不凭猜测反复推送补丁。
+3. **归因判断**：核对报错文件与本次 `git diff`，确认是否由本次改动引起；若是外部环境或上游既有故障，明确记录失败日志与依据，不得静默忽略，也不得删测、跳测或放宽检查。
+4. **最小复验再推送**：修复后在本地重跑失败命令及最小验证矩阵中的受影响项，复核 `git diff` 干净后再提交推送。
+5. **明确区分验证状态**：汇报与 PR 描述中须区分**本地验证通过**（本机命令通过）、**CI 待完成**（已推送但 Actions 尚未跑完）与**CI 验收通过**（最新提交的全部必需 Checks 已绿），并如实标明未验证的原生平台。
 
 ## 安全与隐私边界
 

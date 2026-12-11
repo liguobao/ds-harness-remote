@@ -22,6 +22,10 @@ import { disconnected } from './store-state'
 
 /** Connection actions use the store's single connection/session runtime. */
 const RELAY_DOWNGRADE_MS = 10 * 60_000
+// A resumed carrier is either alive (LAN RTT) or was suspended by the OS while
+// the app slept. Keep the round-trip budget short so a dead channel is replaced
+// instead of stalling the reconnect behind two full periodic-probe deadlines.
+const RESUME_HEALTH_TIMEOUT_MS = 2_000
 
 export function createConnectionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
   'connectDevice' | 'reconnect' | 'resumeConnection' | 'refreshConnectionNetworkDetails' | 'disconnect' | 'setOffline'> {
@@ -40,6 +44,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       sessionFileStatCache.clear()
       const memory = useBrowseMemory.getState()
       const scope = browseScope({...get(), selectedDevice: device})
@@ -92,6 +97,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaces: sameHost ? state.workspaces : cached?.workspaces ?? [],
         sessions: sameHost ? state.sessions : cached?.sessions ?? [],
         archivedSessionIds: sameHost ? state.archivedSessionIds : cached?.archivedSessionIds ?? [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: sameHost ? state.pinnedSessionIds : cached?.pinnedSessionIds ?? [],
         sessionModels: undefined,
         error: undefined,
@@ -177,8 +183,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
               void runtime.closeActiveCodexStream(false)
+              runtime.flushPendingCursorFrames()
               void runtime.closeActiveCursorStream(false)
               runtime.clearHarnessCatalogSync()
+              runtime.clearArchivedSessionsState?.()
               if (get().connection.phase !== 'disconnected') {
                 ++runtime.connectionGeneration
                 ++runtime.sessionLoadGeneration
@@ -209,6 +217,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   agentPresetSelecting: false,
                   agentPresetLoading: false,
                   agentTeamToggling: false,
+                  archivedSessionsLoading: false,
                   busyAction: undefined,
                 })
               }
@@ -390,6 +399,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           // The live subscription is still open. Closing it via openSession drops
           // in-flight deltas, approvals and prompt_completed, and the reopen would
           // discard the already streamed reply. Reconcile read-only with Host truth.
+          runtime.flushPendingCursorFrames()
           const stream = runtime.activeCursorStream
           const frameRevision = runtime.acpFrameRevision
           const sessionGeneration = runtime.sessionLoadGeneration
@@ -449,10 +459,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           void runtime.connection.promoteTransport({ preferLan: nextPreferred.includes('lan') })
         }
       }
-      const healthy = await runtime.connection.checkHealth().catch(() => false)
+      const healthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
       if (!await canContinueAfterProbe()) return
       if (!healthy) {
-        const retryHealthy = await runtime.connection.checkHealth().catch(() => false)
+        const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
         if (!await canContinueAfterProbe()) return
         if (!retryHealthy) {
           console.info('[dsh-remote] Resume health check failed; reconnecting')
@@ -480,11 +490,13 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
 
     async disconnect() {
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       void useAttentionStore.getState().detachConnection()
       sessionFileStatCache.clear()
       await runtime.closeActiveCodexStream(false)
@@ -514,6 +526,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaceCatalog: undefined,
         workspaces: [],
         archivedSessionIds: [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: [],
         sessions: [],
         selectedSession: undefined,
@@ -540,10 +553,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     setOffline() {
       if (get().connection.phase !== 'disconnected') {
         runtime.flushPendingMuxFrames()
+        runtime.flushPendingCursorFrames()
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
         runtime.clearPendingMuxFrames()
         runtime.clearHarnessCatalogSync()
+        runtime.clearArchivedSessionsState?.()
         void useAttentionStore.getState().detachConnection()
         sessionFileStatCache.clear()
         void runtime.closeActiveCodexStream(false)
@@ -555,6 +570,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
           codexAvailable: false,
+          archivedSessionsLoading: false,
           busyAction: undefined,
           permissionSelecting: false,
           modelSelecting: false,

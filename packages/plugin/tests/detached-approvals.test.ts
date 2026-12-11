@@ -10,6 +10,7 @@ import {
   resolveConfig,
 } from '../src/config.js'
 import { DetachedApprovalBudget } from '../src/detached-approval-budget.js'
+import { RpcError } from '../src/safe-error.js'
 import type { SafeLogger } from '../src/logging.js'
 import { CodexRemoteDomain } from '../src/codex/domain.js'
 import type { CodexAppServerInbound, CodexAppServerLike } from '../src/codex/app-server.js'
@@ -741,6 +742,159 @@ describe('shared global detached approval cap across Codex + ACP', () => {
       await acp.dispose()
       await attention.close()
       expect(sharedBudget.count()).toBe(0)
+    }
+  })
+
+  it('transitions allowlisted ACP approvals into detached grace on transient publish failure, blocks bystander theft, and resists dropPeer race', async () => {
+    const budget = new DetachedApprovalBudget()
+    const h = createAcpHarness({ graceSec: 120, budget })
+    try {
+      await h.gateway.start()
+      let failPublish = true
+      const framesA: Array<{ event: string; data: unknown }> = []
+      const peerA = h.gateway.createPeer({ connectionId: 'conn-a', peerDeviceId: 'dev-a' }, async (event, data) => {
+        if (failPublish && event === 'agent.acp.frame') throw new Error('Transient socket drop')
+        framesA.push({ event, data })
+      })!
+      const framesB: Array<{ event: string; data: unknown }> = []
+      const peerB = h.gateway.createPeer({ connectionId: 'conn-b', peerDeviceId: 'dev-b' }, async (event, data) => {
+        framesB.push({ event, data })
+      })!
+      await peerA.call({ method: 'session/new', params: { backend: 'cursor', cwd: process.cwd() } })
+      await peerA.openStream({ streamId: 's-a', sessionId: 'sess-1' })
+
+      // Transient publish error transitions session/request_permission & cursor/ask_question into detached grace.
+      h.acp.emit({ kind: 'request', id: 601, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      h.acp.emit({ kind: 'request', id: 602, method: 'cursor/ask_question', params: { sessionId: 'sess-1', question: 'Continue?' } })
+      await h.drainInbound()
+      expect(h.acp.errors).toEqual([])
+      expect(budget.count()).toBe(2)
+      expect(h.attention.list().items.filter(i => typeof i.detachedExpiresAt === 'number')).toHaveLength(2)
+
+      // While Peer A is still connected, bystander Peer B cannot openStream or steal the detached approvals.
+      await expect(peerB.openStream({ streamId: 's-b', sessionId: 'sess-1' }))
+        .rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      const pendingHandles = [...(h.gateway as unknown as { approvals: Map<string, unknown> }).approvals.keys()]
+      expect(pendingHandles).toHaveLength(2)
+      await expect(peerB.respond({ requestHandle: pendingHandles[0]!, decision: 'allow-once' }))
+        .rejects.toMatchObject({ code: 'REQUEST_CONFLICT' })
+
+      // Once Peer A's transport recovers, reopening its stream re-delivers both pending approvals and Peer A resolves them.
+      failPublish = false
+      await peerA.openStream({ streamId: 's-a-recover', sessionId: 'sess-1' })
+      const permHandle = findAcpApprovalHandle(framesA, 'session/request_permission')!
+      const askHandle = findAcpApprovalHandle(framesA, 'cursor/ask_question')!
+      expect(permHandle).toBeTruthy()
+      expect(askHandle).toBeTruthy()
+      await expect(peerA.respond({ requestHandle: permHandle, decision: 'allow-once' })).resolves.toEqual({ resolved: true })
+      await expect(peerA.respond({ requestHandle: askHandle, decision: 'allow-once', result: { outcome: 'answered', response: 'yes' } })).resolves.toEqual({ resolved: true })
+      expect(budget.count()).toBe(0)
+
+      // Race check: publishInbound suspends while dropPeer(conn-a) detaches the approval first, then publishInbound rejects.
+      let rejectPendingPublish!: (error: Error) => void
+      const racingPeer = h.gateway.createPeer({ connectionId: 'conn-race', peerDeviceId: 'dev-race' }, (event) => {
+        if (event === 'agent.acp.frame') {
+          return new Promise<void>((_resolve, reject) => { rejectPendingPublish = reject })
+        }
+        return Promise.resolve()
+      })!
+      peerA.closeStream({ streamId: 's-a' })
+      peerA.closeStream({ streamId: 's-a-recover' })
+      await racingPeer.openStream({ streamId: 's-race', sessionId: 'sess-1' })
+      h.acp.emit({ kind: 'request', id: 603, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      await vi.waitFor(() => expect(rejectPendingPublish).toBeTypeOf('function'))
+      h.gateway.dropPeer('conn-race')
+      rejectPendingPublish(new Error('Late socket error'))
+      await h.drainInbound()
+      // Must NOT have rejected upstream -32800 because dropPeer already transitioned it to detached grace.
+      expect(h.acp.errors).toEqual([])
+      expect(budget.count()).toBe(1)
+
+      // Peer B reclaims after conn-race dropped and resolves id 603 cleanly.
+      await peerB.openStream({ streamId: 's-b-takeover', sessionId: 'sess-1' })
+      const raceHandle = findAcpApprovalHandle(framesB, 'session/request_permission')!
+      expect(raceHandle).toBeTruthy()
+      await expect(peerB.respond({ requestHandle: raceHandle, decision: 'allow-once' })).resolves.toEqual({ resolved: true })
+      expect(h.acp.responses.some(r => r.id === 603)).toBe(true)
+      expect(budget.count()).toBe(0)
+    } finally {
+      await h.dispose()
+      expect(budget.count()).toBe(0)
+    }
+  })
+
+  it('fails closed on ACP approval publish error when grace is disabled, budget is full, method is disallowed, frame is oversized, or grace expires', async () => {
+    // 1) graceSec === 0 -> immediate -32800
+    const hZero = createAcpHarness({ graceSec: 0 })
+    try {
+      await hZero.gateway.start()
+      const peer = hZero.gateway.createPeer({ connectionId: 'conn-z', peerDeviceId: 'dev-z' }, async event => {
+        if (event === 'agent.acp.frame') throw new Error('drop')
+      })!
+      await peer.call({ method: 'session/new', params: { backend: 'cursor', cwd: process.cwd() } })
+      await peer.openStream({ streamId: 's-z', sessionId: 'sess-1' })
+      hZero.acp.emit({ kind: 'request', id: 701, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      await hZero.drainInbound()
+      expect(hZero.acp.errors).toEqual([{ id: 701, code: -32800, message: 'Remote approval delivery failed.' }])
+    } finally {
+      await hZero.dispose()
+    }
+
+    // 2) non-allowlisted cursor/create_plan, RESPONSE_TOO_LARGE, and full budget -> immediate -32800
+    const fullBudget = new DetachedApprovalBudget()
+    const hFail = createAcpHarness({ graceSec: 120, budget: fullBudget })
+    try {
+      await hFail.gateway.start()
+      let errorToThrow: Error = new Error('transient')
+      const peer = hFail.gateway.createPeer({ connectionId: 'conn-f', peerDeviceId: 'dev-f' }, async event => {
+        if (event === 'agent.acp.frame') throw errorToThrow
+      })!
+      await peer.call({ method: 'session/new', params: { backend: 'cursor', cwd: process.cwd() } })
+      await peer.openStream({ streamId: 's-f', sessionId: 'sess-1' })
+
+      hFail.acp.emit({ kind: 'request', id: 702, method: 'cursor/create_plan', params: { sessionId: 'sess-1', plan: 'big' } })
+      await hFail.drainInbound()
+      expect(hFail.acp.errors.map(e => e.id)).toEqual([702])
+
+      errorToThrow = new RpcError('RESPONSE_TOO_LARGE', 'Oversized frame')
+      hFail.acp.emit({ kind: 'request', id: 703, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      await hFail.drainInbound()
+      expect(hFail.acp.errors.map(e => e.id)).toEqual([702, 703])
+
+      // Fill all 16 budget slots and emit a transient failure -> must fail closed.
+      errorToThrow = new Error('transient')
+      for (let i = 0; i < 16; i += 1) fullBudget.tryAcquire(`other:${i}`)
+      hFail.acp.emit({ kind: 'request', id: 704, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      await hFail.drainInbound()
+      expect(hFail.acp.errors.map(e => e.id)).toEqual([702, 703, 704])
+    } finally {
+      fullBudget.releasePrefix('other:')
+      await hFail.dispose()
+    }
+
+    // 3) Detached approval from transient publish failure expires fail-closed at grace deadline
+    const expBudget = new DetachedApprovalBudget()
+    const hExp = createAcpHarness({ graceSec: 1, budget: expBudget })
+    vi.useFakeTimers()
+    try {
+      await hExp.gateway.start()
+      const peer = hExp.gateway.createPeer({ connectionId: 'conn-e', peerDeviceId: 'dev-e' }, async event => {
+        if (event === 'agent.acp.frame') throw new Error('transient')
+      })!
+      await peer.call({ method: 'session/new', params: { backend: 'cursor', cwd: process.cwd() } })
+      await peer.openStream({ streamId: 's-e', sessionId: 'sess-1' })
+      hExp.acp.emit({ kind: 'request', id: 705, method: 'session/request_permission', params: { sessionId: 'sess-1', options: ACP_OPTIONS } })
+      await hExp.drainInbound()
+      expect(hExp.acp.errors).toEqual([])
+      expect(expBudget.count()).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_100)
+      expect(hExp.acp.errors).toEqual([{ id: 705, code: -32800, message: 'Cursor approval expired.' }])
+      expect(expBudget.count()).toBe(0)
+      expect(hExp.attention.list().items.filter(i => i.status === 'waiting_approval')).toHaveLength(0)
+    } finally {
+      await hExp.dispose()
+      vi.useRealTimers()
     }
   })
 })

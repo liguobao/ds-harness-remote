@@ -38,6 +38,7 @@ import {
 } from './attention.js'
 export * from './attention.js'
 import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
+import { MODEL_SHARE_METHODS } from './model-share.js'
 import { z } from 'zod'
 
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
@@ -241,6 +242,7 @@ export const rpcMethods = [
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...MODEL_SHARE_METHODS,
   'workspace.upload.lan.open',
   'workspace.upload.open',
   'workspace.upload.chunk',
@@ -623,6 +625,7 @@ export const harnessCapabilityValues = [
   'remote.history.compact.v1',
   'remote.compaction.async.v1',
   'remote.session.events.v1',
+  'remote.session.list.archive-filter.v1',
   'workspace.upload.v1',
   'workspace.upload.binary.v1',
   'harness.api.v1',
@@ -844,6 +847,8 @@ export interface HarnessApiStreamClosedData {
 export interface HarnessRemoteCallParams {
   endpoint: string
   payload: unknown
+  /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
+  archivedFilter?: SessionListArchivedFilter
 }
 
 export interface HarnessRemoteStreamOpenParams {
@@ -891,6 +896,9 @@ export interface HarnessRemoteStreamClosedData {
  */
 export const REMOTE_COMPACTION_CAPABILITY = 'remote.compaction.async.v1'
 export const REMOTE_SESSION_EVENTS_CAPABILITY = 'remote.session.events.v1'
+export const REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = 'remote.session.list.archive-filter.v1'
+export const sessionListArchivedFilters = ['active', 'archived', 'all'] as const
+export type SessionListArchivedFilter = typeof sessionListArchivedFilters[number]
 
 /** Operation states visible to Remote clients. */
 export type RemoteCompactionState =
@@ -1719,8 +1727,10 @@ function isSecureFragment(frame: Uint8Array): boolean {
 function assertControlFrameSize(bytes: number, type: ControlFrameType, limits: ControlFrameByteLimits): void {
   const configured = type === 'relay' ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes
   const protocolMaximum = type === 'relay' ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES
+  if (configured !== undefined && (!Number.isSafeInteger(configured) || configured <= 0)) {
+    throw new Error('Control frame limit is invalid.')
+  }
   const maximum = configured === undefined ? protocolMaximum : Math.min(protocolMaximum, configured)
-  if (!Number.isSafeInteger(maximum) || maximum <= 0) throw new Error('Control frame limit is invalid.')
   if (bytes > maximum) throw new Error(`${type === 'relay' ? 'Relay' : 'Control'} frame exceeds its limit.`)
 }
 
@@ -1732,5 +1742,7 @@ function cryptoRandomId(): string {
 
 export * from './dsh-web.js'
 export * from './workspace-git.js'
+export * from './model-share.js'
 export * from './base64.js'
+export * from './base64url.js'
 export * from './ice-servers.js'

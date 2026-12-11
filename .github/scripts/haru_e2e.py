@@ -28,11 +28,27 @@ OPTIONS = {
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CHECKS),
           "properties": {s: {"type": "string", "enum": values} for s, values in OPTIONS.items()}}
 PROMPT = """Use the installed $dsh-e2e skill on haru, testing the exact checked-out HARU_TARGET_SHA.
+Before building, read AGENTS.md and CONTRIBUTING.zh.md. Select Node satisfying the
+checked-out packages/tui/package.json engines and pnpm from root packageManager;
+put both on PATH for every build and runtime command, not only the initial shell.
+In the isolated source checkout run pnpm install --frozen-lockfile, then
+pnpm --filter './packages/**' -r build, then pnpm --filter @dsh-remote/server build.
+Do not build Plugin with only protocol/server selected: crypto, webrtc, client-core
+and the other workspace dependencies must have their generated outputs first.
 Build isolated Server and Host. Create a fresh Android user and use the installed phone APK.
+Confirm the selected device is a physical phone, not an emulator. After install-existing
+and switch-user, wait up to 60 seconds for the expected current user to be unlocked and
+for that user's package manager to resolve the installed app's launcher activity before
+starting it. Treat a readiness timeout as app_unavailable; report any subsequent
+launch failure normally rather than suppressing it.
 Test saving the server URL, disabling and restoring that user's app network permission.
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
 Clean up all run resources and verify the original user, owner state and closed ports.
+During cleanup, wait until the original user is current before removing the test user.
+Use adb shell pm remove-user --wait with a 60-second command deadline, then confirm
+the test user is absent from pm list users. Android removal is asynchronous without
+--wait; do not treat its intermediate Removing state as a completed cleanup check.
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
 standalone message using the enum for that stage, before moving to cleanup.

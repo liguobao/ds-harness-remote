@@ -442,7 +442,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
   }
 
   /** One temporary process, separate from all live sessions (including active prompts). */
-  async history(sessionId: string, cwd: string, signal?: AbortSignal): Promise<unknown[]> {
+  async history(sessionId: string, cwd: string, signal?: AbortSignal, beforeSeq?: number): Promise<unknown[]> {
     signal?.throwIfAborted()
     if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
     if (this.historyReading) throw new CursorAcpError('ACP_PROCESS_LIMIT', `A ${this.label} history read is already in progress.`)
@@ -454,7 +454,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
     }
     const onAbort = () => { void currentStop?.().catch(() => undefined) }
     this.historyStop = () => currentStop?.() ?? Promise.resolve()
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel))
+    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel), beforeSeq)
     const shouldKeep = this.createHistoryFilter()
     let rawBytes = 0
     let rawCount = 0

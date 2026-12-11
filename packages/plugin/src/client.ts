@@ -34,6 +34,7 @@ import { createStatusFeed } from './status-stream.js'
 import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
+import { hostcPageCookie } from './dsh-web-page.js'
 
 declare global {
   interface Window {
@@ -53,7 +54,13 @@ const controlRouteBackoffStepsMs = [1_000, 2_000, 5_000, 10_000, 30_000] as cons
 
 // Install before ModuleLoader activation and React rendering: other plugins may
 // fetch their roster as soon as their own apply() runs.
-const isHostcTunnel = /\.(?:hostc|tun|tun-test)\.4ba\.io\.?$/.test(window.location?.hostname ?? '')
+const isHostcTunnel = (() => {
+  try {
+    return document.cookie.split(';').some(cookie => cookie.trim() === hostcPageCookie)
+  } catch {
+    return false
+  }
+})()
 const originalPluginFetch = window.fetch
 const lanOrigin = window.location?.protocol === 'http:' && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(window.location.hostname)
 let verifiedLanOrigin = false
@@ -555,7 +562,7 @@ window.__ModuleLoader__.load({
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
         const dismissedKey = 'ds-harness-remote.web-footer.dismissed'
-        const dismissedCookie = '__Secure-dsh-remote-web-footer-dismissed=1'
+        const dismissedCookie = '__Host-dsh-remote-web-footer-dismissed=1'
         const dismissalSeconds = 3 * 24 * 60 * 60
         function WebFooter(): unknown {
           const [dismissed, setDismissed] = React.useState(() => {
@@ -572,7 +579,7 @@ window.__ModuleLoader__.load({
           const dismiss = (): void => {
             setDismissed(true)
             try {
-              document.cookie = `${dismissedCookie}; Domain=4ba.io; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`
+              document.cookie = `${dismissedCookie}; Path=/; Max-Age=${dismissalSeconds}; Secure; SameSite=Strict`
             } catch { /* Fall back to this tunnel's local storage. */ }
             try { window.localStorage.setItem(dismissedKey, String(Date.now() + dismissalSeconds * 1000)) }
             catch { /* Storage is optional for dismissal in the current page. */ }

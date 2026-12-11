@@ -47,6 +47,7 @@ describe('ACP image transfer', () => {
   it('preserves authoritative ACP catalog/history failures instead of returning an empty successful baseline', async () => {
     const reads = [
       { backend: 'pi', kind: 'workspaces' }, { backend: 'pi', kind: 'catalog' },
+      { backend: 'antigravity', kind: 'workspaces' }, { backend: 'antigravity', kind: 'catalog' },
       ...['pi', 'claude', 'opencode', 'antigravity', 'custom-cli'].map(backend => ({ backend, kind: 'history' })),
     ]
     await runScenarios(reads.flatMap(({ backend, kind }) => ['transport', 'malformed', 'empty', ...(kind === 'history' ? ['busy', 'oversized'] : [])].map(outcome => ({
@@ -576,6 +577,12 @@ describe('AgentAcpClient.openStream', () => {
 
           const pagedClient = new AgentAcpClient({ rpc } as never, ['agent.acp.v1', 'agent.acp.history.page.v1'])
           expect(pagedClient.supportsHistoryPagination()).toBe(true)
+          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.opencode.archive.v1'])
+          expect(pagedClient.supportsHistoryPagination()).toBe(false)
+          expect(pagedClient.supportsArchive('opencode')).toBe(true)
+          pagedClient.updateCapabilities(['agent.acp.v1', 'agent.acp.history.page.v1'])
+          expect(pagedClient.supportsHistoryPagination()).toBe(true)
+          expect(pagedClient.supportsArchive('opencode')).toBe(false)
           const page = await pagedClient.loadSessionDetails('ses-1', 'antigravity', undefined, { beforeSeq: 100, maxMessages: 60 })
           expect(sentChunks[1]).toEqual({
             method: 'dsh/sessionHistory',

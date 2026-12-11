@@ -11,6 +11,8 @@ import { codexPermissionPresetFromResponse } from './permissions.js'
 import type { CodexModelDirectory, CodexModelSelection } from './virtual-catalog.js'
 import { CODEX_PROVIDER, modelSelectionProjection } from './virtual-catalog.js'
 import type { CodexImageAttachmentEntry, FollowState, PendingApproval, StreamedBlock } from './virtual-contract.js'
+import type { CodexUsageState } from './virtual-usage.js'
+import { parseCodexTokenUsage, usageProjectionValues } from './virtual-usage.js'
 import {
   AsyncValueQueue,
   CODEX_IMAGE_ATTACHMENT_PREFIX,
@@ -52,6 +54,8 @@ export interface CodexLiveProjectionContext {
   readonly nextProjectionSeq: () => number
   readonly updateThreadName: (threadId: string, name: string) => void
   readonly publishProjection: (sessionId: string, key: string, value: unknown, seq: number) => void
+  readonly usageState: (sessionId: string) => CodexUsageState | undefined
+  readonly updateUsageState: (sessionId: string, state: CodexUsageState) => void
   readonly setPermissionSelection: (sessionId: string, preset: CodexPermissionPreset | undefined) => void
   readonly emitRemoteEvent: (event: string, args: unknown[]) => void
   readonly selectedModels: Map<string, CodexModelSelection>
@@ -132,6 +136,7 @@ export class CodexLiveProjection {
           modelSelection: modelSelectionProjection(this.context.modelSelection(sessionId, directory)),
           permissions: codexPermissionsProjection(this.context.permissionSelection(sessionId)),
           imageLimits: codexImageLimitsProjection(),
+          ...usageProjectionValues(this.context.usageState(sessionId)),
         },
       },
       ...(this.context.sessionGeneration === 'v3' ? { assistantStream: { revision: 0 } } : {}),
@@ -181,6 +186,26 @@ export class CodexLiveProjection {
     if (frame.method === 'thread/settings/updated') {
       const preset = codexPermissionPresetFromResponse(params)
       this.context.setPermissionSelection(follow.sessionId, preset)
+      return
+    }
+    if (frame.method === 'thread/tokenUsage/updated') {
+      // Usage does not change thread history, so this branch stays above the
+      // history invalidation below. Malformed frames are ignored silently:
+      // usage is advisory display data, never a fail-closed surface.
+      const usage = parseCodexTokenUsage(params)
+      if (usage !== undefined) {
+        this.context.updateUsageState(follow.sessionId, usage)
+        this.context.publishProjection(follow.sessionId, 'tokenUsage', usage.tokenUsage, this.context.nextProjectionSeq())
+        // Explicit invalidation: projection application is merge-only, so a
+        // notification without a last-turn breakdown must clear the previous
+        // window share instead of leaving a stale near-full reading.
+        this.context.publishProjection(
+          follow.sessionId,
+          'contextPressure',
+          usage.contextPressure ?? null,
+          this.context.nextProjectionSeq(),
+        )
+      }
       return
     }
     this.context.invalidateThreadHistory?.(follow.threadId)

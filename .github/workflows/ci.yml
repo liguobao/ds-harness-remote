@@ -19,6 +19,14 @@ on:
       - "**.md"
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      linux_runner:
+        description: Linux runner for quality, npm packaging, and Android
+        type: choice
+        default: github-hosted
+        options:
+          - github-hosted
+          - self-hosted
 
 permissions:
   contents: read
@@ -137,9 +145,19 @@ jobs:
           echo "ios=$ios" >> "$GITHUB_OUTPUT"
 
 
+  check-runner-hours:
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   quality:
     name: Check, test, and build
-    runs-on: ubuntu-latest
+    needs: check-runner-hours
+    # Only upstream main may opt into self-hosted execution.
+    runs-on: >-
+      ${{ fromJSON(needs.check-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 20
     steps:
       - name: Check out repository
@@ -188,6 +206,11 @@ jobs:
         run: |
           node scripts/verify-dsh-plugin.mjs
 
+      - name: Check repository contracts and static architecture
+        run: |
+          node scripts/check-repository-contracts.mjs
+          node --test scripts/check-repository-contracts.test.mjs
+
       - name: Run tests
         run: pnpm -r test
 
@@ -210,6 +233,7 @@ jobs:
         run: |
           git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
           node scripts/verify-dsh-plugin.mjs
+          DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
 
       - name: Verify packed Host WebRTC fallback and installation closure
         run: node scripts/verify-packed-webrtc.mjs
@@ -246,10 +270,19 @@ jobs:
         env:
           TMPDIR: ${{ runner.temp }}/refresh-xfs
 
+  check-packaging-runner-hours:
+    needs: quality
+    uses: ./.github/workflows/harmony-runner-window.yml
+
   plugin-package:
     name: Package npm plugin
-    needs: quality
-    runs-on: ubuntu-latest
+    needs: [quality, check-packaging-runner-hours]
+    runs-on: &packaging_runner >-
+      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
+          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+           github.event_name == 'push' && vars.CI_LINUX_RUNNER) == 'self-hosted' &&
+          '["self-hosted","linux","x64"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
       - name: Check out repository
@@ -313,8 +346,9 @@ jobs:
     needs:
       - changes
       - quality
+      - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
+    runs-on: *packaging_runner
     timeout-minutes: 45
     steps:
       - name: Check out repository

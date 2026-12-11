@@ -92,14 +92,20 @@ export function encodeClose(message: CloseMessage): Uint8Array<ArrayBuffer> {
 }
 
 export function decodeClose(bytes: Uint8Array): CloseMessage {
-	if (bytes.byteLength < 2) {
+	if (bytes.byteLength === 0) {
 		return { code: 1005, reason: "" };
+	}
+	if (bytes.byteLength === 1) {
+		throw new ProtocolError("invalid CLOSE payload");
 	}
 	const code = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint16(0);
 	return { code, reason: decodeText(bytes.subarray(2)) };
 }
 
 export function encodeWindow(bytes: number): Uint8Array<ArrayBuffer> {
+	if (!Number.isInteger(bytes) || bytes < 1 || bytes > 0xffff_ffff) {
+		throw new ProtocolError(`invalid WINDOW grant ${bytes}`);
+	}
 	const payload = new Uint8Array(4);
 	new DataView(payload.buffer).setUint32(0, bytes);
 	return payload;
@@ -121,7 +127,7 @@ export function decodeWindow(bytes: Uint8Array): number {
  * Reserved codes (1005, 1006, 1015) and out-of-range values become 1000.
  */
 export function sendableCloseCode(code: number | undefined): number {
-	if (code === undefined) {
+	if (code === undefined || !Number.isInteger(code)) {
 		return 1000;
 	}
 	// Same rule as the `ws` library: 1004, 1005, 1006 and 1015 are reserved.
@@ -139,11 +145,35 @@ export function sendableCloseReason(reason: string | undefined): string {
 	if (!reason) {
 		return "";
 	}
-	let result = reason;
-	while (encoder.encode(result).byteLength > 123) {
-		result = result.slice(0, -1);
+	let bytes = 0;
+	let end = 0;
+	while (end < reason.length) {
+		const cp = reason.codePointAt(end);
+		if (cp === undefined) {
+			break;
+		}
+		let charBytes: number;
+		let step: number;
+		if (cp <= 0x7f) {
+			charBytes = 1;
+			step = 1;
+		} else if (cp <= 0x7ff) {
+			charBytes = 2;
+			step = 1;
+		} else if (cp <= 0xffff) {
+			charBytes = 3;
+			step = 1;
+		} else {
+			charBytes = 4;
+			step = 2;
+		}
+		if (bytes + charBytes > 123) {
+			return reason.slice(0, end);
+		}
+		bytes += charBytes;
+		end += step;
 	}
-	return result;
+	return reason;
 }
 
 /** Whether a response to `method` with `status` carries a body (RFC 9110 §6.4.1). */
@@ -151,17 +181,28 @@ export function responseHasBody(method: string, status: number): boolean {
 	return method !== "HEAD" && status >= 200 && status !== 204 && status !== 205 && status !== 304;
 }
 
+const SUBPROTOCOL_TOKEN_RE = /^[ \t]*([!#$%&'*+.^_`|~0-9A-Za-z-]+)[ \t]*$/;
+
 /**
  * Parses a Sec-WebSocket-Protocol header. Returns null when it is malformed:
  * subprotocols must be unique HTTP tokens (RFC 6455 §4.1).
  */
 export function parseSubprotocols(header: string | null): string[] | null {
-	if (!header) {
+	if (header === null) {
 		return [];
 	}
-	const protocols = header.split(",").map((protocol) => protocol.trim());
-	const valid = protocols.every((protocol) => /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(protocol));
-	return valid && new Set(protocols).size === protocols.length ? protocols : null;
+	const protocols: string[] = [];
+	const seen = new Set<string>();
+	for (const part of header.split(",")) {
+		const match = SUBPROTOCOL_TOKEN_RE.exec(part);
+		const protocol = match?.[1];
+		if (!protocol || seen.has(protocol)) {
+			return null;
+		}
+		seen.add(protocol);
+		protocols.push(protocol);
+	}
+	return protocols;
 }
 
 function parseJson(bytes: Uint8Array): Record<string, unknown> {

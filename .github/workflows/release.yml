@@ -170,6 +170,12 @@ jobs:
       - name: Run tests
         run: pnpm -r test
 
+      - name: Check HarmonyOS client conformance
+        run: |
+          pnpm exec vitest run apps/harmony/tests
+          node apps/harmony/scripts/check-i18n.mjs
+          node apps/harmony/scripts/bump-version.mjs --check
+
       # Android prebuild recompiles shared packages. Serialize workspace builds
       # so Plugin bundling cannot read dist files while tsc rewrites them.
       - name: Build workspace
@@ -179,6 +185,8 @@ jobs:
         run: |
           git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
           node scripts/verify-dsh-plugin.mjs
+          DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
+          node scripts/verify-packed-webrtc.mjs
 
       - name: Pack npm plugin
         run: |
@@ -329,7 +337,7 @@ jobs:
           generate_release_notes: false
 
   harmony-hap:
-    name: Build and attach unsigned HarmonyOS HAP
+    name: Build and attach unsigned HarmonyOS HAPs
     needs: release
     uses: ./.github/workflows/harmony-hap.yml
     permissions:

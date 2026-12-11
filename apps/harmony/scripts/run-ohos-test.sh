@@ -50,7 +50,7 @@ trap 'exit 143' TERM
 
 cp build-profile.local.json5 build-profile.json5
 "$BUILD_COMMAND" --no-daemon assembleHap -p product=default -p buildMode=debug
-"$BUILD_COMMAND" --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=debug
+"$BUILD_COMMAND" --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=test
 
 APP_HAP="entry/build/default/outputs/default/entry-default-signed.hap"
 TEST_HAP="entry/build/default/outputs/ohosTest/entry-ohosTest-signed.hap"

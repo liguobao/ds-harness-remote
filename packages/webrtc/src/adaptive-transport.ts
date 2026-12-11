@@ -15,6 +15,8 @@ import {
   decodeRelayDataFrame,
   encodeControlFrame,
   encodeRelayDataFrame,
+  fromBase64Url,
+  toBase64Url,
   type ControlFrameByteLimits,
   type ConnectAcceptedPayload,
   type HelloAckPayload,
@@ -37,7 +39,6 @@ import {
   type RtcSignal,
 } from './rtc-data-channel.js'
 import { BaseTransport } from './transport.js'
-import { fromBase64Url, toBase64Url } from './util.js'
 
 type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTicket' | 'relayNodeId' | 'relayEpoch'>
 
@@ -51,6 +52,7 @@ export interface AdaptiveTransportOptions {
   preferredTransports?: Array<'lan' | 'p2p' | 'turn' | 'relay'>
   failOnWebRtcFallback?: boolean
   onParallelConnections?: () => void
+  onConnectAccepted?: (info: { parallelConnections: boolean }) => void
   onWebRtcStarted?: (timeoutMs: number) => void
   forceRelay?: boolean
   /** Select Relay for initial setup only on routes that do not request LAN; LAN always negotiates WebRTC first. */
@@ -146,6 +148,7 @@ export class AdaptiveTransport extends BaseTransport {
   private recoveryOpeningTimer?: ReturnType<typeof setTimeout>
   private recoveryAttempt = 0
   private controlReady = false
+  private parallelConnectionsSupported?: boolean
 
   constructor(
     private readonly url: string,
@@ -166,6 +169,7 @@ export class AdaptiveTransport extends BaseTransport {
     this.selected = undefined
     this.connectedAt = undefined
     this.relayCounter = 0
+    this.parallelConnectionsSupported = undefined
     this.socket = new WebSocket(this.url)
     this.controlFrameLimits = {}
     this.socket.binaryType = 'arraybuffer'
@@ -236,6 +240,10 @@ export class AdaptiveTransport extends BaseTransport {
       localDeviceId: this.options.deviceId,
       remoteDeviceId: this.options.targetDeviceId,
     }
+  }
+
+  getParallelConnectionsSupported(): boolean | undefined {
+    return this.parallelConnectionsSupported
   }
 
   async connectionDetails(): Promise<AdaptiveConnectionDetails> {
@@ -360,7 +368,9 @@ export class AdaptiveTransport extends BaseTransport {
         if (this.options.useServerNegotiateTimeout && typeof payload.webrtcFallbackTimeoutMs === 'number') {
           this.serverNegotiateTimeoutMs = payload.webrtcFallbackTimeoutMs
         }
-        if (payload.parallelConnections === true) this.options.onParallelConnections?.()
+        this.parallelConnectionsSupported = payload.parallelConnections === true
+        this.options.onConnectAccepted?.({ parallelConnections: this.parallelConnectionsSupported })
+        if (this.parallelConnectionsSupported) this.options.onParallelConnections?.()
         if (this.negotiatedCapabilities.includes(WEBRTC_RESUME_CAPABILITY)) this.recoveryTicket = payload.recoveryTicket
         if (this.negotiatedCapabilities.includes(RELAY_RESUME_CAPABILITY)) this.relayRecoveryTicket = payload.relayRecoveryTicket
         const assignment = payload as RelayAssignment

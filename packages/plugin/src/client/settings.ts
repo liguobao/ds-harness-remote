@@ -2,6 +2,9 @@ import { useAccountVerification } from './account-verification.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
 import { createHostPairingPanel } from './pairing.js'
 import { createServerNotice } from './server-notice.js'
+// the settings section lives in its own module.
+// Add the dedicated model-sharing settings section.
+import { createModelSharingSection } from './model-sharing.js'
 import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
@@ -40,22 +43,25 @@ const sidebarEntryChoices: ReadonlyArray<{ value: SidebarEntryStyle; label: 'sid
   { value: 'compact', label: 'sidebarEntryCompact' },
 ]
 
-const BUILTIN_ACP_LABELS: Record<string, string> = {
-  codex: 'CodeX',
-  cursor: 'Cursor',
-  antigravity: 'AGY',
-  claude: 'Claude',
-  pi: 'Pi',
-  opencode: 'OpenCode',
-  hermes: 'Hermes',
-  kimi: 'Kimi',
+const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: string }> = {
+  codex: { name: 'CodeX', implementation: 'Codex CLI (codex app-server)' },
+  cursor: { name: 'Cursor', implementation: 'Cursor CLI (agent acp)' },
+  antigravity: { name: 'AGY', implementation: 'Antigravity CLI (agy)' },
+  claude: { name: 'Claude', implementation: 'Claude Code (claude-agent-acp)' },
+  pi: { name: 'Pi', implementation: 'Pi Coding Agent (pi-acp)' },
+  opencode: { name: 'OpenCode', implementation: 'OpenCode CLI (opencode acp)' },
+  hermes: { name: 'Hermes', implementation: 'Hermes Agent (hermes acp)' },
+  kimi: { name: 'Kimi', implementation: 'Kimi Code CLI (kimi acp)' },
 }
 
-const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes', 'kimi'])
+const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
 export function createRemotePluginOptions(React: ClientReact) {
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
+  // section component, built once per options factory.
+  // 独立配置区块，沿用 ACP 卡片的视觉样式。
+  const ModelSharingSection = createModelSharingSection(React)
   function RemotePluginOptions(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>
@@ -1034,13 +1040,13 @@ export function createRemotePluginOptions(React: ClientReact) {
             }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
       acpBackends.length === 0 ? null : React.createElement('div', { className: 'dshRemoteAcpList' }, acpBackends.map(item => {
         const diag = acpDiagnostics?.[item.id]
-        const isBuiltin = Object.prototype.hasOwnProperty.call(BUILTIN_ACP_LABELS, item.id)
-        const displayName = BUILTIN_ACP_LABELS[item.id] ?? item.id
+        const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined
+        const implementation = builtin && t('backendImplementation', { implementation: builtin.implementation })
         const available = acpAvailability[item.id] === true
         const checking = acpChecking[item.id] === true
         const installing = acpInstalling[item.id] === true
         const checkResult = acpCheckResults[item.id]
-        const showConfigure = writable && !busy && !available && isBuiltin
+        const showConfigure = writable && !busy && !available && builtin !== undefined
         const statusMeta = checking
           ? { cls: ' isChecking', label: t('checkingAcp') }
           : checkResult !== undefined
@@ -1056,10 +1062,11 @@ export function createRemotePluginOptions(React: ClientReact) {
         return React.createElement('div', { key: item.id, className: 'dshRemoteAcpRow' },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              React.createElement('strong', { className: 'dshRemoteAcpName' }, displayName),
+              React.createElement('strong', { className: 'dshRemoteAcpName' }, builtin?.name ?? item.id),
+              implementation && React.createElement('span', { className: 'dshRemoteAcpImplementation', title: implementation }, implementation),
               statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label)),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
-              isBuiltin ? null : React.createElement('button', {
+              builtin ? null : React.createElement('button', {
                 type: 'button',
                 className: 'dshRemoteAcpRemoveBtn',
                 disabled: busy || !writable,
@@ -1358,8 +1365,12 @@ export function createRemotePluginOptions(React: ClientReact) {
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
-              resetIdentitySetting,
               acpSetting,
+              React.createElement(ModelSharingSection, {
+                control: props.control,
+                t,
+                available: writable,
+              }),
               React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
                 React.createElement('div', null,
                   React.createElement('strong', null, t('allowControlCurrentDevice')),
@@ -1394,6 +1405,7 @@ export function createRemotePluginOptions(React: ClientReact) {
                 ? null
                 : React.createElement('p', { className: 'dshRemoteConnectionIssue', role: 'status' }, connectionErrorMessage(hostStatus.error, t)),
               !writable ? React.createElement('p', { className: 'dshRemoteError' }, t('readOnly')) : null,
+              resetIdentitySetting,
               React.createElement('div', { className: 'dshRemoteSettingsFooter' },
                 React.createElement('p', {
                   className: error !== undefined ? 'dshRemoteError' : 'dshRemoteNotice',
@@ -1422,8 +1434,13 @@ export function createRemotePluginOptions(React: ClientReact) {
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
-              resetIdentitySetting,
               acpSetting,
+              React.createElement(ModelSharingSection, {
+                control: props.control,
+                t,
+                available: writable,
+              }),
+              resetIdentitySetting,
               React.createElement('div', { className: 'dshRemoteSettingsSignIn' },
                 React.createElement('p', { className: 'dshRemoteSettingsState' }, t('authorizeFromRemote')),
                 React.createElement('button', {

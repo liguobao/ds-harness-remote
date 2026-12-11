@@ -1934,4 +1934,71 @@ describe('HostAttentionTracker', () => {
       await tracker.close()
     }
   })
+
+  it('preserves omitted DS-Bot snapshot sections while pruning stale items and reconciling top-level approvals and active rooms', async () => {
+    const tracker = new HostAttentionTracker({ logger: silentLogger(), debounceMs: 50 })
+
+    // Seed catalog, top-level state.approvals, questions, inbox, and active room work.
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: {
+          workspaceId: 'bot-ws',
+          bots: [{ id: 'b1', sessionId: 'bot-sess-1', name: 'Ops Bot' }],
+          rooms: [{ id: 'r1', sessionId: 'room-sess-1', name: 'Core Room' }],
+          approvals: [{ id: 'apr-top', botId: 'b1', tool: 'shell', reason: 'Run check' }],
+          questions: { 'bot-sess-1': { id: 'q-keep', question: 'Proceed?' } },
+          inbox: { items: [{ id: 'secret:sec-keep', kind: 'secret', botId: 'b1', summary: 'API token' }] },
+          work: { rooms: { r1: { active: true } } },
+        },
+      },
+    })
+
+    expect(tracker.list().items.map(i => i.id).sort()).toEqual([
+      'ds-bot:approval:apr-top',
+      'ds-bot:inbox:secret:sec-keep',
+      'ds-bot:question:bot-sess-1:q-keep',
+      'ds-bot:session:room-sess-1',
+    ])
+    expect(tracker.list().items.find(i => i.id === 'ds-bot:session:room-sess-1')).toMatchObject({
+      status: 'running',
+      sessionTitle: 'Core Room',
+      workspaceId: 'bot-ws',
+    })
+
+    // Partial snapshot omitting approvals, questions, inbox, and work.{bots,rooms} leaves all existing items intact.
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: { unchanged: true, work: {} },
+      },
+    })
+    expect(tracker.list().items.map(i => i.id).sort()).toEqual([
+      'ds-bot:approval:apr-top',
+      'ds-bot:inbox:secret:sec-keep',
+      'ds-bot:question:bot-sess-1:q-keep',
+      'ds-bot:session:room-sess-1',
+    ])
+
+    // Explicitly empty sections prune stale approvals/questions/inbox and complete inactive room work.
+    tracker.observeBotResponse('api/bot', { endpoint: 'state', payload: null }, {
+      status: 200,
+      json: {
+        ok: true,
+        value: {
+          approvals: [],
+          questions: {},
+          inbox: { items: [] },
+          work: { rooms: {} },
+        },
+      },
+    })
+    expect(tracker.list().items.map(i => [i.id, i.status])).toEqual([
+      ['ds-bot:session:room-sess-1', 'completed_unread'],
+    ])
+
+    await tracker.close()
+  })
 })

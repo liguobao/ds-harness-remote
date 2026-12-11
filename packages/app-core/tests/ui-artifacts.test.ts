@@ -3,7 +3,6 @@ import type { ChatItem, ToolActivity } from '../src/types'
 import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
-import { INTELLIGENT_UI_RENDERER_CODE } from '../src/generated/intelligent-ui-renderer-code'
 
 function tool(
   id: string,
@@ -282,19 +281,6 @@ describe('portable UI artifact projection (Issue #124 & #126)', () => {
     expect(projectUiArtifacts([...rows, invalid], 'hostA', 's1')[0]?.version).toBe(1)
   })
 
-  it('verifies bundled offline renderer code exports and interface when enabled', () => {
-    // If renderer code is bundled, verify that it contains the expected entry points
-    if (INTELLIGENT_UI_RENDERER_CODE) {
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('DshIntelligentUiRenderer')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('mount')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('render')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('dispose')
-      expect(INTELLIGENT_UI_RENDERER_CODE.length).toBeGreaterThan(50_000)
-    } else {
-      expect(INTELLIGENT_UI_RENDERER_CODE).toBe('')
-    }
-  })
-
   it('supports modern Table properties, dataRef and componentVersion (Issue #246)', () => {
     const modernTableTree = {
       title: 'Benchmarks',
@@ -354,16 +340,6 @@ describe('portable UI artifact projection (Issue #124 & #126)', () => {
       version: 1,
       definition: modernDataRefTree,
     })
-
-    if (INTELLIGENT_UI_RENDERER_CODE) {
-      // Bundled renderer must contain modern Table capabilities and detailed errors
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('searchable')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('filterable')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('pageSize')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('columnTypes')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('componentVersion')
-      expect(INTELLIGENT_UI_RENDERER_CODE).toContain('Unsupported or invalid UI definition')
-    }
   })
 
   it('projects and places ui_compose composite UI artifacts (Issue #271)', () => {

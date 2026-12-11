@@ -91,10 +91,10 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
       type: 'theme',
       background: colors.background,
       foreground: colors.ink,
-      cursor: colors.primary,
+      cursor: colors.ink,
       selection: colors.primarySoft,
     })
-  }, [ready, colors.background, colors.ink, colors.primary, colors.primarySoft])
+  }, [ready, colors.background, colors.ink, colors.primarySoft])
 
   const render = (data: string, reset: boolean) => new Promise<void>((resolve, reject) => {
     const id = ++ackId.current
@@ -211,7 +211,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
   return <BlurHeaderFrame inset header={<View><TopBar
     title={t.tools.terminal}
     onBack={onClose}
-    action={<IconButton label={t.tools.newTerminal} icon={CirclePlus} tint={colors.primary} onPress={() => void create()} disabled={busy || !ready} />}
+    action={<IconButton label={t.tools.newTerminal} icon={CirclePlus} tint={colors.ink} onPress={() => void create()} disabled={busy || !ready} />}
   />{headerAccessory}</View>}>
     {(items.length > 0 || active !== undefined) && (
       <ScrollView
@@ -261,7 +261,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
           } catch { /* Ignore malformed renderer messages. */ }
         }} />
       {status.length > 0 && <View pointerEvents="none" style={styles.status}>
-        {statusBusy && <ActivityIndicator size="small" color={colors.primary} />}
+        {statusBusy && <ActivityIndicator size="small" color={colors.muted} />}
         <Text numberOfLines={1} style={styles.statusText}>{status}</Text>
       </View>}
     </View>

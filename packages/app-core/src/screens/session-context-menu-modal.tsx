@@ -1,19 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useRef, type ReactNode } from 'react'
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
 import { ArrowRightLeft } from 'lucide-react-native'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
 import type { RemoteSession } from '../types'
+import { MenuActionRow } from '../ui/menu-row'
 import { OfficialMenuIcons } from '../ui/official-menu-icons'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
+import { useNativeModalDismiss } from '../ui/use-native-modal-dismiss'
 import { useThemedStyles } from '../ui/use-themed-styles'
-
-type MenuPhase = 'unmounted' | 'open' | 'dismissing'
 
 // Native `animationType="fade"` takes ~250-300ms on UIKit; cap wait time if
 // the Modal never presented while still settling before `createModalActionQueue`'s 700ms fallback.
 export const SESSION_CONTEXT_MENU_DISMISS_FALLBACK_MS = 500
+
+interface SessionContextMenuAction {
+  key: string
+  label: string
+  icon: ReactNode
+  onPress: () => void
+}
 
 interface RetainedMenuSnapshot {
   session: RemoteSession
@@ -59,87 +66,98 @@ export function SessionContextMenuModal({
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const visible = session !== null
-  const waitForNativeDismiss = Platform.OS === 'ios'
-  const [phase, setPhase] = useState<MenuPhase>(() => (visible ? 'open' : 'unmounted'))
-  const phaseRef = useRef<MenuPhase>(phase)
-  phaseRef.current = phase
   const retainedRef = useRef<RetainedMenuSnapshot | null>(
     session !== null ? { session, sessionTitle, isPinned, isArchived, canHandoff } : null,
   )
   if (session !== null) {
     retainedRef.current = { session, sessionTitle, isPinned, isArchived, canHandoff }
   }
-  const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const onDismissRef = useRef(onDismiss)
-  onDismissRef.current = onDismiss
+  const { phase, mounted, interactive, handleModalDismiss } = useNativeModalDismiss({
+    visible,
+    fallbackMs: SESSION_CONTEXT_MENU_DISMISS_FALLBACK_MS,
+    onDismiss,
+  })
 
-  const settleNativeDismiss = useCallback(() => {
-    if (phaseRef.current !== 'dismissing') return
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
-    setPhase(current => (current === 'dismissing' ? 'unmounted' : current))
-    onDismissRef.current?.()
-  }, [])
-
-  useEffect(() => {
-    if (visible) {
-      // Wait for an in-flight native iOS Modal dismissal to settle through
-      // `unmounted` before re-opening so UIKit never receives a concurrent present.
-      if (phase === 'dismissing') return
-      if (phase !== 'open') setPhase('open')
-      return
-    }
-    if (phase === 'open') {
-      if (waitForNativeDismiss) {
-        setPhase('dismissing')
-      } else {
-        setPhase('unmounted')
-        onDismissRef.current?.()
-      }
-    }
-  }, [visible, phase, waitForNativeDismiss])
-
-  useEffect(() => {
-    if (phase !== 'dismissing' || phaseRef.current !== 'dismissing') return
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-    }
-    const timer = setTimeout(() => {
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-      settleNativeDismiss()
-    }, SESSION_CONTEXT_MENU_DISMISS_FALLBACK_MS)
-    dismissTimerRef.current = timer
-    return () => {
-      clearTimeout(timer)
-      if (dismissTimerRef.current === timer) {
-        dismissTimerRef.current = undefined
-      }
-    }
-  }, [phase, settleNativeDismiss])
-
-  useEffect(() => () => {
-    phaseRef.current = 'unmounted'
-    if (dismissTimerRef.current !== undefined) {
-      clearTimeout(dismissTimerRef.current)
-      dismissTimerRef.current = undefined
-    }
-  }, [])
-
-  if (phase === 'unmounted' || (!visible && !waitForNativeDismiss) || retainedRef.current === null) {
+  if (!mounted || retainedRef.current === null) {
     return null
   }
 
-  const interactive = visible && phase === 'open'
   const snapshot = retainedRef.current
   const target = snapshot.session
   const menuBackend = target.backend ?? 'harness'
   const canUseHarnessActions = menuBackend === 'harness'
   const canPinSession = menuBackend === 'harness' || isAcpManagedBackend(menuBackend)
+
+  const menuActions: SessionContextMenuAction[] = []
+  if (canPinSession) {
+    const wasPinned = snapshot.isPinned
+    menuActions.push({
+      key: 'pin',
+      label: wasPinned ? strings.sessions.unpinSession : strings.sessions.pinSession,
+      icon: wasPinned
+        ? <OfficialMenuIcons.pinFill size={16} color={colors.ink} />
+        : <OfficialMenuIcons.pin size={16} color={colors.ink} />,
+      onPress: () => {
+        if (!interactive) return
+        runAfterClose(() => onTogglePin(target, wasPinned))
+      },
+    })
+  }
+  if (canUseHarnessActions) {
+    menuActions.push({
+      key: 'rename',
+      label: strings.sessions.renameSession,
+      icon: <OfficialMenuIcons.edit size={16} color={colors.ink} />,
+      onPress: () => {
+        if (!interactive) return
+        runAfterClose(() => onRename(target))
+      },
+    })
+  }
+  menuActions.push({
+    key: 'fork',
+    label: strings.sessions.forkSession,
+    icon: <OfficialMenuIcons.fork size={16} color={colors.ink} />,
+    onPress: () => {
+      if (!interactive) return
+      runAfterClose(() => onFork(target))
+    },
+  })
+  if (snapshot.canHandoff) {
+    menuActions.push({
+      key: 'handoff',
+      label: strings.handoff.action,
+      icon: <ArrowRightLeft size={16} color={colors.ink} />,
+      onPress: () => {
+        if (!interactive) return
+        runAfterClose(() => onHandoff(target))
+      },
+    })
+  }
+  if (canUseHarnessActions) {
+    const wasArchived = snapshot.isArchived
+    menuActions.push({
+      key: 'archive',
+      label: wasArchived ? strings.sessions.unarchiveSession : strings.sessions.archiveSession,
+      icon: wasArchived
+        ? <OfficialMenuIcons.unarchive size={16} color={colors.ink} />
+        : <OfficialMenuIcons.archive size={16} color={colors.ink} />,
+      onPress: () => {
+        if (!interactive) return
+        runAfterClose(() => onToggleArchive(target, wasArchived))
+      },
+    })
+  }
+  // 复制 Session ID 对所有会话可用
+  menuActions.push({
+    key: 'copy-session-id',
+    label: strings.sessions.copySessionId,
+    icon: <OfficialMenuIcons.copy size={16} color={colors.ink} />,
+    onPress: () => {
+      if (!interactive) return
+      runAfterClose(() => onCopySessionId(target))
+    },
+  })
 
   return (
     <Modal
@@ -150,7 +168,7 @@ export function SessionContextMenuModal({
         if (!interactive) return
         onClose()
       }}
-      onDismiss={waitForNativeDismiss ? settleNativeDismiss : onDismiss}
+      onDismiss={handleModalDismiss}
       statusBarTranslucent
     >
       <Pressable
@@ -169,112 +187,18 @@ export function SessionContextMenuModal({
             </Text>
           </View>
 
-          {canPinSession && (
-            <Pressable
-              accessibilityRole="menuitem"
-              accessibilityLabel={snapshot.isPinned ? strings.sessions.unpinSession : strings.sessions.pinSession}
-              disabled={!interactive}
-              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-              onPress={() => {
-                if (!interactive) return
-                const wasPinned = snapshot.isPinned
-                runAfterClose(() => onTogglePin(target, wasPinned))
-              }}
-            >
-              {snapshot.isPinned ? (
-                <OfficialMenuIcons.pinFill size={16} color={colors.ink} />
-              ) : (
-                <OfficialMenuIcons.pin size={16} color={colors.ink} />
-              )}
-              <Text style={styles.menuItemText}>
-                {snapshot.isPinned ? strings.sessions.unpinSession : strings.sessions.pinSession}
-              </Text>
-            </Pressable>
-          )}
-
-          {canUseHarnessActions && (
-            <Pressable
-              accessibilityRole="menuitem"
-              accessibilityLabel={strings.sessions.renameSession}
-              disabled={!interactive}
-              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-              onPress={() => {
-                if (!interactive) return
-                runAfterClose(() => onRename(target))
-              }}
-            >
-              <OfficialMenuIcons.edit size={16} color={colors.ink} />
-              <Text style={styles.menuItemText}>{strings.sessions.renameSession}</Text>
-            </Pressable>
-          )}
-
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={strings.sessions.forkSession}
-            disabled={!interactive}
-            style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-            onPress={() => {
-              if (!interactive) return
-              runAfterClose(() => onFork(target))
-            }}
-          >
-            <OfficialMenuIcons.fork size={16} color={colors.ink} />
-            <Text style={styles.menuItemText}>{strings.sessions.forkSession}</Text>
-          </Pressable>
-
-          {snapshot.canHandoff && (
-            <Pressable
-              accessibilityRole="menuitem"
-              accessibilityLabel={strings.handoff.action}
-              disabled={!interactive}
-              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-              onPress={() => {
-                if (!interactive) return
-                runAfterClose(() => onHandoff(target))
-              }}
-            >
-              <ArrowRightLeft size={16} color={colors.ink} />
-              <Text style={styles.menuItemText}>{strings.handoff.action}</Text>
-            </Pressable>
-          )}
-
-          {canUseHarnessActions && (
-            <Pressable
-              accessibilityRole="menuitem"
-              accessibilityLabel={snapshot.isArchived ? strings.sessions.unarchiveSession : strings.sessions.archiveSession}
-              disabled={!interactive}
-              style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-              onPress={() => {
-                if (!interactive) return
-                const wasArchived = snapshot.isArchived
-                runAfterClose(() => onToggleArchive(target, wasArchived))
-              }}
-            >
-              {snapshot.isArchived ? (
-                <OfficialMenuIcons.unarchive size={16} color={colors.ink} />
-              ) : (
-                <OfficialMenuIcons.archive size={16} color={colors.ink} />
-              )}
-              <Text style={styles.menuItemText}>
-                {snapshot.isArchived ? strings.sessions.unarchiveSession : strings.sessions.archiveSession}
-              </Text>
-            </Pressable>
-          )}
-
-          {/* 复制 Session ID 对所有会话可用 */}
-          <Pressable
-            accessibilityRole="menuitem"
-            accessibilityLabel={strings.sessions.copySessionId}
-            disabled={!interactive}
-            style={({ pressed }) => [styles.menuItem, pressed && interactive && styles.pressedBg]}
-            onPress={() => {
-              if (!interactive) return
-              runAfterClose(() => onCopySessionId(target))
-            }}
-          >
-            <OfficialMenuIcons.copy size={16} color={colors.ink} />
-            <Text style={styles.menuItemText}>{strings.sessions.copySessionId}</Text>
-          </Pressable>
+          {menuActions.map(action => (
+            <MenuActionRow
+              key={action.key}
+              label={action.label}
+              icon={action.icon}
+              interactive={interactive}
+              onPress={action.onPress}
+              style={styles.menuItem}
+              pressedStyle={styles.pressedBg}
+              labelStyle={styles.menuItemText}
+            />
+          ))}
         </View>
       </Pressable>
     </Modal>

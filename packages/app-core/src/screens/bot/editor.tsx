@@ -1,3 +1,4 @@
+import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useEffect, useMemo, useState } from 'react'
 import * as ImagePicker from 'expo-image-picker'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -24,7 +25,8 @@ import {
   resolveAvatarShape,
 } from './avatar-look'
 import { BotChoice } from './controls'
-import { BotFolderPickerModal, folderBasename } from './shared-panels'
+import { BotFolderPickerModal } from './folder-picker-modal'
+import { folderBasename } from './panel-utils'
 import { createBotStyles } from './styles'
 
 export type BotPerform = (operation: BotOperation, payload?: BotObject) => Promise<{ ok: boolean; value?: unknown }>
@@ -155,6 +157,130 @@ export function BotEffortBar({
   )
 }
 
+function AvatarPhotoButtons({
+  hasImage,
+  busy,
+  onPick,
+  onClear,
+}: {
+  hasImage: boolean
+  busy: boolean
+  onPick: () => void
+  onClear: () => void
+}) {
+  return (
+    <>
+      <Button
+        variant="secondary"
+        label={s.bots.avatarCustomPhoto}
+        disabled={busy}
+        onPress={onPick}
+      />
+      {hasImage && (
+        <Button
+          variant="quiet"
+          label={s.bots.avatarClearPhoto}
+          disabled={busy}
+          onPress={onClear}
+        />
+      )}
+    </>
+  )
+}
+
+function WorkingFolderField({
+  workDir,
+  busy,
+  onOpenPicker,
+}: {
+  workDir: string
+  busy: boolean
+  onOpenPicker: () => void
+}) {
+  const styles = useThemedStyles(createBotStyles)
+  const { colors } = useTheme()
+  return (
+    <>
+      <Text style={styles.heading}>{s.bots.workingFolder}</Text>
+      <Pressable accessibilityRole="button" style={[styles.input, styles.row]} disabled={busy} onPress={onOpenPicker}>
+        <Text style={[styles.body, styles.grow]} numberOfLines={1}>{workDir ? folderBasename(workDir) : s.bots.teamWorkspace}</Text>
+        <ChevronDown size={18} color={colors.muted} />
+      </Pressable>
+    </>
+  )
+}
+
+function ExtraFoldersField({
+  extraDirs,
+  busy,
+  onAdd,
+  onRemove,
+}: {
+  extraDirs: string[]
+  busy: boolean
+  onAdd: () => void
+  onRemove: (dir: string) => void
+}) {
+  const styles = useThemedStyles(createBotStyles)
+  const { colors } = useTheme()
+  return (
+    <View style={styles.field}>
+      <View style={[styles.row, { justifyContent: 'space-between' }]}>
+        <Text style={styles.heading}>{s.bots.extraFolders}</Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy || extraDirs.length >= 8}
+          onPress={onAdd}
+          style={[styles.row, (busy || extraDirs.length >= 8) && { opacity: 0.4 }]}
+        >
+          <Plus size={14} color={colors.ink} />
+          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
+        </Pressable>
+      </View>
+      {extraDirs.map(dir => (
+        <View key={dir} style={[styles.input, styles.row, { minHeight: 40, paddingVertical: 6 }]}>
+          <Text style={[styles.body, styles.grow]} numberOfLines={1}>{folderBasename(dir)}</Text>
+          <Pressable hitSlop={8} disabled={busy} onPress={() => onRemove(dir)}>
+            <X size={15} color={colors.muted} />
+          </Pressable>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function ChatVisibilityToggles({
+  pinned,
+  hidden,
+  showHideToggle,
+  busy,
+  onPinnedChange,
+  onHiddenChange,
+}: {
+  pinned: boolean
+  hidden: boolean
+  showHideToggle: boolean
+  busy: boolean
+  onPinnedChange: (value: boolean) => void
+  onHiddenChange: (value: boolean) => void
+}) {
+  const styles = useThemedStyles(createBotStyles)
+  return (
+    <>
+      <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
+        <Text style={styles.heading}>{s.bots.pinChat}</Text>
+        <Toggle value={pinned} disabled={busy} onValueChange={onPinnedChange} accessibilityLabel={s.bots.pinChat} />
+      </View>
+      {showHideToggle && (
+        <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
+          <Text style={styles.heading}>{s.bots.hideFromSidebar}</Text>
+          <Toggle value={hidden} disabled={busy} onValueChange={onHiddenChange} accessibilityLabel={s.bots.hideFromSidebar} />
+        </View>
+      )}
+    </>
+  )
+}
+
 export function BotEditor({ kind, bot, room, state, client, busy, error, perform, onClose }: {
   kind: 'bot' | 'room'; bot?: BotEntry; room?: BotRoom; state: BotState; client: BotRemoteClient
   busy: boolean; error?: string; perform: BotPerform; onClose: () => void
@@ -254,6 +380,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   }
   const pickCustomAvatarPhoto = async () => {
     try {
+      await forgetPendingCamera()
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
@@ -422,20 +549,12 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
                   })}
                 </ScrollView>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Button
-                    variant="secondary"
-                    label={s.bots.avatarCustomPhoto}
-                    disabled={busy}
-                    onPress={() => void pickCustomAvatarPhoto()}
+                  <AvatarPhotoButtons
+                    hasImage={Boolean(avatarImage)}
+                    busy={busy}
+                    onPick={() => void pickCustomAvatarPhoto()}
+                    onClear={() => setAvatarImage('')}
                   />
-                  {Boolean(avatarImage) && (
-                    <Button
-                      variant="quiet"
-                      label={s.bots.avatarClearPhoto}
-                      disabled={busy}
-                      onPress={() => setAvatarImage('')}
-                    />
-                  )}
                 </View>
               </View>
             )}
@@ -474,34 +593,18 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
             </View>
           )}
           {editing && bot && <>
-            <Text style={styles.heading}>{s.bots.workingFolder}</Text>
-            <Pressable accessibilityRole="button" style={[styles.input, styles.row]} disabled={busy} onPress={() => setFolderPickerTarget('main')}>
-              <Text style={[styles.body, styles.grow]} numberOfLines={1}>{workDir ? folderBasename(workDir) : s.bots.teamWorkspace}</Text>
-              <ChevronDown size={18} color={colors.muted} />
-            </Pressable>
+            <WorkingFolderField
+              workDir={workDir}
+              busy={busy}
+              onOpenPicker={() => setFolderPickerTarget('main')}
+            />
             {selectedModelEngine === undefined && (
-              <View style={styles.field}>
-                <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                  <Text style={styles.heading}>{s.bots.extraFolders}</Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={busy || extraDirs.length >= 8}
-                    onPress={() => setFolderPickerTarget('extra')}
-                    style={[styles.row, (busy || extraDirs.length >= 8) && { opacity: 0.4 }]}
-                  >
-                    <Plus size={14} color={colors.primary} />
-                    <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
-                  </Pressable>
-                </View>
-                {extraDirs.map(dir => (
-                  <View key={dir} style={[styles.input, styles.row, { minHeight: 40, paddingVertical: 6 }]}>
-                    <Text style={[styles.body, styles.grow]} numberOfLines={1}>{folderBasename(dir)}</Text>
-                    <Pressable hitSlop={8} disabled={busy} onPress={() => setExtraDirs(cur => cur.filter(x => x !== dir))}>
-                      <X size={15} color={colors.muted} />
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
+              <ExtraFoldersField
+                extraDirs={extraDirs}
+                busy={busy}
+                onAdd={() => setFolderPickerTarget('extra')}
+                onRemove={dir => setExtraDirs(cur => cur.filter(x => x !== dir))}
+              />
             )}
             <Text style={styles.heading}>{s.bots.permissions}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -533,16 +636,14 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
               </View>
               <Toggle value={canBePrivate && isPrivate} disabled={busy || !canBePrivate} onValueChange={setIsPrivate} accessibilityLabel={s.bots.privateBot} />
             </View>
-            <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-              <Text style={styles.heading}>{s.bots.pinChat}</Text>
-              <Toggle value={pinned} disabled={busy} onValueChange={setPinned} accessibilityLabel={s.bots.pinChat} />
-            </View>
-            {!bot.main && (
-              <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-                <Text style={styles.heading}>{s.bots.hideFromSidebar}</Text>
-                <Toggle value={hidden} disabled={busy} onValueChange={setHidden} accessibilityLabel={s.bots.hideFromSidebar} />
-              </View>
-            )}
+            <ChatVisibilityToggles
+              pinned={pinned}
+              hidden={hidden}
+              showHideToggle={!bot.main}
+              busy={busy}
+              onPinnedChange={setPinned}
+              onHiddenChange={setHidden}
+            />
           </>}
         </> : <>
           <View style={styles.field}>
@@ -554,20 +655,12 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
                 avatar={avatarImage ? { image: avatarImage } : undefined}
                 size={36}
               />
-              <Button
-                variant="secondary"
-                label={s.bots.avatarCustomPhoto}
-                disabled={busy}
-                onPress={() => void pickCustomAvatarPhoto()}
+              <AvatarPhotoButtons
+                hasImage={Boolean(avatarImage)}
+                busy={busy}
+                onPick={() => void pickCustomAvatarPhoto()}
+                onClear={() => setAvatarImage('')}
               />
-              {Boolean(avatarImage) && (
-                <Button
-                  variant="quiet"
-                  label={s.bots.avatarClearPhoto}
-                  disabled={busy}
-                  onPress={() => setAvatarImage('')}
-                />
-              )}
             </View>
           </View>
           {room && field(s.bots.notice, notice, setNotice, true)}
@@ -575,41 +668,25 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
           <View style={styles.field}>{state.bots.map(entry => <BotChoice key={entry.id} label={entry.name} multiple checked={members.includes(entry.id)} disabled={busy} onPress={() => setMembers(current => current.includes(entry.id) ? current.filter(id => id !== entry.id) : [...current, entry.id])} />)}</View>
           {editing && <View style={styles.field}><Text style={styles.heading}>{s.bots.admin}</Text>{state.bots.filter(entry => members.includes(entry.id)).map(entry => <BotChoice key={entry.id} label={entry.name} checked={(members.includes(admin) ? admin : members[0]) === entry.id} disabled={busy} onPress={() => setAdmin(entry.id)} />)}</View>}
           {editing && room && <>
-            <Text style={styles.heading}>{s.bots.workingFolder}</Text>
-            <Pressable accessibilityRole="button" style={[styles.input, styles.row]} disabled={busy} onPress={() => setFolderPickerTarget('main')}>
-              <Text style={[styles.body, styles.grow]} numberOfLines={1}>{workDir ? folderBasename(workDir) : s.bots.teamWorkspace}</Text>
-              <ChevronDown size={18} color={colors.muted} />
-            </Pressable>
-            <View style={styles.field}>
-              <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                <Text style={styles.heading}>{s.bots.extraFolders}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy || extraDirs.length >= 8}
-                  onPress={() => setFolderPickerTarget('extra')}
-                  style={[styles.row, (busy || extraDirs.length >= 8) && { opacity: 0.4 }]}
-                >
-                  <Plus size={14} color={colors.primary} />
-                  <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
-                </Pressable>
-              </View>
-              {extraDirs.map(dir => (
-                <View key={dir} style={[styles.input, styles.row, { minHeight: 40, paddingVertical: 6 }]}>
-                  <Text style={[styles.body, styles.grow]} numberOfLines={1}>{folderBasename(dir)}</Text>
-                  <Pressable hitSlop={8} disabled={busy} onPress={() => setExtraDirs(cur => cur.filter(x => x !== dir))}>
-                    <X size={15} color={colors.muted} />
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-            <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-              <Text style={styles.heading}>{s.bots.pinChat}</Text>
-              <Toggle value={pinned} disabled={busy} onValueChange={setPinned} accessibilityLabel={s.bots.pinChat} />
-            </View>
-            <View style={[styles.row, { justifyContent: 'space-between', paddingVertical: 4 }]}>
-              <Text style={styles.heading}>{s.bots.hideFromSidebar}</Text>
-              <Toggle value={hidden} disabled={busy} onValueChange={setHidden} accessibilityLabel={s.bots.hideFromSidebar} />
-            </View>
+            <WorkingFolderField
+              workDir={workDir}
+              busy={busy}
+              onOpenPicker={() => setFolderPickerTarget('main')}
+            />
+            <ExtraFoldersField
+              extraDirs={extraDirs}
+              busy={busy}
+              onAdd={() => setFolderPickerTarget('extra')}
+              onRemove={dir => setExtraDirs(cur => cur.filter(x => x !== dir))}
+            />
+            <ChatVisibilityToggles
+              pinned={pinned}
+              hidden={hidden}
+              showHideToggle
+              busy={busy}
+              onPinnedChange={setPinned}
+              onHiddenChange={setHidden}
+            />
           </>}
         </>}
 
@@ -668,7 +745,7 @@ const createEditorStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     defaultTagText: { ...type.caption, fontSize: 11, color: colors.muted },
-    effortValue: { ...type.small, fontWeight: '600', color: colors.primary },
+    effortValue: { ...type.small, fontWeight: '600', color: colors.ink },
     resetBtn: {
       width: 24,
       height: 24,
@@ -697,7 +774,7 @@ const createEditorStyles = (colors: ThemeColors) =>
       borderWidth: 2,
       borderColor: colors.separator,
     },
-    effortDotFilled: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+    effortDotFilled: { borderColor: colors.primary, backgroundColor: colors.surfaceStrong },
     effortKnob: {
       width: 16,
       height: 16,
@@ -730,7 +807,7 @@ const createEditorStyles = (colors: ThemeColors) =>
     },
     avatarTileSelected: {
       borderColor: colors.primary,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     colorSwatch: {
       width: 26,

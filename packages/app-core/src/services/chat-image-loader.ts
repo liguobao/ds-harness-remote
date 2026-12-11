@@ -62,7 +62,7 @@ export function createChatImageLoader(sources: {
       if (path === undefined) throw invalidImage('invalid-path')
       const result = await sources.workspace(path, signal)
       active()
-      uri = validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`)
+      uri = validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`, MAX_IMAGE_PIXELS)
     }
     active()
     return uri
@@ -107,6 +107,7 @@ export function markdownImageSource(source: string, file?: string): string | und
 }
 
 const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+const CHAT_ATTACHMENT_MAX_PIXELS = 40_000_000
 const MAX_BASE64_PAYLOAD_LENGTH = Math.ceil(MAX_PREVIEW_BYTES / 3) * 4
 
 export type ChatImageFailureReason =
@@ -118,7 +119,7 @@ export type ChatImageFailureReason =
   | 'invalid-path'
 
 /** Bound compressed bytes and decoded pixels before passing untrusted data to the native decoder. */
-export function validatedImageDataUri(uri: string): string {
+export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_MAX_PIXELS): string {
   if (!uri.startsWith('data:')) throw invalidImage('invalid')
   const comma = uri.indexOf(',', 5)
   if (comma === -1 || comma > 128) throw invalidImage('invalid')
@@ -147,7 +148,7 @@ export function validatedImageDataUri(uri: string): string {
   }
   if (btoa(binary) !== payload) throw invalidImage('invalid')
   const bytes = Uint8Array.from(binary, char => char.charCodeAt(0))
-  const metadata = imagePreviewMetadata(bytes)
+  const metadata = imagePreviewMetadata(bytes, maxPixels)
   if (!metadata.ok) {
     if (metadata.reason === 'unsupported') throw invalidImage('unsupported')
     if (metadata.reason === 'too-large') {
@@ -161,7 +162,7 @@ export function validatedImageDataUri(uri: string): string {
       throw invalidImage('pixels-too-large', {
         width: metadata.width,
         height: metadata.height,
-        maxPixels: MAX_IMAGE_PIXELS,
+        maxPixels,
       })
     }
     throw invalidImage('invalid')

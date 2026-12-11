@@ -49,7 +49,8 @@ const MAX_ACTIVE_TRANSFERS = 2
 export class AcpPeerBridge {
   compactHistoryEnabled = false
   private readonly toolControllers = new Map<string, AbortController>()
-  private readonly streams = new Map<string, string>()
+  private readonly streams = new Map<string, { sessionId: string; token: symbol }>()
+  private readonly pendingReleaseSessions = new Set<string>()
   private readonly transfers = new PeerTransferStore({
     label: 'ACP',
     responseLabel: 'Cursor',
@@ -69,6 +70,10 @@ export class AcpPeerBridge {
 
   async call(input: unknown): Promise<unknown> {
     return this.callDomain(input, true)
+  }
+
+  maxSecureMessageBytes(): number {
+    return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
   }
 
   async publishArchived(data: AcpSessionArchivedData): Promise<void> {
@@ -104,72 +109,122 @@ export class AcpPeerBridge {
     if (this.streams.size >= MAX_ACTIVE_STREAMS) {
       throw new RpcError('RATE_LIMITED', 'Too many ACP streams are active for this connection.', undefined, true)
     }
-    this.domain.assertStreamable(this.context.connectionId, params.sessionId)
-    this.streams.set(params.streamId, params.sessionId)
+    const token = Symbol('acp-stream')
     if (params.tool) {
+      this.streams.set(params.streamId, { sessionId: params.sessionId, token })
       const controller = new AbortController()
       this.toolControllers.set(params.streamId, controller)
       try {
         const source = await this.domain.openToolStream(this.context.connectionId, params.sessionId, params.tool.backend,
           params.tool.endpoint, params.tool.args, controller.signal)
-        if (controller.signal.aborted || this.closed) { controller.abort(); return { opened: true, streamId: params.streamId, sessionId: params.sessionId } }
-        void this.followTool(params.streamId, source, controller)
+        if (controller.signal.aborted || this.closed || this.streams.get(params.streamId)?.token !== token) {
+          controller.abort()
+          if (this.streams.get(params.streamId)?.token === token) {
+            this.streams.delete(params.streamId)
+            this.toolControllers.delete(params.streamId)
+            this.maybeReleaseSession(params.sessionId)
+          }
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
+        }
+        void this.followTool(params.streamId, params.sessionId, token, source, controller)
       } catch (error) {
         controller.abort()
-        this.streams.delete(params.streamId)
-        this.toolControllers.delete(params.streamId)
+        if (this.streams.get(params.streamId)?.token === token) {
+          this.streams.delete(params.streamId)
+          this.toolControllers.delete(params.streamId)
+          this.maybeReleaseSession(params.sessionId)
+        }
         throw error
       }
     } else {
+      this.domain.assertStreamable(this.context.connectionId, params.sessionId)
+      this.pendingReleaseSessions.delete(params.sessionId)
+      this.streams.set(params.streamId, { sessionId: params.sessionId, token })
+      const isCurrent = () => !this.closed && this.streams.get(params.streamId)?.token === token
       try {
-        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId)
+        await this.domain.replayBufferedFrames(this.context.connectionId, params.sessionId, isCurrent)
+        if (this.closed || this.streams.get(params.streamId)?.token !== token) {
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
+        }
         if (typeof this.domain.deliverPendingApprovals === 'function') {
-          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId)
+          await this.domain.deliverPendingApprovals(this.context.connectionId, params.sessionId, isCurrent)
+        }
+        if (this.closed || this.streams.get(params.streamId)?.token !== token) {
+          return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
         }
         // A failed backend cannot send new frames after replay.
         if (!this.domain.isSessionBackendReady(params.sessionId) && !this.domain.hasTurnInFlight(params.sessionId)) {
           this.streams.delete(params.streamId)
+          this.pendingReleaseSessions.add(params.sessionId)
+          this.maybeReleaseSession(params.sessionId)
           await this.publish('agent.acp.stream.closed', { streamId: params.streamId, reason: 'failed' }).catch(() => undefined)
         }
       } catch (error) {
-        this.streams.delete(params.streamId)
+        if (this.streams.get(params.streamId)?.token === token) {
+          this.streams.delete(params.streamId)
+          this.pendingReleaseSessions.add(params.sessionId)
+          this.maybeReleaseSession(params.sessionId)
+        }
         throw error
       }
     }
     return { opened: true, streamId: params.streamId, sessionId: params.sessionId }
   }
 
-  private async followTool(streamId: string, source: AsyncIterable<unknown>, controller: AbortController): Promise<void> {
+  private async followTool(
+    streamId: string,
+    sessionId: string,
+    token: symbol,
+    source: AsyncIterable<unknown>,
+    controller: AbortController,
+  ): Promise<void> {
     let reason: 'failed' | 'completed' = 'completed'
     try {
       for await (const value of source) {
-        if (controller.signal.aborted || this.closed) break
+        if (controller.signal.aborted || this.closed || this.streams.get(streamId)?.token !== token) break
         const data = { streamId, frame: { method: 'dsh/workspaceTool', params: { value } } }
-        if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) throw new Error('Oversized workspace tool frame')
+        if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > this.maxSecureMessageBytes()) throw new Error('Oversized workspace tool frame')
         await this.publish('agent.acp.frame', data)
       }
     } catch { reason = 'failed' }
     finally {
-      this.streams.delete(streamId)
-      this.toolControllers.delete(streamId)
       controller.abort()
-      if (!this.closed) await this.publish('agent.acp.stream.closed', { streamId, reason }).catch(() => undefined)
+      if (this.streams.get(streamId)?.token === token) {
+        this.streams.delete(streamId)
+        this.toolControllers.delete(streamId)
+        this.maybeReleaseSession(sessionId)
+        if (!this.closed) await this.publish('agent.acp.stream.closed', { streamId, reason }).catch(() => undefined)
+      }
     }
   }
 
   /** Whether this peer has at least one live stream observing the session. */
   hasStreamFor(sessionId: string): boolean {
-    for (const target of this.streams.values()) {
-      if (target === sessionId) return true
+    for (const entry of this.streams.values()) {
+      if (entry.sessionId === sessionId) return true
     }
     return false
   }
 
+  private maybeReleaseSession(sessionId: string): void {
+    if (this.closed || !this.pendingReleaseSessions.has(sessionId) || this.hasStreamFor(sessionId)) return
+    this.pendingReleaseSessions.delete(sessionId)
+    this.domain.releaseSession?.(this.context.connectionId, sessionId)
+  }
+
   closeStream(input: unknown): { closed: true; streamId: string } {
     const params = streamCloseSchema.parse(input)
+    const sessionId = this.streams.get(params.streamId)?.sessionId
+    const wasTool = this.toolControllers.has(params.streamId)
     this.streams.delete(params.streamId)
     this.toolControllers.get(params.streamId)?.abort()
     this.toolControllers.delete(params.streamId)
+    if (!wasTool && sessionId !== undefined) {
+      this.pendingReleaseSessions.add(sessionId)
+    }
+    if (sessionId !== undefined) {
+      this.maybeReleaseSession(sessionId)
+    }
     return { closed: true, streamId: params.streamId }
   }
 
@@ -235,7 +290,7 @@ export class AcpPeerBridge {
   async publishInbound(sessionId: string, frame: { method: string; params: unknown }): Promise<void> {
     if (this.closed) throw new RpcError('ACP_CONNECTION_CLOSED', 'The ACP connection is closed.')
     const streamIds = [...this.streams.entries()]
-      .filter(([id, targetSessionId]) => !this.toolControllers.has(id) && targetSessionId === sessionId)
+      .filter(([id, entry]) => !this.toolControllers.has(id) && entry.sessionId === sessionId)
       .map(([streamId]) => streamId)
     if (streamIds.length === 0) {
       this.logger?.warn('Publishing ACP frame without an open stream; using session-scoped delivery', {
@@ -246,7 +301,7 @@ export class AcpPeerBridge {
     // tracked for interest/backpressure, but Clients match session-scoped
     // delivery after reconnects when stream ids diverge.
     const data: AgentAcpFrameData = { streamId: `session:${sessionId}`, frame }
-    if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+    if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > this.maxSecureMessageBytes()) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId)
         await this.publish('agent.acp.stream.closed', { streamId, reason: 'failed' }).catch(() => undefined)
@@ -267,13 +322,16 @@ export class AcpPeerBridge {
 
   async failStreams(reason: AgentAcpStreamClosedData['reason'] = 'failed', sessions?: ReadonlySet<string>): Promise<void> {
     if (this.closed) return
-    const streamIds = [...this.streams].filter(([, sessionId]) => sessions === undefined || sessions.has(sessionId)).map(([id]) => id)
+    const streamIds = [...this.streams].filter(([, entry]) => sessions === undefined || sessions.has(entry.sessionId)).map(([id]) => id)
     for (const id of streamIds) { this.streams.delete(id); this.toolControllers.get(id)?.abort(); this.toolControllers.delete(id) }
     // Transfers are connection-scoped and carry no session, so a failure limited
     // to some sessions leaves them alone; only a whole-connection failure
     // invalidates every in-flight transfer.
     if (sessions === undefined) {
+      this.pendingReleaseSessions.clear()
       this.transfers.clear()
+    } else {
+      for (const sessionId of sessions) this.pendingReleaseSessions.delete(sessionId)
     }
     await Promise.all(streamIds.map(streamId => this.publish('agent.acp.stream.closed', {
       streamId,
@@ -286,6 +344,7 @@ export class AcpPeerBridge {
     this.closed = true
     const streamIds = [...this.streams.keys()]
     this.streams.clear()
+    this.pendingReleaseSessions.clear()
     for (const controller of this.toolControllers.values()) controller.abort()
     this.toolControllers.clear()
     for (const controller of this.historyCommits.values()) {

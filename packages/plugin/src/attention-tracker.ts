@@ -650,6 +650,78 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     }
     const workspaceId = this.botWorkspaceId
 
+    this.reconcileBotCatalog(state, workspaceId)
+
+    // Reconcile pending approvals only when the snapshot includes an approvals array.
+    const work = isRecord(state.work) ? state.work : undefined
+    const rawApprovals = Array.isArray(work?.approvals)
+      ? work.approvals
+      : Array.isArray(state.approvals)
+        ? state.approvals
+        : undefined
+    if (rawApprovals !== undefined) {
+      this.reconcileBotApprovals(rawApprovals, workspaceId)
+    }
+
+    // Reconcile pending questions only when the snapshot includes a questions record.
+    if (isRecord(state.questions)) {
+      this.reconcileBotQuestions(state.questions, workspaceId)
+    }
+
+    // Reconcile DS-Bot v0.4.x unified `state.inbox` items (views, secrets, connectors, mail, computer, handoff, goal, blocked, model, paused).
+    if (isRecord(state.inbox) && Array.isArray(state.inbox.items)) {
+      this.reconcileBotInbox(state.inbox.items, workspaceId)
+    }
+
+    // Reconcile active bot/room work when work maps are present.
+    if (work !== undefined && (isRecord(work.bots) || isRecord(work.rooms))) {
+      this.reconcileBotActiveWork(work, workspaceId)
+    }
+
+    this.pruneSuppressedHarnessItems()
+  }
+
+  private resolveBotTarget(
+    entry: Record<string, unknown>,
+    fallbackIds: readonly unknown[],
+    fallbackTitle?: string,
+  ): { sessionId: string; sessionTitle: string } {
+    const room = typeof entry.roomId === 'string' ? this.roomNamesById.get(entry.roomId) : undefined
+    const taskOwner = typeof entry.sessionId === 'string' ? this.taskOwnerBySessionId.get(entry.sessionId) : undefined
+    const bot = typeof entry.botId === 'string' ? this.botNamesById.get(entry.botId) : undefined
+    const lastFallback = fallbackIds[fallbackIds.length - 1]
+    const sessionId = room?.sessionId
+      ?? taskOwner?.sessionId
+      ?? bot?.sessionId
+      ?? firstNonEmptyString(...fallbackIds)
+      ?? (typeof lastFallback === 'string' ? lastFallback : '')
+    const sessionTitle = room?.name
+      ?? taskOwner?.name
+      ?? bot?.name
+      ?? fallbackTitle
+      ?? this.titleBySessionId.get(sessionId)
+      ?? 'DS-Bot'
+    return { sessionId, sessionTitle }
+  }
+
+  private resolveStalePrefixItems(prefix: string, activeIds: ReadonlySet<string>): void {
+    for (const id of [...this.items.keys()]) {
+      if (id.startsWith(prefix) && !activeIds.has(id)) {
+        this.onInteractionResolved(id)
+      }
+    }
+  }
+
+  private registerBotTasks(botId: string, sessionId: string, name: string, tasks: unknown): void {
+    if (!Array.isArray(tasks)) return
+    for (const task of tasks) {
+      if (isRecord(task) && typeof task.sessionId === 'string' && task.sessionId.length > 0) {
+        this.taskOwnerBySessionId.set(task.sessionId, { botId, sessionId, name })
+      }
+    }
+  }
+
+  private reconcileBotCatalog(state: Record<string, unknown>, workspaceId: string | undefined): void {
     if (Array.isArray(state.bots)) {
       this.botNamesById.clear()
       this.taskOwnerBySessionId.clear()
@@ -658,13 +730,7 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         const name = typeof entry.name === 'string' && entry.name.trim().length > 0 ? entry.name.trim() : entry.id
         this.botNamesById.set(entry.id, { name, sessionId: entry.sessionId })
         this.rememberTitle(entry.sessionId, name)
-        if (Array.isArray(entry.tasks)) {
-          for (const task of entry.tasks) {
-            if (isRecord(task) && typeof task.sessionId === 'string' && task.sessionId.length > 0) {
-              this.taskOwnerBySessionId.set(task.sessionId, { botId: entry.id, sessionId: entry.sessionId, name })
-            }
-          }
-        }
+        this.registerBotTasks(entry.id, entry.sessionId, name, entry.tasks)
         this.rememberMeta(sessionItemId('ds-bot', entry.sessionId), {
           backend: 'ds-bot',
           mode: 'bot',
@@ -692,174 +758,127 @@ export class HostAttentionTracker implements AttentionBackendObserver {
         })
       }
     }
+  }
 
-    // Reconcile pending approvals only when the snapshot includes an approvals array.
-    const work = isRecord(state.work) ? state.work : undefined
-    const rawApprovals = Array.isArray(work?.approvals)
-      ? work.approvals
-      : Array.isArray(state.approvals)
-        ? state.approvals
-        : undefined
-    if (rawApprovals !== undefined) {
-      const activeApprovalIds = new Set<string>()
-      for (const approval of rawApprovals) {
-        if (!isRecord(approval) || typeof approval.id !== 'string' || approval.id.length === 0) continue
-        if (approval.answerable === false) continue
-        if (isRecord(approval.review) && approval.review.status === 'reviewing') continue
-        const room = typeof approval.roomId === 'string' ? this.roomNamesById.get(approval.roomId) : undefined
-        const taskOwner = typeof approval.sessionId === 'string' ? this.taskOwnerBySessionId.get(approval.sessionId) : undefined
-        const bot = typeof approval.botId === 'string' ? this.botNamesById.get(approval.botId) : undefined
-        const sessionId = room !== undefined
-          ? room.sessionId
-          : taskOwner !== undefined
-            ? taskOwner.sessionId
-            : bot?.sessionId
-              ?? (typeof approval.sessionId === 'string' && approval.sessionId.length > 0 ? approval.sessionId : undefined)
-              ?? (typeof approval.botId === 'string' && approval.botId.length > 0 ? approval.botId : approval.id)
-        const itemId = botApprovalItemId(approval.id)
-        activeApprovalIds.add(itemId)
-        const tool = typeof approval.tool === 'string' ? approval.tool.trim() : ''
-        const reason = typeof approval.reason === 'string' ? approval.reason.trim() : ''
-        const summary = [tool, reason].filter(Boolean).join(': ') || undefined
-        this.onInteractionPending({
-          id: itemId,
+  private reconcileBotApprovals(rawApprovals: readonly unknown[], workspaceId: string | undefined): void {
+    const activeApprovalIds = new Set<string>()
+    for (const approval of rawApprovals) {
+      if (!isRecord(approval) || typeof approval.id !== 'string' || approval.id.length === 0) continue
+      if (approval.answerable === false) continue
+      if (isRecord(approval.review) && approval.review.status === 'reviewing') continue
+      const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id])
+      const itemId = botApprovalItemId(approval.id)
+      activeApprovalIds.add(itemId)
+      const tool = typeof approval.tool === 'string' ? approval.tool.trim() : ''
+      const reason = typeof approval.reason === 'string' ? approval.reason.trim() : ''
+      const summary = [tool, reason].filter(Boolean).join(': ') || undefined
+      this.onInteractionPending({
+        id: itemId,
+        backend: 'ds-bot',
+        mode: 'bot',
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+        sessionId,
+        sessionTitle,
+        status: 'waiting_approval',
+        ...(summary === undefined ? {} : { summary }),
+      })
+    }
+    this.resolveStalePrefixItems('ds-bot:approval:', activeApprovalIds)
+  }
+
+  private reconcileBotQuestions(questions: Record<string, unknown>, workspaceId: string | undefined): void {
+    const activeQuestionIds = new Set<string>()
+    for (const [sessionId, rawQuestion] of Object.entries(questions)) {
+      if (!isRecord(rawQuestion) || typeof rawQuestion.id !== 'string' || rawQuestion.id.length === 0) continue
+      const itemId = botQuestionItemId(sessionId, rawQuestion.id)
+      activeQuestionIds.add(itemId)
+      const summary = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text)
+      this.onInteractionPending({
+        id: itemId,
+        backend: 'ds-bot',
+        mode: 'bot',
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+        sessionId,
+        sessionTitle: this.titleBySessionId.get(sessionId) ?? 'DS-Bot',
+        status: 'waiting_question',
+        ...(summary === undefined ? {} : { summary }),
+      })
+    }
+    this.resolveStalePrefixItems('ds-bot:question:', activeQuestionIds)
+  }
+
+  private reconcileBotInbox(items: readonly unknown[], workspaceId: string | undefined): void {
+    const activeInboxIds = new Set<string>()
+    for (const entry of items) {
+      if (!isRecord(entry) || typeof entry.kind !== 'string') continue
+      const kind = entry.kind
+      const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind)
+      const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind)
+      if (!isInboxApproval && !isInboxQuestion) continue
+      const rawFromId = typeof entry.id === 'string' && entry.id.startsWith(`${kind}:`)
+        ? entry.id.slice(kind.length + 1)
+        : entry.id
+      const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId)
+      if (rawItemId === undefined) continue
+      const { sessionId, sessionTitle } = this.resolveBotTarget(
+        entry,
+        [entry.sessionId, entry.roomId, entry.botId, rawItemId],
+        firstNonEmptyString(entry.title, entry.name),
+      )
+      const summary = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title)
+      const itemId = botInboxItemId(kind, rawItemId)
+      activeInboxIds.add(itemId)
+      this.onInteractionPending({
+        id: itemId,
+        backend: 'ds-bot',
+        mode: 'bot',
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+        sessionId,
+        sessionTitle,
+        status: isInboxApproval ? 'waiting_approval' : 'waiting_question',
+        ...(summary === undefined ? {} : { summary }),
+      })
+    }
+    this.resolveStalePrefixItems('ds-bot:inbox:', activeInboxIds)
+  }
+
+  private collectActiveBotWork(
+    entries: unknown,
+    lookup: ReadonlyMap<string, { name: string; sessionId: string }>,
+    workspaceId: string | undefined,
+    activeSessionIds: Set<string>,
+  ): void {
+    if (!isRecord(entries)) return
+    for (const [id, workEntry] of Object.entries(entries)) {
+      if (!isBotWorkActive(workEntry)) continue
+      const target = lookup.get(id)
+      const sessionId = target?.sessionId ?? id
+      activeSessionIds.add(sessionId)
+      this.onSessionRunning({
+        backend: 'ds-bot',
+        mode: 'bot',
+        ...(workspaceId === undefined ? {} : { workspaceId }),
+        sessionId,
+        sessionTitle: target?.name ?? this.titleBySessionId.get(sessionId) ?? id,
+      })
+    }
+  }
+
+  private reconcileBotActiveWork(work: Record<string, unknown>, workspaceId: string | undefined): void {
+    const activeSessionIds = new Set<string>()
+    this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds)
+    this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds)
+    for (const item of [...this.items.values()]) {
+      if (item.backend === 'ds-bot' && item.status === 'running' && !activeSessionIds.has(item.sessionId)) {
+        this.onSessionCompleted({
           backend: 'ds-bot',
           mode: 'bot',
-          ...(workspaceId === undefined ? {} : { workspaceId }),
-          sessionId,
-          sessionTitle: room?.name ?? taskOwner?.name ?? bot?.name ?? this.titleBySessionId.get(sessionId) ?? 'DS-Bot',
-          status: 'waiting_approval',
-          ...(summary === undefined ? {} : { summary }),
+          ...(item.workspaceId === undefined ? {} : { workspaceId: item.workspaceId }),
+          sessionId: item.sessionId,
+          sessionTitle: item.sessionTitle,
         })
       }
-      for (const id of [...this.items.keys()]) {
-        if (id.startsWith('ds-bot:approval:') && !activeApprovalIds.has(id)) {
-          this.onInteractionResolved(id)
-        }
-      }
     }
-
-    // Reconcile pending questions only when the snapshot includes a questions record.
-    if (isRecord(state.questions)) {
-      const activeQuestionIds = new Set<string>()
-      for (const [sessionId, rawQuestion] of Object.entries(state.questions)) {
-        if (!isRecord(rawQuestion) || typeof rawQuestion.id !== 'string' || rawQuestion.id.length === 0) continue
-        const itemId = botQuestionItemId(sessionId, rawQuestion.id)
-        activeQuestionIds.add(itemId)
-        const summary = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text)
-        this.onInteractionPending({
-          id: itemId,
-          backend: 'ds-bot',
-          mode: 'bot',
-          ...(workspaceId === undefined ? {} : { workspaceId }),
-          sessionId,
-          sessionTitle: this.titleBySessionId.get(sessionId) ?? 'DS-Bot',
-          status: 'waiting_question',
-          ...(summary === undefined ? {} : { summary }),
-        })
-      }
-      for (const id of [...this.items.keys()]) {
-        if (id.startsWith('ds-bot:question:') && !activeQuestionIds.has(id)) {
-          this.onInteractionResolved(id)
-        }
-      }
-    }
-
-    // Reconcile DS-Bot v0.4.x unified `state.inbox` items (views, secrets, connectors, mail, computer, handoff, goal, blocked, model, paused).
-    if (isRecord(state.inbox) && Array.isArray(state.inbox.items)) {
-      const activeInboxIds = new Set<string>()
-      for (const entry of state.inbox.items) {
-        if (!isRecord(entry) || typeof entry.kind !== 'string') continue
-        const kind = entry.kind
-        const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind)
-        const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind)
-        if (!isInboxApproval && !isInboxQuestion) continue
-        const rawFromId = typeof entry.id === 'string' && entry.id.startsWith(`${kind}:`)
-          ? entry.id.slice(kind.length + 1)
-          : entry.id
-        const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId)
-        if (rawItemId === undefined) continue
-        const room = typeof entry.roomId === 'string' ? this.roomNamesById.get(entry.roomId) : undefined
-        const taskOwner = typeof entry.sessionId === 'string' ? this.taskOwnerBySessionId.get(entry.sessionId) : undefined
-        const bot = typeof entry.botId === 'string' ? this.botNamesById.get(entry.botId) : undefined
-        const sessionId = room?.sessionId
-          ?? taskOwner?.sessionId
-          ?? bot?.sessionId
-          ?? firstNonEmptyString(entry.sessionId, entry.roomId, entry.botId, rawItemId)!
-        const sessionTitle = room?.name
-          ?? taskOwner?.name
-          ?? bot?.name
-          ?? firstNonEmptyString(entry.title, entry.name)
-          ?? this.titleBySessionId.get(sessionId)
-          ?? 'DS-Bot'
-        const summary = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title)
-        const itemId = botInboxItemId(kind, rawItemId)
-        activeInboxIds.add(itemId)
-        this.onInteractionPending({
-          id: itemId,
-          backend: 'ds-bot',
-          mode: 'bot',
-          ...(workspaceId === undefined ? {} : { workspaceId }),
-          sessionId,
-          sessionTitle,
-          status: isInboxApproval ? 'waiting_approval' : 'waiting_question',
-          ...(summary === undefined ? {} : { summary }),
-        })
-      }
-      for (const id of [...this.items.keys()]) {
-        if (id.startsWith('ds-bot:inbox:') && !activeInboxIds.has(id)) {
-          this.onInteractionResolved(id)
-        }
-      }
-    }
-
-    // Reconcile active bot/room work when work maps are present.
-    if (work !== undefined && (isRecord(work.bots) || isRecord(work.rooms))) {
-      const activeSessionIds = new Set<string>()
-      if (isRecord(work.bots)) {
-        for (const [botId, workEntry] of Object.entries(work.bots)) {
-          if (!isBotWorkActive(workEntry)) continue
-          const bot = this.botNamesById.get(botId)
-          const sessionId = bot?.sessionId ?? botId
-          activeSessionIds.add(sessionId)
-          this.onSessionRunning({
-            backend: 'ds-bot',
-            mode: 'bot',
-            ...(workspaceId === undefined ? {} : { workspaceId }),
-            sessionId,
-            sessionTitle: bot?.name ?? this.titleBySessionId.get(sessionId) ?? botId,
-          })
-        }
-      }
-      if (isRecord(work.rooms)) {
-        for (const [roomId, workEntry] of Object.entries(work.rooms)) {
-          if (!isBotWorkActive(workEntry)) continue
-          const room = this.roomNamesById.get(roomId)
-          const sessionId = room?.sessionId ?? roomId
-          activeSessionIds.add(sessionId)
-          this.onSessionRunning({
-            backend: 'ds-bot',
-            mode: 'bot',
-            ...(workspaceId === undefined ? {} : { workspaceId }),
-            sessionId,
-            sessionTitle: room?.name ?? this.titleBySessionId.get(sessionId) ?? roomId,
-          })
-        }
-      }
-      for (const item of [...this.items.values()]) {
-        if (item.backend === 'ds-bot' && item.status === 'running' && !activeSessionIds.has(item.sessionId)) {
-          this.onSessionCompleted({
-            backend: 'ds-bot',
-            mode: 'bot',
-            ...(item.workspaceId === undefined ? {} : { workspaceId: item.workspaceId }),
-            sessionId: item.sessionId,
-            sessionTitle: item.sessionTitle,
-          })
-        }
-      }
-    }
-
-    this.pruneSuppressedHarnessItems()
   }
 
   /** True when the given session belongs to a DS-Bot bot/room/task. */

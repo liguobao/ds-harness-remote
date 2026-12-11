@@ -12,6 +12,7 @@ import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { RemoteClientCore } from '@dsh-remote/client-core'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_SECURE_MESSAGE_BYTES, type RpcMethod, type RpcResponsePayload } from '@dsh-remote/protocol'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {
   it('forwards official plugin configuration and enablement with native outcomes', async () => {
@@ -529,7 +530,7 @@ describe('HarnessRemoteBridge', () => {
     expect(dispatch).toHaveBeenCalledWith('permissionPresets/catalog', { args: {} }, expect.any(AbortSignal))
     await expect(bridge.call({ endpoint: 'permissionPresets/select', payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     expect(dispatch).toHaveBeenCalledTimes(2)
-    for (const endpoint of ['session/projections', 'session/initializeDefaultModel', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
+    for (const endpoint of ['session/projections', 'models/catalog', 'workspace/pinSession', 'workspace/unpinSession', 'userQuestions/answer', 'claudeCodeMods/pressBand', 'schedule/list', 'schedule/catalog']) {
       const payload = { args: { request: { sessionId: 'session-1' } } }
       await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
       expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
@@ -1253,6 +1254,86 @@ describe('HarnessRemoteBridge', () => {
     })))
   })
 
+  it('falls back between read-only endpoint aliases only on gateway/invocation-unavailable', async () => {
+    const unavailable = (message = 'invocation unavailable') => ({
+      ok: false as const,
+      error: { code: 'gateway/invocation-unavailable', message, details: {} },
+    })
+    const taggedError = (code: string, message: string) => Object.assign(new Error(message), { code })
+    const withFailureCode = (dispatch: LocalTypertGateway['dispatch']) => gateway({
+      dispatch,
+      failure: error => ({
+        code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : 'internal',
+        message: 'Request failed.',
+        details: {},
+      }),
+    })
+    const cases = [
+      { from: 'session/modelCatalog', to: 'models/catalog', value: { groups: [] } },
+      { from: 'models/catalog', to: 'session/modelCatalog', value: { groups: [] } },
+      { from: 'session/workspacePathApplications', to: 'desktopFiles/applications', value: [] },
+      { from: 'desktopFiles/applications', to: 'session/workspacePathApplications', value: [] },
+    ] as const
+
+    for (const { from, to, value } of cases) {
+      const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint =>
+        endpoint === from ? unavailable() : { ok: true as const, value })
+      const bridge = new HarnessRemoteBridge(withFailureCode(dispatch), vi.fn(async () => undefined))
+      const args = Array.isArray(value) ? { request: { path: '/workspace/document.md' } } : {}
+      await expect(bridge.call({ endpoint: from, payload: { args } })).resolves.toEqual({ ok: true, value })
+      expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual([from, to])
+    }
+
+    const thrownDispatch = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'models/catalog') throw taggedError('gateway/invocation-unavailable', 'primary missing')
+      return { ok: true as const, value: { groups: [] } }
+    })
+    const thrownBridge = new HarnessRemoteBridge(withFailureCode(thrownDispatch), vi.fn(async () => undefined))
+    await expect(thrownBridge.call({ endpoint: 'models/catalog', payload: { args: {} } }))
+      .resolves.toEqual({ ok: true, value: { groups: [] } })
+    expect(thrownDispatch.mock.calls.map(([endpoint]) => endpoint)).toEqual(['models/catalog', 'session/modelCatalog'])
+
+    const business = { ok: false as const, error: { code: 'models/provider-models-unavailable', message: 'provider down', details: {} } }
+    const businessDispatch = vi.fn(async () => business)
+    const businessBridge = new HarnessRemoteBridge(withFailureCode(businessDispatch), vi.fn(async () => undefined))
+    await expect(businessBridge.call({ endpoint: 'models/catalog', payload: { args: {} } })).resolves.toBe(business)
+    expect(businessDispatch).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends default-model initialization once to the native endpoint for the Host version', async () => {
+    const unavailable = { ok: false as const, error: { code: 'gateway/invocation-unavailable', message: 'Unavailable', details: {} } }
+    const oldEndpoint = 'session/initializeDefaultModel'
+    const newEndpoint = 'models/initializeDefaultModel'
+    const payload = { args: {} }
+    const cases = [
+      { version: undefined, requested: oldEndpoint, native: oldEndpoint },
+      { version: '0.2.3-alpha.3', requested: newEndpoint, native: oldEndpoint },
+      { version: 'dsh-v0.2.3-alpha.4', requested: oldEndpoint, native: newEndpoint },
+      { version: '0.2.3-alpha.10', requested: newEndpoint, native: newEndpoint },
+      { version: '0.2.3+desktop.1', requested: oldEndpoint, native: newEndpoint },
+    ]
+    await runScenarios(cases.map(({ version, requested, native }) => ({
+      name: `${version}: ${requested}`,
+      run: async () => {
+        const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => unavailable)
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined), undefined, version)
+        await expect(bridge.call({ endpoint: requested, payload })).resolves.toBe(unavailable)
+        expect(dispatch).toHaveBeenCalledTimes(1)
+        expect(dispatch).toHaveBeenCalledWith(native, payload, expect.any(AbortSignal))
+        await expect(bridge.openStream({ streamId: 'models', endpoint: requested, payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      },
+    })))
+  })
+
+  it('preserves the directory capability without allowing the native desktop opener', async () => {
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>()
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined), undefined, '0.2.3-alpha.4')
+    await expect(bridge.call({ endpoint: 'desktopFiles/canOpen', payload: { args: {} } })).resolves.toEqual({ ok: true, value: true })
+    await expect(bridge.call({ endpoint: 'desktopFiles/open', payload: { args: { request: { path: '/workspace/file' } } } }))
+      .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
   it('falls back between officeKit/* and officeToPdf/* only on gateway/invocation-unavailable', async () => {
     const unavailable = (message = 'invocation unavailable') => ({
       ok: false as const,
@@ -1583,7 +1664,7 @@ describe('HarnessRemoteBridge', () => {
 
   it('confines native workspace file reads and rejects path traversal (issue #250)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-native-ws-'))
-    const outside = await mkdtemp(join(tmpdir(), 'dsh-native-outside-'))
+    const outside = await createWorkspaceFixture('.dsh-native-outside-')
     try {
       const insideFile = join(root, 'inside.txt')
       const doubleDotFile = join(root, '..notes.txt')
@@ -2391,7 +2472,7 @@ describe('HarnessRemoteBridge', () => {
 })
 
 it('accepts absolute file paths through the trusted cwd alias without accepting other symlinks', async () => {
-  const fixture = await mkdtemp(join(tmpdir(), 'remote-cwd-alias-'))
+  const fixture = await createWorkspaceFixture('.remote-cwd-alias-')
   let bridge: HarnessRemoteBridge | undefined
   try {
     const workspace = join(fixture, 'workspace')
@@ -2791,24 +2872,28 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
       expect(listCalls).toBe(4)
 
+      await bridge.call({ endpoint: 'models/initializeDefaultModel', payload: { args: { request: {} } } })
+      await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
+      expect(listCalls).toBe(5)
+
       // $events stream invalidation: api-session/activity keeps cache, api-session/status and api-session/updated invalidate
       await bridge.openStream({ streamId: 'events-cache', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(eventsStream.isOpened()).toBe(true))
       eventsStream.push({ type: 'emit', event: 'api-session/activity', args: ['secret-session-id', 100] })
       await new Promise(resolve => setTimeout(resolve, 20))
       await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-      expect(listCalls).toBe(4)
+      expect(listCalls).toBe(5)
 
       eventsStream.push({ type: 'emit', event: 'api-session/status', args: ['secret-session-id', false] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-        expect(listCalls).toBe(5)
+        expect(listCalls).toBe(6)
       })
 
       eventsStream.push({ type: 'emit', event: 'api-session/updated', args: [{ sessionId: 'secret-session-id' }] })
       await vi.waitFor(async () => {
         await bridge.call({ endpoint: 'session/list', payload: { args: { _request: {} } } })
-        expect(listCalls).toBe(6)
+        expect(listCalls).toBe(7)
       })
       eventsStream.end()
 
@@ -2817,7 +2902,7 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       open.mockImplementationOnce(async () => (async function* () { throw missing })())
       await bridge.openStream({ streamId: 'events-idle', endpoint: '$events', payload: { args: {} } })
       await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(2))
-      expect(listCalls).toBe(6)
+      expect(listCalls).toBe(7)
     } finally {
       eventsStream.end()
       await bridge.closeAll()
@@ -2883,6 +2968,574 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       await bridge.closeAll()
       await cache.close()
       vi.useRealTimers()
+    }
+  })
+
+  it('defaults omitted archivedFilter to all across Relay and LAN for legacy compatibility while enforcing explicit archivedFilter, stripping archived projections, rejecting archivedFilter on non-list endpoints, and leaving session/search unfiltered', async () => {
+    const info = vi.fn()
+    const logger = { debug: vi.fn(), info, warn: vi.fn(), error: vi.fn() } as never
+    const dispatch = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        items: [
+          {
+            sessionId: 'active-1',
+            title: 'Active Secret',
+            updatedAt: 2,
+            projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+          },
+          {
+            sessionId: 'arch-1',
+            title: 'Archived Secret',
+            updatedAt: 1,
+            projections: { asOfSeq: 1, values: { title: 'Archived Secret', summary: 'Heavy archived details', turnOutline: [{ turn: 1 }] } },
+          },
+        ],
+      },
+    }))
+    const rootGateway = gateway({ dispatch })
+    const readArchived = () => ['arch-1']
+    const cache = new HostSessionListCache(rootGateway, { readArchivedSessionIds: readArchived })
+    const makeBridge = (mode?: 'LAN' | 'P2P' | 'TURN' | 'Relay', withCache = true) => new HarnessRemoteBridge(
+      rootGateway,
+      vi.fn(async () => undefined),
+      logger,
+      '0.2.2',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      withCache ? cache : undefined,
+      undefined,
+      mode === undefined ? undefined : { mode: () => mode },
+      undefined,
+      readArchived,
+    )
+    const relayBridge = makeBridge('Relay', true)
+    const lanBridge = makeBridge('LAN', true)
+    const uncachedRelayBridge = makeBridge('Relay', false)
+
+    try {
+      await expect(relayBridge.call({
+        endpoint: 'session/search',
+        payload: { args: { query: 'test' } },
+        archivedFilter: 'active',
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+
+      // Omitted archivedFilter on Relay defaults to all (preserving legacy/dsh-Go All/Archived views) with title-only archived rows.
+      const relayDefault = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(relayDefault).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
+      })
+      expect(dispatch).toHaveBeenCalledWith('session/list', { args: { _request: {} } }, expect.any(AbortSignal))
+      expect(info).toHaveBeenCalledWith('harness session/list completed', expect.objectContaining({
+        scannedCount: 2,
+        returnedCount: 2,
+        cache: 'miss',
+      }))
+
+      // Explicit archivedFilter='active' from capable clients excludes archived rows on Relay.
+      const relayActive = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'active',
+      })
+      expect(relayActive).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+          ],
+        },
+      })
+
+      // Omitted archivedFilter on LAN also defaults to all with title-only archived rows.
+      const lanDefault = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(lanDefault).toEqual(relayDefault)
+
+      // Explicit archivedFilter='active' excludes archived rows on LAN.
+      const lanActive = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'active',
+      })
+      expect((lanActive as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(i => i.sessionId)).toEqual([
+        'active-1',
+      ])
+
+      const archivedCached = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'archived',
+      })
+      expect(archivedCached).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
+      })
+      expect(dispatch).toHaveBeenCalledTimes(1)
+
+      // Parameterized session/list bypasses cache, defaults omitted filter to all on Relay, filters explicit active, and strips archivedFilter upstream.
+      const parameterizedLegacyRelay = await relayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { projectId: 'proj-1' } },
+      })
+      expect(parameterizedLegacyRelay).toEqual(relayDefault)
+      expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
+
+      const parameterized = await lanBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { projectId: 'proj-1' } },
+        archivedFilter: 'active',
+      })
+      expect(parameterized).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'active-1',
+              title: 'Active Secret',
+              updatedAt: 2,
+              projections: { asOfSeq: 2, values: { title: 'Active Secret', summary: 'Active details' } },
+            },
+          ],
+        },
+      })
+      expect(dispatch).toHaveBeenLastCalledWith('session/list', { args: { projectId: 'proj-1' } }, expect.any(AbortSignal))
+
+      // Uncached bridge applies legacy default ('all' on Relay) + explicit filter + title-only stripping and leaves session/search unfiltered.
+      const uncachedRelayDefault = await uncachedRelayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+      })
+      expect(uncachedRelayDefault).toEqual(relayDefault)
+
+      const uncachedArchived = await uncachedRelayBridge.call({
+        endpoint: 'session/list',
+        payload: { args: { _request: {} } },
+        archivedFilter: 'archived',
+      })
+      expect(uncachedArchived).toEqual({
+        ok: true,
+        value: {
+          items: [
+            {
+              sessionId: 'arch-1',
+              title: 'Archived Secret',
+              updatedAt: 1,
+              projections: { asOfSeq: 1, values: { title: 'Archived Secret' } },
+            },
+          ],
+        },
+      })
+      const searchResult = await uncachedRelayBridge.call({
+        endpoint: 'session/search',
+        payload: { args: { query: 'Secret' } },
+      })
+      expect((searchResult as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(i => i.sessionId)).toEqual([
+        'active-1',
+        'arch-1',
+      ])
+    } finally {
+      await relayBridge.closeAll()
+      await lanBridge.closeAll()
+      await uncachedRelayBridge.closeAll()
+      await cache.close()
+    }
+  })
+})
+
+describe('HarnessRemoteBridge strict Typert envelope validation', () => {
+  it('rejects shadowed and malformed settings mutation envelopes before native dispatch', async () => {
+    const endpoints = ['settings/update', 'settings/replace', 'settings/mutate'] as const
+    const cases: Array<{ name: string; payload: unknown; code: string }> = [
+      { name: 'remote ns shadowed by object request', payload: { args: { ns: 'ds-harness-remote', patch: { marker: 'inert-test' }, request: { ns: 'other' } } }, code: 'INVALID_MESSAGE' },
+      { name: 'dsh-remote ns shadowed by _request', payload: { args: { ns: 'dsh-remote', ops: [], _request: { ns: 'other' } } }, code: 'INVALID_MESSAGE' },
+      { name: 'remote ns shadowed by primitive request false', payload: { args: { ns: 'ds-harness-remote', patch: {}, request: false } }, code: 'INVALID_MESSAGE' },
+      { name: 'remote ns shadowed by primitive request 0', payload: { args: { ns: 'ds-harness-remote', patch: {}, request: 0 } }, code: 'INVALID_MESSAGE' },
+      { name: 'remote ns shadowed by primitive request empty string', payload: { args: { ns: 'ds-harness-remote', patch: {}, request: '' } }, code: 'INVALID_MESSAGE' },
+      { name: 'remote ns shadowed by array request', payload: { args: { ns: 'ds-harness-remote', patch: {}, request: [] } }, code: 'INVALID_MESSAGE' },
+      { name: 'benign ns with nested request', payload: { args: { ns: 'web-search', patch: {}, request: { ns: 'other' } } }, code: 'INVALID_MESSAGE' },
+      { name: 'outer sibling key alongside args', payload: { args: { ns: 'web-search', patch: {} }, ns: 'ds-harness-remote' }, code: 'INVALID_MESSAGE' },
+      { name: 'missing args', payload: {}, code: 'INVALID_MESSAGE' },
+      { name: 'non-object args', payload: { args: null }, code: 'INVALID_MESSAGE' },
+      { name: 'array args', payload: { args: [] }, code: 'INVALID_MESSAGE' },
+      { name: 'missing ns', payload: { args: { patch: {} } }, code: 'INVALID_MESSAGE' },
+      { name: 'empty ns', payload: { args: { ns: '', patch: {} } }, code: 'INVALID_MESSAGE' },
+      { name: 'direct ds-harness-remote ns', payload: { args: { ns: 'ds-harness-remote', patch: {} } }, code: 'PERMISSION_DENIED' },
+      { name: 'direct dsh-remote ns', payload: { args: { ns: 'dsh-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
+    ]
+    await runScenarios(endpoints.flatMap(endpoint => cases.map(({ name, payload, code }) => ({
+      name: `${endpoint}: ${name}`,
+      run: async () => {
+        const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+        const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+        await expect(bridge.call({ endpoint, payload })).rejects.toMatchObject({ code })
+        expect(dispatch).not.toHaveBeenCalled()
+      },
+    }))))
+
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { revision: 4 } }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+    await expect(bridge.call({
+      endpoint: 'settings/update',
+      payload: { args: { ns: 'web-search', patch: { provider: 'duckduckgo' }, expectedRevision: 3 } },
+    })).resolves.toEqual({ ok: true, value: { revision: 4 } })
+    expect(dispatch).toHaveBeenCalledWith(
+      'settings/update',
+      { args: { ns: 'web-search', patch: { provider: 'duckduckgo' }, expectedRevision: 3 } },
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('enforces strict request envelopes on workspace/create and session/create without side effects', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-strict-create-'))
+    const fileNotDir = join(root, 'existing-file')
+    await writeFile(fileNotDir, 'not-a-dir')
+    const validDir = join(root, 'new-workspace')
+    const disallowedDir = join(homedir(), '.dsh')
+    try {
+      const workspaceBadPayloads: Array<{ name: string; payload: unknown }> = [
+        { name: 'top-level path + request', payload: { args: { path: fileNotDir, request: { path: validDir } } } },
+        { name: 'top-level valid path + disallowed request', payload: { args: { path: validDir, request: { path: disallowedDir } } } },
+        { name: 'request + _request', payload: { args: { request: { path: validDir }, _request: { path: disallowedDir } } } },
+        { name: '_request only', payload: { args: { _request: { path: validDir } } } },
+        { name: 'flat args', payload: { args: { path: validDir } } },
+        { name: 'outer sibling key', payload: { path: disallowedDir, args: { request: { path: validDir } } } },
+        { name: 'primitive request', payload: { args: { request: false } } },
+      ]
+      await runScenarios(workspaceBadPayloads.map(({ name, payload }) => ({
+        name: `workspace/create rejects ${name}`,
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+          const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: 'workspace/create', payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+          expect(dispatch).not.toHaveBeenCalled()
+          await expect(stat(validDir)).rejects.toMatchObject({ code: 'ENOENT' })
+        },
+      })))
+
+      const wsDispatch = vi.fn(async () => ({ ok: true as const, value: { workspace: { workspaceId: 'ws-1' }, created: true } }))
+      const wsBridge = new HarnessRemoteBridge(gateway({ dispatch: wsDispatch }), vi.fn(async () => undefined))
+      await expect(wsBridge.call({
+        endpoint: 'workspace/create',
+        payload: { args: { request: { path: validDir, title: 'My Workspace' } } },
+      })).resolves.toMatchObject({ ok: true })
+      expect(wsDispatch).toHaveBeenCalledWith(
+        'workspace/create',
+        { args: { request: { path: validDir, title: 'My Workspace' } } },
+        expect.any(AbortSignal),
+      )
+
+      const sessionBadPayloads: Array<{ name: string; payload: unknown }> = [
+        { name: 'disallowed cwd + request workspaceId', payload: { args: { cwd: disallowedDir, request: { workspaceId: 'ws-valid' } } } },
+        { name: 'outside cwd + request workspaceId', payload: { args: { cwd: '/outside-workspace', request: { workspaceId: 'ws-valid' } } } },
+        { name: 'workspaceId + request disallowed cwd', payload: { args: { workspaceId: 'ws-valid', request: { cwd: disallowedDir } } } },
+        { name: 'request + _request', payload: { args: { request: { workspaceId: 'ws-valid' }, _request: { cwd: disallowedDir } } } },
+        { name: 'flat args', payload: { args: { workspaceId: 'ws-valid' } } },
+        { name: 'outer sibling key', payload: { cwd: disallowedDir, args: { request: { workspaceId: 'ws-valid' } } } },
+      ]
+      await runScenarios(sessionBadPayloads.map(({ name, payload }) => ({
+        name: `session/create rejects ${name}`,
+        run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: {} }))
+          const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(async () => undefined))
+          await expect(bridge.call({ endpoint: 'session/create', payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+          expect(dispatch).not.toHaveBeenCalled()
+        },
+      })))
+
+      const sessionDispatch = vi.fn(async () => ({ ok: true as const, value: { sessionId: 's-1' } }))
+      const sessionBridge = new HarnessRemoteBridge(gateway({ dispatch: sessionDispatch }), vi.fn(async () => undefined))
+      await expect(sessionBridge.call({
+        endpoint: 'session/create',
+        payload: { args: { request: { workspaceId: 'ws-valid', agentPreset: 'default' } } },
+      })).resolves.toEqual({ ok: true, value: { sessionId: 's-1' } })
+      expect(sessionDispatch).toHaveBeenCalledWith(
+        'session/create',
+        { args: { request: { workspaceId: 'ws-valid', agentPreset: 'default' } } },
+        expect.any(AbortSignal),
+      )
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('enforces completeWorkspaceResponseGuard even when nested request.range or _request.range is attached', async () => {
+    const oversized = new Uint8Array(20 * 1024 * 1024 + 1)
+    const buildBridge = () => new HarnessRemoteBridge(
+      gateway({ dispatch: vi.fn(async () => ({ ok: true as const, value: { data: oversized } })) }),
+      vi.fn(async () => undefined),
+      undefined,
+      '0.2.2-rc.5',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      { mode: () => 'Relay', member: () => false },
+    )
+    const shadowedPayloads = [
+      { name: 'nested request.range', transferId: '00000000-0000-4000-8000-000000000001', payload: { args: { path: 'big.bin', request: { range: { offset: 0, length: 16 } } } } },
+      { name: 'nested _request.range', transferId: '00000000-0000-4000-8000-000000000002', payload: { args: { path: 'big.bin', _request: { range: { offset: 0, length: 16 } } } } },
+    ]
+    await runScenarios(shadowedPayloads.map(({ name, transferId, payload }) => ({
+      name,
+      run: async () => {
+        const callBridge = buildBridge()
+        await expect(callBridge.call({ endpoint: 'workspaceFiles/readBytes', payload })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+
+        const transferBridge = buildBridge()
+        const body = Buffer.from(JSON.stringify({ endpoint: 'workspaceFiles/readBytes', payload }), 'utf8')
+        const opened = transferBridge.openTransfer({ transferId, totalBytes: body.byteLength, totalChunks: 1 })
+        transferBridge.appendTransfer({ transferId: opened.transferId, index: 0, data: body.toString('base64') })
+        await expect(transferBridge.commitTransfer({ transferId: opened.transferId })).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+      },
+    })))
+  })
+
+  it('routes message-file detection using top-level args.path and ignores shadowed journalSessionId', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-msgfile-strict-'))
+    const workspaceRoot = join(root, 'workspace')
+    await mkdir(workspaceRoot, { recursive: true })
+    const attachmentFile = join(root, 'attachment.txt')
+    await writeFile(attachmentFile, 'hello')
+    const attachmentId = `sha256:${'a'.repeat(64)}`
+    const msgPath = `.dsh-remote-message-file/${attachmentId}/attachment.txt`
+    const attachmentRecord = {
+      records: [{
+        event: {
+          type: 'user/message',
+          data: {
+            role: 'user',
+            content: [{ type: 'file', attachment: { attachmentId, name: 'attachment.txt', bytes: 5 } }],
+          },
+        },
+      }],
+    }
+    try {
+      const attachmentHostPath = vi.fn(() => attachmentFile)
+      const dispatch = vi.fn(async (endpoint: string) => endpoint === 'session/page'
+        ? { ok: true as const, value: attachmentRecord }
+        : { ok: true as const, value: { content: 'ok' } })
+      const open = vi.fn(async () => (async function* () { yield attachmentRecord })())
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch, open }),
+        vi.fn(async () => undefined),
+        undefined,
+        '0.2.2',
+        undefined,
+        undefined,
+        async (sessionId) => sessionId === 's1' ? workspaceRoot : undefined,
+        undefined,
+        undefined,
+        attachmentHostPath,
+      )
+
+      // Shadowed session/page and session/follow must NOT register message-file references for s1.
+      await bridge.call({
+        endpoint: 'session/page',
+        payload: { args: { request: { address: { kind: 'session', sessionId: 's1' } }, extra: true } },
+      })
+      await bridge.openStream({
+        streamId: 'follow-shadow',
+        endpoint: 'session/follow',
+        payload: { args: { _request: { address: { kind: 'session', sessionId: 's1' } } } },
+      })
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's1', path: msgPath } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      expect(attachmentHostPath).not.toHaveBeenCalled()
+
+      // Canonical session/page registers the attachment.
+      await bridge.call({
+        endpoint: 'session/page',
+        payload: { args: { request: { address: { kind: 'session', sessionId: 's1' } } } },
+      })
+      await expect(bridge.call({
+        endpoint: 'workspaceFiles/read',
+        payload: { args: { workspaceFileScopeId: 's1', path: msgPath } },
+      })).resolves.toMatchObject({ ok: true })
+      expect(attachmentHostPath).toHaveBeenCalledTimes(1)
+
+      // Shadowed args.request.path on workspaceFiles/read, officeKit/render, and workspaceFiles/changes must use top-level args.path.
+      const callsBefore = dispatch.mock.calls.length
+      for (const endpoint of ['workspaceFiles/read', 'officeKit/render'] as const) {
+        await expect(bridge.call({
+          endpoint,
+          payload: { args: { workspaceFileScopeId: 's1', path: '../attachment.txt', request: { path: msgPath } } },
+        })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      }
+      expect(dispatch.mock.calls.length).toBe(callsBefore)
+
+      const opensBefore = open.mock.calls.length
+      await expect(bridge.openStream({
+        streamId: 'changes-shadow',
+        endpoint: 'workspaceFiles/changes',
+        payload: { args: { workspaceFileScopeId: 's1', path: '../attachment.txt', request: { path: msgPath } } },
+      })).rejects.toMatchObject({ code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } })
+      expect(open.mock.calls.length).toBe(opensBefore)
+      await bridge.closeAll()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects shadowed envelopes on directoryPicker, schedule/create, and openStream creation endpoints', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-misc-strict-'))
+    try {
+      const createSchedule = vi.fn(async () => ({ id: 't1' }))
+      const dispatch = vi.fn(async (endpoint: string) => {
+        if (endpoint === 'directoryPicker/list') {
+          return { ok: false as const, error: { code: 'directory-picker/unavailable', message: 'needs browse capability', details: {} } }
+        }
+        return { ok: true as const, value: {} }
+      })
+      const open = vi.fn()
+      const bridge = new HarnessRemoteBridge(
+        gateway({ dispatch, open }),
+        vi.fn(async () => undefined),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        { create: createSchedule },
+      )
+
+      // directoryPicker/createDirectory rejects shadowed/extra keys before creating directories.
+      for (const payload of [
+        { args: { path: root, name: 'child-a', request: { path: root, name: 'child-b' } } },
+        { args: { request: { path: root, name: 'child-a' } } },
+        { args: { path: root, name: 'child-a' }, extra: 1 },
+      ]) {
+        await expect(bridge.call({ endpoint: 'directoryPicker/createDirectory', payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      await expect(stat(join(root, 'child-a'))).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(stat(join(root, 'child-b'))).rejects.toMatchObject({ code: 'ENOENT' })
+
+      // directoryPicker/list fallback rejects shadowed/malformed envelopes with INVALID_MESSAGE.
+      for (const payload of [
+        { args: { path: root, request: { path: root } } },
+        { args: { request: { path: root } } },
+        { extra: 1, args: { path: root } },
+      ]) {
+        await expect(bridge.call({ endpoint: 'directoryPicker/list', payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+
+      // schedule/create rejects flat, _request, shadowed, and outer-sibling envelopes before schedule.create.
+      for (const payload of [
+        { args: { sessionId: 's1', title: 'A', prompt: 'B', after_seconds: 60 } },
+        { args: { _request: { sessionId: 's1', title: 'A', prompt: 'B', after_seconds: 60 } } },
+        { args: { request: { sessionId: 's1', title: 'A', prompt: 'B', after_seconds: 60 }, _request: {} } },
+        { extra: 1, args: { request: { sessionId: 's1', title: 'A', prompt: 'B', after_seconds: 60 } } },
+      ]) {
+        await expect(bridge.call({ endpoint: 'schedule/create', payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      expect(createSchedule).not.toHaveBeenCalled()
+
+      // openStream rejects creation endpoints with METHOD_NOT_ALLOWED.
+      for (const endpoint of ['workspace/create', 'session/create', 'schedule/create'] as const) {
+        await expect(bridge.openStream({
+          streamId: `stream-${endpoint}`,
+          endpoint,
+          payload: { args: { request: {} } },
+        })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      }
+      expect(open).not.toHaveBeenCalled()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects shadowed settings, workspace, and session mutations end-to-end through RpcRouter.handle', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-remote-router-strict-'))
+    const fileNotDir = join(root, 'not-a-dir')
+    await writeFile(fileNotDir, 'content')
+    const validDir = join(root, 'must-not-exist')
+    const disallowedDir = join(homedir(), '.dsh')
+    const dispatched: Array<{ endpoint: string; payload: unknown }> = []
+    const bridge = new HarnessRemoteBridge(
+      gateway({
+        dispatch: vi.fn(async (endpoint: string, payload: unknown) => {
+          dispatched.push({ endpoint, payload })
+          return { ok: true as const, value: {} }
+        }),
+      }),
+      vi.fn(async () => undefined),
+    )
+    const router = new RpcRouter(undefined, undefined, undefined, bridge)
+    const sendRpc = async (id: string, endpoint: string, payload: unknown) => {
+      const request = createRpcRequest('harness.remote.call', { endpoint, payload })
+      return router.handle({ ...request, id })
+    }
+    try {
+      const responses = [
+        await sendRpc('test-1', 'settings/update', {
+          args: { ns: 'ds-harness-remote', patch: { marker: 'inert-test' }, request: { ns: 'other' } },
+        }),
+        await sendRpc('test-2', 'settings/update', {
+          args: { ns: 'ds-harness-remote', patch: { marker: 'inert-test' }, request: false },
+        }),
+        await sendRpc('test-3', 'workspace/create', {
+          args: { path: fileNotDir, request: { path: validDir } },
+        }),
+        await sendRpc('test-4', 'session/create', {
+          args: { cwd: disallowedDir, request: { workspaceId: 'ws-valid' } },
+        }),
+      ]
+      for (const response of responses) {
+        expect(response.type).toBe('rpc.error')
+        expect(response.payload).toMatchObject({ code: 'INVALID_MESSAGE' })
+      }
+      expect(dispatched).toHaveLength(0)
+      await expect(stat(validDir)).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await rm(root, { recursive: true, force: true })
     }
   })
 })

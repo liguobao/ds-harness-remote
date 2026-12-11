@@ -10,7 +10,7 @@ class FakeCore {
 
   async connect(): Promise<void> { await testState.connectGate?.() }
 
-  async rpc(method: string, params?: unknown): Promise<unknown> {
+  async rpc(method: string, params?: unknown, _stream?: unknown, _options?: { timeoutMs?: number }): Promise<unknown> {
     this.rpcCalls.push({ method, params })
     if (method === 'harness.transport.describe') return { capabilities: testState.capabilities,
       ...(testState.workspaceTypes === undefined ? {} : { workspaceTypes: testState.workspaceTypes }) }
@@ -253,7 +253,8 @@ afterEach(async () => {
   })
 
   it('periodically verifies the encrypted Host path and retires silent carriers without touching replacements', async () => {
-    await runScenarios(['healthy', 'silent', 'shared-probe', 'replaced', 'disconnected'].map(outcome => ({ name: outcome, run: async () => {
+    const suspendedTimerGapMs = 10_000
+    await runScenarios(['healthy', 'silent', 'shared-probe', 'suspended', 'replaced', 'disconnected'].map(outcome => ({ name: outcome, run: async () => {
       vi.useFakeTimers()
       const connection = new AndroidRemoteConnection()
       const closed = vi.fn()
@@ -264,12 +265,26 @@ afterEach(async () => {
       if (outcome === 'silent') rpc.mockImplementation(() => new Promise((_resolve, reject) => {
         setTimeout(() => reject(new Error('RPC_TIMEOUT')), 5_000)
       }))
+      if (outcome === 'suspended') rpc.mockRejectedValue(new Error('RPC_TIMEOUT'))
       if (outcome === 'shared-probe' || outcome === 'replaced') {
         rpc.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
       }
       if (outcome === 'disconnected') await connection.close()
+      // An Android screen-off freeze delays the timer callback far past its
+      // deadline while the JS clock keeps moving: simulate that gap.
+      const frozenClock = outcome === 'suspended'
+        ? vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25_000 + suspendedTimerGapMs)
+        : undefined
       await vi.advanceTimersByTimeAsync(25_000)
-      if (outcome === 'silent') {
+      frozenClock?.mockRestore()
+      if (outcome === 'suspended') {
+        // Both the suspended probe and its confirmation use the short budget.
+        expect(rpc).toHaveBeenCalledTimes(1)
+        expect(rpc.mock.calls[0]![3]).toEqual({ timeoutMs: 2_000 })
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(rpc).toHaveBeenCalledTimes(2)
+        expect(rpc.mock.calls[1]![3]).toEqual({ timeoutMs: 2_000 })
+      } else if (outcome === 'silent') {
         // A single slow probe must not retire the carrier; one fast
         // confirmation probe follows before the connection is closed.
         expect(closed).not.toHaveBeenCalled()
@@ -305,6 +320,61 @@ afterEach(async () => {
       vi.clearAllTimers()
       prepareScenario1()
     })
+  })
+
+  it('does not let a short resume probe inherit a longer in-flight periodic probe', async () => {
+    vi.useFakeTimers()
+    try {
+      const connection = new AndroidRemoteConnection()
+      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+      const core = testState.cores[0]!
+      // The shared probe only settles when its own 5s budget runs out.
+      const rpc = vi.spyOn(core, 'rpc').mockImplementation(() => new Promise((_resolve, reject) => {
+        setTimeout(() => reject(new Error('RPC_TIMEOUT')), 5_000)
+      }))
+      const outcomes: string[] = []
+      const periodic = connection.checkHealth().then(healthy => outcomes.push(`periodic:${healthy}`))
+      const resumed = connection.checkHealth(2_000).then(healthy => outcomes.push(`resumed:${healthy}`))
+      expect(rpc).toHaveBeenCalledTimes(1)
+      expect(rpc.mock.calls[0]![3]).toEqual({ timeoutMs: 5_000 })
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      // The resume caller gives up on its own 2s deadline even though the
+      // shared probe still has 3s of its original budget left.
+      expect(outcomes).toEqual(['resumed:false'])
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(outcomes).toEqual(['resumed:false', 'periodic:false'])
+      expect(rpc).toHaveBeenCalledTimes(1)
+      await periodic
+      await resumed
+      await connection.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps a healthy slow carrier when a resume probe times out during an in-flight periodic probe', async () => {
+    vi.useFakeTimers()
+    try {
+      const connection = new AndroidRemoteConnection()
+      await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+      const core = testState.cores[0]!
+      const rpc = vi.spyOn(core, 'rpc').mockImplementation(() => new Promise(resolve => {
+        setTimeout(() => resolve({}), 3_500)
+      }))
+      const periodic = connection.checkHealth()
+      const firstResume = connection.checkHealth(2_000)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(await firstResume).toBe(false)
+      const secondResume = connection.checkHealth(2_000)
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(await secondResume).toBe(true)
+      expect(await periodic).toBe(true)
+      expect(rpc).toHaveBeenCalledTimes(1)
+      await connection.close()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('starts a replacement carrier with a clean health-probe history', async () => {
@@ -551,11 +621,13 @@ afterEach(async () => {
     await connection.connect('https://server.example.com', identity, host, 'access-token', () => undefined, { forceRelay: true })
 
     expect(connection.hasOpencode()).toBe(true)
-    expect(connection.requireOpencode().supportsArchive('opencode')).toBe(false)
+    const initialClient = connection.requireOpencode()
+    expect(initialClient.supportsArchive('opencode')).toBe(false)
 
-    // Host advertises archive capability later: ??= must not block updating AgentAcpClient capabilities.
+    // Host advertises archive capability later: update capabilities in-place without replacing the client instance.
     testState.capabilities = ['harness.remote.v1', 'agent.acp.opencode.v1', 'agent.acp.opencode.archive.v1']
     await connection.refreshBackends()
+    expect(connection.requireOpencode()).toBe(initialClient)
     expect(connection.requireOpencode().supportsArchive('opencode')).toBe(true)
 
     // When all ACP backends become unavailable, this.cursor must be cleared.
@@ -567,6 +639,35 @@ afterEach(async () => {
     expect(() => connection.requireSessionTools('opencode:ses_1').listFiles('opencode:ses_1', '.')).not.toThrow()
     // Ensure requireSessionTools fell back to Harness tools rather than AcpSessionTools with a stale cursor.
     expect(testState.cores[0]?.rpcCalls.some(c => c.method === 'agent.acp.call')).toBe(false)
+
+    await connection.close()
+  })
+
+  it('wires onOpencodeArchived when ACP backends transition 0 -> N via refreshBackends', async () => {
+    testState.capabilities = ['harness.remote.v1']
+    testState.workspaceTypes = []
+    const archivedIds: string[] = []
+    const connection = new AndroidRemoteConnection()
+    await connection.connect(
+      'https://server.example.com',
+      identity,
+      host,
+      'access-token',
+      () => undefined,
+      { forceRelay: true, onOpencodeArchived: id => archivedIds.push(id) },
+    )
+    expect(connection.hasOpencode()).toBe(false)
+
+    testState.capabilities = ['harness.remote.v1', 'agent.acp.opencode.v1']
+    testState.workspaceTypes = [{ id: 'opencode', name: 'OpenCode', capability: 'agent.acp.opencode.v1', available: true }]
+    await connection.refreshBackends()
+    expect(connection.hasOpencode()).toBe(true)
+
+    testState.cores[0]?.emit({
+      event: 'agent.acp.catalog.changed',
+      data: { backend: 'opencode', sessionId: 'ses_archived_1', archived: true },
+    })
+    expect(archivedIds).toEqual(['ses_archived_1'])
 
     await connection.close()
   })

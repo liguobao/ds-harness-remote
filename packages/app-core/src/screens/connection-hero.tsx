@@ -98,10 +98,10 @@ export function ConnectionHero({ secured, ready, failed }: {
       </View>
 
       <Animated.View style={[styles.badge, styles.badgeLock, { opacity: lock, transform: [{ scale: lock }] }]}>
-        <Lock size={10} strokeWidth={2.6} color={colors.onPrimary ?? colors.white} />
+        <Lock size={10} strokeWidth={2.6} color={colors.onInverse} />
       </Animated.View>
       <Animated.View style={[styles.badge, styles.badgeReady, { opacity: done, transform: [{ scale: done }] }]}>
-        <Check size={11} strokeWidth={3} color={colors.onPrimary ?? colors.white} />
+        <Check size={11} strokeWidth={3} color={colors.onSuccess ?? colors.white} />
       </Animated.View>
       {failed && (
         <View style={[styles.badge, styles.badgeFailed]}>
@@ -121,7 +121,7 @@ function createStyles(colors: ThemeColors) {
     laptop: { position: 'absolute', left: LAPTOP_LEFT, top: LAPTOP_TOP },
     screen: { position: 'absolute', left: LAPTOP_LEFT + SCREEN.x, top: LAPTOP_TOP + SCREEN.y, width: SCREEN.width, height: SCREEN.height, alignItems: 'center', justifyContent: 'center' },
     badge: { position: 'absolute', right: -4, bottom: -4, width: 24, height: 24, borderRadius: 12, borderWidth: 2.5, borderColor: colors.background, alignItems: 'center', justifyContent: 'center' },
-    badgeLock: { backgroundColor: colors.primary },
+    badgeLock: { backgroundColor: colors.inverse },
     badgeReady: { backgroundColor: colors.success },
     badgeFailed: { backgroundColor: colors.danger },
   })

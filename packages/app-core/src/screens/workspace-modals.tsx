@@ -335,7 +335,7 @@ export function CreateWorkspaceModal({
               <GroupCard>
                 <View style={styles.createPathRow}>
                   <View style={styles.createPathIcon}>
-                    <FolderOpen size={21} color={colors.primary} strokeWidth={1.8} />
+                    <FolderOpen size={21} color={colors.muted} strokeWidth={1.8} />
                   </View>
                   <View style={styles.createPathBody}>
                     <TextInput
@@ -574,7 +574,7 @@ export function DirectoryBrowserModal({
         </View>
         <GroupCard style={styles.browserPathCard}>
           <View style={styles.browserPath}>
-            <FolderOpen size={18} color={colors.primary} strokeWidth={1.8} />
+            <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
             <TextInput
               accessibilityLabel={strings.workspaces.deviceDirectory}
               style={styles.browserPathText}
@@ -702,7 +702,7 @@ function createStyles(colors: ThemeColors) {
     browserPath: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
     browserPathText: { flex: 1, ...type.small, color: colors.ink, fontFamily: monoFontFamily },
     crumbRow: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: spacing.xs, paddingHorizontal: spacing.xxs },
-    crumbText: { ...type.small, color: colors.primary },
+    crumbText: { ...type.small, color: colors.ink },
     browserList: { flex: 1, marginTop: spacing.xs },
     loadingText: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.lg },
     emptyText: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.lg },

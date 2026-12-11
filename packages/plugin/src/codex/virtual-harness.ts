@@ -66,6 +66,8 @@ import {
   projectCodexNativeHistory,
 } from './virtual-history.js'
 import { CodexLiveProjection } from './virtual-live.js'
+import type { CodexUsageState } from './virtual-usage.js'
+import { usageProjectionValues } from './virtual-usage.js'
 import type { CodexClientLike, JsonRecord } from './virtual-values.js'
 import {
   array,
@@ -106,6 +108,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly blankThreads = new Set<string>()
   private readonly selectedModels = new Map<string, CodexModelSelection>()
   private readonly selectedPermissions = new Map<string, CodexPermissionPreset>()
+  private readonly usageStates = new Map<string, CodexUsageState>()
   private readonly imageAttachments = new Map<string, CodexImageAttachmentEntry>()
   private modelDirectory?: CodexModelDirectory
   private modelDirectoryPromise?: Promise<CodexModelDirectory>
@@ -141,6 +144,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
       nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
       updateThreadName: (...args) => owner.updateThreadName(...args),
       publishProjection: (...args) => owner.events.publishProjection(...args),
+      usageState: sessionId => owner.usageStates.get(sessionId),
+      updateUsageState: (sessionId, state) => {
+        owner.usageStates.set(sessionId, state)
+      },
       setPermissionSelection: (...args) => owner.setPermissionSelection(...args),
       emitRemoteEvent: (...args) => owner.events.emitRemoteEvent(...args),
       get selectedModels() { return owner.selectedModels },
@@ -301,7 +308,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
         case 'session/rename': return business(await this.renameSession(requestArg(args), signal))
         case 'session/updateQueue': return business(failure('queue-item-not-found', 'CodeX does not expose a DSH inbox queue.'))
         case 'session/attachment': return business(await this.attachment(requestArg(args), signal))
-        case 'session/modelCatalog': return business(success(modelCatalog(await this.models(signal))))
+        case 'session/modelCatalog':
+        case 'models/catalog': return business(success(modelCatalog(await this.models(signal))))
         case 'session/models': {
           const sessionId = requiredString(requestArg(args).sessionId, 'sessionId')
           nativeThreadId(sessionId)
@@ -584,6 +592,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
           modelSelection: modelSelectionProjection(options.modelSelection),
           permissions: codexPermissionsProjection(this.permissionSelection(session.id)),
           imageLimits: codexImageLimitsProjection(),
+          ...usageProjectionValues(this.usageStates.get(session.id)),
         },
       },
     }
@@ -1073,6 +1082,7 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
             modelSelection: modelSelectionProjection(this.modelSelection(sessionId, directory)),
             permissions: codexPermissionsProjection(this.permissionSelection(sessionId)),
             imageLimits: codexImageLimitsProjection(),
+            ...usageProjectionValues(this.usageStates.get(sessionId)),
           },
         },
       }),

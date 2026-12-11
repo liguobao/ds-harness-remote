@@ -1,3 +1,4 @@
+import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
@@ -6,7 +7,7 @@ import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, Sc
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
-import { botMessageRequest, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
+import { botMessageRequest, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
 import {
   BOT_STAGED_IMAGE_TYPES,
   BOT_STAGED_MAX_BYTES,
@@ -324,6 +325,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   }, [client, room?.id, session.sessionId, active, connected, feedConnected, roomFeedTick])
   const pickBotImages = async () => {
     try {
+      await forgetPendingCamera()
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsMultipleSelection: true,
@@ -752,12 +754,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     return [...inboxItems, ...pending]
   }, [inboxProjection, messages])
   const hidden = state.exchangeTurns[session.sessionId]
-  const visible = useMemo(() => {
-    const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
-    return messages.filter(item => !(item.kind === 'message' && item.usageOnly === true)
-      && (item.kind === 'approval' || item.kind === 'question'
-        || !(item.turn !== undefined && hiddenTurns.has(item.turn))))
-  }, [messages, hidden])
+  const visible = useMemo(() => filterVisibleBotMessages(messages, hidden), [messages, hidden])
   const hostId = useAppStore(store => store.selectedDevice?.deviceId)
   const previousSectionsRef = useRef<readonly ChatSection[]>([])
   useEffect(() => { previousSectionsRef.current = [] }, [session.sessionId])
@@ -1114,12 +1111,12 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
               paddingVertical: 6,
               paddingHorizontal: 12,
               borderRadius: 14,
-              backgroundColor: colors.primarySoft,
+              backgroundColor: colors.surfaceStrong,
             },
             pressed && { opacity: 0.72 },
           ]}
         >
-          <Text style={[styles.muted, { color: colors.primary, fontWeight: '600' }]}>
+          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>
             {text(view.title) || s.bots.viewCardJump}
           </Text>
         </Pressable>
@@ -1257,7 +1254,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             pressed && { opacity: 0.72 },
           ]}
         >
-          <MessageCircle size={13} color={colors.primary} />
+          <MessageCircle size={13} color={colors.muted} />
           <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>
             {s.bots.sideChat} ({objects(state.sideChats?.[bot.id]).length})
           </Text>
@@ -1279,7 +1276,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexDirection: 'row', gap: 6, paddingBottom: 6 }}>
             {stagedImages.map(img => (
               <View key={img.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
-                <ImageIcon size={13} color={colors.primary} />
+                <ImageIcon size={13} color={colors.muted} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{img.name || s.chat.unnamedImage}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedImages(cur => cur.filter(item => item.id !== img.id))}>
                   <X size={13} color={colors.muted} />
@@ -1288,7 +1285,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             ))}
             {stagedFiles.map(file => (
               <View key={file.id} style={[styles.row, { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong }]}>
-                <Paperclip size={13} color={colors.primary} />
+                <Paperclip size={13} color={colors.muted} />
                 <Text numberOfLines={1} style={[styles.muted, { maxWidth: 140 }]}>{file.name}</Text>
                 <Pressable hitSlop={6} onPress={() => setStagedFiles(cur => cur.filter(item => item.id !== file.id))}>
                   <X size={13} color={colors.muted} />

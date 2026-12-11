@@ -50,6 +50,14 @@ describe('chat image reads', () => {
     expect(chatImageWorkspacePath('C:\\work\\image.png')).toBe('C:\\work\\image.png')
   })
 
+  it('can preview a 24 MP chat attachment while keeping the workspace preview budget', async () => {
+    const { load, workspace, controller } = setup()
+    const photo = minimalPngDataUri(6000, 4000)
+    await expect(load({ uri: photo }, controller.signal)).resolves.toBe(photo)
+    workspace.mockResolvedValue({ mimeType: 'image/png', data: photo.split(',')[1]! })
+    await expect(load({ uri: '/workspace/photo.png' }, controller.signal)).rejects.toThrow()
+  })
+
   it('sends the full 0.2.2 reference and rejects a response that disagrees with it', async () => {
     await runScenarios(['accepted', 'byte-length', 'dimensions'].map(mode => ({ name: mode, run: async () => {
       const { load, attachment, controller } = setup()
@@ -91,7 +99,7 @@ describe('chat image reads', () => {
       { name: 'bytes-too-large (> 8 MiB)', value: `data:image/png;base64,${'A'.repeat(12 * 1024 * 1024)}`, reason: 'bytes-too-large' },
       { name: 'dimensions-too-large (width > 8192)', value: minimalPngDataUri(9000, 1), reason: 'dimensions-too-large' },
       { name: 'dimensions-too-large (height > 8192)', value: minimalPngDataUri(1, 9000), reason: 'dimensions-too-large' },
-      { name: 'pixels-too-large (width * height > 16,000,000)', value: minimalPngDataUri(5000, 4000), reason: 'pixels-too-large' },
+      { name: 'pixels-too-large (width * height > 40,000,000)', value: minimalPngDataUri(8000, 6000), reason: 'pixels-too-large' },
       { name: 'invalid corrupted PNG header', value: corruptedPng, reason: 'invalid' },
       { name: 'invalid MIME mismatch (jpeg header vs png bytes)', value: `data:image/jpeg;base64,${data}`, reason: 'invalid' },
     ].map(({ name, value, reason }) => ({

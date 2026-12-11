@@ -1,19 +1,26 @@
 import { strings } from '../locales/i18n'
 
+function isWorkspacePathDenied(code: unknown): boolean {
+  return code === 'WORKSPACE_PATH_DENIED'
+    || code === 'CODEX_WORKSPACE_PATH_DENIED' || code === 'ACP_WORKSPACE_PATH_DENIED'
+}
+
+export function isOutsideWorkspaceError(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null || !('code' in error) || !isWorkspacePathDenied(error.code)) return false
+  const details = 'details' in error ? error.details : undefined
+  return typeof details === 'object' && details !== null && 'reason' in details && details.reason === 'outside-root'
+}
+
 export function sessionToolsError(error: unknown, scope: 'general' | 'changes' = 'general'): string {
   const code = typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined
-  const details = typeof error === 'object' && error !== null && 'details' in error ? error.details : undefined
-  const reason = typeof details === 'object' && details !== null && 'reason' in details ? details.reason : undefined
-  if (scope === 'general' && code === 'WORKSPACE_PATH_DENIED' && reason === 'outside-root') {
-    return strings.tools.fileOutsideWorkspace
-  }
+  if (scope === 'general' && isOutsideWorkspaceError(error)) return strings.tools.fileOutsideWorkspace
   if (code === 'TERMINAL_DISABLED') return strings.tools.terminalDisabled
   if (code === 'terminal/control-unavailable') return strings.tools.controlDenied
   if (code === 'PERMISSION_DENIED') return strings.tools.accessDenied
   if (code === 'WORKSPACE_GIT_UNAVAILABLE') return strings.tools.changesGitUnavailable
   if (code === 'WORKSPACE_GIT_UNSAFE_REPO') return strings.tools.changesUnsafeRepo
   if (scope === 'changes') {
-    if (code === 'WORKSPACE_PATH_DENIED') return strings.tools.accessDenied
+    if (isWorkspacePathDenied(code)) return strings.tools.accessDenied
     if (code === 'WORKSPACE_UNAVAILABLE') return strings.tools.changesWorkspaceUnavailable
     if (code === 'RATE_LIMITED') return strings.tools.changesRateLimited
   }

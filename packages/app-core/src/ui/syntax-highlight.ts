@@ -141,30 +141,105 @@ const BUILTIN_TYPES = new Set([
   'Promise', 'Array', 'Record', 'Map', 'Set', 'Error', 'Date', 'RegExp', 'View', 'Text', 'ReactNode',
 ])
 
+const CH_TAB = 9
+const CH_LF = 10
+const CH_CR = 13
+const CH_SPACE = 32
+const CH_BANG = 33
+const CH_DQUOTE = 34
+const CH_HASH = 35
+const CH_DOLLAR = 36
+const CH_PERCENT = 37
+const CH_AMP = 38
+const CH_SQUOTE = 39
+const CH_LPAREN = 40
+const CH_STAR = 42
+const CH_PLUS = 43
+const CH_MINUS = 45
+const CH_DOT = 46
+const CH_SLASH = 47
+const CH_0 = 48
+const CH_9 = 57
+const CH_COLON = 58
+const CH_LT = 60
+const CH_EQ = 61
+const CH_GT = 62
+const CH_QUESTION = 63
+const CH_A = 65
+const CH_B = 66
+const CH_E = 69
+const CH_F = 70
+const CH_O = 79
+const CH_X = 88
+const CH_Z = 90
+const CH_BACKSLASH = 92
+const CH_CARET = 94
+const CH_UNDERSCORE = 95
+const CH_BACKTICK = 96
+const CH_a = 97
+const CH_b = 98
+const CH_e = 101
+const CH_f = 102
+const CH_o = 111
+const CH_x = 120
+const CH_z = 122
+const CH_PIPE = 124
+const CH_TILDE = 126
+
+const OPERATOR_CHAR_TABLE = new Uint8Array(128)
+for (const code of [
+  CH_EQ, CH_PLUS, CH_MINUS, CH_STAR, CH_SLASH, CH_PERCENT,
+  CH_LT, CH_GT, CH_BANG, CH_AMP, CH_PIPE, CH_CARET,
+  CH_TILDE, CH_QUESTION, CH_COLON,
+]) {
+  OPERATOR_CHAR_TABLE[code] = 1
+}
+
+const RADIX_PREFIX_CODES = new Set([CH_x, CH_X, CH_b, CH_B, CH_o, CH_O])
+
+const HASH_COMMENT_LANGUAGES = new Set([
+  'py', 'python', 'sh', 'bash', 'zsh', 'shell', 'yaml', 'yml',
+  'toml', 'ruby', 'rb', 'dockerfile', 'makefile', 'ini', 'env',
+])
+
+const DASH_COMMENT_LANGUAGES = new Set(['sql', 'lua', 'haskell'])
+
+const JSON_LANGUAGES = new Set(['json', 'jsonc', 'json5'])
+
 function isIdentStart(ch: number): boolean {
-  return (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch === 95 || ch === 36
+  return (ch >= CH_A && ch <= CH_Z) || (ch >= CH_a && ch <= CH_z) || ch === CH_UNDERSCORE || ch === CH_DOLLAR
 }
 
 function isIdentPart(ch: number): boolean {
-  return isIdentStart(ch) || (ch >= 48 && ch <= 57)
+  return isIdentStart(ch) || (ch >= CH_0 && ch <= CH_9)
 }
 
 function isDigit(ch: number): boolean {
-  return ch >= 48 && ch <= 57
+  return ch >= CH_0 && ch <= CH_9
 }
 
 function isHexDigit(ch: number): boolean {
-  return isDigit(ch) || (ch >= 65 && ch <= 70) || (ch >= 97 && ch <= 102) || ch === 95
+  return isDigit(ch) || (ch >= CH_A && ch <= CH_F) || (ch >= CH_a && ch <= CH_f) || ch === CH_UNDERSCORE
 }
 
 function isWhitespace(ch: number): boolean {
-  return ch === 32 || ch === 9 || ch === 10 || ch === 13
+  return ch === CH_SPACE || ch === CH_TAB || ch === CH_LF || ch === CH_CR
 }
 
 function isOperatorChar(ch: number): boolean {
-  return ch === 61 || ch === 43 || ch === 45 || ch === 42 || ch === 47 || ch === 37
-    || ch === 60 || ch === 62 || ch === 33 || ch === 38 || ch === 124 || ch === 94
-    || ch === 126 || ch === 63 || ch === 58
+  return ch < 128 && OPERATOR_CHAR_TABLE[ch] === 1
+}
+
+function isQuoteChar(ch: number): boolean {
+  return ch === CH_DQUOTE || ch === CH_SQUOTE || ch === CH_BACKTICK
+}
+
+function isNumberStart(ch: number, next: number): boolean {
+  return isDigit(ch) || (ch === CH_DOT && isDigit(next))
+}
+
+function isPascalCaseIdent(word: string, firstChar: number): boolean {
+  return firstChar >= CH_A && firstChar <= CH_Z && word.length > 1 && word !== word.toUpperCase()
 }
 
 function pushToken(out: SyntaxToken[], kind: SyntaxTokenKind, text: string) {
@@ -241,11 +316,171 @@ export function formatCodeLanguageLabel(language?: string): string {
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
 
-function supportsHashComments(lang: string): boolean {
-  return lang === 'py' || lang === 'python' || lang === 'sh' || lang === 'bash'
-    || lang === 'zsh' || lang === 'shell' || lang === 'yaml' || lang === 'yml'
-    || lang === 'toml' || lang === 'ruby' || lang === 'rb' || lang === 'dockerfile'
-    || lang === 'makefile' || lang === 'ini' || lang === 'env'
+interface LexOptions {
+  isJson: boolean
+  allowHashComment: boolean
+  allowSlashComment: boolean
+  allowDashComment: boolean
+}
+
+function resolveLexOptions(language?: string): LexOptions {
+  const lang = normalizeLang(language)
+  return {
+    isJson: JSON_LANGUAGES.has(lang),
+    allowHashComment: lang === '' || HASH_COMMENT_LANGUAGES.has(lang),
+    allowSlashComment: lang !== 'json',
+    allowDashComment: DASH_COMMENT_LANGUAGES.has(lang),
+  }
+}
+
+function exceedsHighlightLimits(code: string): boolean {
+  if (code.length > MAX_HIGHLIGHT_CHARS) return true
+  let lines = 1
+  for (let i = 0; i < code.length; i += 1) {
+    if (code.charCodeAt(i) === CH_LF && ++lines > MAX_HIGHLIGHT_LINES) {
+      return true
+    }
+  }
+  return false
+}
+
+function isLineCommentStart(ch: number, next: number, options: LexOptions): boolean {
+  if (options.allowHashComment && ch === CH_HASH) return true
+  if (options.allowSlashComment && ch === CH_SLASH && next === CH_SLASH) return true
+  return options.allowDashComment && ch === CH_MINUS && next === CH_MINUS
+}
+
+function isBlockCommentStart(ch: number, next: number, options: LexOptions): boolean {
+  return options.allowSlashComment && ch === CH_SLASH && next === CH_STAR
+}
+
+function skipInlineSpaces(code: string, start: number): number {
+  let pos = start
+  while (pos < code.length && (code.charCodeAt(pos) === CH_SPACE || code.charCodeAt(pos) === CH_TAB)) {
+    pos += 1
+  }
+  return pos
+}
+
+function scanLineComment(code: string, start: number): number {
+  let end = start + 1
+  while (end < code.length && code.charCodeAt(end) !== CH_LF) end += 1
+  return end
+}
+
+function scanBlockComment(code: string, start: number): number {
+  const len = code.length
+  let end = start + 2
+  while (end + 1 < len && !(code.charCodeAt(end) === CH_STAR && code.charCodeAt(end + 1) === CH_SLASH)) {
+    end += 1
+  }
+  return end + 1 < len ? end + 2 : len
+}
+
+function scanStringToken(code: string, start: number, isJson: boolean): { kind: SyntaxTokenKind; end: number } {
+  const len = code.length
+  const quote = code.charCodeAt(start)
+  let end = start + 1
+  while (end < len) {
+    const c = code.charCodeAt(end)
+    if (c === CH_BACKSLASH) {
+      end += 2
+      continue
+    }
+    if (c === quote) {
+      end += 1
+      break
+    }
+    if (c === CH_LF && quote !== CH_BACKTICK) {
+      break
+    }
+    end += 1
+  }
+  const afterSpaces = skipInlineSpaces(code, end)
+  const isKey = isJson && afterSpaces < len && code.charCodeAt(afterSpaces) === CH_COLON
+  return { kind: isKey ? 'property' : 'string', end }
+}
+
+function scanDecimalDigits(code: string, start: number): number {
+  let end = start
+  while (end < code.length && (isDigit(code.charCodeAt(end)) || code.charCodeAt(end) === CH_UNDERSCORE)) {
+    end += 1
+  }
+  return end
+}
+
+function scanExponent(code: string, start: number): number {
+  const len = code.length
+  if (start >= len) return start
+  const ch = code.charCodeAt(start)
+  if (ch !== CH_e && ch !== CH_E) return start
+  let exp = start + 1
+  if (exp < len && (code.charCodeAt(exp) === CH_PLUS || code.charCodeAt(exp) === CH_MINUS)) {
+    exp += 1
+  }
+  if (exp >= len || !isDigit(code.charCodeAt(exp))) return start
+  let end = exp
+  while (end < len && isDigit(code.charCodeAt(end))) end += 1
+  return end
+}
+
+function scanNumber(code: string, start: number): number {
+  const len = code.length
+  const ch = code.charCodeAt(start)
+  const next = start + 1 < len ? code.charCodeAt(start + 1) : 0
+  if (ch === CH_0 && RADIX_PREFIX_CODES.has(next)) {
+    let end = start + 2
+    while (end < len && isHexDigit(code.charCodeAt(end))) end += 1
+    return end
+  }
+  let end = scanDecimalDigits(code, start)
+  if (end < len && code.charCodeAt(end) === CH_DOT && end + 1 < len && isDigit(code.charCodeAt(end + 1))) {
+    end = scanDecimalDigits(code, end + 1)
+  }
+  return scanExponent(code, end)
+}
+
+function classifyIdentifier(
+  word: string,
+  firstChar: number,
+  prevChar: number,
+  nextNonWs: number,
+  isJson: boolean,
+): SyntaxTokenKind {
+  if (LITERAL_CONSTANTS.has(word)) return 'number'
+  if (COMMON_KEYWORDS.has(word)) return 'keyword'
+  if (BUILTIN_TYPES.has(word) || isPascalCaseIdent(word, firstChar)) return 'type'
+  if (nextNonWs === CH_LPAREN) return 'function'
+  if (prevChar === CH_DOT || (nextNonWs === CH_COLON && !isJson)) return 'property'
+  return 'plain'
+}
+
+function scanIdentifierToken(code: string, start: number, isJson: boolean): { kind: SyntaxTokenKind; end: number } {
+  const len = code.length
+  let end = start + 1
+  while (end < len && isIdentPart(code.charCodeAt(end))) end += 1
+  const word = code.slice(start, end)
+  const lookahead = skipInlineSpaces(code, end)
+  const nextNonWs = lookahead < len ? code.charCodeAt(lookahead) : 0
+  const prevChar = start > 0 ? code.charCodeAt(start - 1) : 0
+  const kind = classifyIdentifier(word, code.charCodeAt(start), prevChar, nextNonWs, isJson)
+  return { kind, end }
+}
+
+function scanOperator(code: string, start: number): number {
+  const len = code.length
+  let end = start + 1
+  while (end < len && isOperatorChar(code.charCodeAt(end)) && end - start < 3) end += 1
+  return end
+}
+
+function scanPlain(code: string, start: number): number {
+  const len = code.length
+  let end = start + 1
+  if (isWhitespace(code.charCodeAt(start))) {
+    while (end < len && isWhitespace(code.charCodeAt(end))) end += 1
+  }
+  return end
 }
 
 /**
@@ -254,18 +489,9 @@ function supportsHashComments(lang: string): boolean {
  */
 export function highlightCode(code: string, language?: string): SyntaxToken[] {
   if (!code) return []
-  if (code.length > MAX_HIGHLIGHT_CHARS) return [{ kind: 'plain', text: code }]
-  let lines = 1
-  for (let i = 0; i < code.length; i += 1) {
-    if (code.charCodeAt(i) === 10 && ++lines > MAX_HIGHLIGHT_LINES) {
-      return [{ kind: 'plain', text: code }]
-    }
-  }
+  if (exceedsHighlightLimits(code)) return [{ kind: 'plain', text: code }]
 
-  const lang = normalizeLang(language)
-  const isJson = lang === 'json' || lang === 'jsonc' || lang === 'json5'
-  const allowHashComment = supportsHashComments(lang) || lang === ''
-  const allowSlashComment = !isJson || lang === 'jsonc' || lang === 'json5'
+  const options = resolveLexOptions(language)
   const tokens: SyntaxToken[] = []
   const len = code.length
   let i = 0
@@ -273,132 +499,34 @@ export function highlightCode(code: string, language?: string): SyntaxToken[] {
   while (i < len) {
     const ch = code.charCodeAt(i)
     const next = i + 1 < len ? code.charCodeAt(i + 1) : 0
+    let kind: SyntaxTokenKind = 'plain'
+    let end: number
 
-    // Line comments: // ... or -- ... (SQL) or # ...
-    if ((allowSlashComment && ch === 47 && next === 47)
-      || ((lang === 'sql' || lang === 'lua' || lang === 'haskell') && ch === 45 && next === 45)
-      || (allowHashComment && ch === 35)) {
-      let end = i + 1
-      while (end < len && code.charCodeAt(end) !== 10) end += 1
-      pushToken(tokens, 'comment', code.slice(i, end))
-      i = end
-      continue
+    if (isLineCommentStart(ch, next, options)) {
+      kind = 'comment'
+      end = scanLineComment(code, i)
+    } else if (isBlockCommentStart(ch, next, options)) {
+      kind = 'comment'
+      end = scanBlockComment(code, i)
+    } else if (isQuoteChar(ch)) {
+      const scanned = scanStringToken(code, i, options.isJson)
+      kind = scanned.kind
+      end = scanned.end
+    } else if (isNumberStart(ch, next)) {
+      kind = 'number'
+      end = scanNumber(code, i)
+    } else if (isIdentStart(ch)) {
+      const scanned = scanIdentifierToken(code, i, options.isJson)
+      kind = scanned.kind
+      end = scanned.end
+    } else if (isOperatorChar(ch)) {
+      kind = 'operator'
+      end = scanOperator(code, i)
+    } else {
+      end = scanPlain(code, i)
     }
 
-    // Block comments: /* ... */
-    if (allowSlashComment && ch === 47 && next === 42) {
-      let end = i + 2
-      while (end + 1 < len && !(code.charCodeAt(end) === 42 && code.charCodeAt(end + 1) === 47)) {
-        end += 1
-      }
-      end = end + 1 < len ? end + 2 : len
-      pushToken(tokens, 'comment', code.slice(i, end))
-      i = end
-      continue
-    }
-
-    // Strings: ', ", `
-    if (ch === 34 || ch === 39 || ch === 96) {
-      const quote = ch
-      let end = i + 1
-      while (end < len) {
-        const c = code.charCodeAt(end)
-        if (c === 92) {
-          end += 2
-          continue
-        }
-        if (c === quote) {
-          end += 1
-          break
-        }
-        if (c === 10 && quote !== 96) {
-          break
-        }
-        end += 1
-      }
-      const raw = code.slice(i, end)
-      // Check if JSON / object property key followed by ':'
-      let k = end
-      while (k < len && (code.charCodeAt(k) === 32 || code.charCodeAt(k) === 9)) k += 1
-      const isKey = isJson && code.charCodeAt(k) === 58
-      pushToken(tokens, isKey ? 'property' : 'string', raw)
-      i = end
-      continue
-    }
-
-    // Numbers (only at token boundaries)
-    if (isDigit(ch) || (ch === 46 && isDigit(next))) {
-      let end = i
-      if (ch === 48 && (next === 120 || next === 88 || next === 98 || next === 66 || next === 111 || next === 79)) {
-        end += 2
-        while (end < len && isHexDigit(code.charCodeAt(end))) end += 1
-      } else {
-        while (end < len && (isDigit(code.charCodeAt(end)) || code.charCodeAt(end) === 95)) end += 1
-        if (end < len && code.charCodeAt(end) === 46 && end + 1 < len && isDigit(code.charCodeAt(end + 1))) {
-          end += 1
-          while (end < len && (isDigit(code.charCodeAt(end)) || code.charCodeAt(end) === 95)) end += 1
-        }
-        if (end < len && (code.charCodeAt(end) === 101 || code.charCodeAt(end) === 69)) {
-          let exp = end + 1
-          if (exp < len && (code.charCodeAt(exp) === 43 || code.charCodeAt(exp) === 45)) exp += 1
-          if (exp < len && isDigit(code.charCodeAt(exp))) {
-            end = exp
-            while (end < len && isDigit(code.charCodeAt(end))) end += 1
-          }
-        }
-      }
-      pushToken(tokens, 'number', code.slice(i, end))
-      i = end
-      continue
-    }
-
-    // Identifiers, keywords, types, functions, properties
-    if (isIdentStart(ch)) {
-      let end = i + 1
-      while (end < len && isIdentPart(code.charCodeAt(end))) end += 1
-      const word = code.slice(i, end)
-
-      let lookahead = end
-      while (lookahead < len && (code.charCodeAt(lookahead) === 32 || code.charCodeAt(lookahead) === 9)) {
-        lookahead += 1
-      }
-      const nextNonWs = lookahead < len ? code.charCodeAt(lookahead) : 0
-      const prevChar = i > 0 ? code.charCodeAt(i - 1) : 0
-
-      if (LITERAL_CONSTANTS.has(word)) {
-        pushToken(tokens, 'number', word)
-      } else if (COMMON_KEYWORDS.has(word)) {
-        pushToken(tokens, 'keyword', word)
-      } else if (BUILTIN_TYPES.has(word) || (ch >= 65 && ch <= 90 && word.length > 1 && word !== word.toUpperCase())) {
-        pushToken(tokens, 'type', word)
-      } else if (nextNonWs === 40) {
-        // Followed by '(' -> function call or declaration
-        pushToken(tokens, 'function', word)
-      } else if (prevChar === 46 || (nextNonWs === 58 && !isJson)) {
-        // Preceded by '.' or followed by ':' -> property / key
-        pushToken(tokens, 'property', word)
-      } else {
-        pushToken(tokens, 'plain', word)
-      }
-      i = end
-      continue
-    }
-
-    // Operators
-    if (isOperatorChar(ch)) {
-      let end = i + 1
-      while (end < len && isOperatorChar(code.charCodeAt(end)) && end - i < 3) end += 1
-      pushToken(tokens, 'operator', code.slice(i, end))
-      i = end
-      continue
-    }
-
-    // Whitespace or punctuation
-    let end = i + 1
-    if (isWhitespace(ch)) {
-      while (end < len && isWhitespace(code.charCodeAt(end))) end += 1
-    }
-    pushToken(tokens, 'plain', code.slice(i, end))
+    pushToken(tokens, kind, code.slice(i, end))
     i = end
   }
 

@@ -6,7 +6,7 @@ import {
   type AcpInitializeMetadata,
 } from './auth-diagnostics.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
-import { spawnCommand } from '../windows-spawn.js'
+import { canSignalChild, isPromiseLike, spawnCommandAsync } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
 import { AcpStdioJsonRpcChannel } from './stdio-jsonrpc.js'
 import { realpath } from 'node:fs/promises'
@@ -35,7 +35,7 @@ export type OpencodeAcpRequest = CursorAcpRequest
 export type OpencodeAcpInbound = CursorAcpInbound
 export type OpencodeAcpInboundHandler = (message: CursorAcpInbound) => void
 export type OpencodeAcpUnavailableHandler = (code: string) => void
-export type SpawnOpencodeAcp = (binary: string) => ChildProcessWithoutNullStreams
+export type SpawnOpencodeAcp = (binary: string, signal?: AbortSignal) => ChildProcessWithoutNullStreams | Promise<ChildProcessWithoutNullStreams>
 
 export interface CursorAcpNotification {
   kind: 'notification'
@@ -511,14 +511,17 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.nativeApi?.close()
     this.discardPrewarmedHistory()
     this.rpc.failPending(new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.'))
+    const inFlightStart = this.startPromise
     const history = this.historyStop?.()
     const child = this.process
     this.process = undefined
-    const childExit = child === undefined || child.exitCode !== null || child.killed
+    const childExit = !canSignalChild(child)
       ? Promise.resolve()
       : new Promise<void>(resolve => {
           const timer = setTimeout(() => {
-            child.kill('SIGKILL')
+            if (canSignalChild(child)) {
+              try { child.kill('SIGKILL') } catch { /* ignore already exited */ }
+            }
             resolve()
           }, 2_000)
           timer.unref?.()
@@ -526,9 +529,9 @@ export class OpencodeAcpClient implements CursorAcpLike {
             clearTimeout(timer)
             resolve()
           })
-          child.kill('SIGTERM')
+          try { child.kill('SIGTERM') } catch { clearTimeout(timer); resolve() }
         })
-    await Promise.all([history, childExit, ...this.retiringHistoryStops])
+    await Promise.all([history, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => undefined)])
   }
 
   private async startOnce(): Promise<void> {
@@ -539,8 +542,12 @@ export class OpencodeAcpClient implements CursorAcpLike {
     let child: ChildProcessWithoutNullStreams
     if (this.spawnAcp) {
       try {
-        child = this.spawnAcp(this.binary)
+        const maybeChild = this.spawnAcp(this.binary, this.startupAbort.signal)
+        child = isPromiseLike(maybeChild) ? await maybeChild : maybeChild
       } catch (error) {
+        if (this.closed || this.startupAbort.signal.aborted) {
+          throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+        }
         const cause = error instanceof Error ? error : new Error(String(error))
         this.handleProcessFailure('OPENCODE_BINARY_UNAVAILABLE', cause)
         throw new OpencodeAcpError('OPENCODE_BINARY_UNAVAILABLE', 'OpenCode ACP communication failed.', { cause })
@@ -549,19 +556,34 @@ export class OpencodeAcpClient implements CursorAcpLike {
       const args = this.options.args ?? ['acp']
       const nativeApiSupported = this.options.nativeApiSupported ?? this.cachedNativeApiSupported ?? await opencodeHasNativeApi(this.binary, args, this.options.cwd, this.startupAbort.signal)
       this.cachedNativeApiSupported = nativeApiSupported
+      if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       const port = nativeApiSupported ? await opencodeLoopbackPort() : undefined
-      if (this.closed) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+      if (this.closed || this.startupAbort.signal.aborted) throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
       if (port !== undefined) this.nativeApi = new OpencodeNativeApi(`http://127.0.0.1:${port}`)
       try {
-        child = spawnCommand(this.binary, opencodePrivateArgs(args, port), {
+        child = await spawnCommandAsync(this.binary, opencodePrivateArgs(args, port), {
           cwd: this.options.cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
           env: { ...process.env, ...(this.nativeApi ? { OPENCODE_SERVER_USERNAME: 'opencode', OPENCODE_SERVER_PASSWORD: this.nativeApi.password } : {}) },
-        })
+        }, { signal: this.startupAbort.signal })
       } catch (error) {
+        if (this.closed || this.startupAbort.signal.aborted) {
+          this.nativeApi?.close()
+          this.nativeApi = undefined
+          throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
+        }
         const cause = error instanceof Error ? error : new Error(String(error))
         this.handleProcessFailure('OPENCODE_BINARY_UNAVAILABLE', cause)
         throw new OpencodeAcpError('OPENCODE_BINARY_UNAVAILABLE', 'OpenCode ACP communication failed.', { cause })
       }
+    }
+    if (this.closed || this.startupAbort.signal.aborted) {
+      child.on('error', () => undefined)
+      if (canSignalChild(child)) {
+        try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
+      }
+      this.nativeApi?.close()
+      this.nativeApi = undefined
+      throw new OpencodeAcpError('OPENCODE_CLOSED', 'OpenCode ACP was closed.')
     }
     this.process = child
     this.rpc.resetBuffer()
@@ -613,7 +635,9 @@ export class OpencodeAcpClient implements CursorAcpLike {
       this.ready = true
       this.logger?.info('OpenCode ACP ready')
     } catch (error) {
-      child.kill('SIGTERM')
+      if (canSignalChild(child)) {
+        try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
+      }
       if (error instanceof OpencodeAcpError) throw error
       throw new OpencodeAcpError('OPENCODE_INITIALIZE_FAILED', 'OpenCode ACP initialization failed.', { cause: error })
     }
@@ -653,7 +677,9 @@ export class OpencodeAcpClient implements CursorAcpLike {
     this.rpc.failPending(new OpencodeAcpError(code, 'OpenCode ACP communication failed.', { cause }))
     const child = this.process
     this.process = undefined
-    child?.kill('SIGTERM')
+    if (canSignalChild(child)) {
+      try { child.kill('SIGTERM') } catch { /* ignore already exited */ }
+    }
     this.logger?.warn('OpenCode ACP communication failed', { code })
     if (!this.closed) this.notifyUnavailable(code)
   }

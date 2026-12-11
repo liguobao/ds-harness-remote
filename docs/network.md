@@ -174,6 +174,8 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 ### 严格企业网络
 
+Node Host 的控制连接和 Relay 数据连接按目标协议读取 `HTTP_PROXY`（WS）或 `HTTPS_PROXY`（WSS），支持小写变量和 `NO_PROXY` 例外。
+
 只允许 HTTP 代理、TLS inspection 或限制 UDP 的网络可能使 WebRTC 失败。此时客户端应降级到 WSS Relay；代理、证书和系统休眠/唤醒行为仍需要按各平台做真实环境验证。
 
 ## 7. 帧、顺序与大消息

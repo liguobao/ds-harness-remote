@@ -28,6 +28,27 @@ describe('PI ACP client isolation and recovery', () => {
     expect(merged.sessions.find(item => item.nativeId === 'new')).toMatchObject({ blank: true })
   })
 
+  it('keeps live usage projections across a catalog refresh', async () => {
+    const catalog = {
+      workspaces: [{ ...createAcpWorkspace('pi', '/host/project'), sessionIds: ['pi:durable'] }],
+      sessions: [createAcpSession({ backend: 'pi', acpSessionId: 'durable', cwd: '/host/project', title: 'Saved title' })],
+    }
+    const live = {
+      ...catalog.sessions[0]!,
+      projections: {
+        values: {
+          contextPressure: { used: 14625, size: 1048576, ratio: 14625 / 1048576 },
+          tokenUsage: { uncachedInputTokens: 100, outputTokens: 20 },
+        },
+      },
+    }
+    const merged = mergeAcpBackendCatalog('pi', catalog, [], [live])
+    const row = merged.sessions.find(item => item.nativeId === 'durable')
+    expect(row?.projections?.values?.contextPressure).toEqual({ used: 14625, size: 1048576, ratio: 14625 / 1048576 })
+    expect(row?.projections?.values?.tokenUsage).toEqual({ uncachedInputTokens: 100, outputTokens: 20 })
+    expect(row?.title).toBe('Saved title')
+  })
+
   it('loads bounded PI history and propagates transport failure rather than inventing empty recovery', async () => {
     const transferCall = vi.fn().mockResolvedValueOnce({ events: [{ event: { type: 'user/message' } }] }).mockRejectedValueOnce(new Error('offline'))
     const client = { transferCall } as unknown as AgentAcpClient

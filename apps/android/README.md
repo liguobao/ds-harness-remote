@@ -144,6 +144,8 @@ cd android
 ./gradlew assembleDebug
 ```
 
+When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @dsh-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
+
 ## Structure
 
 ```text
@@ -243,6 +245,9 @@ group resolves its current identity against the official Harness Session catalog
 Older Host responses, disconnects and replaced connections fail closed. Mutations
 are never automatically retried. Team state remains in memory and polling pauses
 when the app is backgrounded. Settings translations use the App locale dictionaries.
+
+The main composer in Bot chats and groups saves text drafts in the encrypted local
+cache. Reopen the same chat after restarting the app to recover saved text.
 
 DS Bot 0.2.1 support adds `/btw <question>` in private Bot chats, answer/cancel cards,
 side questions from earlier parts, and **Continue group** when Bot relays reach the

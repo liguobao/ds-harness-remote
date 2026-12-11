@@ -600,6 +600,13 @@ function buildEnglish(): Map<string, string> {
   map.set('连接中断，正在重连…', 'Connection lost — reconnecting…');
   map.set('连接诊断', 'Connection diagnostics');
   map.set('连接详情', 'Connection details');
+  map.set('连接方式', 'Connection mode');
+  map.set('自动（推荐）', 'Automatic (recommended)');
+  map.set('TURN 中转', 'TURN relay');
+  map.set('服务器转发', 'Server relay');
+  map.set('LAN / P2P 优先，逐级回退。', 'Prefer LAN / P2P, falling back step by step.');
+  map.set('跳过直连，TURN 优先，Relay 回退。', 'Skip direct links: prefer TURN, fall back to Relay.');
+  map.set('仅通过服务器 Relay 连接。', 'Connect only through the server Relay.');
   map.set('链路日志（已落盘，重启 App 也保留）', 'Link log (persisted; survives app restart)');
   map.set('鲸娘在干活', 'Mochi is working');
   map.set('鲸娘在待命（设置里可关掉）', 'Mochi is idle (can be turned off in settings)');

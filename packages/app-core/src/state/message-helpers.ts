@@ -11,6 +11,7 @@ import type {
   ToolActivity,
   ToolDisplayDetail,
 } from '../types'
+import { hasVisibleMessageText } from './event-reducer'
 
 export function findQuestion(messages: Record<string, ChatItem[]>, itemId: string) {
   for (const items of Object.values(messages)) {
@@ -513,8 +514,8 @@ export function mergeReplyReasoning(items: ChatItem[]): ChatItem[] {
 
     const group = groups.get(item.replyGroup) ?? { reasoning: [] }
     groups.set(item.replyGroup, group)
-    const textVisible = hasVisibleText(item.text) || (item.images?.length ?? 0) > 0
-    const reasoningVisible = hasVisibleText(item.reasoning ?? '')
+    const textVisible = hasVisibleMessageText(item.text) || (item.images?.length ?? 0) > 0
+    const reasoningVisible = hasVisibleMessageText(item.reasoning ?? '')
 
     if (reasoningVisible) group.reasoning.push(item.reasoning!)
 
@@ -575,12 +576,8 @@ export function mergeReplyReasoning(items: ChatItem[]): ChatItem[] {
   return output
 }
 
-function hasVisibleText(value: string): boolean {
-  return value.replace(/[\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu, '').length > 0
-}
-
 function joinReasoning(parts: string[]): string {
-  return parts.filter(hasVisibleText).join('\n\n')
+  return parts.filter(hasVisibleMessageText).join('\n\n')
 }
 
 /** Prepend an older history page in front of the current chat items, deduplicated by id. */

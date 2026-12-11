@@ -52,21 +52,46 @@ export interface WorkspaceItemLike {
 export function buildWorkspaceTreeParents(
   workspaces: readonly WorkspaceItemLike[]
 ): Map<string, string | undefined> {
-  const keysByPath = new Map<string, string>()
-  for (const ws of workspaces) {
-    if (ws.path) {
-      keysByPath.set(ws.path, ws.workspaceId)
+  const firstRawPathByNorm = new Map<string, string>()
+  const workspaceIdByNormPath = new Map<string, string>()
+  const normPathByIndex = new Array<string | undefined>(workspaces.length)
+
+  for (let i = 0; i < workspaces.length; i++) {
+    const ws = workspaces[i]!
+    if (!ws.path) continue
+    const norm = folderPath(ws.path)
+    normPathByIndex[i] = norm
+    const firstRawPath = firstRawPathByNorm.get(norm)
+    if (firstRawPath === undefined) {
+      firstRawPathByNorm.set(norm, ws.path)
+      workspaceIdByNormPath.set(norm, ws.workspaceId)
+    } else if (ws.path === firstRawPath) {
+      workspaceIdByNormPath.set(norm, ws.workspaceId)
     }
   }
-  const paths = [...keysByPath.keys()]
+
   const parents = new Map<string, string | undefined>()
-  for (const ws of workspaces) {
-    if (!ws.path) {
+  for (let i = 0; i < workspaces.length; i++) {
+    const ws = workspaces[i]!
+    const norm = normPathByIndex[i]
+    if (norm === undefined) {
       parents.set(ws.workspaceId, undefined)
       continue
     }
-    const parentPath = owningParentFolder(ws.path, paths)
-    parents.set(ws.workspaceId, parentPath ? keysByPath.get(parentPath) : undefined)
+
+    let parentId: string | undefined
+    let slash = norm.lastIndexOf('/')
+    while (slash !== -1) {
+      const candidate = norm.slice(0, slash)
+      const ownerId = workspaceIdByNormPath.get(candidate)
+      if (ownerId !== undefined) {
+        parentId = ownerId
+        break
+      }
+      if (slash === 0) break
+      slash = norm.lastIndexOf('/', slash - 1)
+    }
+    parents.set(ws.workspaceId, parentId)
   }
   return parents
 }
@@ -206,16 +231,68 @@ export function buildTreeSections({
     if (parentId) allAncestorIds.add(parentId)
   }
 
+  const hasDefaultWorkspace = wsList.some(ws => ws.workspaceId === 'default')
+  const unassignedSessions: RemoteSession[] = []
+  const sessionsByWorkspaceId = new Map<string, RemoteSession[]>()
+
+  if (filteredSessions.length > 0) {
+    let assignedSessionIds: Set<string> | undefined
+    if (hasDefaultWorkspace) {
+      assignedSessionIds = new Set<string>()
+      for (const w of backendWorkspaces) {
+        for (const sid of w.sessionIds) {
+          assignedSessionIds.add(sid)
+        }
+      }
+    }
+
+    const ownersBySessionId = new Map<string, string[]>()
+    for (const ws of wsList) {
+      if (ws.workspaceId === 'default' || ws.sessionIds.length === 0) continue
+      const seenInWorkspace = new Set<string>()
+      for (const sid of ws.sessionIds) {
+        if (seenInWorkspace.has(sid)) continue
+        seenInWorkspace.add(sid)
+        let owners = ownersBySessionId.get(sid)
+        if (owners === undefined) {
+          owners = []
+          ownersBySessionId.set(sid, owners)
+        }
+        owners.push(ws.workspaceId)
+      }
+    }
+
+    if (assignedSessionIds !== undefined || ownersBySessionId.size > 0) {
+      for (const s of filteredSessions) {
+        if (assignedSessionIds !== undefined && !assignedSessionIds.has(s.sessionId)) {
+          unassignedSessions.push(s)
+        }
+        const owners = ownersBySessionId.get(s.sessionId)
+        if (owners !== undefined) {
+          for (const wsId of owners) {
+            let bucket = sessionsByWorkspaceId.get(wsId)
+            if (bucket === undefined) {
+              bucket = []
+              sessionsByWorkspaceId.set(wsId, bucket)
+            }
+            bucket.push(s)
+          }
+        }
+      }
+    }
+  }
+
   let searchAncestors = new Set<string>()
   if (searchQuery.trim()) {
-    const hitWorkspaceIds = wsList
-      .filter(ws => {
-        const isDefault = ws.workspaceId === 'default'
-        return filteredSessions.some(s =>
-          isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-        )
-      })
-      .map(ws => ws.workspaceId)
+    const hitWorkspaceIds: string[] = []
+    for (const ws of wsList) {
+      const bucket = ws.workspaceId === 'default'
+        ? unassignedSessions
+        : sessionsByWorkspaceId.get(ws.workspaceId)
+      if (bucket && bucket.length > 0) {
+        hitWorkspaceIds.push(ws.workspaceId)
+      }
+    }
     searchAncestors = resolveSearchHitAncestors(hitWorkspaceIds, parents)
   }
 
@@ -233,9 +310,9 @@ export function buildTreeSections({
   const renderWorkspaceNode = (ws: WorkspaceItemLike, depth: number) => {
     const groupId = `workspace:${backend}:${ws.workspaceId}`
     const isDefault = ws.workspaceId === 'default'
-    let wsSessions = filteredSessions.filter(s =>
-      isDefault ? !backendWorkspaces.some(w => w.sessionIds.includes(s.sessionId)) : ws.sessionIds.includes(s.sessionId)
-    )
+    let wsSessions = isDefault
+      ? unassignedSessions
+      : (sessionsByWorkspaceId.get(ws.workspaceId) ?? [])
     if (orderBy === 'manual') {
       wsSessions = applyManualOrder(wsSessions, manualOrders[groupId])
     }
