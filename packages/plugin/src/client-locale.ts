@@ -513,7 +513,7 @@ export const zh: Record<keyof typeof en, string> = {
   terminalRemoteUnavailable: '远程终端不可用。请在 Host 的 Remote 设置中开启「远程终端」，开关会立即生效。',
   terminalSaved: '远程终端设置已保存，立即生效。',
   sidebarEntry: '侧栏入口样式',
-  sidebarEntryHint: '「标准」把 Remote 按钮留在侧栏底部；「简洁」把它收进账号行右侧，本地显示图标，远程显示主机名和退出。切换后立即生效。',
+  sidebarEntryHint: '标准：按钮位于侧栏底部；简洁：按钮收进账号行。',
   sidebarEntryStandard: '标准',
   sidebarEntryCompact: '简洁',
   sidebarEntrySaved: '侧栏入口样式已保存。',
