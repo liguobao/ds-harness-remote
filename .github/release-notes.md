@@ -26,20 +26,8 @@ Upgrade the client and Host together. Before upgrading the Host, stop all Harnes
 
 感谢每一位提交代码、审阅 PR、报告问题和参与测试的贡献者。Thanks to everyone who submitted code, reviewed PRs, reported issues, or helped test this release.
 
-特别感谢以下 PR 作者为重构、跨设备模型共享和 ACP 修复所做的工作。 Special thanks to the PR authors behind the refactors, cross-device model sharing, and ACP fixes.
-
-| PR 作者 / Author | 贡献 / Contribution | PR |
-| --- | --- | --- |
-| [@dreamfarer-space](https://github.com/dreamfarer-space) | Host 控制与 RPC 路由、协议、Codex 处理器 / Host control and RPC routing, protocol, and Codex handlers | [#847](https://github.com/liguobao/ds-harness-remote/pull/847) · [#849](https://github.com/liguobao/ds-harness-remote/pull/849) · [#868](https://github.com/liguobao/ds-harness-remote/pull/868) · [#886](https://github.com/liguobao/ds-harness-remote/pull/886) · [#889](https://github.com/liguobao/ds-harness-remote/pull/889) |
-| [@dreamfarer-space](https://github.com/dreamfarer-space) | 移动端导航、收件箱、DS-Bot、工作区、消息发送与自动化等模块拆分 / Mobile navigation, inbox, DS-Bot, workspace, message dispatch, and automation refactors | [#866](https://github.com/liguobao/ds-harness-remote/pull/866) · [#867](https://github.com/liguobao/ds-harness-remote/pull/867) · [#869](https://github.com/liguobao/ds-harness-remote/pull/869) · [#870](https://github.com/liguobao/ds-harness-remote/pull/870) · [#881](https://github.com/liguobao/ds-harness-remote/pull/881) · [#882](https://github.com/liguobao/ds-harness-remote/pull/882) · [#883](https://github.com/liguobao/ds-harness-remote/pull/883) · [#885](https://github.com/liguobao/ds-harness-remote/pull/885) · [#887](https://github.com/liguobao/ds-harness-remote/pull/887) · [#890](https://github.com/liguobao/ds-harness-remote/pull/890) · [#891](https://github.com/liguobao/ds-harness-remote/pull/891) · [#892](https://github.com/liguobao/ds-harness-remote/pull/892) · [#893](https://github.com/liguobao/ds-harness-remote/pull/893) · [#894](https://github.com/liguobao/ds-harness-remote/pull/894) |
-| [@dreamfarer-space](https://github.com/dreamfarer-space) | 移除未使用模块 / Removed unused modules | [#888](https://github.com/liguobao/ds-harness-remote/pull/888) |
-| [@Aa728848](https://github.com/Aa728848) | 清理闲置代码、重复界面和多余翻译 / Removed unused code, duplicate UI, and unused translations | [#860](https://github.com/liguobao/ds-harness-remote/pull/860) |
-| [@gcnyin](https://github.com/gcnyin) | 合并移动端中性色板 / Consolidated mobile neutral palettes | [#751](https://github.com/liguobao/ds-harness-remote/pull/751) |
-| [@musdrop](https://github.com/musdrop) | 实现跨设备模型共享 / Implemented cross-device model sharing | [#788](https://github.com/liguobao/ds-harness-remote/pull/788) |
-| [@liguobao](https://github.com/liguobao) | 增加独立的模型共享开关和设置 / Added independent model-sharing controls | [#876](https://github.com/liguobao/ds-harness-remote/pull/876) |
-| [@yufeng-liang](https://github.com/yufeng-liang) | 适配 DSH 0.2.3 模型目录接口 / Added support for DSH 0.2.3 model catalog endpoints | [#852](https://github.com/liguobao/ds-harness-remote/pull/852) |
-| [@gcnyin](https://github.com/gcnyin) | 修复 ACP 会话上限、工具调用历史、移动端流式交互及断线审批 / Fixed ACP session limits, tool-call history, mobile streaming, and approvals after disconnects | [#765](https://github.com/liguobao/ds-harness-remote/pull/765) · [#787](https://github.com/liguobao/ds-harness-remote/pull/787) · [#874](https://github.com/liguobao/ds-harness-remote/pull/874) · [#877](https://github.com/liguobao/ds-harness-remote/pull/877) |
-| [@vccddd](https://github.com/vccddd) | 优化 Codex 和 ACP 启动探测 / Improved Codex and ACP startup probes | [#821](https://github.com/liguobao/ds-harness-remote/pull/821) |
-| [@dreamfarer-space](https://github.com/dreamfarer-space) | 增量更新 ACP 会话缓存 / Added incremental ACP session cache updates | [#840](https://github.com/liguobao/ds-harness-remote/pull/840) |
+- 感谢 @dreamfarer-space 重构 Host 路由、Codex 后端和移动端模块，也感谢 @Aa728848 清理重复界面和闲置代码。 Thanks to @dreamfarer-space for refactoring Host routing, the Codex backend, and mobile modules, and to @Aa728848 for removing duplicate UI and unused code.
+- 感谢 @musdrop 实现跨设备模型共享、@liguobao 增加独立的共享设置，以及 @yufeng-liang 适配新版模型目录。 Thanks to @musdrop for building cross-device model sharing, @liguobao for adding independent sharing controls, and @yufeng-liang for supporting the updated model catalog.
+- 感谢 @gcnyin 修复 ACP 会话、断线审批、工具调用历史和移动端流式输出，也感谢 @vccddd 优化 ACP 和 Codex 的启动探测。 Thanks to @gcnyin for fixing ACP sessions, approvals after disconnects, tool-call history, and mobile streaming, and to @vccddd for improving ACP and Codex startup probes.
 
 也感谢 / Thanks also to @canghai666x, @DaveBoy, @gongfpp, @HUSTHKX, @luojiyin1987, @sailtrack410, and @zzalancelot.
