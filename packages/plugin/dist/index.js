@@ -81438,7 +81438,7 @@ function imageByteLength(data2) {
   return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
 }
 function imageDimensions(mediaType, data2) {
-  const bytes = Uint8Array.from(atob(data2.slice(0, Math.min(data2.length, 256 * 1024))), (char) => char.charCodeAt(0));
+  const bytes = Uint8Array.from(atob(mediaType === "image/jpeg" ? data2 : data2.slice(0, Math.min(data2.length, 256 * 1024))), (char) => char.charCodeAt(0));
   const be16 = (i) => bytes[i] * 256 + bytes[i + 1];
   const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
   const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
@@ -81452,14 +81452,13 @@ function imageDimensions(mediaType, data2) {
     if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
   }
   if (mediaType === "image/jpeg" && bytes[0] === 255 && bytes[1] === 216) {
-    for (let i = 2; i + 8 < bytes.length; ) {
-      if (bytes[i] !== 255) {
-        i++;
-        continue;
-      }
-      const marker = bytes[i + 1];
-      i += 2;
-      if (marker === 216 || marker === 217) continue;
+    for (let i = 2; i < bytes.length; ) {
+      while (i < bytes.length && bytes[i] === 255) i++;
+      if (i >= bytes.length) break;
+      const marker = bytes[i];
+      i += 1;
+      if (marker === 1 || marker >= 208 && marker <= 216) continue;
+      if (marker === 217 || marker === 218 || i + 2 > bytes.length) break;
       const length = be16(i);
       if (length < 2 || i + length > bytes.length) break;
       if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) return { width: be16(i + 5), height: be16(i + 3) };
