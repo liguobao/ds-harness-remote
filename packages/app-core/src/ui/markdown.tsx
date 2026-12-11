@@ -15,6 +15,7 @@ import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
 import { CodeBlockView, type CodeBlockSearchHighlight } from './code-block'
+import { SelectableText } from './selectable-text'
 import { PresentedFileGroup } from './file-card'
 import { QuotePreview } from './quote-preview'
 import { DshLinkIcon, classifyDshLinkPath, type DshLinkIconKind } from './dsh-icons'
@@ -569,6 +570,13 @@ function extractBlockText(node: MarkdownNode): string {
   return node.children.map(extractBlockText).filter(Boolean).join('\n')
 }
 
+function selectableBlockText(node: MarkdownNode): string {
+  if (node.token.type === 'inline' && node.token.children) {
+    return node.token.children.map(token => token.type === 'softbreak' || token.type === 'hardbreak' ? '\n' : token.content).join('')
+  }
+  return node.children.length > 0 ? node.children.map(selectableBlockText).join('\n') : node.token.content
+}
+
 /** Fullwidth/CJK code units measure ~1 em; other units ~0.55 em at body size. */
 function isFullwidthCodeUnit(code: number): boolean {
   return (code >= 0x1100 && code <= 0x115f)
@@ -727,9 +735,9 @@ const MarkdownTable = memo(function MarkdownTable({
                   key={cell.key}
                   style={[styles.tableCell, { width: (plan[column] ?? minCellWidth) * fillScale }, isHeader && styles.tableHeader]}
                 >
-                  <Text style={isHeader ? styles.tableHeaderText : styles.tableText}>
+                  <SelectableText selectionText={selectableBlockText(cell)} style={isHeader ? styles.tableHeaderText : styles.tableText}>
                     {renderInlineChildren(cell.children, styles, colors, onLinkPress, cellSearch)}
-                  </Text>
+                  </SelectableText>
                 </View>
               )
             })}
@@ -751,17 +759,17 @@ function renderBlock(
   const { token, key, children } = node
   if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
   if (token.type === 'paragraph_open') {
-    return <Text key={key} selectable style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
+    return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</SelectableText>
   }
   if (token.type === 'heading_open') {
     return (
-      <Text
+      <SelectableText
         key={key}
-        selectable
+        selectionText={selectableBlockText(node)}
         style={[styles.heading, isFirstBlock && styles.firstHeading, headingStyle(token.tag, styles)]}
       >
         {renderInlineChildren(children, styles, colors, onLinkPress, search)}
-      </Text>
+      </SelectableText>
     )
   }
   if (token.type === 'fence' || token.type === 'code_block') {
@@ -824,9 +832,9 @@ function renderBlock(
   }
   if (token.type === 'hr') return <View key={key} style={styles.rule} />
   if (token.type === 'table_open') return renderTable(node, styles, colors, onLinkPress, search)
-  if (token.type === 'inline') return <Text key={key} selectable style={styles.paragraph}>{renderInline(token.children ?? [], styles, `block:${key}`, onLinkPress, search)}</Text>
+  if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, `block:${key}`, onLinkPress, search)}</SelectableText>
   if (children.length > 0) return <View key={key}>{children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
-  if (token.content.length > 0) return <Text key={key} selectable style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</Text>
+  if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</SelectableText>
   return null
 }
 

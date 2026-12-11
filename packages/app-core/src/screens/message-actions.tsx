@@ -1,8 +1,7 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
-import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
-import { SheetModal } from '../ui/sheet'
-import { Copy, TextSelect, X } from 'lucide-react-native'
-import { IconButton } from '../ui/components'
+import { AccessibilityInfo, Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { TextSelectionSheet } from '../ui/selectable-text'
+import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
@@ -152,7 +151,6 @@ export const BotMessageActionsContext = createContext(false)
 
 export const MessageActions = memo(function MessageActions({ item, hideTime }: { item: ChatMessage; hideTime?: boolean }) {
   const { colors } = useTheme()
-  const { height: windowHeight } = useWindowDimensions()
   const user = item.role === 'user'
   const botConversation = useContext(BotMessageActionsContext)
   const pending = item.sendState !== undefined
@@ -170,7 +168,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   ))
   const time = messageTime(item)
   const [copied, setCopied] = useState(false)
-  const [selection, setSelection] = useState<'open' | 'closing'>()
+  const [selection, setSelection] = useState<string>()
   const [usageOpen, setUsageOpen] = useState(false)
   const copyOpacity = useRef(new Animated.Value(1)).current
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -217,35 +215,13 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
 
   const selectionButton = item.text.length > 0 && (
     <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
-      hitSlop={8} style={styles.selectionButton} onPress={() => setSelection('open')}>
+      hitSlop={8} style={styles.selectionButton} onPress={() => setSelection(item.text)}>
       <TextSelect size={14} color={colors.muted} />
       <Text style={[styles.timeText, { color: colors.muted, marginLeft: 0 }]}>{strings.messageActions.selectText}</Text>
     </Pressable>
   )
-  const selectionSheet = selection && (
-    <SheetModal visible={selection === 'open'} onClose={() => setSelection('closing')} onClosed={() => setSelection(undefined)}>
-      <View style={{ height: Math.min(540, windowHeight * 0.6), flexShrink: 1 }}>
-        <View style={styles.selectionHeader}>
-          <Text style={{ color: colors.ink, fontSize: 17, fontWeight: '600', flex: 1 }}>{strings.messageActions.selectText}</Text>
-          <Pressable accessibilityRole="button" onPress={handleCopy} style={styles.selectionButton}>
-            <Copy size={16} color={colors.ink} />
-            <Text style={{ color: colors.ink }}>{copied ? strings.messageActions.copied : strings.tools.copyContent}</Text>
-          </Pressable>
-          <IconButton label={strings.common.close} icon={X} onPress={() => setSelection('closing')} />
-        </View>
-        <TextInput
-          accessibilityLabel={strings.messageActions.selectText}
-          value={item.text}
-          multiline
-          editable={false}
-          showSoftInputOnFocus={false}
-          contextMenuHidden={false}
-          scrollEnabled
-          textAlignVertical="top"
-          style={{ flex: 1, color: colors.ink, fontSize: 16, lineHeight: 24, paddingVertical: 12 }}
-        />
-      </View>
-    </SheetModal>
+  const selectionSheet = selection !== undefined && (
+    <TextSelectionSheet text={selection} onClosed={() => setSelection(undefined)} />
   )
 
   if (user) {
@@ -352,7 +328,6 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
 
 const styles = StyleSheet.create({
   selectionButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
-  selectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', minHeight: 24 },
   userRow: { justifyContent: 'flex-end', gap: 6, paddingTop: 3, paddingRight: 2 },
   userTimeText: { fontSize: 11, fontVariant: ['tabular-nums'] },

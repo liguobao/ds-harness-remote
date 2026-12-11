@@ -42,6 +42,7 @@ import { Alert } from '../ui/alert'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
 import { MarkdownLinkProvider, NativeMarkdown } from '../ui/markdown'
+import { SelectableText } from '../ui/selectable-text'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
@@ -503,7 +504,7 @@ export function WorkspaceFileViewer({
                     </MarkdownLinkProvider>
                   ) : (
                     <ScrollView horizontal>
-                      <Text selectable style={[styles.code, { color: colors.ink }]}>{text}</Text>
+                      <SelectableText selectionText={text} style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
                     </ScrollView>
                   )}
                 </ScrollView>}

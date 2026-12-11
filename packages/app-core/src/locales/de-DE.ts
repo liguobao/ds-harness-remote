@@ -707,6 +707,8 @@ const deDE = {
     openExternal: "Mit anderer App öffnen",
     shareFile: "Teilen oder öffnen",
     openExternalUnavailable: "Keine App zum Öffnen dieser Datei verfügbar; zuerst in Downloads speichern",
+    copySelection: "Auswahl kopieren",
+    selectionHelp: "Ziehe die Auswahlgriffe und tippe dann auf „Auswahl kopieren“.",
     copyContent: "Gesamten Text kopieren",
     textPreview: "Zurück zur Vorschau",
     selectionHint: "Gedrückt halten und ziehen, um Text auszuwählen und zu kopieren. Markdown wird als Quelltext angezeigt.",

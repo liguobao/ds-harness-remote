@@ -705,6 +705,8 @@ const zhCN = {
     openExternal: '用其他应用打开',
     shareFile: '分享或打开',
     openExternalUnavailable: '没有可打开此文件的应用，可先保存到下载文件夹',
+    copySelection: "复制所选",
+    selectionHelp: "拖动选区手柄调整范围，再点“复制所选”。",
     copyContent: "复制全文",
     textPreview: "返回预览",
     selectionHint: "长按并拖动选区复制；Markdown 显示原文。",

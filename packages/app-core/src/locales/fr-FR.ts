@@ -707,6 +707,8 @@ const frFR = {
     openExternal: "Ouvrir avec une autre application",
     shareFile: "Partager ou ouvrir",
     openExternalUnavailable: "Aucune application ne peut ouvrir ce fichier, enregistrez-le d'abord dans Téléchargements",
+    copySelection: "Copier la sélection",
+    selectionHelp: "Faites glisser les poignées, puis touchez Copier la sélection.",
     copyContent: "Copier tout le texte",
     textPreview: "Revenir à l’aperçu",
     selectionHint: "Appuyez longuement, puis faites glisser pour sélectionner et copier. Le Markdown est affiché en texte source.",

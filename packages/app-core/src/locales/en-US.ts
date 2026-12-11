@@ -707,6 +707,8 @@ const enUS = {
     openExternal: 'Open in another app',
     shareFile: 'Share or open',
     openExternalUnavailable: 'No app available to open this file; save it to Downloads first',
+    copySelection: "Copy selection",
+    selectionHelp: "Drag the selection handles, then tap Copy selection.",
     copyContent: "Copy all text",
     textPreview: "Back to preview",
     selectionHint: "Touch and hold, then drag to select and copy. Markdown is shown as source.",
