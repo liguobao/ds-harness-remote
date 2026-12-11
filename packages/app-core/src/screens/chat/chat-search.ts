@@ -87,7 +87,8 @@ function getCompiledQuery(query: string): { normalized: string; regex: RegExp | 
 /**
  * Conservative pre-filter before running expensive markdown-it parsing:
  * if raw markdown does not contain the query AND has no constructs that can
- * synthesize or transform visible text (HTML entities, escapes, links/autolinks),
+ * synthesize or transform visible text (HTML entities, escapes, links/autolinks,
+ * or reference-style link definitions that can render a citation label),
  * then parsed AST text is guaranteed to contain 0 matches.
  */
 function mayMatchMarkdownText(rawText: string, query: string): boolean {
@@ -101,6 +102,7 @@ function mayMatchMarkdownText(rawText: string, query: string): boolean {
     || (query.includes(' ') && rawText.includes('`'))
     || rawText.includes('](')
     || /https?:|www\./iu.test(rawText)
+    || /(?:^|\n)[ \t]{0,3}\[[^\]\n]+\]:[ \t]*\S/u.test(rawText)
 }
 
 export function findMatchRanges(text: string, query: string): TextMatchRange[] {

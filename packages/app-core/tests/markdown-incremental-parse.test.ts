@@ -119,6 +119,8 @@ import {
   type BlockParseCache,
   type MarkdownNode,
 } from '../src/ui/markdown'
+import { countAssistantMessageMatches } from '../src/screens/chat/chat-search'
+import type { ChatMessage } from '../src/types'
 
 interface SerializedToken {
   type: string
@@ -278,6 +280,14 @@ describe('closed-block MarkdownNode identity reuse', () => {
     expect(next[1]).toBe(initial[1])
     expect(next[2]).toBe(initial[2])
     expect(next[3]).not.toBe(initial[3])
+  })
+})
+
+describe('chat search reference-style citations', () => {
+  it('finds the citation synthesized from a reference-style link with the real parser', () => {
+    const text = '[source][ref]\n\n[ref]: #cite-12'
+    const message = { role: 'assistant', text } as ChatMessage
+    expect(countAssistantMessageMatches(message, '[12]', blocks => parseMarkdownBlocks(blocks))).toBe(1)
   })
 })
 
