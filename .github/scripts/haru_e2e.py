@@ -45,6 +45,10 @@ Test saving the server URL, disabling and restoring that user's app network perm
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
 Clean up all run resources and verify the original user, owner state and closed ports.
+During cleanup, wait until the original user is current before removing the test user.
+Use adb shell pm remove-user --wait with a 60-second command deadline, then confirm
+the test user is absent from pm list users. Android removal is asynchronous without
+--wait; do not treat its intermediate Removing state as a completed cleanup check.
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
 standalone message using the enum for that stage, before moving to cleanup.
