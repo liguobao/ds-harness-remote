@@ -408,14 +408,8 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         const source = borrower.sources[device.deviceId]
         const status = borrowStatus(device.deviceId, source)
         const connection = connections[device.deviceId]
-        const transport = connection?.connected === true ? connection.network?.webRtc?.mode ?? connection.transport : undefined
-        const networkLabel = connection === undefined
-          ? t(networkError === undefined ? 'remoteNetworkLoading' : 'remoteNetworkUnavailable')
-          : connection.connecting === true ? t('connecting')
-          : transport === 'LAN' ? t('remoteNetworkLan')
-          : transport === 'P2P' ? t('remoteNetworkP2p')
-            : transport === 'TURN' ? t('remoteNetworkTurn')
-              : transport === 'Relay' ? t('remoteNetworkRelay') : t('modelShareNetworkIdle')
+        const connected = source?.enabled === true && connection?.connected === true
+        const presenceLabel = connected ? t('connected') : device.online ? t('modelShareOnline') : t('modelShareOffline')
         const detailsOpen = detailHostId === device.deviceId
         const models = source?.enabled === true
           ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
@@ -426,23 +420,21 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
-              React.createElement('span', {
-                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : device.known ? ' isOffline' : ''}`,
-              }, device.online || device.known ? React.createElement('i', { 'aria-hidden': true }) : null,
-                device.online ? t('modelShareOnline') : device.known ? t('modelShareOffline') : ''),
-              source?.enabled !== true ? null : React.createElement('button', {
+              React.createElement('button', {
                 type: 'button',
-                className: 'dshRemoteBorrowNetwork',
-                title: connection?.connected === true ? t('connectionRouteTitle') : t('modelShareNetworkIdleHint'),
-                'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${networkLabel}`,
+                className: 'dshRemoteAcpName dshRemoteBorrowHostLink',
+                title: device.name,
+                'aria-label': `${t('connectionRouteTitle')} · ${device.name}`,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': detailsOpen,
                 onClick: (event: MouseEvent) => {
                   detailTrigger.current = event.currentTarget as HTMLElement
                   setDetailHostId(device.deviceId)
                 },
-              }, React.createElement('span', null, networkLabel)),
+              }, React.createElement('span', null, device.name)),
+              React.createElement('span', {
+                className: `dshRemoteBorrowPresence${connected || device.online ? ' isOnline' : ' isOffline'}`,
+              }, React.createElement('i', { 'aria-hidden': true }), presenceLabel),
               models.length > 0
                 ? React.createElement('ul', {
                   className: 'dshRemoteModelShareLabels',
