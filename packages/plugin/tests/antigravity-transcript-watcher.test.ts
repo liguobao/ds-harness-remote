@@ -290,6 +290,42 @@ describe('TranscriptWatcher', () => {
     }
   })
 
+  it('returns the first full-transcript match when an in-place rewrite preserves the cursor tail', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    const original = fullLine(1, `original:${'a'.repeat(200)}`)
+    const targetLength = Buffer.byteLength(original) - 64
+    const baseLength = Buffer.byteLength(fullLine(2, ''))
+    const paddedContent = (label: string) => label + 'x'.repeat(targetLength - baseLength - label.length)
+    const secondLine = (label: string) => fullLine(2, paddedContent(label))
+    const firstSecond = secondLine('first match')
+    const laterSecond = secondLine('later duplicate')
+    expect(Buffer.byteLength(firstSecond)).toBe(targetLength)
+    expect(Buffer.byteLength(laterSecond)).toBe(targetLength)
+    await fs.writeFile(fullTranscriptFile, original)
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const tail = original.slice(-64)
+      await fs.writeFile(fullTranscriptFile, firstSecond + tail + laterSecond)
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual([`original:${'a'.repeat(200)}`, paddedContent('first match')])
+    } finally {
+      watcher.stop()
+    }
+  })
+
   it('keeps compact content when a full record exceeds the line limit', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
     const messages: string[] = []

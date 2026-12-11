@@ -33,6 +33,7 @@ export class TranscriptWatcher extends EventEmitter {
     stepIndex: number
     anchorOffset: number
     anchorBytes: Buffer
+    prefixBytes: Buffer
   }
 
   constructor(
@@ -233,6 +234,19 @@ export class TranscriptWatcher extends EventEmitter {
     return bytesRead === anchorBytes.length && probe.equals(anchorBytes)
   }
 
+  private async verifyPrefixAnchor(handle: fs.FileHandle, prefixBytes: Buffer): Promise<boolean> {
+    if (prefixBytes.length === 0) return true
+    const probe = Buffer.allocUnsafe(prefixBytes.length)
+    const { bytesRead } = await handle.read(probe, 0, probe.length, 0)
+    return bytesRead === prefixBytes.length && probe.equals(prefixBytes)
+  }
+
+  private async readPrefixAnchor(handle: fs.FileHandle): Promise<Buffer> {
+    const prefixBytes = Buffer.allocUnsafe(64)
+    const { bytesRead } = await handle.read(prefixBytes, 0, prefixBytes.length, 0)
+    return bytesRead === prefixBytes.length ? prefixBytes : prefixBytes.subarray(0, bytesRead)
+  }
+
   private async readCursorAnchor(handle: fs.FileHandle, nextOffset: number): Promise<{ anchorOffset: number; anchorBytes: Buffer }> {
     const len = Math.min(64, nextOffset)
     if (len <= 0) return { anchorOffset: 0, anchorBytes: Buffer.alloc(0) }
@@ -259,7 +273,11 @@ export class TranscriptWatcher extends EventEmitter {
         const unchangedMeta = cursor.size === stat.size
           && cursor.mtimeMs === stat.mtimeMs
           && cursor.ctimeMs === stat.ctimeMs
-        if (unchangedMeta || await this.verifyCursorAnchor(handle, cursor.anchorOffset, cursor.anchorBytes)) {
+        // Verify both ends of the scanned prefix: a rewrite can replace an earlier
+        // prefix while preserving the 64 bytes immediately before the cursor.
+        if (unchangedMeta
+          || (await this.verifyCursorAnchor(handle, cursor.anchorOffset, cursor.anchorBytes)
+            && await this.verifyPrefixAnchor(handle, cursor.prefixBytes))) {
           start = cursor.nextOffset
         }
       }
@@ -271,6 +289,7 @@ export class TranscriptWatcher extends EventEmitter {
       // An earlier higher step can be the next match. Resume only after an ordered prefix.
       if (match.cursorSafe) {
         const anchor = await this.readCursorAnchor(handle, match.nextOffset)
+        const prefix = await this.readPrefixAnchor(handle)
         this.fullScanCursor = {
           dev: stat.dev,
           ino: stat.ino,
@@ -281,6 +300,7 @@ export class TranscriptWatcher extends EventEmitter {
           stepIndex: record.step_index,
           anchorOffset: anchor.anchorOffset,
           anchorBytes: anchor.anchorBytes,
+          prefixBytes: prefix,
         }
       } else {
         this.fullScanCursor = undefined
