@@ -5489,6 +5489,46 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             )
           )
         ),
+        association === void 0 ? null : React.createElement(
+          "div",
+          { className: "dshRemoteHostControls" },
+          React.createElement(
+            "div",
+            { className: "dshRemoteAuthorizationSetting" },
+            React.createElement(
+              "div",
+              null,
+              React.createElement("strong", null, t("allowControlCurrentDevice")),
+              React.createElement("p", null, t("thisMachineHost"))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              disabled: busy,
+              "aria-label": t("allowControlCurrentDevice"),
+              checked: hostStatus?.authorized === !0,
+              onChange: (event) => void setCurrentDeviceControl(event.target.checked)
+            })
+          ),
+          React.createElement(
+            "div",
+            { className: "dshRemoteAuthorizationSetting" },
+            React.createElement(
+              "div",
+              null,
+              React.createElement("strong", null, t("terminalRemote")),
+              React.createElement("p", null, t("terminalRemoteHint"))
+            ),
+            React.createElement("input", {
+              type: "checkbox",
+              role: "switch",
+              checked: terminalEnabled,
+              disabled: busy || terminalBusy || !writable,
+              "aria-label": t("terminalRemote"),
+              onChange: (event) => void setTerminalRemote(event.target.checked)
+            })
+          )
+        ),
         React.createElement(
           "div",
           { className: "dshRemoteAuthorizationSetting" },
@@ -6087,46 +6127,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               t,
               available: writable
             }),
-            React.createElement(
-              "div",
-              { className: "dshRemoteHostControls" },
-              React.createElement(
-                "div",
-                { className: "dshRemoteAuthorizationSetting" },
-                React.createElement(
-                  "div",
-                  null,
-                  React.createElement("strong", null, t("allowControlCurrentDevice")),
-                  React.createElement("p", null, t("thisMachineHost"))
-                ),
-                React.createElement("input", {
-                  type: "checkbox",
-                  role: "switch",
-                  disabled: busy,
-                  "aria-label": t("allowControlCurrentDevice"),
-                  checked: hostStatus?.authorized === !0,
-                  onChange: (event) => void setCurrentDeviceControl(event.target.checked)
-                })
-              ),
-              React.createElement(
-                "div",
-                { className: "dshRemoteAuthorizationSetting" },
-                React.createElement(
-                  "div",
-                  null,
-                  React.createElement("strong", null, t("terminalRemote")),
-                  React.createElement("p", null, t("terminalRemoteHint"))
-                ),
-                React.createElement("input", {
-                  type: "checkbox",
-                  role: "switch",
-                  checked: terminalEnabled,
-                  disabled: busy || terminalBusy || !writable,
-                  "aria-label": t("terminalRemote"),
-                  onChange: (event) => void setTerminalRemote(event.target.checked)
-                })
-              )
-            ),
             React.createElement(
               "div",
               { className: "dshRemoteConnection", "aria-live": "polite" },
