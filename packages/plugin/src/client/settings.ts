@@ -1399,7 +1399,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                       : t('lastActive', { time: formatLocalTime(hostStatus.lastActiveAt) }))),
                 reconnectButton),
               hostStatus?.authorized && !hostStatus.accountRequired ? React.createElement(ServerNotice, {
-                offline: !hostStatus.online && hostStatus.reconnecting,
+                scope: 'host',
+                offline: !hostStatus.online,
+                connecting: !hostStatus.online && hostStatus.reconnecting && hostStatus.error === undefined,
                 linked: (hostStatus.connectedClients?.length ?? 0) > 0,
                 expiresAt: hostStatus.recoveryExpiresAt, t,
               }) : null,

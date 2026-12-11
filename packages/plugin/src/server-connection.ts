@@ -216,6 +216,7 @@ export class HostServerConnection {
   isReconnecting(): boolean { return !this.online && !this.stopped && this.running !== undefined }
 
   reconnect(): void {
+    this.online = false
     this.terminalError = undefined
     this.stopped = false
     if (this.running === undefined) {
@@ -464,6 +465,13 @@ export class HostServerConnection {
             this.authRecoveryAttempted = true
             this.terminalError = undefined
             finish(new ControlConnectionError('CREDENTIALS_REFRESHED', 'Retry hello with refreshed credentials.'))
+            return
+          }
+          // A locally requested close is a transition, not evidence that the
+          // Server is unavailable. Real failures on the next attempt still set
+          // terminalError through the normal failure path.
+          if (this.reconnectRequested && event.code === 4000 && event.reason === 'manual reconnect' && socketError === undefined) {
+            finish()
             return
           }
           const finalCode = socketError ?? closeCode(event.code)

@@ -170,7 +170,7 @@ export function connectionStatusLabel(status: RemoteStatus['host'] | undefined, 
   if (status.online) return t('online')
   if (status.error !== undefined) return connectionErrorMessage(status.error, t)
   if (!status.reconnecting) return t('offline')
-  return t(status.lastActiveAt === undefined ? 'connecting' : 'serverUnavailableShort')
+  return t(status.lastActiveAt === undefined ? 'connecting' : 'reconnecting')
 }
 
 export function connectionStatusClass(status: RemoteStatus['host'] | undefined): string {
