@@ -70,7 +70,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
     const nextDraftId = React.useRef(0)
     const [borrowingOpen, setBorrowingOpen] = React.useState(false)
     const [detailHostId, setDetailHostId] = React.useState<string | undefined>(undefined)
-    const [connections, setConnections] = React.useState<Record<string, Pick<RemoteStatus, 'connected' | 'transport' | 'network'>>>({})
+    const [connections, setConnections] = React.useState<Record<string, Pick<RemoteStatus, 'connected' | 'transport' | 'network'> & { connecting?: boolean }>>({})
     const detailPanel = React.useRef<HTMLElement | null>(null)
     const detailTrigger = React.useRef<HTMLElement | null>(null)
     const [networkError, setNetworkError] = React.useState<string | undefined>(undefined)
@@ -411,6 +411,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         const transport = connection?.connected === true ? connection.network?.webRtc?.mode ?? connection.transport : undefined
         const networkLabel = connection === undefined
           ? t(networkError === undefined ? 'remoteNetworkLoading' : 'remoteNetworkUnavailable')
+          : connection.connecting === true ? t('connecting')
           : transport === 'LAN' ? t('remoteNetworkLan')
           : transport === 'P2P' ? t('remoteNetworkP2p')
             : transport === 'TURN' ? t('remoteNetworkTurn')
@@ -518,7 +519,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
       networkError !== undefined
         ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, networkError)
         : !detailEnabled || detailConnection?.connected !== true
-          ? React.createElement('p', null, detailEnabled && detailConnection === undefined ? t('remoteNetworkLoading') : t('modelShareNetworkIdleHint'))
+          ? React.createElement('p', null, detailConnection?.connecting === true ? t('connecting') : detailEnabled && detailConnection === undefined ? t('remoteNetworkLoading') : t('modelShareNetworkIdleHint'))
           : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t))))
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },

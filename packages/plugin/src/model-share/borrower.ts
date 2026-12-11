@@ -115,6 +115,8 @@ interface HostSyncState {
 
 export class BorrowerRuntime {
   private readonly registered = new Map<string, RegisteredHost>()
+  /** Enabled sources keep their connection even while their catalog is empty. */
+  private readonly idleTransports = new Map<string, Pick<BorrowTransport, 'release'>>()
   /**
    * The one adapter registered under {@link REMOTE_HOST_PROVIDER_ID}.
    *
@@ -183,7 +185,7 @@ export class BorrowerRuntime {
       }
       if (!listed.enabled) {
         this.states.set(hostId, { outcome: 'host-disabled' })
-        dropTransport()
+        this.unregister(hostId, null, transport)
         return
       }
       lent = listed.models
@@ -217,24 +219,12 @@ export class BorrowerRuntime {
     await this.reconcileWithEpoch(hostId, hostName, bound, lent, incomplete, epoch)
   }
 
-  /**
-   * Withdraw a Host and make sure its transport's connection is dropped.
-   *
-   * `unregister` already releases the transport of a *registered* Host. When
-   * nothing was registered (first sync, or a Host that never lent anything),
-   * `unregister` returns early and the transport keeps the connection that
-   * `list()` opened, so this releases it directly. Streams still running on a
-   * previously registered transport are handled by `unregister`'s retire path.
-   */
+  /** Withdraw failed or disabled sources, including a connection with no provider. */
   private releaseIfUnregistered(hostId: string, transport: Pick<BorrowTransport, 'release'>): void {
-    if (this.registered.has(hostId)) {
-      this.unregister(hostId, null)
-      return
-    }
-    try {
-      transport.release?.()
-    } catch {
-      // Releasing is best-effort; a failed close must not block the sync.
+    const releases = new Set([this.registered.get(hostId)?.transport?.release, this.idleTransports.get(hostId)?.release])
+    this.unregister(hostId, null)
+    if (!releases.has(transport.release)) {
+      try { transport.release?.() } catch { /* best-effort */ }
     }
   }
 
@@ -320,10 +310,15 @@ export class BorrowerRuntime {
 
     if (selected.length === 0) {
       this.states.set(hostId, { outcome: 'no-models' })
-      this.releaseIfUnregistered(hostId, transport)
+      this.unregister(hostId, null, transport)
       return
     }
 
+    const idle = this.idleTransports.get(hostId)
+    this.idleTransports.delete(hostId)
+    if (idle?.release !== transport.release) {
+      try { idle?.release?.() } catch { /* best-effort */ }
+    }
     const existing = this.registered.get(hostId)
     if (existing !== undefined) {
       // Same Host, same provider id: update the live catalog in place so the
@@ -457,6 +452,7 @@ export class BorrowerRuntime {
         models: holder.models.length,
       })
     } catch (error: unknown) {
+      this.idleTransports.set(hostId, transport)
       this.logger?.warn('model-share: provider registration failed', {
         hostId,
         providerId: REMOTE_HOST_PROVIDER_ID,
@@ -470,19 +466,28 @@ export class BorrowerRuntime {
   }
 
   /** Withdraw one Host's provider. Safe to call when nothing is registered. */
-  unregister(hostId: string, outcome: BorrowerSyncOutcome | null = 'disabled'): void {
+  unregister(hostId: string, outcome: BorrowerSyncOutcome | null = 'disabled', keepConnection?: Pick<BorrowTransport, 'release'>): void {
     this.bumpHostEpoch(hostId)
     if (outcome !== null) this.states.set(hostId, { outcome })
+    const idle = this.idleTransports.get(hostId)
+    this.idleTransports.delete(hostId)
+    if (idle?.release !== keepConnection?.release) {
+      try { idle?.release?.() } catch { /* best-effort */ }
+    }
+    if (keepConnection !== undefined) this.idleTransports.set(hostId, keepConnection)
     const existing = this.registered.get(hostId)
     if (existing === undefined) return
     // Only this Host leaves the catalog: the registration itself is shared by
     // every device, so disposing it here would withdraw the other Hosts too.
     this.aggregate?.removeSource(hostId)
-    // A connection-holding transport drops its held connection here.
-    try {
-      existing.transport?.release?.()
-    } catch {
-      // Release failures must not block withdrawal either.
+    // Removing models must still cancel their streams, but an enabled source
+    // keeps the authenticated connection for catalog refresh and diagnostics.
+    for (const [streamId, link] of existing.holder.streams) {
+      void link.close(streamId).catch(() => undefined)
+    }
+    existing.holder.streams.clear()
+    if (existing.transport?.release !== keepConnection?.release) {
+      try { existing.transport?.release?.() } catch { /* best-effort */ }
     }
     for (const retired of existing.holder.retired) {
       try { retired.release?.() } catch { /* best-effort */ }
@@ -511,7 +516,7 @@ export class BorrowerRuntime {
   /** Withdraw everything; used on plugin unload. */
   close(): void {
     this.closed = true
-    for (const hostId of [...this.registered.keys()]) this.unregister(hostId)
+    for (const hostId of new Set([...this.registered.keys(), ...this.idleTransports.keys()])) this.unregister(hostId)
     // Every Host is gone, so the shared registration has nothing left to serve.
     try {
       this.aggregateHandle?.()

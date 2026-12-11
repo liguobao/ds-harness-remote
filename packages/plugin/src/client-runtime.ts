@@ -646,7 +646,9 @@ export class ClientModeRuntime {
 
   /** Observe only the existing borrower lease; never dial or select a workspace. */
   async modelShareConnection(hostId: string, includeDetails = false) {
-    const disconnected = { connected: false, transport: 'Disconnected' as const }
+    const dial = this.peerSlots.get(hostId)?.dial
+    const connecting = !this.closed && dial !== undefined && !dial.aborted && [...dial.waiters].some(waiter => waiter.leaseKind === 'borrow')
+    const disconnected = { connected: false, transport: 'Disconnected' as const, ...(connecting ? { connecting: true } : {}) }
     const remote = this.peerSlots.get(hostId)?.remote
     const isCurrent = (): boolean => !this.closed && remote !== undefined
       && this.peerSlots.get(hostId)?.remote === remote

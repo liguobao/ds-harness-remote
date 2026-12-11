@@ -4810,7 +4810,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         "div",
         { className: "dshRemoteAcpList dshRemoteBorrowList" },
         ...view.peers.map((device) => {
-          let source = borrower.sources[device.deviceId], status = borrowStatus(device.deviceId, source), connection = connections[device.deviceId], transport = connection?.connected === !0 ? connection.network?.webRtc?.mode ?? connection.transport : void 0, networkLabel = t(connection === void 0 ? networkError === void 0 ? "remoteNetworkLoading" : "remoteNetworkUnavailable" : transport === "LAN" ? "remoteNetworkLan" : transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : "modelShareNetworkIdle"), detailsOpen = detailHostId === device.deviceId, models = source?.enabled === !0 ? view.borrowerDiagnostics.sources.find((entry) => entry.hostId === device.deviceId)?.models ?? [] : [];
+          let source = borrower.sources[device.deviceId], status = borrowStatus(device.deviceId, source), connection = connections[device.deviceId], transport = connection?.connected === !0 ? connection.network?.webRtc?.mode ?? connection.transport : void 0, networkLabel = connection === void 0 ? t(networkError === void 0 ? "remoteNetworkLoading" : "remoteNetworkUnavailable") : connection.connecting === !0 ? t("connecting") : t(transport === "LAN" ? "remoteNetworkLan" : transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : "modelShareNetworkIdle"), detailsOpen = detailHostId === device.deviceId, models = source?.enabled === !0 ? view.borrowerDiagnostics.sources.find((entry) => entry.hostId === device.deviceId)?.models ?? [] : [];
           return React.createElement(
             "div",
             {
@@ -4918,7 +4918,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             React.createElement("strong", null, `${t("connectionRouteTitle")} \xB7 ${detailDevice.name}`),
             React.createElement("button", { type: "button", "aria-label": t("close"), onClick: () => setDetailHostId(void 0) }, "\xD7")
           ),
-          networkError !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, networkError) : !detailEnabled || detailConnection?.connected !== !0 ? React.createElement("p", null, t(detailEnabled && detailConnection === void 0 ? "remoteNetworkLoading" : "modelShareNetworkIdleHint")) : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t)
+          networkError !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, networkError) : !detailEnabled || detailConnection?.connected !== !0 ? React.createElement("p", null, detailConnection?.connecting === !0 ? t("connecting") : t(detailEnabled && detailConnection === void 0 ? "remoteNetworkLoading" : "modelShareNetworkIdleHint")) : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t)
         ))
       );
       return React.createElement(

@@ -340,3 +340,21 @@ it('late borrow connection details are discarded after the borrower releases its
     expect(connect).toHaveBeenCalledTimes(1)
   } finally { await cleanup() }
 })
+
+it('borrow diagnostics report an in-flight dial without starting another connection', async () => {
+  const { runtime, cleanup } = await setup()
+  const entered = deferred<void>()
+  const dial = deferred<unknown>()
+  const connect = vi.spyOn((runtime as any).connection, 'connect').mockImplementation(async () => { entered.resolve(undefined); return dial.promise })
+  try {
+    const transport = runtime.createModelShareTransport('host-1', 'host')
+    const listing = transport.list()
+    await entered.promise
+    expect(await runtime.modelShareConnection('host-1')).toMatchObject({ connected: false, connecting: true })
+    expect(connect).toHaveBeenCalledTimes(1)
+    dial.resolve(remote('host'))
+    await listing
+    expect(await runtime.modelShareConnection('host-1')).toEqual({ connected: true, transport: 'Relay' })
+    transport.release?.()
+  } finally { await cleanup() }
+})
