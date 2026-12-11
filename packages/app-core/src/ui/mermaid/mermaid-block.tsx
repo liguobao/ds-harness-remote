@@ -72,8 +72,8 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
     return <View>
       <CodeBlockView code={code} language="mermaid" />
       <Pressable accessibilityRole="button" onPress={() => setShowSource(false)} hitSlop={6} style={styles.backToDiagram}>
-        <Shapes size={14} color={colors.primary} />
-        <Text style={[styles.link, { color: colors.primary }]}>{t.diagram.showDiagram}</Text>
+        <Shapes size={14} color={colors.muted} />
+        <Text style={[styles.link, { color: colors.ink }]}>{t.diagram.showDiagram}</Text>
       </Pressable>
     </View>
   }
@@ -98,7 +98,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
       <View onLayout={onLayout} style={styles.body}>
         {diagram === undefined
           ? <View style={styles.placeholder}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
             <Text style={{ color: colors.muted }}>{t.diagram.rendering}</Text>
           </View>
           : <Pressable accessibilityRole="imagebutton" accessibilityLabel={`${t.diagram.label}. ${t.diagram.openFullScreen}`}
@@ -107,8 +107,8 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
               ? <InlineDiagram diagram={diagram} xml={diagram.inline} width={width} />
               : diagram.inline !== undefined
                 ? <View style={styles.placeholder} />
-                : <View style={[styles.fullScreenCard, { backgroundColor: colors.primarySoft }]}>
-                  <Maximize2 size={18} color={colors.primary} />
+                : <View style={[styles.fullScreenCard, { backgroundColor: colors.surfaceStrong }]}>
+                  <Maximize2 size={18} color={colors.muted} />
                   <Text style={[styles.cardTitle, { color: colors.ink }]}>{t.diagram.fullScreenOnly}</Text>
                   <Text style={{ color: colors.muted }}>{t.diagram.tapToOpen}</Text>
                 </View>}

@@ -598,7 +598,7 @@ export function SettingsScreen({
       value={versionLabel}
       disabled={updatePhase !== 'idle'}
       chevron={updatePhase === 'idle'}
-      accessory={updatePhase !== 'idle' ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+      accessory={updatePhase !== 'idle' ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
       onPress={() => void checkForUpdates()}
     />
   )

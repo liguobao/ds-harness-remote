@@ -68,7 +68,7 @@ export const ActivityStatusGlyph = memo(function ActivityStatusGlyph({
   if (isSpinning) {
     const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] })
     const isWarn = visual === 'warning-spin'
-    const stroke = isWarn ? (colors.warning ?? '#F59E0B') : colors.primary
+    const stroke = isWarn ? (colors.warning ?? '#F59E0B') : colors.muted
     return (
       <Animated.View style={[boxStyle, { transform: [{ rotate: spin }] }]} testID={testID}>
         <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">

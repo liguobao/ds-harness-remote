@@ -142,11 +142,11 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     hitSlop={4}
                     style={styles.composerQuotePill}
                   >
-                    <QuoteMarkIcon size={12} color={colors.primary} />
+                    <QuoteMarkIcon size={12} color={colors.muted} />
                     <Text numberOfLines={1} style={styles.composerQuotePillText}>
                       “{formatQuoteDraftSnippet(quoteText, 18)}”
                     </Text>
-                    <X size={12} color={colors.primary} />
+                    <X size={12} color={colors.muted} />
                   </Pressable>
                 ))}
               </View>

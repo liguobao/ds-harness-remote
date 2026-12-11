@@ -52,7 +52,7 @@ export function AboutScreen({ onBack, embedded = false }: { onBack: () => void; 
                   detail={updateSubtitle}
                   disabled={phase !== 'idle'}
                   chevron={phase === 'idle'}
-                  accessory={phase !== 'idle' ? <ActivityIndicator size="small" color={colors.primary} /> : undefined}
+                  accessory={phase !== 'idle' ? <ActivityIndicator size="small" color={colors.muted} /> : undefined}
                   onPress={() => void checkForUpdates()}
                 />
               )}

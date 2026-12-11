@@ -104,14 +104,14 @@ export function ChangesFileList({
               {fileBasename(item.path)}
             </Text>
             {effectiveMode === 'workspace' && scope === 'all' && item.staged && (
-              <View style={[styles.stagedTag, { backgroundColor: colors.primarySoft }]}>
-                <Text style={[styles.stagedTagText, { color: colors.primary }]}>{t.tools.changesStagedBadge}</Text>
+              <View style={[styles.stagedTag, { backgroundColor: colors.surfaceStrong }]}>
+                <Text style={[styles.stagedTagText, { color: colors.muted }]}>{t.tools.changesStagedBadge}</Text>
               </View>
             )}
             {commentCount > 0 && (
-              <View style={[styles.fileCommentBadge, { backgroundColor: colors.primarySoft }]}>
-                <MessageSquare size={10} color={colors.primary} />
-                <Text style={[styles.fileCommentBadgeText, { color: colors.primary }]}>{commentCount}</Text>
+              <View style={[styles.fileCommentBadge, { backgroundColor: colors.surfaceStrong }]}>
+                <MessageSquare size={10} color={colors.muted} />
+                <Text style={[styles.fileCommentBadgeText, { color: colors.muted }]}>{commentCount}</Text>
               </View>
             )}
           </View>
@@ -221,7 +221,7 @@ export function ChangesFileList({
 
       {listLoading && (
         <View style={styles.centerNotice}>
-          <ActivityIndicator color={colors.primary} />
+          <ActivityIndicator color={colors.muted} />
           <Text style={[styles.noticeText, { color: colors.muted }]}>{t.tools.changesLoading}</Text>
         </View>
       )}

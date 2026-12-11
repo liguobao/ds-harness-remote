@@ -35,6 +35,7 @@ import {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  totalAttentionDigestCount,
   useAttentionStore,
   type HostAttentionOverview,
 } from '../src/state/attention-store'
@@ -1789,5 +1790,57 @@ describe('attention-inbox model', () => {
         totalActive: 8,
       })).toEqual({ severity: 'approval', displayCount: 4, hasAny: true })
     })
+  })
+})
+
+describe('attention digest count and host cache LRU boundaries', () => {
+  it('handles nullish digests and clamps negative counts in totalAttentionDigestCount', () => {
+    expect(totalAttentionDigestCount(undefined)).toBe(0)
+    expect(totalAttentionDigestCount(null)).toBe(0)
+    expect(totalAttentionDigestCount(makeDigest({
+      pendingApprovals: 2,
+      pendingQuestions: 1,
+      runningSessions: 3,
+      completedUnread: 4,
+    }))).toBe(10)
+    expect(totalAttentionDigestCount(makeDigest({
+      pendingApprovals: -5,
+      pendingQuestions: 2,
+      runningSessions: -1,
+      completedUnread: 3,
+    }))).toBe(5)
+  })
+
+  it('evicts the oldest synced hosts once cachedByHost exceeds 16 entries', async () => {
+    const store = useAttentionStore.getState()
+    for (let i = 1; i <= 18; i += 1) {
+      await store.attachConnection({
+        hostId: `host-${i}`,
+        generation: i,
+        advertisedSupported: false,
+        probeIfUnadvertised: false,
+      })
+      store.syncLegacyFallback({
+        sessions: [
+          {
+            sessionId: `sess-${i}`,
+            backend: 'harness',
+            title: `Session ${i}`,
+            running: true,
+            blank: false,
+            updatedAt: 1_000 + i,
+          },
+        ],
+        now: 10_000 + i,
+      })
+    }
+
+    const cached = useAttentionStore.getState().cachedByHost
+    const cachedIds = Object.keys(cached)
+    expect(cachedIds).toHaveLength(16)
+    expect(cached['host-1']).toBeUndefined()
+    expect(cached['host-2']).toBeUndefined()
+    expect(cached['host-3']?.syncedAt).toBe(10_003)
+    expect(cached['host-18']?.syncedAt).toBe(10_018)
   })
 })

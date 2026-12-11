@@ -167,7 +167,7 @@ export function TaskListView({
       {/* Task List or Empty State */}
       {loading && tasksCount === 0 ? (
         <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.muted} />
           <Text style={styles.loadingText}>{strings.automation.loading}</Text>
         </View>
       ) : rows.length === 0 ? (
@@ -178,7 +178,7 @@ export function TaskListView({
               refreshing={loading}
               onRefresh={onRefresh}
               tintColor={colors.muted}
-              colors={[colors.primary]}
+              colors={[colors.muted]}
             />
           }
         >
@@ -193,7 +193,7 @@ export function TaskListView({
               refreshing={loading}
               onRefresh={onRefresh}
               tintColor={colors.muted}
-              colors={[colors.primary]}
+              colors={[colors.muted]}
             />
           }
         >
@@ -213,7 +213,7 @@ export function TaskListView({
                   ]}
                 >
                   <View style={styles.taskIconBox}>
-                    <Clock size={17} color={active ? colors.primary : colors.muted} />
+                    <Clock size={17} color={colors.muted} />
                   </View>
                   <View style={styles.taskContent}>
                     <View style={styles.taskTitleRow}>

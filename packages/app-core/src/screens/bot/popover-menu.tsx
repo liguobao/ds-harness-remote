@@ -242,7 +242,7 @@ const createPopoverStyles = (colors: ThemeColors) =>
       borderRadius: 16,
     },
     rowSelected: {
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     rowPressed: {
       backgroundColor: colors.grouped,

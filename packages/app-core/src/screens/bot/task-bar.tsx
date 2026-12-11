@@ -68,7 +68,7 @@ export function BotTaskBar({
           accessibilityLabel={s.bots.moveToBackground}
           style={({ pressed }) => [localStyles.bgChip, pressed && { opacity: 0.72 }]}
         >
-          <ArrowDownToLine size={14} color={colors.primary} />
+          <ArrowDownToLine size={14} color={colors.ink} />
           <Text style={localStyles.bgChipText}>{s.bots.moveToBackground}</Text>
         </Pressable>
       )}
@@ -85,7 +85,7 @@ export function BotTaskBar({
             accessibilityLabel={label}
             style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: 0.72 }]}
           >
-            <View style={[localStyles.statusDot, { backgroundColor: running ? colors.primary : colors.muted }]} />
+            <View style={[localStyles.statusDot, { backgroundColor: running ? colors.ink : colors.muted }]} />
             <Layers size={13} color={colors.muted} />
             <Text numberOfLines={1} style={localStyles.taskText}>{label}</Text>
           </Pressable>
@@ -199,7 +199,7 @@ export function BotTaskDetailModal({
 
         <ScrollView style={{ maxHeight: Math.max(220, sheetMaxHeight - 210) }} contentContainerStyle={localStyles.modalBody}>
           {loading && items.length === 0 ? (
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
           ) : loadError ? (
             <Text style={styles.error}>{loadError}</Text>
           ) : items.length === 0 ? (
@@ -266,14 +266,14 @@ const createTaskStyles = (colors: ThemeColors) =>
       paddingHorizontal: 10,
       paddingVertical: 5,
       borderRadius: radius.pill,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.primary,
+      borderColor: colors.border,
     },
     bgChipText: {
       ...type.caption,
       flexShrink: 1,
-      color: colors.primary,
+      color: colors.ink,
       fontWeight: '600',
     },
     taskChip: {

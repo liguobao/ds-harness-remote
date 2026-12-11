@@ -160,7 +160,7 @@ export function AttentionInboxSheet({
       <View style={styles.bodyStage}>
         {isConnectedHostView && state.loading && state.displayItems.length === 0 ? (
           <View style={styles.emptyState}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
           </View>
         ) : !isConnectedHostView && inspectedHost !== undefined ? (
           <ScrollView

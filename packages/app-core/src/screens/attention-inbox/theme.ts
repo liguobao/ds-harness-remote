@@ -50,10 +50,10 @@ export function attentionSurfacePalette(
         dot: sky[400],
       },
       running: {
-        fg: colors.primary,
-        bg: colors.primarySoft,
-        border: hexToRgba(colors.primary, 0.36),
-        dot: colors.primary,
+        fg: colors.muted,
+        bg: colors.surfaceStrong,
+        border: hexToRgba(colors.muted, 0.36),
+        dot: colors.muted,
       },
       completed: {
         fg: sage[300],
@@ -83,10 +83,10 @@ export function attentionSurfacePalette(
       dot: sky[600],
     },
     running: {
-      fg: colors.primary,
-      bg: colors.primarySoft,
+      fg: colors.muted,
+      bg: colors.surfaceStrong,
       border: colors.border,
-      dot: colors.primary,
+      dot: colors.muted,
     },
     completed: {
       fg: sage[700],

@@ -96,12 +96,12 @@ export function RemoteHostsScreen({
             style={({ pressed }) => [styles.hostMain, pressed && styles.hostMainPressed]}
           >
             <View style={styles.iconSlot}>
-              <Icon size={21} color={isConnected ? colors.primary : colors.ink} strokeWidth={1.8} />
+              <Icon size={21} color={colors.ink} strokeWidth={1.8} />
             </View>
             <View style={styles.labelColumn}>
               <Text
                 numberOfLines={1}
-                style={[styles.hostLabel, isConnected && { color: colors.primary }]}
+                style={[styles.hostLabel, isConnected && { fontWeight: '600' }]}
               >
                 {device.name}
               </Text>

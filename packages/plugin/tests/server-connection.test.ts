@@ -15,7 +15,7 @@ import { ServerCredentialStore } from '../src/server-credentials.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import type { RtcDataChannelTransport, RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 
 class FakeWebSocket {
   readyState = 0
@@ -2502,7 +2502,7 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   }
 })
 
-it('attaches the assigned Relay data socket and ControlLease when handleRtcFailed falls back before transport.selected', async () => {
+it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when the %s selects Relay', async selector => {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(83))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(84))
   const identity: HostIdentity = {
@@ -2535,6 +2535,12 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     closeConnection: vi.fn(async () => true),
     close: vi.fn(async () => undefined),
   } as unknown as ConnectionController
+  const log = logger()
+  const stats = new Map([
+    ['local', { id: 'local', type: 'local-candidate', candidateType: 'srflx', address: '203.0.113.10' }],
+    ['remote', { id: 'remote', type: 'remote-candidate', candidateType: 'relay', address: '198.51.100.20' }],
+    ['pair', { id: 'pair', type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote', state: 'failed' }],
+  ])
   const pc = {
     connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
     onicecandidate: null, ondatachannel: null,
@@ -2545,7 +2551,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     createAnswer: async () => ({ type: 'answer' as const, sdp: 'v=0\r\nanswer' }),
     setLocalDescription: async () => undefined,
     addIceCandidate: async () => undefined,
-    getStats: async () => [],
+    getStats: vi.fn(async () => stats),
     close: vi.fn(),
   }
   const server = new HostServerConnection(
@@ -2563,7 +2569,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
       turnCredentials: vi.fn(async () => []),
     } as unknown as HostServerApi,
     connections,
-    logger(),
+    log,
     createWebSocket,
     async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory,
   )
@@ -2601,6 +2607,35 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
       sdp: 'v=0\r\noffer',
     }))
     await flush()
+    const rtc = (server as unknown as { tunnels: Map<string, { rtc?: RtcDataChannelTransport }> })
+      .tunnels.get('conn-rtc-fallback')?.rtc
+    expect(rtc).toBeDefined()
+    if (selector === 'host') {
+      const failure = vi.spyOn(server as unknown as {
+        handleRtcFailed: (...args: unknown[]) => Promise<void>
+      }, 'handleRtcFailed').mockResolvedValueOnce(undefined)
+      const closeHandler = [...(rtc as unknown as { closeHandlers: Set<() => void> }).closeHandlers][0]
+      expect(closeHandler).toBeDefined()
+      closeHandler!()
+      expect(failure.mock.calls[0]?.[2]).toMatchObject({ code: 'RTC_CLOSED' })
+      failure.mockRestore()
+    }
+    const originalDiagnostics = rtc!.diagnostics.bind(rtc)
+    vi.spyOn(rtc!, 'diagnostics').mockImplementation(() => ({
+      ...originalDiagnostics(),
+      ...(selector === 'host' ? {
+        connectionState: 'private.example',
+        iceConnectionState: '203.0.113.10',
+        iceGatheringState: 'credential=hidden',
+      } : {}),
+      selectedPath: {
+        transport: 'turn', mode: 'TURN', relayUrl: 'turn:private.example?credential=hidden',
+        localCandidateType: 'srflx', remoteCandidateType: 'relay',
+        localAddressScope: 'public', remoteAddressScope: 'public',
+        protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+        availableOutgoingBitrate: 1000,
+      },
+    }))
     // Handshake step 1 arrives while still negotiating; must stay buffered until relay.ready.
     control.receive(createControlFrame('secure.handshake', {
       connectionId: 'conn-rtc-fallback',
@@ -2611,21 +2646,62 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     await flush()
     expect(accepted).toBeUndefined()
 
-    // WebRTC fails on Host BEFORE transport.selected(relay) arrives.
-    pc.iceConnectionState = 'failed'
-    pc.oniceconnectionstatechange?.()
-    await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
-    expect(accepted).toBeUndefined()
-
-    // Concurrent transport.selected(relay) while relay.ready is pending must deduplicate and not open a second dataSocket.
-    control.receive(createControlFrame('transport.selected', {
+    const selectRelay = () => control.receive(createControlFrame('transport.selected', {
       connectionId: 'conn-rtc-fallback',
       targetDeviceId: identity.deviceId,
       transport: 'relay',
     }))
+    if (selector === 'host') {
+      pc.iceGatheringState = 'complete'
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      expect(accepted).toBeUndefined()
+      selectRelay()
+    } else {
+      pc.iceGatheringState = 'gathering'
+      selectRelay()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+    }
     await flush()
     expect(dataSockets).toHaveLength(1)
     expect(accepted).toBeUndefined()
+    const summaries = vi.mocked(log.warn).mock.calls.filter(([message]) =>
+      message === 'webrtc negotiation failed; falling back to relay'
+      || message === 'client selected relay during webrtc negotiation')
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]?.[1]).toMatchObject({
+      rtcOfferCountThisTunnel: 1,
+      rtcIceConnectionState: selector === 'host' ? 'unknown' : 'new',
+      rtcIceGatheringState: selector === 'host' ? 'unknown' : 'gathering',
+      rtcCandidateStatsCollected: selector === 'host',
+    })
+    expect(pc.getStats).toHaveBeenCalledTimes(selector === 'host' ? 1 : 0)
+    if (selector === 'host') {
+      expect(summaries[0]?.[1]).toMatchObject({
+        rtcCandidatePairCount: 1,
+        rtcCandidatePairLocalTypes: { srflx: 1 },
+        rtcCandidatePairRemoteTypes: { relay: 1 },
+      })
+      const debugFields = vi.mocked(log.debug).mock.calls.find(([message]) =>
+        message === 'webrtc negotiation failure diagnostics')?.[1]
+      expect(debugFields).toMatchObject({
+        rtcConnectionState: 'unknown',
+        rtcIceConnectionState: 'unknown',
+        rtcIceGatheringState: 'unknown',
+        rtcSelectedPath: {
+          transport: 'turn', mode: 'TURN', localCandidateType: 'srflx', remoteCandidateType: 'relay',
+          protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+          availableOutgoingBitrate: 1000,
+        },
+      })
+      expect(JSON.stringify(debugFields)).not.toMatch(/private\.example|credential=hidden/)
+    } else {
+      expect(summaries[0]?.[1]).not.toHaveProperty('rtcCandidatePairCount')
+    }
+    expect(JSON.stringify(summaries)).not.toMatch(/203\.0\.113\.10|198\.51\.100\.20|fallback-ticket|access-token-value|private\.example/)
 
     const ds = dataSockets[0]!
     ds.open()

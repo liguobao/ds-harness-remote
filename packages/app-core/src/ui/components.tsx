@@ -54,9 +54,9 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
             refreshing={refreshing}
             onRefresh={onRefresh}
             progressViewOffset={inset}
-            colors={[colors.primary]}
+            colors={[colors.muted]}
             progressBackgroundColor={colors.surface}
-            tintColor={colors.primary}
+            tintColor={colors.muted}
           />
         )}
     >
@@ -391,7 +391,7 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   large?: boolean
   /** Optional larger touch expansion for controls placed at screen edges. */
   hitSlop?: number
-  /** Solid DeepSeek-blue disc for the screen's primary action (e.g. create). */
+  /** Solid accent disc for the screen's primary action (e.g. create). */
   filled?: boolean
   /** Elevated circular surface for standalone header controls that need a visible container. */
   round?: boolean
@@ -577,7 +577,7 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   const styles = useThemedStyles(createStyles)
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}><Icon size={25} color={colors.primary} /></View>
+      <View style={styles.emptyIcon}><Icon size={25} color={colors.muted} /></View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyBody}>{body}</Text>
       {action !== undefined && <View style={styles.emptyAction}>{action}</View>}
@@ -643,11 +643,11 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
   const content = ({ pressed }: { pressed: boolean }) => (
     <View style={[styles.groupRow, pressed && styles.groupRowPressed]}>
       {Icon !== undefined
-        ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : selected ? colors.primary : colors.ink} strokeWidth={1.8} /></View>
+        ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : colors.ink} strokeWidth={1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
       <View style={[styles.groupRowBody, !first && styles.groupRowDivider]}>
         <View style={styles.groupRowCopy}>
-          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { color: colors.primary }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
         </View>
         {value !== undefined && <Text style={styles.groupRowValue} numberOfLines={1}>{value}</Text>}
@@ -677,10 +677,10 @@ function statusBadgeStyles(colors: ThemeColors) {
     offline: { label: zhCN.status.offline, background: colors.surfaceStrong, foreground: colors.muted },
     lan: { label: zhCN.status.lan, background: colors.successSoft, foreground: colors.success },
     relay: { label: zhCN.status.relay, background: colors.warningSoft, foreground: colors.warning },
-    p2p: { label: zhCN.status.p2p, background: colors.accentSoft, foreground: colors.accent },
+    p2p: { label: zhCN.status.p2p, background: colors.surfaceStrong, foreground: colors.muted },
     turn: { label: zhCN.status.turn, background: colors.warningSoft, foreground: colors.warning },
     waiting: { label: zhCN.status.waiting, background: colors.warningSoft, foreground: colors.warning },
-    running: { label: zhCN.status.running, background: colors.accentSoft, foreground: colors.accent },
+    running: { label: zhCN.status.running, background: colors.surfaceStrong, foreground: colors.muted },
   } as const
 }
 
@@ -814,7 +814,7 @@ function createStyles(colors: ThemeColors) {
     errorRetryText: { ...type.smallStrong, color: colors.danger },
     errorDismissText: { ...type.smallStrong, color: colors.muted },
     emptyState: { paddingVertical: 56, alignItems: 'center', paddingHorizontal: spacing.xl },
-    emptyIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
+    emptyIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 320 },
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },

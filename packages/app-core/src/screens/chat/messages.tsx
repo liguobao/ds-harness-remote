@@ -620,7 +620,7 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed
       onPress={() => setOpen(value => !value)}
       hitSlop={{ top: 7, bottom: 7 }}
       style={({ pressed }) => [styles.processHeader, dense && { minHeight: 32 }, pressed && styles.reasoningHeaderPressed]}>
-      <View style={styles.processIcon}><ActivityIcon size={15} color={running ? colors.primary : colors.muted} /></View>
+      <View style={styles.processIcon}><ActivityIcon size={15} color={running ? colors.ink : colors.muted} /></View>
       <Text style={styles.processLabel} numberOfLines={1} ellipsizeMode="clip">{label}</Text>
       {!pending && (expanded ? <ChevronUp size={16} color={colors.muted} /> : <ChevronDown size={16} color={colors.muted} />)}
     </Pressable>
@@ -793,8 +793,8 @@ function HandoffContextCard({
     ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.12 : 0.18)
     : isSolid
       ? (darkSolidText ? hexToRgba(solidText, 0.12) : palette.surfaceStrong)
-      : colors.primarySoft
-  const chipText = userBubble || isSolid ? palette.ink : colors.primary
+      : colors.surfaceStrong
+  const chipText = palette.ink
   const bodyBg = userBubble
     ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.16)
     : isSolid
@@ -824,7 +824,7 @@ function HandoffContextCard({
         style={styles.handoffCardHeader}
       >
         <View style={styles.handoffCardTitleRow}>
-          <ArrowRightLeft size={14} color={userBubble || isSolid ? palette.ink : palette.primary} />
+          <ArrowRightLeft size={14} color={palette.ink} />
           <Text style={[styles.handoffCardTitle, { color: palette.ink }]} numberOfLines={2}>
             {title}
           </Text>
@@ -1009,7 +1009,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
             : appearance.bubbleStyle === 'minimal'
               ? styles.userMinimalBubble
               : styles.userSoftBubble
-    const quoteTint = userBubble ? colors.onInverse : isSolid ? solidText : colors.accent
+    const quoteTint = activePalette.muted
     const hasTrailingInstruction = quotes.length > 0 || hasVisibleMessageText(displayBody)
     const hasWideMarkdownBlock = parsedHandoff === undefined
       && heartbeatBody === undefined
@@ -1077,9 +1077,9 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     <View style={[styles.messageRow, user && styles.messageRowUser]}>
       <View style={[styles.avatar, user ? styles.avatarUser : styles.avatarAssistant]}>
         {user ? (
-          <User size={16} color={colors.onPrimary ?? colors.white} />
+          <User size={16} color={colors.onInverse} />
         ) : (
-          <Bot size={17} color={colors.primary} />
+          <Bot size={17} color={colors.muted} />
         )}
       </View>
       <View style={[styles.messageBody, user && styles.messageBodyUser]}>
@@ -1111,7 +1111,7 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
         style={({ pressed }) => [styles.reasoningHeader, pressed && styles.reasoningHeaderPressed]}
       >
         <View style={styles.processIcon}>
-          <Sparkles size={15} color={active ? colors.accent : colors.muted} />
+          <Sparkles size={15} color={active ? colors.ink : colors.muted} />
         </View>
         <Text style={[styles.reasoningLabel, active && styles.reasoningLabelActive]}>{label}</Text>
         <Text style={styles.activitySeparator}>·</Text>
@@ -1164,7 +1164,7 @@ function ToolRow({ item: original, compact }: { item: ToolActivity; compact: boo
       >
         <View style={styles.toolIcon}>
           {item.toolName === 'todo_write' || (item.toolKey ?? '').endsWith('todo_write') ? (
-            <IconChecklistOutline size={15} color={colors.primary} />
+            <IconChecklistOutline size={15} color={colors.muted} />
           ) : /command|bash|shell|命令|终端/i.test(item.toolName) ? (
             <Terminal size={15} color={colors.muted} />
           ) : (
@@ -1177,7 +1177,7 @@ function ToolRow({ item: original, compact }: { item: ToolActivity; compact: boo
           {detail !== undefined && <Text style={styles.toolSummary} numberOfLines={1}>{detail}</Text>}
         </View>
         {item.state === 'running' && (
-          <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
+          <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
         )}
         {item.state === 'failed' && <Text style={styles.toolFailed}>{stateText}</Text>}
         {hasDetail && (expanded
@@ -1425,7 +1425,7 @@ export function QueueDock({ items }: { items: { id?: string; rpcId?: string; pre
   return (
     <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={zhCN.chat.queueTitle(items.length)}>
       <View style={styles.queueDockHeader}>
-        <ListTree size={14} color={colors.primary} />
+        <ListTree size={14} color={colors.muted} />
         <Text style={styles.queueDockTitle}>{zhCN.chat.queueTitle(items.length)}</Text>
       </View>
       {items.map((item, index) => {
@@ -1449,8 +1449,8 @@ export function QueueDock({ items }: { items: { id?: string; rpcId?: string; pre
               ]}
             >
               {pendingAction === 'steer'
-                ? <ActivityIndicator size="small" color={colors.primary} style={{ transform: [{ scale: 0.7 }] }} />
-                : <ArrowUp size={13} color={colors.primary} strokeWidth={2.4} />}
+                ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
+                : <ArrowUp size={13} color={colors.ink} strokeWidth={2.4} />}
               <Text style={styles.queueDockSteerText}>{zhCN.chat.queueSteer}</Text>
             </Pressable>
             {itemId !== undefined && (
@@ -1480,7 +1480,7 @@ export function ReplyStatusBanner({ label, stopping }: { label: string; stopping
       style={styles.replyStatus}
     >
       <Svg width={15} height={15} viewBox={`0 0 ${FISH_LOGO_VIEWBOX.width} ${FISH_LOGO_VIEWBOX.height}`} accessible={false}>
-        <Path d={FISH_LOGO_PATH} fill={colors.accent} />
+        <Path d={FISH_LOGO_PATH} fill={colors.muted} />
       </Svg>
       <Text style={styles.replyStatusText}>{label}</Text>
       {!stopping && <ReplyStatusDots />}
@@ -1566,7 +1566,7 @@ export function ReplyStatusDots() {
         <Animated.Text
           key={index}
           style={[styles.replyDot, {
-            color: colors.accent, opacity: reduceMotion ? 1 : progress.interpolate({
+            color: colors.muted, opacity: reduceMotion ? 1 : progress.interpolate({
               inputRange: [index, index + 0.5, index + 1],
               outputRange: [0.25, 1, 0.25],
               extrapolate: 'clamp',

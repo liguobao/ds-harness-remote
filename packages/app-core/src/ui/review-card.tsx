@@ -87,7 +87,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
       >
         <View style={styles.iconTile}>
-          <FileDiff size={20} color={colors.primary} strokeWidth={1.9} />
+          <FileDiff size={20} color={colors.muted} strokeWidth={1.9} />
         </View>
         <View style={styles.headerMeta}>
           <Text numberOfLines={1} style={styles.title}>
@@ -204,7 +204,7 @@ function createStyles(colors: ThemeColors) {
       height: 42,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       ...continuousRadius(12),
     },
     headerMeta: {
@@ -272,13 +272,13 @@ function createStyles(colors: ThemeColors) {
     anchorPill: {
       paddingHorizontal: 7,
       paddingVertical: 2,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       ...continuousRadius(7),
     },
     anchorPillText: {
       fontSize: 11,
       fontWeight: '600',
-      color: colors.primary,
+      color: colors.ink,
       ...tabularNumsStyle,
     },
     detailsSection: {
