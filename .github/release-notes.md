@@ -32,7 +32,7 @@ Android versionCode **78** · iOS buildNumber floor **78** · HarmonyOS versionC
 
 Upgrade the client and Host together. Before upgrading the Host, stop all Harness processes and back up profiles and credentials. Sign the HarmonyOS HAP with the original certificate to update an existing installation.
 
-## 贡献者 / Contributors
+## 鸣谢 / Acknowledgments
 
 感谢每一位提交代码、审阅 PR、报告问题和参与测试的贡献者。 Thanks to everyone who contributed code, reviewed PRs, reported issues, or helped test this release.
 
