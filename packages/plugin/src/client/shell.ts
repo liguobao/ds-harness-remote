@@ -129,12 +129,13 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 160px 76px minmax(0, 1fr);
+      grid-template-columns: 140px 40px 76px minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; }
-    .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; justify-self: start; }
-    .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
+    .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+    .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 3; justify-self: start; }
+    .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 4; }
 
     .dshRemoteModelShareSetting>summary:focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
@@ -266,11 +267,12 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteModelShareRow input::placeholder { color: var(--dsw-alias-label-tertiary); }
     .dshRemoteModelShareRow .dshRemoteAcpRemoveBtn { width: 38px; padding: 0; font-size: 18px; }
     @media(max-width: 560px) {
-      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 64px auto; gap: 8px; }
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 32px 64px auto; gap: 8px; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo { display: contents; }
       .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; grid-row: 1; }
-      .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; grid-row: 1; }
-      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 3; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 3; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 4; grid-row: 1; }
       .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 1 / -1; grid-row: 2; }
 
       .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading { grid-template-columns: minmax(0, 1fr) auto; }

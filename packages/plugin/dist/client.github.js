@@ -4815,7 +4815,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement(
                 "div",
                 { className: "dshRemoteAcpRowInfo" },
-                React.createElement("strong", { className: "dshRemoteAcpName", title: label(device) }, label(device)),
+                React.createElement("strong", { className: "dshRemoteAcpName", title: device.name }, device.name),
+                React.createElement(
+                  "span",
+                  { className: "dshRemoteBorrowPresence" },
+                  device.online ? t("modelShareOnline") : device.known ? t("modelShareOffline") : ""
+                ),
                 source?.enabled !== !0 ? null : React.createElement("button", {
                   type: "button",
                   className: "dshRemoteAcpActionBtn dshRemoteBorrowNetwork",
@@ -6333,12 +6338,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
     .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
       display: grid;
-      grid-template-columns: 160px 76px minmax(0, 1fr);
+      grid-template-columns: 140px 40px 76px minmax(0, 1fr);
       gap: 12px;
     }
     .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; }
-    .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; justify-self: start; }
-    .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
+    .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+    .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 3; justify-self: start; }
+    .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 4; }
 
     .dshRemoteModelShareSetting>summary:focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
@@ -6470,11 +6476,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteModelShareRow input::placeholder { color: var(--dsw-alias-label-tertiary); }
     .dshRemoteModelShareRow .dshRemoteAcpRemoveBtn { width: 38px; padding: 0; font-size: 18px; }
     @media(max-width: 560px) {
-      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 64px auto; gap: 8px; }
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 32px 64px auto; gap: 8px; }
       .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo { display: contents; }
       .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; grid-row: 1; }
-      .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; grid-row: 1; }
-      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 3; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteBorrowPresence { grid-column: 2; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 3; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 4; grid-row: 1; }
       .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 1 / -1; grid-row: 2; }
 
       .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading { grid-template-columns: minmax(0, 1fr) auto; }

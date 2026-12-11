@@ -425,7 +425,9 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
         },
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
-              React.createElement('strong', { className: 'dshRemoteAcpName', title: label(device) }, label(device)),
+              React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
+              React.createElement('span', { className: 'dshRemoteBorrowPresence' },
+                device.online ? t('modelShareOnline') : device.known ? t('modelShareOffline') : ''),
               source?.enabled !== true ? null : React.createElement('button', {
                 type: 'button',
                 className: 'dshRemoteAcpActionBtn dshRemoteBorrowNetwork',
