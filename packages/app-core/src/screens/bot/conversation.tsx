@@ -7,7 +7,7 @@ import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, Sc
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
-import { botMessageRequest, steerBotQueueItem, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
+import { botConversationInbox, botMessageRequest, steerBotQueueItem, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
 import {
   BOT_STAGED_IMAGE_TYPES,
   BOT_STAGED_MAX_BYTES,
@@ -531,7 +531,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       const result = await steerBotQueueItem({
         sessionId: session.sessionId,
         privateBot: bot !== undefined,
-        inbox: session.projections?.values?.inbox,
+        inbox: botConversationInbox(session.sessionId, useAppStore.getState().selectedSession),
         id,
         rpcId,
         perform,
@@ -784,7 +784,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   useEffect(() => {
     if (atEnd.current) followEnd()
   }, [questionId, viewId, approvalsKey, btwKey, room?.paused, hasDesktopPendingRequest])
-  const inboxProjection = (session.projections?.values as Record<string, unknown> | undefined)?.inbox
+  const inboxProjection = botConversationInbox(session.sessionId, selected)
   const queueItems = useMemo(() => {
     const inboxItems = inboxProjection === undefined ? [] : inboxQueuedItems(inboxProjection)
     const adopted = inboxRpcIds(inboxProjection)
