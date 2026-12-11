@@ -411,7 +411,7 @@ export function WorkspaceFileViewer({
           <View style={styles.body}>
             {loading && (
               <View style={[styles.centerState, { paddingTop: headerHeight }]}>
-                <ActivityIndicator color={colors.primary} />
+                <ActivityIndicator color={colors.muted} />
                 <Text style={{ color: colors.muted }}>
                   {kind === 'office' ? t.tools.officeLoading : t.tools.previewLoading}
                 </Text>
@@ -559,7 +559,7 @@ export function WorkspaceFileViewer({
               ]}
             >
               {downloading ? (
-                <ActivityIndicator size="small" color={colors.primary} />
+                <ActivityIndicator size="small" color={colors.muted} />
               ) : (
                 <Download size={18} color={colors.ink} strokeWidth={1.9} />
               )}
@@ -579,7 +579,7 @@ export function WorkspaceFileViewer({
               ]}
             >
               {sharing ? (
-                <ActivityIndicator size="small" color={colors.primary} />
+                <ActivityIndicator size="small" color={colors.muted} />
               ) : Platform.OS === 'ios' ? (
                 <ShareIcon size={18} color={colors.ink} strokeWidth={1.9} />
               ) : (

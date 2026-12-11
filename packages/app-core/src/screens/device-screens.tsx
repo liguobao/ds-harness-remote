@@ -226,9 +226,9 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
                 <View style={styles.stepMarker}>
                   <View style={[styles.stepCircle, done && styles.stepCircleComplete, active && styles.stepCircleActive, stepFailed && styles.stepCircleFailed]}>
                     {done
-                      ? <Check size={18} color={colors.onPrimary ?? colors.white} />
+                      ? <Check size={18} color={colors.onInverse} />
                       : active
-                        ? <ActivityIndicator size="small" color={colors.primary} />
+                        ? <ActivityIndicator size="small" color={colors.muted} />
                         : <View style={[styles.stepDot, stepFailed && styles.stepDotFailed]} />}
                   </View>
                   {index < connectionStages.length - 1 && <View style={[styles.stepConnector, done && styles.stepConnectorComplete]} />}
@@ -335,10 +335,10 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
         <Screen>
           <View style={[styles.contentColumn, landscape && { maxWidth: contentMaxWidth }]}>
             <View style={styles.deviceHero}>
-              <View style={styles.deviceIcon}>{(() => { const PlatformIcon = platformIcon(device.platform); return <PlatformIcon size={28} color={colors.primary} strokeWidth={1.8} /> })()}</View>
+              <View style={styles.deviceIcon}>{(() => { const PlatformIcon = platformIcon(device.platform); return <PlatformIcon size={28} color={colors.muted} strokeWidth={1.8} /> })()}</View>
               <View style={styles.deviceHeroCopy}>
                 <Text style={styles.deviceName}>{device.name}</Text>
-                <IconButton label={`${zhCN.devices.rename} ${device.name}`} icon={Pencil} tint={colors.primary} dense onPress={() => setRenaming(true)} />
+                <IconButton label={`${zhCN.devices.rename} ${device.name}`} icon={Pencil} tint={colors.ink} dense onPress={() => setRenaming(true)} />
               </View>
             </View>
 
@@ -357,7 +357,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
             {!device.trusted
               ? <View style={styles.connectArea}>
                   <View style={styles.trustHeader}>
-                    <View style={styles.trustIcon}><ShieldCheck size={22} color={colors.primary} /></View>
+                    <View style={styles.trustIcon}><ShieldCheck size={22} color={colors.muted} /></View>
                     <View style={styles.trustCopy}>
                       <Text style={styles.connectCopy}>{zhCN.devices.trustExplanation}</Text>
                       {device.fingerprint !== undefined && <Text selectable style={styles.fingerprint}>{device.fingerprint}</Text>}
@@ -641,7 +641,7 @@ function createStyles(colors: ThemeColors) {
   statusDotFailedLarge: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.danger },
   statusDotDone: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.success },
   statusDotDoneLarge: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.success },
-  rowIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  rowIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center' },
   rowCopy: { flex: 1, gap: 3 },
   rowTitleLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
   rowTitle: { ...type.bodyStrong, color: colors.ink, flex: 1 },
@@ -657,7 +657,7 @@ function createStyles(colors: ThemeColors) {
   compactSessionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   compactSessionTitle: { ...type.body, fontSize: 16, color: colors.ink, flex: 1 },
   compactSessionMeta: { ...type.small, fontSize: 13, color: colors.subtle },
-  compactSessionRunning: { color: colors.primary },
+  compactSessionRunning: { color: colors.muted },
   connectionBack: { position: 'absolute', top: spacing.sm, left: spacing.md, zIndex: 2, width: 46, height: 46, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
   connectionHero: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-end', paddingTop: spacing.xl, paddingBottom: spacing.xxl + spacing.xs, gap: spacing.xl },
   connectionHeroEmbedded: { flexGrow: 0, paddingTop: spacing.sm, paddingBottom: spacing.lg, gap: spacing.sm },
@@ -665,7 +665,7 @@ function createStyles(colors: ThemeColors) {
   connectionHeroCompact: { paddingTop: spacing.xs, paddingBottom: spacing.md, gap: spacing.sm },
   connectionHeading: { alignSelf: 'stretch', alignItems: 'center', gap: spacing.xs },
   connectionStatusLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  connectionStatusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary },
+  connectionStatusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.muted },
   connectionStatusDotReady: { backgroundColor: colors.onlineDot },
   connectionStatusDotFailed: { backgroundColor: colors.danger },
   connectionStatus: { ...type.small, color: colors.muted, textAlign: 'center' },
@@ -679,13 +679,13 @@ function createStyles(colors: ThemeColors) {
   connectionStep: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
   stepMarker: { width: 30, alignItems: 'center' },
   stepCircle: { width: 30, height: 30, borderRadius: radius.pill, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center' },
-  stepCircleActive: { backgroundColor: colors.primarySoft },
-  stepCircleComplete: { backgroundColor: colors.primary },
+  stepCircleActive: { backgroundColor: colors.surfaceStrong },
+  stepCircleComplete: { backgroundColor: colors.inverse },
   stepCircleFailed: { backgroundColor: colors.dangerSoft },
   stepDot: { width: 7, height: 7, borderRadius: radius.pill, backgroundColor: colors.subtle },
   stepDotFailed: { backgroundColor: colors.danger },
   stepConnector: { width: 2, flex: 1, minHeight: spacing.xxl, marginVertical: spacing.xs, borderRadius: radius.pill, backgroundColor: colors.separator },
-  stepConnectorComplete: { backgroundColor: colors.primary },
+  stepConnectorComplete: { backgroundColor: colors.border },
   stepCopy: { flex: 1, paddingBottom: spacing.xl },
   stepTitle: { ...type.bodyStrong, color: colors.muted },
   stepTitleCurrent: { color: colors.ink },
@@ -696,15 +696,15 @@ function createStyles(colors: ThemeColors) {
   progressRouteLabel: { ...type.small, color: colors.muted },
   progressRouteLabelActive: { ...type.smallStrong, color: colors.success },
   deviceHero: { paddingVertical: spacing.xxl, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  deviceIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  deviceIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center' },
   deviceHeroCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
   deviceName: { ...type.title, color: colors.ink, flexShrink: 1 },
   connectArea: { marginTop: spacing.lg, padding: spacing.lg, borderRadius: radius.xl, backgroundColor: colors.card, gap: spacing.lg },
   connectCopy: { ...type.body, color: colors.muted },
   trustHeader: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
-  trustIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
+  trustIcon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center' },
   trustCopy: { flex: 1 },
-  fingerprint: { ...type.caption, color: colors.primary, fontFamily: monoFontFamily, marginTop: spacing.xs },
+  fingerprint: { ...type.caption, color: colors.muted, fontFamily: monoFontFamily, marginTop: spacing.xs },
   connectionError: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.dangerSoft, gap: spacing.sm },
   connectionErrorTitle: { ...type.bodyStrong, color: colors.ink },
   connectionErrorBody: { ...type.small, color: colors.muted },

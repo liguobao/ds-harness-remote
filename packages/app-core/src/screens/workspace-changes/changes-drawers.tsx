@@ -90,8 +90,8 @@ export function ChangesDrawers({
               <Text style={[styles.drawerPath, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="middle">
                 {commentDrawer.mode === 'create' ? commentDrawer.path : commentDrawer.comment.path}
               </Text>
-              <View style={[styles.inlineTurnBadge, { backgroundColor: colors.primarySoft }]}>
-                <Text style={[styles.inlineTurnBadgeText, { color: colors.primary }]} numberOfLines={1}>
+              <View style={[styles.inlineTurnBadge, { backgroundColor: colors.surfaceStrong }]}>
+                <Text style={[styles.inlineTurnBadgeText, { color: colors.muted }]} numberOfLines={1}>
                   {formatDiffLineAnchorLabel(commentDrawer.mode === 'create' ? commentDrawer.anchor : commentDrawer.comment.anchor)}
                 </Text>
               </View>
@@ -262,8 +262,8 @@ export function ChangesDrawers({
                     <Text style={[styles.drawerPath, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="middle">
                       {comment.path}
                     </Text>
-                    <View style={[styles.inlineTurnBadge, { backgroundColor: colors.primarySoft }]}>
-                      <Text style={[styles.inlineTurnBadgeText, { color: colors.primary }]} numberOfLines={1}>
+                    <View style={[styles.inlineTurnBadge, { backgroundColor: colors.surfaceStrong }]}>
+                      <Text style={[styles.inlineTurnBadgeText, { color: colors.muted }]} numberOfLines={1}>
                         {formatDiffLineAnchorLabel(comment.anchor)}
                       </Text>
                     </View>
@@ -382,8 +382,8 @@ export function ChangesDrawers({
                     style={({ pressed }) => [
                       styles.turnDrawerRow,
                       {
-                        backgroundColor: active ? colors.primarySoft : colors.background,
-                        borderColor: active ? colors.primary : colors.separator,
+                        backgroundColor: active ? colors.surfaceStrong : colors.background,
+                        borderColor: colors.separator,
                         borderWidth: active ? 1 : StyleSheet.hairlineWidth,
                       },
                       pressed && styles.pressed,
@@ -394,7 +394,7 @@ export function ChangesDrawers({
                         numberOfLines={1}
                         style={[
                           styles.turnDrawerRowTitle,
-                          { color: active ? colors.primary : colors.ink },
+                          { color: colors.ink },
                         ]}
                       >
                         {t.tools.changesTurnLabel(turn.turnIndex)}

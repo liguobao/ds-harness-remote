@@ -409,7 +409,7 @@ export function BotDetailSections({
 
         {schedulesLoading ? (
           <View style={[styles.selectorBox, { backgroundColor: cardBg, justifyContent: 'center' }]}>
-            <ActivityIndicator size="small" color={colors.primary} />
+            <ActivityIndicator size="small" color={colors.muted} />
           </View>
         ) : botSchedules.length === 0 ? (
           <Pressable

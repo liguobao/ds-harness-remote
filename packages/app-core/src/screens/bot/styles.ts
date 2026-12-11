@@ -60,7 +60,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   detailDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginVertical: 4 },
   detailHint: { ...type.small, color: colors.muted, paddingHorizontal: 8, paddingTop: 12 },
   field: { gap: spacing.xs },
-  selected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  selected: { backgroundColor: colors.surfaceStrong, borderColor: colors.primary },
   error: { ...type.small, color: colors.danger, padding: spacing.sm },
   storeErrorBanner: { marginHorizontal: spacing.md, marginTop: spacing.xs, marginBottom: spacing.xs },
   conversation: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, flexGrow: 1 },

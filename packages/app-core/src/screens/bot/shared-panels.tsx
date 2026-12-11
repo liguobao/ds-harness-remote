@@ -262,7 +262,7 @@ export function BotBrowserPane({
           onPress={handleManualRefresh}
           style={styles.browserNavIconBtn}
         >
-          {refreshing ? <ActivityIndicator size="small" color={colors.primary} /> : <RotateCw size={15} color={colors.ink} />}
+          {refreshing ? <ActivityIndicator size="small" color={colors.muted} /> : <RotateCw size={15} color={colors.ink} />}
         </Pressable>
 
         <View style={styles.browserAddressBox}>
@@ -278,7 +278,7 @@ export function BotBrowserPane({
           onPress={() => setGrantsOpen(true)}
           style={styles.browserNavIconBtn}
         >
-          <Download size={16} color={grantCount > 0 ? colors.primary : colors.ink} />
+          <Download size={16} color={colors.ink} />
         </Pressable>
       </View>
 
@@ -308,7 +308,7 @@ export function BotBrowserPane({
             <View style={{ gap: 14 }}>
               <View style={styles.sheetHeader}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Shield size={18} color={colors.primary} />
+                  <Shield size={18} color={colors.muted} />
                   <Text style={styles.sheetTitle}>{s.bots.browserGrants}</Text>
                 </View>
                 <Pressable onPress={() => setGrantsOpen(false)} hitSlop={8}>
@@ -936,7 +936,7 @@ export function BotSchedulesPanel({
       <View style={styles.groupCard}>
         {loading ? (
           <View style={styles.emptyCardRow}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
           </View>
         ) : filteredTasks.length === 0 ? (
           <View style={styles.emptyCardRow}>
@@ -953,7 +953,7 @@ export function BotSchedulesPanel({
               <View key={key}>
                 {idx > 0 && <View style={styles.divider} />}
                 <View style={styles.listRow}>
-                  <CalendarClock size={18} color={colors.primary} />
+                  <CalendarClock size={18} color={colors.muted} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                       <Text style={styles.rowTitle}>
@@ -977,7 +977,7 @@ export function BotSchedulesPanel({
                       style={styles.iconHit}
                     >
                       {(text(task.status) === 'paused' || text(task.state) === 'paused') ? (
-                        <Play size={16} color={colors.primary} />
+                        <Play size={16} color={colors.ink} />
                       ) : (
                         <Pause size={16} color={colors.muted} />
                       )}
@@ -1115,7 +1115,7 @@ export function BotMemoryPanel({
 
         {loading ? (
           <View style={[styles.groupCard, styles.emptyCardRow]}>
-            <ActivityIndicator color={colors.primary} />
+            <ActivityIndicator color={colors.muted} />
           </View>
         ) : entries.length === 0 ? (
           <View style={[styles.groupCard, { padding: 22, alignItems: 'center', gap: 8 }]}>
@@ -1261,7 +1261,7 @@ export function BotFolderPickerModal({
                   }}
                   style={styles.listRow}
                 >
-                  <Folder size={18} color={colors.primary} />
+                  <Folder size={18} color={colors.muted} />
                   <Text style={[styles.rowTitle, { flex: 1 }]}>{s.bots.teamWorkspace}</Text>
                   {!value && <Check size={18} color={colors.primary} />}
                 </Pressable>
@@ -1309,7 +1309,7 @@ export function BotFolderPickerModal({
                 ) : null}
                 {browseEntries.map(entry => (
                   <Pressable key={entry.path} onPress={() => void loadBrowse(entry.path)} style={styles.listRow}>
-                    <Folder size={17} color={colors.primary} />
+                    <Folder size={17} color={colors.muted} />
                     <Text style={[styles.rowTitle, { flex: 1 }]}>{entry.name}</Text>
                     <ChevronRight size={16} color={colors.muted} />
                   </Pressable>
@@ -1420,7 +1420,7 @@ const createSharedStyles = (colors: ThemeColors) =>
       gap: 10,
     },
     browserBannerHeld: {
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
     },
     browserBannerText: {
       flex: 1,

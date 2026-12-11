@@ -385,7 +385,7 @@ export function BotModeScreen({
         ) : roomLeadBot ? (
           <BotAvatar bot={roomLeadBot} size={26} />
         ) : (
-          <Users size={18} color={colors.primary} />
+          <Users size={18} color={colors.muted} />
         )}
         <Text numberOfLines={1} style={styles.headerPillName}>
           {goalTitle || (bot?.name ?? room?.name ?? s.bots.title)}
@@ -480,7 +480,7 @@ export function BotModeScreen({
                 />
               ) : (loading && visibleError === undefined) || (connectionPhase === 'connected' && targetSessionId && !openError && state !== undefined) ? (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                  <ActivityIndicator color={colors.primary} />
+                  <ActivityIndicator color={colors.muted} />
                 </View>
               ) : connectionPhase !== 'connected' && targetSessionId && state !== undefined ? (
                 <EmptyState

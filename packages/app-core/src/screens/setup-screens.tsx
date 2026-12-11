@@ -434,7 +434,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
         {qrPhase === 'waiting' && qrLogin !== undefined
           ? <QrCode value={qrLogin.session.scanUrl} size={232} label={`${zhCN.setup.qrScanTitle}. ${zhCN.setup.qrScanHint}`} />
           : qrPhase === 'loading' || qrPhase === 'idle'
-            ? <ActivityIndicator color={colors.primary} accessibilityLabel={zhCN.setup.qrWaiting} />
+            ? <ActivityIndicator color={colors.muted} accessibilityLabel={zhCN.setup.qrWaiting} />
             : <Text style={styles.qrMessage}>{qrPhase === 'unsupported' ? zhCN.setup.qrUnsupported : qrPhase === 'expired' ? zhCN.setup.qrExpired : zhCN.setup.qrFailed}</Text>}
       </View>
       <Text style={styles.qrHint}>{zhCN.setup.qrScanHint}</Text>
@@ -538,7 +538,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
 
           <View style={styles.loginCard}>
             {providersPhase === 'loading'
-              ? <View style={styles.loginLoading}><ActivityIndicator color={colors.primary} /></View>
+              ? <View style={styles.loginLoading}><ActivityIndicator color={colors.muted} /></View>
               : qrVisible
                 ? qrContent
                 : <>

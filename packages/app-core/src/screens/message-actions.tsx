@@ -227,7 +227,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
             onPress={handleCopy}
           >
             {copied ? (
-              <IconCheckOutline size={13} color={colors.primary} />
+              <IconCheckOutline size={13} color={colors.muted} />
             ) : (
               <IconCopyOutline size={13} color={colors.subtle} />
             )}
@@ -257,7 +257,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
             onPress={handleCopy}
           >
             {copied ? (
-              <IconCheckOutline size={14} color={colors.primary} />
+              <IconCheckOutline size={14} color={colors.muted} />
             ) : (
               <IconCopyOutline size={14} color={colors.muted} />
             )}
