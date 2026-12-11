@@ -62,7 +62,7 @@ import {
   type UsageRangeId,
   type UsageViewSummary,
 } from './ds-bot-usage-data'
-import { formatCompactTokens, type BotPerformFn } from './shared-panels'
+import { formatCompactTokens, type BotPerformFn } from './panel-utils'
 
 export function DsBotConnectorsSubpage({
   effectiveState,

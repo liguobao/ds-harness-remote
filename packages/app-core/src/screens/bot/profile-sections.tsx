@@ -42,7 +42,7 @@ import {
   type BotModelPresentation,
 } from './profile-data'
 import type { ProfileStyles } from './profile-page'
-import { folderBasename, formatScheduleSummary } from './shared-panels'
+import { folderBasename, formatScheduleSummary } from './panel-utils'
 import type { ProfileSubPage, ProfileTopTab } from './use-bot-profile-controller'
 
 type PerformFn = (operation: BotOperation, payload?: BotObject) => Promise<{ ok: boolean; value?: unknown }>

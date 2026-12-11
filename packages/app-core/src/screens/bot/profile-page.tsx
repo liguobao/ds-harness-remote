@@ -50,11 +50,9 @@ import {
   RoomDetailSections,
 } from './profile-sections'
 import { BotProfileSubPageOverlay } from './profile-subpages'
-import {
-  BotBrowserPane,
-  BotFolderPickerModal,
-  formatCompactTokens,
-} from './shared-panels'
+import { BotBrowserPane } from './browser-pane'
+import { BotFolderPickerModal } from './folder-picker-modal'
+import { formatCompactTokens } from './panel-utils'
 import { useBotProfileController } from './use-bot-profile-controller'
 
 export type ProfileStyles = ReturnType<typeof createProfileStyles>

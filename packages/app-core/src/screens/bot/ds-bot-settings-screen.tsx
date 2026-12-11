@@ -92,13 +92,10 @@ import {
   type UsageRangeId,
 } from './ds-bot-usage-data'
 import { BotEditor } from './editor'
-import {
-  BotBrowserGrantsSection,
-  BotFolderPickerModal,
-  BotSchedulesPanel,
-  folderBasename,
-  formatCompactTokens,
-} from './shared-panels'
+import { BotBrowserGrantsSection } from './browser-grants-section'
+import { BotFolderPickerModal } from './folder-picker-modal'
+import { folderBasename, formatCompactTokens } from './panel-utils'
+import { BotSchedulesPanel } from './schedules-panel'
 
 export type DsBotSettingsTab =
   | 'general'

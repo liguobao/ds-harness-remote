@@ -25,7 +25,8 @@ import {
   resolveAvatarShape,
 } from './avatar-look'
 import { BotChoice } from './controls'
-import { BotFolderPickerModal, folderBasename } from './shared-panels'
+import { BotFolderPickerModal } from './folder-picker-modal'
+import { folderBasename } from './panel-utils'
 import { createBotStyles } from './styles'
 
 export type BotPerform = (operation: BotOperation, payload?: BotObject) => Promise<{ ok: boolean; value?: unknown }>

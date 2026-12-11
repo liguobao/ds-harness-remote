@@ -692,11 +692,23 @@ vi.mock('../src/screens/bot/styles', () => ({
   createBotStyles: () => ({}),
 }))
 
-vi.mock('../src/screens/bot/shared-panels', () => ({
+vi.mock('../src/screens/bot/browser-pane', () => ({
   BotBrowserPane: 'BotBrowserPane',
+}))
+
+vi.mock('../src/screens/bot/folder-picker-modal', () => ({
   BotFolderPickerModal: 'BotFolderPickerModal',
+}))
+
+vi.mock('../src/screens/bot/memory-panel', () => ({
   BotMemoryPanel: 'BotMemoryPanel',
+}))
+
+vi.mock('../src/screens/bot/schedules-panel', () => ({
   BotSchedulesPanel: 'BotSchedulesPanel',
+}))
+
+vi.mock('../src/screens/bot/panel-utils', () => ({
   folderBasename: (p: string) => p.split('/').pop() ?? p,
   formatCompactTokens: (n: number) => String(n),
   formatScheduleSummary: () => '',
