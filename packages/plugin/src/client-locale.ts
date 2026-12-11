@@ -902,7 +902,7 @@ export const zh: Record<keyof typeof en, string> = {
   modelShareSaveEdit: '保存规则',
   modelShareSelectModelsHint: '添加本机模型后，即可与其他设备共享。',
   modelShareClearDraft: '清空表单',
-  modelShareBorrowStatusHostDisabled: '对方当前未共享模型。请对方开启「允许控制本机」和模型共享，并添加共享模型，然后在此刷新。',
+  modelShareBorrowStatusHostDisabled: '远程主机当前未共享模型。请在对端主机启用此功能并添加模型，然后在此刷新。',
 }
 
 export const ru: Record<keyof typeof en, string> = {
