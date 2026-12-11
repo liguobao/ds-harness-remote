@@ -1,0 +1,156 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  filterAttentionItemsByBackend,
+  selectAttentionBackendFilters,
+} from '../../lib/attention-backend'
+import { strings } from '../../locales/i18n'
+import {
+  selectAttentionGroups,
+  useAttentionStore,
+} from '../../state/attention-store'
+import { useAppStore } from '../../state/store'
+import {
+  buildDigestBreakdownDescriptors,
+  buildSortedHostEntries,
+  resolveRemoteHintKind,
+} from './model'
+
+export type AttentionInboxDropdown = 'host' | 'backend' | null
+
+export function useAttentionInboxState(visible: boolean) {
+  useAppStore(state => state.language)
+  const devices = useAppStore(state => state.devices)
+  const selectedDevice = useAppStore(state => state.selectedDevice)
+  const connectionPhase = useAppStore(state => state.connection.phase)
+  const refreshDevices = useAppStore(state => state.refreshDevices)
+  const items = useAttentionStore(state => state.items)
+  const loading = useAttentionStore(state => state.loading)
+  const cachedByHost = useAttentionStore(state => state.cachedByHost)
+  const ackAllUnread = useAttentionStore(state => state.ackAllUnread)
+
+  const connectedHostId = connectionPhase === 'connected' ? selectedDevice?.deviceId : undefined
+
+  const hostEntries = useMemo(
+    () => buildSortedHostEntries({
+      devices,
+      selectedDevice,
+      connectedHostId,
+      activeItems: items,
+      cachedByHost,
+    }),
+    [devices, selectedDevice, connectedHostId, items, cachedByHost],
+  )
+
+  const defaultHostId = connectedHostId ?? selectedDevice?.deviceId ?? hostEntries[0]?.device.deviceId
+  const [inspectedHostId, setInspectedHostId] = useState<string | undefined>(defaultHostId)
+  const [backendFilter, setBackendFilter] = useState<string>('all')
+  const [openDropdown, setOpenDropdown] = useState<AttentionInboxDropdown>(null)
+
+  const wasVisibleRef = useRef(false)
+  const defaultHostIdRef = useRef<string | undefined>(defaultHostId)
+  defaultHostIdRef.current = defaultHostId
+
+  useEffect(() => {
+    const wasVisible = wasVisibleRef.current
+    wasVisibleRef.current = visible
+    if (!visible) {
+      setOpenDropdown(null)
+      return
+    }
+    if (!wasVisible) {
+      setOpenDropdown(null)
+      setInspectedHostId(defaultHostIdRef.current)
+      setBackendFilter('all')
+      if (!useAppStore.getState().refreshing) {
+        void refreshDevices()
+      }
+    }
+  }, [visible, refreshDevices])
+
+  const activeHostEntry = useMemo(
+    () => hostEntries.find(entry => entry.device.deviceId === inspectedHostId) ?? hostEntries[0],
+    [hostEntries, inspectedHostId],
+  )
+  const inspectedHost = activeHostEntry?.device
+  const activeOverview = activeHostEntry?.overview
+  const isConnectedHostView = activeOverview?.isConnectedHost === true
+
+  const displayItems = useMemo(
+    () => (activeOverview ? [...activeOverview.items] : isConnectedHostView || hostEntries.length === 0 ? items : []),
+    [activeOverview, isConnectedHostView, hostEntries.length, items],
+  )
+
+  const backendFilters = useMemo(
+    () => selectAttentionBackendFilters(displayItems),
+    [displayItems],
+  )
+
+  useEffect(() => {
+    if (backendFilter === 'all') return
+    if (!backendFilters.some(option => option.key === backendFilter)) {
+      setBackendFilter('all')
+    }
+  }, [backendFilter, backendFilters])
+
+  useEffect(() => {
+    if (openDropdown === 'host' && hostEntries.length === 0) {
+      setOpenDropdown(null)
+    } else if (openDropdown === 'backend' && backendFilters.length === 0) {
+      setOpenDropdown(null)
+    }
+  }, [openDropdown, hostEntries.length, backendFilters.length])
+
+  const selectedBackendOption = useMemo(
+    () => (backendFilter === 'all' ? undefined : backendFilters.find(option => option.key === backendFilter)),
+    [backendFilter, backendFilters],
+  )
+
+  const filteredItems = useMemo(
+    () => filterAttentionItemsByBackend(displayItems, backendFilter),
+    [displayItems, backendFilter],
+  )
+  const groups = useMemo(() => selectAttentionGroups(filteredItems), [filteredItems])
+
+  const hasUnread = isConnectedHostView && ((activeOverview?.completedUnread ?? 0) + (activeOverview?.failedUnread ?? 0) > 0)
+
+  const sections = useMemo(
+    () => [
+      { key: 'attention', title: strings.attention.sectionAttention, data: groups.attention },
+      { key: 'finished', title: strings.attention.sectionFinished, data: groups.finished },
+      { key: 'running', title: strings.attention.sectionRunning, data: groups.running },
+    ].filter(section => section.data.length > 0),
+    [groups],
+  )
+
+  const digestDescriptors = useMemo(
+    () => buildDigestBreakdownDescriptors(activeOverview, isConnectedHostView),
+    [activeOverview, isConnectedHostView],
+  )
+
+  const remoteHintKind = useMemo(
+    () => resolveRemoteHintKind(activeOverview, inspectedHost, isConnectedHostView),
+    [activeOverview, inspectedHost, isConnectedHostView],
+  )
+
+  return {
+    selectedDevice,
+    loading,
+    ackAllUnread,
+    hostEntries,
+    inspectedHost,
+    activeOverview,
+    isConnectedHostView,
+    displayItems,
+    backendFilter,
+    setBackendFilter,
+    backendFilters,
+    selectedBackendOption,
+    openDropdown,
+    setOpenDropdown,
+    setInspectedHostId,
+    hasUnread,
+    sections,
+    digestDescriptors,
+    remoteHintKind,
+  }
+}

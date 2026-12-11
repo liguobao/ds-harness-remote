@@ -1,0 +1,232 @@
+import { useEffect, useState } from 'react'
+import { Pressable, Text, View } from 'react-native'
+import { ChevronRight, Clock } from 'lucide-react-native'
+import type { AttentionItem } from '@dsh-remote/protocol'
+import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
+import { strings } from '../../locales/i18n'
+import type { ColorScheme, ThemeColors } from '../../ui/theme'
+import { computeNextCountdownDelayMs, formatDetachedCountdown } from './model'
+import type { AttentionInboxStyles } from './styles'
+import {
+  attentionStatusVisual,
+  type AttentionSurfacePalette,
+  type AttentionToneTokens,
+} from './theme'
+
+export interface AttentionInboxSection {
+  key: string
+  title: string
+  data: AttentionItem[]
+}
+
+export function DetachedCountdownChip({
+  expiresAt,
+  tone,
+  styles,
+}: {
+  expiresAt: number
+  tone: AttentionToneTokens
+  styles: AttentionInboxStyles
+}) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const scheduleTick = () => {
+      const delayMs = computeNextCountdownDelayMs(expiresAt, Date.now())
+      if (delayMs === undefined) return
+      timer = setTimeout(() => {
+        if (!active) return
+        setNow(Date.now())
+        scheduleTick()
+      }, delayMs)
+    }
+    setNow(Date.now())
+    scheduleTick()
+    return () => {
+      active = false
+      if (timer !== undefined) clearTimeout(timer)
+    }
+  }, [expiresAt])
+
+  const countdown = formatDetachedCountdown(expiresAt, now)
+  if (countdown === undefined) return null
+
+  return (
+    <View
+      style={[
+        styles.countdownPill,
+        { backgroundColor: tone.bg, borderColor: tone.border },
+      ]}
+    >
+      <Clock size={11} color={tone.fg} strokeWidth={2.0} />
+      <Text style={[styles.countdownText, { color: tone.fg }]}>
+        {strings.attention.expiresIn(countdown)}
+      </Text>
+    </View>
+  )
+}
+
+export function BackendGlyphBadge({
+  accent,
+  shortBadge,
+  size = 'sm',
+  styles,
+}: {
+  accent: string
+  shortBadge: string
+  size?: 'sm' | 'md'
+  styles: AttentionInboxStyles
+}) {
+  return (
+    <View
+      style={[
+        styles.backendGlyphMini,
+        size === 'md' && styles.backendGlyphMd,
+        { borderColor: `${accent}55` },
+      ]}
+    >
+      <Text
+        style={[
+          styles.backendGlyphMiniText,
+          size === 'md' && styles.backendGlyphMdText,
+          { color: accent },
+        ]}
+      >
+        {shortBadge}
+      </Text>
+    </View>
+  )
+}
+
+export function AttentionInboxItemRow({
+  item,
+  first,
+  disabled = false,
+  onPress,
+  colors,
+  scheme,
+  palette,
+  styles,
+}: {
+  item: AttentionItem
+  first: boolean
+  disabled?: boolean
+  onPress: () => void
+  colors: ThemeColors
+  scheme: ColorScheme
+  palette: AttentionSurfacePalette
+  styles: AttentionInboxStyles
+}) {
+  const visual = attentionStatusVisual(item.status, colors, scheme)
+  const StatusIcon = visual.Icon
+  const backendMeta = resolveAttentionBackendIdentity(item)
+  const backendAccent = scheme === 'dark' ? backendMeta.accentDark : backendMeta.accentLight
+  const titleText = item.sessionTitle.trim().length > 0
+    ? item.sessionTitle.trim()
+    : strings.sessions.untitled
+  const initialCountdown = item.detachedExpiresAt !== undefined
+    ? formatDetachedCountdown(item.detachedExpiresAt, Date.now())
+    : undefined
+  const a11yLabel = [
+    visual.label,
+    backendMeta.label,
+    titleText,
+    item.workspaceLabel,
+    initialCountdown ? strings.attention.expiresIn(initialCountdown) : undefined,
+  ].filter(Boolean).join(', ')
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.row,
+        !first && styles.rowBorder,
+        pressed && !disabled && styles.rowPressed,
+      ]}
+    >
+      <View style={styles.rowBody}>
+        <View style={styles.badgeRow}>
+          <View
+            style={[
+              styles.statusPill,
+              { backgroundColor: visual.bg, borderColor: visual.border },
+            ]}
+          >
+            <StatusIcon size={12} color={visual.fg} strokeWidth={2.1} />
+            <Text style={[styles.statusPillText, { color: visual.fg }]}>{visual.label}</Text>
+          </View>
+          <View style={styles.backendPill}>
+            <BackendGlyphBadge
+              accent={backendAccent}
+              shortBadge={backendMeta.shortBadge}
+              styles={styles}
+            />
+            <Text style={styles.backendText} numberOfLines={1}>{backendMeta.label}</Text>
+          </View>
+          {item.detachedExpiresAt !== undefined && (
+            <DetachedCountdownChip
+              expiresAt={item.detachedExpiresAt}
+              tone={palette.approval}
+              styles={styles}
+            />
+          )}
+        </View>
+        <Text style={styles.rowTitle} numberOfLines={1}>{titleText}</Text>
+        {item.workspaceLabel ? (
+          <Text style={styles.rowWorkspace} numberOfLines={1}>{item.workspaceLabel}</Text>
+        ) : null}
+        {item.summary ? (
+          <Text style={styles.rowSummary} numberOfLines={2}>{item.summary}</Text>
+        ) : null}
+      </View>
+      {!disabled && <ChevronRight size={16} color={colors.subtle} />}
+    </Pressable>
+  )
+}
+
+export function AttentionInboxSections({
+  sections,
+  disabled = false,
+  onPressItem,
+  colors,
+  scheme,
+  palette,
+  styles,
+}: {
+  sections: readonly AttentionInboxSection[]
+  disabled?: boolean
+  onPressItem: (item: AttentionItem) => void
+  colors: ThemeColors
+  scheme: ColorScheme
+  palette: AttentionSurfacePalette
+  styles: AttentionInboxStyles
+}) {
+  return (
+    <>
+      {sections.map(section => (
+        <View key={section.key} style={styles.sectionBlock}>
+          <Text style={styles.sectionHeader}>{section.title}</Text>
+          <View style={[styles.sectionCard, disabled && styles.sectionCardMuted]}>
+            {section.data.map((item, idx) => (
+              <AttentionInboxItemRow
+                key={item.id}
+                item={item}
+                first={idx === 0}
+                disabled={disabled}
+                onPress={() => onPressItem(item)}
+                colors={colors}
+                scheme={scheme}
+                palette={palette}
+                styles={styles}
+              />
+            ))}
+          </View>
+        </View>
+      ))}
+    </>
+  )
+}
