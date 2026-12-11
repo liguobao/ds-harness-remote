@@ -4,6 +4,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   BOT_OPERATIONS,
   BotRemoteClient,
+  botConversationInbox,
   botMessageRequest,
   botSteerQueueRequest,
   steerBotQueueItem,
@@ -530,6 +531,33 @@ describe('Android Bot client authority', () => {
       endpoint: 'bot-steer-queue',
       payload: { sessionId: 'bot', ids: ['q-1', 'q-2'] },
     })
+  })
+
+  it('uses live inbox replacements and rejects cross-session queue actions', async () => {
+    const row = { id: 'q-1', source: { kind: 'user', rpcId: 'rpc-1' }, content: [{ type: 'text', text: 'queued' }] }
+    const liveInbox = { 'next-turn': [row] }
+    const opened = session('part-2', 'harness')
+    const live = { ...opened, projections: { values: { inbox: liveInbox } } }
+    expect(inboxQueuedItems(botConversationInbox('part-2', opened))).toEqual([])
+    expect(inboxQueuedItems(botConversationInbox('part-2', live))).toMatchObject([{ id: 'q-1', rpcId: 'rpc-1' }])
+    const settled = { ...live, projections: { values: { inbox: { 'next-turn': [] } } } }
+    expect(inboxQueuedItems(botConversationInbox('part-2', settled))).toEqual([])
+    await runScenarios([
+      { name: 'current session', selected: live, accepted: true },
+      { name: 'switched session', selected: { ...live, sessionId: 'part-other' }, accepted: false },
+      { name: 'closed session', selected: undefined, accepted: false },
+      { name: 'different backend', selected: { ...live, backend: 'codex' as const }, accepted: false },
+      { name: 'already consumed', selected: settled, accepted: false },
+    ].map(row => ({ name: row.name, run: async () => {
+      const perform = vi.fn(async () => ({ ok: true, value: { steered: 1 } }))
+      const updateQueue = vi.fn(async () => true)
+      await expect(steerBotQueueItem({
+        sessionId: 'part-2', privateBot: true, id: 'q-1',
+        inbox: botConversationInbox('part-2', row.selected), perform, updateQueue,
+      })).resolves.toBe(row.accepted)
+      expect(perform).toHaveBeenCalledTimes(row.accepted ? 1 : 0)
+      expect(updateQueue).not.toHaveBeenCalled()
+    } })))
   })
 
   it('keeps non-user queue steering on Harness and never replays a failed Bot mutation', async () => {

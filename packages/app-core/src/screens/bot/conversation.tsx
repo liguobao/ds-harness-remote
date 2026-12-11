@@ -7,7 +7,7 @@ import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, Sc
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
-import { botMessageRequest, steerBotQueueItem, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
+import { botConversationInbox, botMessageRequest, steerBotQueueItem, filterVisibleBotMessages, formatBotSubmission, isBotObject, object, objects, pausedWorksList, pendingBotRequests, text, type BotEntry, type BotRoom, type BotState, type BotRemoteClient, type BotObject, type BotOperation } from '../../services/bot-catalog'
 import {
   BOT_STAGED_IMAGE_TYPES,
   BOT_STAGED_MAX_BYTES,
@@ -531,7 +531,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       const result = await steerBotQueueItem({
         sessionId: session.sessionId,
         privateBot: bot !== undefined,
-        inbox: session.projections?.values?.inbox,
+        inbox: botConversationInbox(session.sessionId, useAppStore.getState().selectedSession),
         id,
         rpcId,
         perform,
@@ -676,11 +676,22 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     return objects(object(state.work.waiting[bot.id] ?? state.work.waiting[session.sessionId]).waits)
   }, [state.work.waiting, bot, session.sessionId])
   useEffect(() => {
-    if (pendingWaits.length === 0) return
-    setWaitNow(Date.now())
-    const timer = setInterval(() => setWaitNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [pendingWaits.length])
+    if (!active || pendingWaits.length === 0) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const now = Date.now()
+      setWaitNow(now)
+      // Each wait has its own minute boundary, independent of when the screen
+      // opened. Recompute after live replacements and when returning to the tab.
+      const delay = pendingWaits.reduce((next, wait) => {
+        const at = waitStartedAt(wait.at)
+        return at === undefined || at > now ? next : Math.min(next, 60_000 - ((now - at) % 60_000))
+      }, 60_000)
+      timer = setTimeout(tick, delay)
+    }
+    tick()
+    return () => clearTimeout(timer)
+  }, [pendingWaits, active])
   const hasComputerHold = useMemo(() => {
     const ownerId = bot?.id ?? session.sessionId
     const computerHolds = object(state.computerLive?.holds)
@@ -756,6 +767,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     || text(view.id) !== ''
     || approvals.length > 0
     || hasDesktopPendingRequest
+    || pendingWaits.length > 0
     || room !== undefined,
   )
   useEffect(() => {
@@ -784,7 +796,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   useEffect(() => {
     if (atEnd.current) followEnd()
   }, [questionId, viewId, approvalsKey, btwKey, room?.paused, hasDesktopPendingRequest])
-  const inboxProjection = (session.projections?.values as Record<string, unknown> | undefined)?.inbox
+  const inboxProjection = botConversationInbox(session.sessionId, selected)
   const queueItems = useMemo(() => {
     const inboxItems = inboxProjection === undefined ? [] : inboxQueuedItems(inboxProjection)
     const adopted = inboxRpcIds(inboxProjection)

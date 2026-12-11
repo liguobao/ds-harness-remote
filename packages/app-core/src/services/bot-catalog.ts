@@ -862,6 +862,13 @@ export function botMessageRequest(
   }
 }
 
+/** The opened Bot catalog entry is a snapshot; only the selected Harness
+ * session carries live inbox updates. Never borrow another session's queue. */
+export function botConversationInbox(sessionId: string, selected: RemoteSession | undefined): unknown {
+  if (selected?.sessionId !== sessionId || (selected.backend !== undefined && selected.backend !== 'harness')) return undefined
+  return selected.projections?.values?.inbox
+}
+
 /** Batch steering accepts only private-chat user rows. Other owned rows keep
  * the Harness queue action; a failed/unknown mutation is never replayed. */
 export async function steerBotQueueItem({ sessionId, privateBot, inbox, id, rpcId, perform, updateQueue }: {
