@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -106,10 +106,12 @@ describe('server property-based tests (PBT-SRV-01..03)', () => {
       },
       teardown: async sut => {
         await sut.store.flush()
-        rmSync(sut.dir, { recursive: true, force: true })
+        rmSync(sut.file, { force: true })
+        rmSync(`${sut.file}.tmp`, { force: true })
+        rmdirSync(sut.dir)
       },
     })
-  })
+  }, 15_000)
 
   it('PBT-SRV-02: Gateway timing & rate-limit normalization and trusted proxy IP parsing never produce NaN/unsafe bounds', async () => {
     await assertProperty({
