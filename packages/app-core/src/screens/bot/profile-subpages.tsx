@@ -26,7 +26,8 @@ import type { RemoteSession } from '../../types'
 import type { ThemeColors } from '../../ui/theme-context'
 import { buildUsageDetailRows } from './profile-data'
 import type { ProfileStyles } from './profile-page'
-import { BotMemoryPanel, BotSchedulesPanel } from './shared-panels'
+import { BotMemoryPanel } from './memory-panel'
+import { BotSchedulesPanel } from './schedules-panel'
 import type { ProfileSubPage } from './use-bot-profile-controller'
 
 export function BotProfileSubPageOverlay({
