@@ -17,6 +17,7 @@
 		D567881D153FD55FEC985E6E /* libPods-DSHRemote.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 3267704F457B732B551A0EE8 /* libPods-DSHRemote.a */; };
 		E4404497930502814D0AFAB1 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAFBFE5A00E3B947D6BF1459 /* ExpoModulesProvider.swift */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
+		F634FD311326489E8F1DE742 /* icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 9A218411ECCA42879DBF8CC5 /* icon.png */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +52,7 @@
 		32C03DD0206504F4C315ABC0 /* Pods-DSHRemote.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-DSHRemote.debug.xcconfig"; path = "Target Support Files/Pods-DSHRemote/Pods-DSHRemote.debug.xcconfig"; sourceTree = "<group>"; };
 		6D8EBB621BD34B12A180C486 /* HostAttentionWidget.swift */ = {isa = PBXFileReference; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = HostAttentionWidget.swift; path = "../plugins/attention-widget/HostAttentionWidget.swift"; sourceTree = "<group>"; };
 		8CA5F7FCA5394E32B37514BB /* HostAttentionAttributes.swift */ = {isa = PBXFileReference; fileEncoding = 4; includeInIndex = 0; lastKnownFileType = sourcecode.swift; name = HostAttentionAttributes.swift; path = "../modules/remote-native/apple/HostAttentionAttributes.swift"; sourceTree = "<group>"; };
+		9A218411ECCA42879DBF8CC5 /* icon.png */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = image.png; name = icon.png; path = ../assets/icon.png; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = DSHRemote/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BAFBFE5A00E3B947D6BF1459 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-DSHRemote/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
@@ -131,6 +133,7 @@
 				26D560ECF4612A4EDC537E36 /* ExpoModulesProviders */,
 				6D8EBB621BD34B12A180C486 /* HostAttentionWidget.swift */,
 				8CA5F7FCA5394E32B37514BB /* HostAttentionAttributes.swift */,
+				9A218411ECCA42879DBF8CC5 /* icon.png */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -197,6 +200,7 @@
 			buildConfigurationList = 50581C0690D94BB280B6D8E8 /* Build configuration list for PBXNativeTarget "HostAttentionWidget" */;
 			buildPhases = (
 				35120B93519048229B71073D /* Sources */,
+				6FEB89B2FD704D7E8CC19972 /* Resources */,
 			);
 			buildRules = (
 			);
@@ -248,6 +252,14 @@
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
 				77DEE49AC4944430A8779523 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6FEB89B2FD704D7E8CC19972 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F634FD311326489E8F1DE742 /* icon.png in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -450,7 +462,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_DEBUG";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.liguobao.dshremote;
-				PRODUCT_NAME = "DSHRemote";
+				PRODUCT_NAME = DSHRemote;
 				SWIFT_OBJC_BRIDGING_HEADER = "DSHRemote/DSHRemote-Bridging-Header.h";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
@@ -483,7 +495,7 @@
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -D EXPO_CONFIGURATION_RELEASE";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.liguobao.dshremote;
-				PRODUCT_NAME = "DSHRemote";
+				PRODUCT_NAME = DSHRemote;
 				SWIFT_OBJC_BRIDGING_HEADER = "DSHRemote/DSHRemote-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

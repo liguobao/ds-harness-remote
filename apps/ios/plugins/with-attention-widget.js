@@ -21,10 +21,25 @@ module.exports = config => withXcodeProject(config, config => {
   // xcode's addBuildPhase creates ungrouped file references. Xcode resolves
   // relative Swift sources through the main group and needs their Swift type.
   const mainGroup = objects.PBXGroup[project.getFirstProject().firstProject.mainGroup]
+  // Extensions have their own bundle; the app's icon is not available there.
+  let resources = target.buildPhases
+    .map(phase => objects.PBXResourcesBuildPhase?.[phase.value])
+    .find(Boolean)
+  if (!resources) {
+    const targetId = Object.entries(project.pbxNativeTargetSection())
+      .find(([, entry]) => entry === target)[0]
+    resources = project.addBuildPhase(
+      ['../assets/icon.png'], 'PBXResourcesBuildPhase', 'Resources', targetId,
+    ).buildPhase
+  }
   const sources = objects.PBXSourcesBuildPhase[target.buildPhases[0].value]
-  for (const file of sources.files) {
+  for (const file of [...sources.files, ...resources.files]) {
     const ref = objects.PBXBuildFile[file.value].fileRef
     delete objects.PBXFileReference[ref].explicitFileType
+    if (resources.files.includes(file)) {
+      objects.PBXFileReference[ref].lastKnownFileType = 'image.png'
+      delete objects.PBXFileReference[ref].fileEncoding
+    }
     if (!mainGroup.children.some(child => child.value === ref)) {
       mainGroup.children.push({ value: ref, comment: objects.PBXFileReference[ref].name })
     }

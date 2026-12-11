@@ -6,15 +6,22 @@ import WidgetKit
 struct HostAttentionWidget: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: HostAttentionAttributes.self) { context in
-      VStack(alignment: .leading, spacing: 8) {
-        Text(verbatim: context.attributes.hostName).font(.headline).lineLimit(1)
-        phaseRow(context)
-        counts(context.state)
+      HStack(spacing: 12) {
+        appIcon(size: 40)
+        VStack(alignment: .leading, spacing: 8) {
+          Text(verbatim: context.attributes.hostName).font(.headline).lineLimit(1)
+          phaseRow(context)
+          counts(context.state)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
       .padding()
       .widgetURL(context.attributes.inboxURL(token: context.state.attentionToken))
     } dynamicIsland: { context in
       DynamicIsland {
+        DynamicIslandExpandedRegion(.leading) {
+          appIcon(size: 28)
+        }
         DynamicIslandExpandedRegion(.center) {
           Text(verbatim: context.attributes.hostName).lineLimit(1)
         }
@@ -22,7 +29,10 @@ struct HostAttentionWidget: Widget {
           VStack { phaseRow(context); counts(context.state) }
         }
       } compactLeading: {
-        if context.isStale { Image(systemName: "pause.circle") } else { badge(context.state) }
+        HStack(spacing: 4) {
+          appIcon(size: 20)
+          if context.isStale { Image(systemName: "pause.circle") } else { badge(context.state) }
+        }
       } compactTrailing: {
         if context.isStale { Image(systemName: "pause") }
         else if let start = startDate(context.state) { Text(start, style: .timer).monospacedDigit().frame(maxWidth: 56) }
@@ -33,6 +43,15 @@ struct HostAttentionWidget: Widget {
       }
       .widgetURL(context.attributes.inboxURL(token: context.state.attentionToken))
     }
+  }
+
+  private func appIcon(size: CGFloat) -> some View {
+    Image("icon", bundle: .main)
+      .resizable()
+      .scaledToFit()
+      .frame(width: size, height: size)
+      .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+      .accessibilityHidden(true)
   }
 
   private func startDate(_ state: HostAttentionAttributes.ContentState) -> Date? {
