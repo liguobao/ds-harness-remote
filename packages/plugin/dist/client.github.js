@@ -4828,14 +4828,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 React.createElement("strong", { className: "dshRemoteAcpName", title: device.name }, device.name),
                 connected ? React.createElement("button", {
                   type: "button",
-                  className: "dshRemoteBorrowPresence dshRemoteBorrowStatusLink",
+                  className: "dshRemoteBorrowPresence isOnline dshRemoteBorrowStatusLink",
                   "aria-label": `${t("connectionRouteTitle")} \xB7 ${device.name} \xB7 ${presenceLabel}`,
                   "aria-haspopup": "dialog",
                   "aria-expanded": detailsOpen,
                   onClick: (event) => {
                     detailTrigger.current = event.currentTarget, setDetailHostId(device.deviceId);
                   }
-                }, React.createElement("span", null, presenceLabel)) : React.createElement("span", {
+                }, React.createElement("i", { "aria-hidden": !0 }), React.createElement("span", null, presenceLabel)) : React.createElement("span", {
                   className: `dshRemoteBorrowPresence${device.online ? " isOnline" : " isOffline"}`
                 }, React.createElement("i", { "aria-hidden": !0 }), presenceLabel),
                 models.length > 0 ? React.createElement("ul", {
