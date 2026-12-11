@@ -1,4 +1,5 @@
 import type { LocaleKey, Translate } from '../client-locale.js'
+import { REMOTE_STORAGE_HOME_INVALID_MESSAGE, REMOTE_STORAGE_HOME_MOVE_MESSAGE } from '../safe-error.js'
 import type { RemoteConnectionProgress, RemoteStatus, RemoteTransportPreference } from './types.js'
 
 const defaultPreferredTransports: readonly RemoteTransportPreference[] = ['lan', 'p2p', 'turn', 'relay']
@@ -228,6 +229,8 @@ export function isForeignLegacyStorageConflict(error: { code: string; message: s
 }
 
 function storageConflictMessage(message: string, t: Translate): string {
+  if (message === REMOTE_STORAGE_HOME_INVALID_MESSAGE) return t('remoteStorageHomeInvalid')
+  if (message === REMOTE_STORAGE_HOME_MOVE_MESSAGE) return t('remoteStorageHomeMove')
   if (message.startsWith(MANUAL_STORAGE_CONFLICT_PREFIX)) {
     const parsed = parseUnexpectedEntriesClause(message.slice(MANUAL_STORAGE_CONFLICT_PREFIX.length), t)
     if (parsed === undefined) return t('storageConflict')

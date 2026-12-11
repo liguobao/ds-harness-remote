@@ -78,9 +78,13 @@ const SAFE_STARTUP_CODES = new Set([
 
 export const CREDENTIALS_LOCK_DIRECTORY_MESSAGE = 'The credential refresh lock is a directory. Stop all Harness instances, then move the old lock directory aside and restart.'
 
-export const CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE = 'Cannot create a credential lock hard link in DSH_HOME. Check write permissions and file system hard link support.'
+export const CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE = 'Cannot create a credential lock hard link. Check write permissions. If the file system does not support hard links, set DSH_REMOTE_STORAGE_HOME to a private local directory on a compatible file system and restart Harness.'
+export const REMOTE_STORAGE_HOME_INVALID_MESSAGE = 'DSH_REMOTE_STORAGE_HOME must be an existing absolute path to a private directory owned by the current user.'
+export const REMOTE_STORAGE_HOME_MOVE_MESSAGE = 'Remote storage still exists under DSH_HOME. Stop all Harness instances and move the existing Remote storage to DSH_REMOTE_STORAGE_HOME before restarting.'
 
 const SAFE_STATIC_STARTUP_MESSAGES = new Set([
+  REMOTE_STORAGE_HOME_INVALID_MESSAGE,
+  REMOTE_STORAGE_HOME_MOVE_MESSAGE,
   'device identity is incomplete; repair it explicitly before reconnecting',
   'device public and private keys do not match',
   'device identity is locked by another process; stop other DSH instances and retry',

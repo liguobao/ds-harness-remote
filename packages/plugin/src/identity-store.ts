@@ -4,11 +4,11 @@ import type { BigIntStats } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { chmod, lstat, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve as resolveStoragePath } from 'node:path'
 import { fromBase64Url, generateKeyPair } from '@dsh-remote/crypto'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
-import { SafeCodedError } from './safe-error.js'
+import { REMOTE_STORAGE_HOME_INVALID_MESSAGE, REMOTE_STORAGE_HOME_MOVE_MESSAGE, SafeCodedError } from './safe-error.js'
 import { type AuthorizationReset, SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
 
 const identitySchema = z.object({
@@ -98,6 +98,17 @@ export class IdentityInvalidError extends SafeCodedError<IdentityErrorCode> {
   }
 }
 
+function harnessHome(options: IdentityStoreOptions): string {
+  const env = options.env ?? process.env
+  return env.DSH_HOME || join(options.homeDirectory ?? homedir(), '.dsh')
+}
+
+function remoteStorageHome(options: IdentityStoreOptions): string {
+  const configured = (options.env ?? process.env).DSH_REMOTE_STORAGE_HOME
+  if (!configured) return harnessHome(options)
+  return isAbsolute(configured) ? resolveStoragePath(configured) : configured
+}
+
 export class IdentityStore {
   private storageDirectory: string
   get directory(): string { return this.storageDirectory }
@@ -108,9 +119,7 @@ export class IdentityStore {
   readonly role?: RemoteDeviceRole
 
   constructor(options: IdentityStoreOptions = {}) {
-    const env = options.env ?? process.env
-    const dshHome = env.DSH_HOME || join(options.homeDirectory ?? homedir(), '.dsh')
-    this.storageDirectory = options.directory ?? join(dshHome, 'ds-harness-remote')
+    this.storageDirectory = options.directory ?? join(remoteStorageHome(options), 'ds-harness-remote')
     this.defaultOptions = options.directory === undefined ? options : undefined
     this.role = options.role
   }
@@ -360,8 +369,10 @@ async function withDefaultStorageTransaction<T>(
   options: IdentityStoreOptions,
   operation: (paths: DefaultStoragePaths) => Promise<T>,
 ): Promise<T> {
-  const env = options.env ?? process.env
-  const home = env.DSH_HOME || join(options.homeDirectory ?? homedir(), '.dsh')
+  const home = remoteStorageHome(options)
+  if ((options.env ?? process.env).DSH_REMOTE_STORAGE_HOME) {
+    await validateRemoteStorageHome(home, harnessHome(options))
+  }
   const source = join(home, 'remote')
   const target = join(home, 'ds-harness-remote')
   await mkdir(home, { recursive: true, mode: 0o700 })
@@ -371,6 +382,32 @@ async function withDefaultStorageTransaction<T>(
   await ensureDirectory(lockDirectory)
   return withIdentityLock(lockDirectory, () => withDefaultCredentialMigrationGate(home,
     () => operation({ source, target, lockDirectory })))
+}
+
+async function validateRemoteStorageHome(home: string, originalHome: string): Promise<void> {
+  if (!isAbsolute(home) || home.includes('\0')) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_INVALID_MESSAGE, 'STORAGE_CONFLICT')
+  }
+  const directory = await lstat(home, { bigint: true }).catch(() => undefined)
+  const uid = process.getuid?.()
+  if (!directory?.isDirectory() || (uid !== undefined && (directory.uid !== BigInt(uid) || (directory.mode & 0o777n) !== 0o700n))) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_INVALID_MESSAGE, 'STORAGE_CONFLICT')
+  }
+  // Keep migration and generation state together with the identities. An
+  // explicit path must not silently start a second copy of existing storage.
+  const original = await stat(resolveStoragePath(originalHome), { bigint: true }).catch(error => {
+    if (isNodeError(error) && error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (original?.dev === directory.dev && original.ino === directory.ino) return
+  const legacy = join(originalHome, 'remote')
+  const [current, old] = await Promise.all([
+    storageDirectoryStat(join(originalHome, 'ds-harness-remote')),
+    storageDirectoryStat(legacy),
+  ])
+  if (current !== undefined || (old !== undefined && !(await isUnownedStorageRoot(legacy)))) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_MOVE_MESSAGE, 'STORAGE_CONFLICT')
+  }
 }
 
 async function prepareDefaultIdentityDirectoryLocked({ source, target, lockDirectory }: DefaultStoragePaths): Promise<string> {

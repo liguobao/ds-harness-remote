@@ -67041,8 +67041,12 @@ var SAFE_STARTUP_CODES = /* @__PURE__ */ new Set([
   "SERVER_CREDENTIALS_LOCK_UNSUPPORTED"
 ]);
 var CREDENTIALS_LOCK_DIRECTORY_MESSAGE = "The credential refresh lock is a directory. Stop all Harness instances, then move the old lock directory aside and restart.";
-var CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE = "Cannot create a credential lock hard link in DSH_HOME. Check write permissions and file system hard link support.";
+var CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE = "Cannot create a credential lock hard link. Check write permissions. If the file system does not support hard links, set DSH_REMOTE_STORAGE_HOME to a private local directory on a compatible file system and restart Harness.";
+var REMOTE_STORAGE_HOME_INVALID_MESSAGE = "DSH_REMOTE_STORAGE_HOME must be an existing absolute path to a private directory owned by the current user.";
+var REMOTE_STORAGE_HOME_MOVE_MESSAGE = "Remote storage still exists under DSH_HOME. Stop all Harness instances and move the existing Remote storage to DSH_REMOTE_STORAGE_HOME before restarting.";
 var SAFE_STATIC_STARTUP_MESSAGES = /* @__PURE__ */ new Set([
+  REMOTE_STORAGE_HOME_INVALID_MESSAGE,
+  REMOTE_STORAGE_HOME_MOVE_MESSAGE,
   "device identity is incomplete; repair it explicitly before reconnecting",
   "device public and private keys do not match",
   "device identity is locked by another process; stop other DSH instances and retry",
@@ -95974,7 +95978,7 @@ var savedPairingSchema = external_exports.object({
 import { createHash as createHash5 } from "node:crypto";
 import { chmod, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename as basename4, dirname as dirname5, join as join6 } from "node:path";
+import { basename as basename4, dirname as dirname5, isAbsolute as isAbsolute3, join as join6, resolve as resolveStoragePath } from "node:path";
 var identitySchema = external_exports.object({
   schemaVersion: external_exports.literal(1),
   deviceId: external_exports.string().uuid(),
@@ -96015,6 +96019,15 @@ var IdentityInvalidError = class extends SafeCodedError {
     super(code, message);
   }
 };
+function harnessHome(options) {
+  const env = options.env ?? process.env;
+  return env.DSH_HOME || join6(options.homeDirectory ?? homedir2(), ".dsh");
+}
+function remoteStorageHome(options) {
+  const configured = (options.env ?? process.env).DSH_REMOTE_STORAGE_HOME;
+  if (!configured) return harnessHome(options);
+  return isAbsolute3(configured) ? resolveStoragePath(configured) : configured;
+}
 var IdentityStore = class {
   storageDirectory;
   get directory() {
@@ -96026,9 +96039,7 @@ var IdentityStore = class {
   defaultOptions;
   role;
   constructor(options = {}) {
-    const env = options.env ?? process.env;
-    const dshHome = env.DSH_HOME || join6(options.homeDirectory ?? homedir2(), ".dsh");
-    this.storageDirectory = options.directory ?? join6(dshHome, "ds-harness-remote");
+    this.storageDirectory = options.directory ?? join6(remoteStorageHome(options), "ds-harness-remote");
     this.defaultOptions = options.directory === void 0 ? options : void 0;
     this.role = options.role;
   }
@@ -96227,8 +96238,10 @@ async function prepareDefaultIdentityDirectory(options = {}) {
   return withDefaultStorageTransaction(options, prepareDefaultIdentityDirectoryLocked);
 }
 async function withDefaultStorageTransaction(options, operation) {
-  const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join6(options.homeDirectory ?? homedir2(), ".dsh");
+  const home = remoteStorageHome(options);
+  if ((options.env ?? process.env).DSH_REMOTE_STORAGE_HOME) {
+    await validateRemoteStorageHome(home, harnessHome(options));
+  }
   const source = join6(home, "remote");
   const target3 = join6(home, "ds-harness-remote");
   await mkdir3(home, { recursive: true, mode: 448 });
@@ -96239,6 +96252,29 @@ async function withDefaultStorageTransaction(options, operation) {
     home,
     () => operation({ source, target: target3, lockDirectory })
   ));
+}
+async function validateRemoteStorageHome(home, originalHome) {
+  if (!isAbsolute3(home) || home.includes("\0")) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_INVALID_MESSAGE, "STORAGE_CONFLICT");
+  }
+  const directory = await lstat4(home, { bigint: true }).catch(() => void 0);
+  const uid = process.getuid?.();
+  if (!directory?.isDirectory() || uid !== void 0 && (directory.uid !== BigInt(uid) || (directory.mode & 0o777n) !== 0o700n)) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_INVALID_MESSAGE, "STORAGE_CONFLICT");
+  }
+  const original = await stat2(resolveStoragePath(originalHome), { bigint: true }).catch((error62) => {
+    if (isNodeError(error62) && error62.code === "ENOENT") return void 0;
+    throw error62;
+  });
+  if (original?.dev === directory.dev && original.ino === directory.ino) return;
+  const legacy = join6(originalHome, "remote");
+  const [current, old] = await Promise.all([
+    storageDirectoryStat(join6(originalHome, "ds-harness-remote")),
+    storageDirectoryStat(legacy)
+  ]);
+  if (current !== void 0 || old !== void 0 && !await isUnownedStorageRoot(legacy)) {
+    throw new IdentityInvalidError(REMOTE_STORAGE_HOME_MOVE_MESSAGE, "STORAGE_CONFLICT");
+  }
 }
 async function prepareDefaultIdentityDirectoryLocked({ source, target: target3, lockDirectory }) {
   const old = await storageDirectoryStat(source);
@@ -107702,7 +107738,7 @@ function unwrapDsBotEnvelope(value) {
 }
 
 // packages/plugin/src/codex/sanitizers.ts
-import { basename as basename5, isAbsolute as isAbsolute3 } from "node:path";
+import { basename as basename5, isAbsolute as isAbsolute4 } from "node:path";
 function parseCallEnvelope(input4) {
   if (!isRecord16(input4) || typeof input4.method !== "string" || !("params" in input4) || Object.keys(input4).some((key) => key !== "method" && key !== "params")) {
     throw new RpcError("INVALID_MESSAGE", "The Codex call envelope is invalid.");
@@ -107763,7 +107799,7 @@ function sanitizeProject(value) {
   if (!isRecord16(value) || typeof value.id !== "string" || typeof value.name !== "string") return void 0;
   const roots = Array.isArray(value.roots) ? value.roots.flatMap((root2) => {
     const path = isRecord16(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-    return path === void 0 || !isAbsolute3(path) ? [] : [{ path }];
+    return path === void 0 || !isAbsolute4(path) ? [] : [{ path }];
   }) : [];
   if (roots.length === 0) return void 0;
   return {
@@ -108566,7 +108602,7 @@ var CodexApprovalTurnCoordinator = class {
 import { accessSync, constants as constants2, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync2 } from "node:fs";
 import { access, readdir as readdir3, readFile as readFile8, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
-import { isAbsolute as isAbsolute4, join as join9 } from "node:path";
+import { isAbsolute as isAbsolute5, join as join9 } from "node:path";
 async function codexBinaryCandidatesAsync(configured, hostPlatform = process.platform, userHome = homedir3()) {
   if (configured !== "codex") return [configured];
   if (hostPlatform === "darwin") return macOSCodexBinaryCandidatesAsync(userHome);
@@ -108604,7 +108640,7 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
 }
 async function windowsStoreCodexBinary() {
   const systemRoot = process.env.SystemRoot;
-  if (!systemRoot || !isAbsolute4(systemRoot)) return void 0;
+  if (!systemRoot || !isAbsolute5(systemRoot)) return void 0;
   const powershell = join9(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   try {
     const { stdout } = await execFileCommand(powershell, [
@@ -108614,7 +108650,7 @@ async function windowsStoreCodexBinary() {
       "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"
     ], { windowsHide: true, timeout: 4e3, maxBuffer: 16384 });
     const root2 = stdout.trim();
-    if (!isAbsolute4(root2)) return void 0;
+    if (!isAbsolute5(root2)) return void 0;
     const binary = join9(root2, "app", "resources", "codex.exe");
     return (await stat5(binary)).isFile() ? binary : void 0;
   } catch {
@@ -110021,7 +110057,7 @@ import { open as open5 } from "node:fs/promises";
 import { spawn as spawn3 } from "node:child_process";
 import { constants as constants3 } from "node:fs";
 import { access as access2, lstat as lstat5, open as open4, realpath as realpath2, stat as stat6 } from "node:fs/promises";
-import { basename as basename6, dirname as dirname7, isAbsolute as isAbsolute5, join as join10, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
+import { basename as basename6, dirname as dirname7, isAbsolute as isAbsolute6, join as join10, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -110560,7 +110596,7 @@ var WorkspaceGitHost = class {
     if (typeof sourceRoot !== "string" || sourceRoot.length === 0) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "authority-unavailable");
     }
-    if (!isAbsolute5(sourceRoot)) {
+    if (!isAbsolute6(sourceRoot)) {
       throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The session workspace is unavailable.", "root-invalid");
     }
     let canonical;
@@ -111078,14 +111114,14 @@ function isNotGitRepoStderr(stderr) {
   return /not a git repository/i.test(stderr) || /must be run in a work tree/i.test(stderr) || /cannot use bare repository/i.test(stderr);
 }
 function isPathOutside(rel) {
-  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute5(rel);
+  return rel === ".." || rel.startsWith(`..${sep2}`) || isAbsolute6(rel);
 }
 function isAllowedWorkspaceGitPath(relPath) {
   if (!isSafeWorkspaceGitRelativePath(relPath)) return false;
   return !relPath.split("/").some((segment) => segment.toLowerCase() === ".git");
 }
 async function validateCanonicalDirectory(sourceRoot) {
-  if (!isAbsolute5(sourceRoot)) {
+  if (!isAbsolute6(sourceRoot)) {
     throw new Error("Workspace root must be absolute.");
   }
   const canonical = await realpath2(sourceRoot);
@@ -113029,14 +113065,14 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
 
 // packages/plugin/src/codex/workspace-authority.ts
 import { readdir as readdir4, realpath as realpath4, stat as stat7 } from "node:fs/promises";
-import { basename as basename7, isAbsolute as isAbsolute6, posix as posix3, relative as relative2, resolve as resolve5, win32 as win324 } from "node:path";
+import { basename as basename7, isAbsolute as isAbsolute7, posix as posix3, relative as relative2, resolve as resolve5, win32 as win324 } from "node:path";
 
 // packages/plugin/src/workspace-path-guard.ts
 import { realpath as realpath3 } from "node:fs/promises";
 import { homedir as osHomedir } from "node:os";
 import { posix as posix2, win32 as win323 } from "node:path";
 var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
-var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, DSH_HOME, or a system directory.";
+var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.";
 function toComparisonKey(normalized, targetPlatform) {
   return targetPlatform === "win32" || targetPlatform === "darwin" ? normalized.toLowerCase() : normalized;
 }
@@ -113164,9 +113200,11 @@ async function inspectWorkspacePath(path, options) {
     await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn);
   }
   const dshHomeSubtree = /* @__PURE__ */ new Set();
-  const explicitDshHome = readEnv(env, "DSH_HOME");
-  if (explicitDshHome !== void 0) {
-    await addWithOptionalRealpath(dshHomeSubtree, explicitDshHome, targetPlatform, realpathFn);
+  for (const key of ["DSH_HOME", "DSH_REMOTE_STORAGE_HOME"]) {
+    const directory = readEnv(env, key);
+    if (directory !== void 0) {
+      await addWithOptionalRealpath(dshHomeSubtree, directory, targetPlatform, realpathFn);
+    }
   }
   for (const home of rawHomes) {
     const parsedHome = normalizeCandidate(home, targetPlatform);
@@ -113367,7 +113405,7 @@ var CodexWorkspaceAuthorityService = class {
   }
   async requireCodexWorkspacePath(path) {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute6(path)) {
+    if (!isAbsolute7(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     let lexicalCandidate;
@@ -113397,7 +113435,7 @@ var CodexWorkspaceAuthorityService = class {
     throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
   }
   async requireNewCodexProjectPath(path) {
-    if (!isAbsolute6(path)) {
+    if (!isAbsolute7(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
@@ -113490,7 +113528,7 @@ var CodexWorkspaceAuthorityService = class {
         if (cursor3 === void 0) break;
       }
     }
-    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute6(path));
+    const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute7(path));
     const derivedAllowed = await Promise.all(
       derivedPaths.map((path) => isAllowedCodexWorkspacePath(path, pathCheckCache))
     );
@@ -113539,7 +113577,7 @@ var CodexWorkspaceAuthorityService = class {
   }
   async resolveCodexDirectory(path) {
     await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
-    if (!isAbsolute6(path)) {
+    if (!isAbsolute7(path)) {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
     let lexicalCandidate;
@@ -113598,7 +113636,7 @@ async function filterProjectListByWorkspaceGuard(result, pathCheckCache) {
     }
     const absoluteRoots = item.roots.flatMap((root2) => {
       const path = isRecord16(root2) && typeof root2.path === "string" && root2.path.length > 0 ? root2.path : void 0;
-      return path === void 0 || !isAbsolute6(path) ? [] : [{ path }];
+      return path === void 0 || !isAbsolute7(path) ? [] : [{ path }];
     });
     if (absoluteRoots.length === 0) return void 0;
     const allowedFlags = await Promise.all(
@@ -116360,12 +116398,12 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/tmp-file-root.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute7, relative as relative3, resolve as resolve6 } from "node:path";
+import { isAbsolute as isAbsolute8, relative as relative3, resolve as resolve6 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
-  if (process.platform === "win32" || !isAbsolute7(path) || path.split("/").includes("..")) return;
+  if (process.platform === "win32" || !isAbsolute8(path) || path.split("/").includes("..")) return;
   const inside = (root3) => {
     const rel = relative3(root3, path);
-    return rel !== ".." && !rel.startsWith("../") && !isAbsolute7(rel);
+    return rel !== ".." && !rel.startsWith("../") && !isAbsolute8(rel);
   };
   if (inside(workspaceRoot) || inside(cwd2)) return;
   if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
@@ -116377,7 +116415,7 @@ async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat8, watch as watch2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute9, join as join12, parse as parse4, relative as relative4, resolve as resolve7, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute10, join as join12, parse as parse4, relative as relative4, resolve as resolve7, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -116388,7 +116426,7 @@ import { execFile as execFile3, spawn as spawn4 } from "node:child_process";
 import { access as access3 } from "node:fs/promises";
 import { constants as constants5 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute8, join as join11 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute9, join as join11 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -116398,7 +116436,7 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute8(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join11(dir, file2));
+  const paths = isAbsolute9(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join11(dir, file2));
   for (const path of paths) for (const extension3 of extensions) {
     try {
       await access3(path + extension3, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
@@ -117520,7 +117558,7 @@ var WorkspaceBridge = class {
     signal.throwIfAborted();
     const directory = endpoint === "workspaceFiles/list";
     const temp = directory ? void 0 : await tmpFileRoot(path, root2);
-    const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute9(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
+    const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute10(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
     const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
     signal.throwIfAborted();
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
@@ -117646,7 +117684,7 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute9(path) ? resolve7(path) : resolve7(root2, path);
+    const candidate = isAbsolute10(path) ? resolve7(path) : resolve7(root2, path);
     if (process.platform === "win32") {
       const rootDrive = parse4(root2).root.toLowerCase();
       const candDrive = parse4(candidate).root.toLowerCase();
@@ -117704,7 +117742,7 @@ var WorkspaceBridge = class {
   }
 };
 function isPathOutside2(rel) {
-  if (rel === ".." || isAbsolute9(rel)) return true;
+  if (rel === ".." || isAbsolute10(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -117880,7 +117918,7 @@ var AcpWorkspaceTools = class {
 import { randomUUID as randomUUID19 } from "node:crypto";
 import { readdir as readdir6, realpath as realpath9, stat as stat9 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { basename as basename9, isAbsolute as isAbsolute11, join as join17, relative as relative6, resolve as resolve9 } from "node:path";
+import { basename as basename9, isAbsolute as isAbsolute12, join as join17, relative as relative6, resolve as resolve9 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer8 } from "node:buffer";
@@ -120721,7 +120759,7 @@ function isRecord25(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer11 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute10, join as join15, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute11, join as join15, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 import { homedir as homedir5 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
@@ -121160,7 +121198,7 @@ async function discoverAntigravityWorkspaces(dbPath = join15(homedir5(), ".gemin
             try {
               const p = fileURLToPath3(u);
               const imageRelative = relative5(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute10(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
+              const imageCache = imageRelative === "" || !isAbsolute11(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -124436,7 +124474,7 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async requireExistingDirectory(path) {
-    if (!isAbsolute11(path)) {
+    if (!isAbsolute12(path)) {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
@@ -124466,7 +124504,7 @@ var AcpRemoteGateway = class {
   async listDirectory(path) {
     const home = homedir6();
     const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join17(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute11(target3) ? target3 : resolve9(target3));
+    const canonical = await this.requireExistingDirectory(isAbsolute12(target3) ? target3 : resolve9(target3));
     const names = await readdir6(canonical);
     const entries = [];
     let truncated = false;
@@ -127589,7 +127627,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID23 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath10, stat as stat13, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute12, join as join21 } from "node:path";
+import { extname, isAbsolute as isAbsolute13, join as join21 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -127733,7 +127771,7 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute12(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!sourceRoot || !isAbsolute13(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const root2 = await realpath10(sourceRoot);
     const directory = await stat13(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
@@ -130756,19 +130794,19 @@ function closeCode(code) {
 import { randomUUID as randomUUID24 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute14, join as join23, parse as parse6, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute15, join as join23, parse as parse6, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
 import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute13, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
+import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute14, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
   await mkdir8(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute13(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute14(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
@@ -130784,7 +130822,7 @@ async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
   const home = resolve11(homedir9());
   const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
-  if (!isAbsolute13(target3)) throw new Error("The remote directory path must be absolute.");
+  if (!isAbsolute14(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir7(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
@@ -132526,7 +132564,7 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute14(path)) {
+      if (path !== void 0 && isAbsolute15(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
           path = await realpath12(path);
@@ -132537,7 +132575,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute14(path)) throw deny();
+    if (path === void 0 || !isAbsolute15(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -132591,7 +132629,7 @@ var HarnessRemoteBridge = class {
     const inputPath = rawBaseFile ?? args.path;
     const fileRead = WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint);
     let external = typeof inputPath === "string" && fileRead ? await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd) : void 0;
-    if (!external && fileRead && typeof inputPath === "string" && isAbsolute14(inputPath) && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(inputPath)) && isPathOutside3(relative7(sessionWorkspace.root, inputPath)) && isPathOutside3(relative7(sessionWorkspace.cwd, inputPath)) && args.workspaceFileScopeId === sessionId && await this.sessionHasFullAccess(sessionId, signal)) {
+    if (!external && fileRead && typeof inputPath === "string" && isAbsolute15(inputPath) && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(inputPath)) && isPathOutside3(relative7(sessionWorkspace.root, inputPath)) && isPathOutside3(relative7(sessionWorkspace.cwd, inputPath)) && args.workspaceFileScopeId === sessionId && await this.sessionHasFullAccess(sessionId, signal)) {
       external = { root: parse6(inputPath).root, path: inputPath };
     }
     const root2 = external?.root ?? sessionWorkspace.root;
@@ -132689,9 +132727,9 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2, completeByteRead = false) {
-    const supplied = isAbsolute14(path) ? resolve12(path) : resolve12(root2, path);
+    const supplied = isAbsolute15(path) ? resolve12(path) : resolve12(root2, path);
     const cwdRelative = relative7(resolve12(cwd2), supplied);
-    const candidate = isAbsolute14(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
+    const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse6(root2).root.toLowerCase();
       const candDrive = parse6(candidate).root.toLowerCase();
@@ -132777,7 +132815,7 @@ function journalSessionId(payload) {
   return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute14(rel)) return true;
+  if (rel === ".." || isAbsolute15(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }

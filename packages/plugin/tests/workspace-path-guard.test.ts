@@ -196,17 +196,21 @@ describe('workspace-path-guard', () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-ws-guard-'))
     const realHome = await realpath(homedir())
     const customDsh = join(root, 'dsh-home')
+    const remoteStorage = join(root, 'remote-storage')
     const projectDir = join(root, 'project')
     const homeLink = join(root, 'home-link')
     const dshLink = join(root, 'dsh-link')
+    const remoteStorageLink = join(root, 'remote-storage-link')
     const projectLink = join(root, 'project-link')
     await mkdir(customDsh, { recursive: true })
+    await mkdir(remoteStorage, { recursive: true })
     await mkdir(projectDir, { recursive: true })
     await symlink(realHome, homeLink, 'dir')
     await symlink(customDsh, dshLink, 'dir')
+    await symlink(remoteStorage, remoteStorageLink, 'dir')
     await symlink(projectDir, projectLink, 'dir')
 
-    const env = { ...process.env, DSH_HOME: customDsh }
+    const env = { ...process.env, DSH_HOME: customDsh, DSH_REMOTE_STORAGE_HOME: remoteStorage }
     try {
       await expect(assertAllowedWorkspacePath(projectDir, { env })).resolves.toBe(projectDir)
       await expect(assertAllowedWorkspacePath(projectLink, { env })).resolves.toBe(projectLink)
@@ -221,6 +225,11 @@ describe('workspace-path-guard', () => {
         reason: 'dsh-home',
       })
       await expect(inspectWorkspacePath(join(dshLink, 'missing', 'nested'), { env })).resolves.toEqual({
+        allowed: false,
+        kind: 'disallowed',
+        reason: 'dsh-home',
+      })
+      await expect(inspectWorkspacePath(join(remoteStorageLink, 'ds-harness-remote'), { env })).resolves.toEqual({
         allowed: false,
         kind: 'disallowed',
         reason: 'dsh-home',
