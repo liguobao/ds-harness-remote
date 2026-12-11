@@ -321,9 +321,209 @@ describe('account and device authorization', () => {
     expect((await request('/devices/register', 'POST', { v: 1, device: changed }, accountToken)).data.error.code).toBe('PEER_IDENTITY_MISMATCH')
     expect((await request(`/devices/${h.deviceId}`, 'GET', undefined, c.accessToken)).data.identityKey).toBe(h.identityKey)
     expect((await request(`/devices/${c.deviceId}`, 'GET', undefined, c.accessToken)).status).toBe(403)
-    const descriptor = { ...changed, deviceId: randomUUID() }
+    const descriptor = { ...changed, deviceId: randomUUID(), identityKey: generateKeyPair().publicKey }
     expect((await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, h.accessToken)).status).toBe(409)
-    expect((await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, c.accessToken)).status).toBe(200)
+    const owned = await request('/devices/register-owned-role', 'POST', { v: 1, device: descriptor }, c.accessToken)
+    expect(owned.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, owned.data.accessToken)).status).toBe(200)
+  })
+  it('rejects hijacking an existing opposite-role device via register-owned-role', async () => {
+    await runScenarios([
+      { name: 'client-targets-existing-host', attackerRole: 'client' as const, victimRole: 'host' as const },
+      { name: 'host-targets-existing-client', attackerRole: 'host' as const, victimRole: 'client' as const },
+    ].map(({ name, attackerRole, victimRole }) => ({
+      name,
+      run: async () => {
+        const attacker = await device(attackerRole)
+        const victim = await device(victimRole)
+        const victimWire = await socket(victim)
+        await victimWire.next('hello.ack')
+        const discovered = await request(`/devices/${victim.deviceId}`, 'GET', undefined, attacker.accessToken)
+        expect(discovered.status).toBe(200)
+        expect(discovered.data.identityKey).toBe(victim.identityKey)
+        const hijack = await request('/devices/register-owned-role', 'POST', {
+          v: 1,
+          device: {
+            deviceId: victim.deviceId,
+            identityKey: discovered.data.identityKey,
+            name: 'hijacked',
+            role: victimRole,
+            platform: victim.platform,
+            clientVersion: victim.clientVersion,
+          },
+        }, attacker.accessToken)
+        expect(hijack.status).toBe(409)
+        expect(hijack.data.error.code).toBe('INVALID_MESSAGE')
+        expect((await request('/me', 'GET', undefined, victim.accessToken)).status).toBe(200)
+        if (victimRole === 'client') {
+          expect((await request('/devices', 'GET', undefined, victim.accessToken)).status).toBe(200)
+          expect((await request('/devices', 'GET', undefined, attacker.accessToken)).status).toBe(403)
+        }
+        victimWire.send('ping', { nonce: 'victim-alive' })
+        expect(await victimWire.next('pong')).toEqual({ nonce: 'victim-alive' })
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+  })
+  it('rejects reused identity keys and revoked device ids on register-owned-role', async () => {
+    await runScenarios(['caller-own-key', 'active-third-device-key', 'revoked-third-device-key', 'revoked-device-id'].map(reason => ({
+      name: reason,
+      run: async () => {
+        const caller = await device('client')
+        const activeHost = await device('host')
+        const revokedHost = await device('host')
+        expect((await request(`/account/devices/${revokedHost.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+        const targetId = reason === 'revoked-device-id' ? revokedHost.deviceId : randomUUID()
+        const identityKey = reason === 'caller-own-key'
+          ? caller.identityKey
+          : reason === 'active-third-device-key'
+            ? activeHost.identityKey
+            : reason === 'revoked-third-device-key'
+              ? revokedHost.identityKey
+              : generateKeyPair().publicKey
+        const result = await request('/devices/register-owned-role', 'POST', {
+          v: 1,
+          device: {
+            deviceId: targetId,
+            identityKey,
+            name: 'reused-or-revoked',
+            role: 'host',
+            platform: 'linux',
+            clientVersion: '0.4.15',
+          },
+        }, caller.accessToken)
+        expect(result.status).toBe(reason === 'revoked-device-id' ? 403 : 409)
+        expect(result.data.error.code).toBe(reason === 'revoked-device-id' ? 'DEVICE_REVOKED' : 'INVALID_MESSAGE')
+        const listed = await request('/account/devices', 'GET', undefined, accountToken)
+        expect(listed.data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetId)
+      },
+    })), async () => {
+      await cleanupScenario2()
+      await prepareScenario1()
+    })
+  })
+  it('fails closed when the authorizing device is revoked or account logs out mid-body', async () => {
+    const sendSlowRegister = async (path: string, authToken: string, payload: string, onMidBody: () => Promise<void>) => {
+      const bytes = Buffer.from(payload, 'utf8')
+      const split = Math.floor(bytes.length / 2)
+      return await new Promise<{ status: number; data: any }>((resolve, reject) => {
+        const req = httpRequest(`${base}/api/v1${path}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': String(bytes.length),
+            Authorization: `Bearer ${authToken}`,
+          },
+        }, res => {
+          const chunks: Buffer[] = []
+          res.on('data', chunk => chunks.push(chunk))
+          res.on('end', () => resolve({
+            status: res.statusCode ?? 0,
+            data: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+          }))
+        })
+        req.on('error', reject)
+        req.write(bytes.subarray(0, split))
+        void new Promise(r => setTimeout(r, 25))
+          .then(onMidBody)
+          .then(() => req.end(bytes.subarray(split)))
+          .catch(error => { req.destroy(); reject(error) })
+      })
+    }
+
+    const caller = await device('client')
+    const targetHostId = randomUUID()
+    const ownedPayload = JSON.stringify({
+      v: 1,
+      device: {
+        deviceId: targetHostId,
+        identityKey: generateKeyPair().publicKey,
+        name: 'raced-host',
+        role: 'host',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    })
+    const racedOwned = await sendSlowRegister('/devices/register-owned-role', caller.accessToken, ownedPayload, async () => {
+      expect((await request(`/account/devices/${caller.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+    })
+    expect([401, 403]).toContain(racedOwned.status)
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetHostId)
+
+    const login = await request('/auth/login', 'POST', { email: account, password })
+    const targetClientId = randomUUID()
+    const accountPayload = JSON.stringify({
+      v: 1,
+      device: {
+        deviceId: targetClientId,
+        identityKey: generateKeyPair().publicKey,
+        name: 'raced-client',
+        role: 'client',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    })
+    const racedAccount = await sendSlowRegister('/devices/register', login.data.token, accountPayload, async () => {
+      expect((await request('/auth/logout', 'POST', {}, login.data.token)).status).toBe(200)
+    })
+    expect(racedAccount.status).toBe(401)
+    expect(racedAccount.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)).not.toContain(targetClientId)
+  })
+  it('preserves account re-registration, blocks cross-device key reuse, and rolls back failed new-device issuance', async () => {
+    const existing = await device('host')
+    const reenrolled = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: existing.deviceId,
+        identityKey: existing.identityKey,
+        name: 'renamed-host',
+        role: existing.role,
+        platform: existing.platform,
+        clientVersion: existing.clientVersion,
+      },
+    }, accountToken)
+    expect(reenrolled.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, existing.accessToken)).status).toBe(401)
+    expect((await request('/me', 'GET', undefined, reenrolled.data.accessToken)).status).toBe(200)
+
+    const reusedActive = await request('/devices/register', 'POST', {
+      v: 1,
+      device: {
+        deviceId: randomUUID(),
+        identityKey: existing.identityKey,
+        name: 'duplicate-key',
+        role: 'client',
+        platform: 'linux',
+        clientVersion: '0.4.15',
+      },
+    }, accountToken)
+    expect(reusedActive.status).toBe(409)
+    expect(reusedActive.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+
+    const caller = await device('client')
+    const retryDescriptor = {
+      deviceId: randomUUID(),
+      identityKey: generateKeyPair().publicKey,
+      name: 'rollback-host',
+      role: 'host' as const,
+      platform: 'linux' as const,
+      clientVersion: '0.4.15',
+    }
+    const saveSpy = vi.spyOn(app.store as unknown as { save: () => void }, 'save').mockImplementationOnce(() => {
+      throw new Error('simulated disk error')
+    })
+    try {
+      const failed = await request('/devices/register-owned-role', 'POST', { v: 1, device: retryDescriptor }, caller.accessToken)
+      expect(failed.status).toBe(500)
+    } finally {
+      saveSpy.mockRestore()
+    }
+    const retried = await request('/devices/register-owned-role', 'POST', { v: 1, device: retryDescriptor }, caller.accessToken)
+    expect(retried.status).toBe(200)
+    expect((await request('/me', 'GET', undefined, retried.data.accessToken)).status).toBe(200)
   })
   it('recovers a lost refresh response across restart without invalidating the successor', async () => {
     const d = await device()
@@ -610,11 +810,154 @@ describe('control authorization and encrypted relay', () => {
     expect((await (await socket(d, { accessToken: accountToken })).next('error')).code).toBe('AUTH_INVALID')
     expect((await (await socket(d, { role: 'host' })).next('error')).code).toBe('AUTH_INVALID')
   })
-  it('replaces a device socket without removing the new connection', async () => {
-    const d = await device(), old = await socket(d); await old.next('hello.ack')
-    const closed = once(old.ws, 'close'), current = await socket(d)
+  it('replaces a Host socket with 4003 without removing the new connection', async () => {
+    const h = await device('host'), old = await socket(h); await old.next('hello.ack')
+    const closed = once(old.ws, 'close'), current = await socket(h)
     await current.next('hello.ack'); expect((await closed)[0]).toBe(4003)
     current.send('ping', { nonce: 'new-socket' }); expect(await current.next('pong')).toEqual({ nonce: 'new-socket' })
+  })
+  it('allows parallel Client control sockets with per-socket isolation, modern racing, and full revocation teardown', async () => {
+    const hostA = await device('host'), hostB = await device('host'), legacyHost = await device('host')
+    const client = await device('client')
+    const hA = await socket(hostA, { clientVersion: '0.2.15' }); await hA.next('hello.ack')
+    const hB = await socket(hostB, { clientVersion: '0.2.15' }); await hB.next('hello.ack')
+    const hLegacy = await socket(legacyHost, { clientVersion: '0.2.14' }); await hLegacy.next('hello.ack')
+
+    const cA = await socket(client); await cA.next('hello.ack')
+    const cB = await socket(client); await cB.next('hello.ack')
+    const cRace = await socket(client); await cRace.next('hello.ack')
+    const cLegacy = await socket(client); await cLegacy.next('hello.ack')
+
+    // Multi-host concurrent links from the same clientDeviceId advertise parallelConnections: true on modern Hosts.
+    cA.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['lan', 'p2p', 'relay'] })
+    const incA = await hA.next('connect.incoming')
+    hA.send('connect.accepted', { connectionId: incA.connectionId })
+    expect(await cA.next('connect.accepted')).toMatchObject({ connectionId: incA.connectionId, parallelConnections: true })
+
+    cB.send('connect.request', { hostDeviceId: hostB.deviceId, preferredTransports: ['relay'] })
+    const incB = await hB.next('connect.incoming')
+    hB.send('connect.accepted', { connectionId: incB.connectionId })
+    expect(await cB.next('connect.accepted')).toMatchObject({ connectionId: incB.connectionId, parallelConnections: true })
+
+    // Legacy Host omits parallelConnections.
+    cLegacy.send('connect.request', { hostDeviceId: legacyHost.deviceId, preferredTransports: ['relay'] })
+    const incLegacy = await hLegacy.next('connect.incoming')
+    hLegacy.send('connect.accepted', { connectionId: incLegacy.connectionId })
+    const legacyAccepted = await cLegacy.next('connect.accepted')
+    expect(legacyAccepted).toMatchObject({ connectionId: incLegacy.connectionId })
+    expect(legacyAccepted.parallelConnections).toBeUndefined()
+
+    // Direct + TURN provisional racing to the same modern Host does not evict before step 2 ready.
+    cRace.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['turn', 'relay'] })
+    const incRace = await hA.next('connect.incoming')
+    hA.send('connect.accepted', { connectionId: incRace.connectionId })
+    expect(await cRace.next('connect.accepted')).toMatchObject({ connectionId: incRace.connectionId, parallelConnections: true })
+    expect(cA.messages.filter(m => m.type === 'error')).toHaveLength(0)
+
+    // Complete handshake on cA (ready), then complete handshake on cRace -> replaces cA's ready link only, leaving cB intact.
+    await handshake({ h: hostA, c: client, host: hA, client: cA, connectionId: incA.connectionId })
+    expect(app.gateway.authorizeIce(client.deviceId, incA.connectionId)).toBe(true)
+    await handshake({ h: hostA, c: client, host: hA, client: cRace, connectionId: incRace.connectionId })
+    expect(await cA.next('error')).toMatchObject({ code: 'CONNECTION_REPLACED', connectionId: incA.connectionId })
+    expect(cB.messages.filter(m => m.type === 'error')).toHaveLength(0)
+
+    // Closing one Client socket drops only its link; sibling Client sockets and peers entry stay active.
+    const closedLegacy = once(cLegacy.ws, 'close')
+    cLegacy.ws.close()
+    await closedLegacy
+    expect(app.gateway.peers.has(client.deviceId)).toBe(true)
+    cB.send('ping', { nonce: 'sibling-alive' })
+    expect(await cB.next('pong')).toEqual({ nonce: 'sibling-alive' })
+
+    // SLOW_CONSUMER on cRace disconnects only cRace; cB stays operational.
+    const closedRace = once(cRace.ws, 'close')
+    const serverLinkRace = (app.gateway as unknown as { links: Map<string, { clientPeer: { ws: object } }> }).links.get(incRace.connectionId)!
+    Object.defineProperty(serverLinkRace.clientPeer.ws, 'bufferedAmount', { value: 5 * 1024 * 1024, configurable: true })
+    cRace.send('ping', { nonce: 'slow-consumer-trigger' })
+    await closedRace
+    expect(app.gateway.authorizeIce(client.deviceId, incRace.connectionId)).toBe(false)
+    cB.send('ping', { nonce: 'still-alive-after-slow' })
+    expect(await cB.next('pong')).toEqual({ nonce: 'still-alive-after-slow' })
+
+    // Excess Client sockets (>16) are rejected with RATE_LIMITED without disconnecting healthy siblings.
+    const extraSockets: Awaited<ReturnType<typeof socket>>[] = []
+    try {
+      // Currently cA and cB are open (2 sockets). Open 14 more to reach the cap of 16.
+      for (let i = 0; i < 14; i += 1) {
+        const extra = await socket(client)
+        await extra.next('hello.ack')
+        extraSockets.push(extra)
+      }
+      const seventeenth = await socket(client)
+      const rejected17 = once(seventeenth.ws, 'close')
+      expect((await seventeenth.next('error')).code).toBe('RATE_LIMITED')
+      await rejected17
+      cB.send('ping', { nonce: 'still-alive-after-cap' })
+      expect(await cB.next('pong')).toEqual({ nonce: 'still-alive-after-cap' })
+
+      // Revoking the Client device tears down ALL active sockets and removes peers entry.
+      const allClosed = [cA, cB, ...extraSockets].map(s => once(s.ws, 'close'))
+      expect((await request('/devices/self', 'DELETE', undefined, client.accessToken)).status).toBe(200)
+      await Promise.all(allClosed)
+      expect(app.gateway.peers.has(client.deviceId)).toBe(false)
+    } finally {
+      for (const extra of extraSockets) {
+        try { extra.ws.close() } catch { /* already closed */ }
+      }
+    }
+  })
+  it('checks link rate limits before dropping existing links on connect.request', async () => {
+    const hostA = await device('host'), hostB = await device('host')
+    const client = await device('client')
+    const hA = await socket(hostA, { clientVersion: '0.2.15' }); await hA.next('hello.ack')
+    const hB = await socket(hostB, { clientVersion: '0.2.15' }); await hB.next('hello.ack')
+
+    const cB = await socket(client); await cB.next('hello.ack')
+    cB.send('connect.request', { hostDeviceId: hostB.deviceId, preferredTransports: ['lan', 'p2p', 'relay'] })
+    const incB = await hB.next('connect.incoming')
+    hB.send('connect.accepted', { connectionId: incB.connectionId })
+    await cB.next('connect.accepted')
+    await handshake({ h: hostB, c: client, host: hB, client: cB, connectionId: incB.connectionId })
+    expect(app.gateway.authorizeIce(client.deviceId, incB.connectionId)).toBe(true)
+
+    // Saturate MAX_PROVISIONAL_LINKS_PER_PAIR (3) on modern hostA using sibling sockets.
+    const provisionalSockets: Awaited<ReturnType<typeof socket>>[] = []
+    try {
+      for (let i = 0; i < 3; i += 1) {
+        const s = await socket(client)
+        await s.next('hello.ack')
+        provisionalSockets.push(s)
+        s.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+        await hA.next('connect.incoming')
+      }
+
+      // A 4th sibling socket hitting MAX_PROVISIONAL_LINKS_PER_PAIR fails with RATE_LIMITED
+      // without disturbing cB's healthy link to hostB.
+      const c4 = await socket(client)
+      await c4.next('hello.ack')
+      const closed4 = once(c4.ws, 'close')
+      c4.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+      expect((await c4.next('error')).code).toBe('RATE_LIMITED')
+      await closed4
+      expect(app.gateway.authorizeIce(client.deviceId, incB.connectionId)).toBe(true)
+      expect(hB.messages.filter(m => m.type === 'error')).toHaveLength(0)
+      cB.send('relay', { connectionId: incB.connectionId, targetDeviceId: hostB.deviceId, counter: 0, ciphertext: 'AQIDBA' })
+      expect(await hB.next('relay')).toMatchObject({ connectionId: incB.connectionId })
+
+      // Re-requesting hostA on cB while hostA is rate-limited must reject with RATE_LIMITED
+      // before running the old-link replacement loop (never emitting a premature CONNECTION_REPLACED).
+      const closedB = once(cB.ws, 'close')
+      cB.send('connect.request', { hostDeviceId: hostA.deviceId, preferredTransports: ['relay'] })
+      expect((await cB.next('error')).code).toBe('RATE_LIMITED')
+      expect((await hB.next('error')).code).toBe('RATE_LIMITED')
+      await closedB
+      expect(cB.messages.some(m => m.type === 'error' && m.payload.code === 'CONNECTION_REPLACED')).toBe(false)
+      expect(hB.messages.some(m => m.type === 'error' && m.payload.code === 'CONNECTION_REPLACED')).toBe(false)
+    } finally {
+      for (const s of provisionalSockets) {
+        try { s.ws.close() } catch { /* already closed */ }
+      }
+    }
   })
   it('keeps concurrent clients isolated and tears down revoked connections', async () => {
     const ctx = await connection(), second = await device(), wire = await socket(second); await wire.next('hello.ack')
@@ -667,6 +1010,17 @@ describe('webrtc signaling and TURN credentials', () => {
       capabilities: fullCapabilities,
       webrtcEnabled: true,
       webrtcFallbackTimeoutMs: 12_000,
+    })
+  })
+
+  it('advertises the configured WebRTC fallback timeout', async () => {
+    await app.close()
+    await start(password, [], { webrtcFallbackTimeoutMs: 8_000 })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const wire = await socket(await device(), { capabilities: fullCapabilities })
+    expect(await wire.next('hello.ack')).toMatchObject({
+      webrtcEnabled: true,
+      webrtcFallbackTimeoutMs: 8_000,
     })
   })
 
@@ -1754,5 +2108,206 @@ describe('stale link frame dropping and configurable rate limit', () => {
 
     const webDelete = await request(`/account/devices/${hostId}`, 'DELETE', undefined, accountToken)
     expect(webDelete.status).toBe(200)
+  })
+})
+
+describe('serialized async store persistence', () => {
+  it('keeps live gateway connections alive when a revoke fails during async save', async () => {
+    const host = await device('host')
+    const client = await device('client')
+    const hostWs = await socket(host)
+    await hostWs.next('hello.ack')
+    const clientWs = await socket(client)
+    await clientWs.next('hello.ack')
+
+    let markSaveStarted!: () => void
+    let releaseSave!: () => void
+    const saveStarted = new Promise<void>(resolve => { markSaveStarted = resolve })
+    const saveGate = new Promise<void>(resolve => { releaseSave = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: () => Promise<void> }, 'save')
+      .mockImplementationOnce(async () => {
+        markSaveStarted()
+        await saveGate
+        throw Object.assign(new Error('simulated disk error'), { code: 'ENOSPC' })
+      })
+
+    try {
+      const revokePromise = request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)
+      await saveStarted
+
+      // While revoke is persisting, host remains active for HTTP auth and Gateway frame routing.
+      expect((await request('/me', 'GET', undefined, host.accessToken)).status).toBe(200)
+      clientWs.send('connect.request', { hostDeviceId: host.deviceId, preferredTransports: ['relay'] })
+      const incoming = await hostWs.next('connect.incoming')
+      expect(incoming.clientDeviceId).toBe(client.deviceId)
+
+      releaseSave()
+      const revokeResult = await revokePromise
+      expect(revokeResult.status).toBe(500)
+      expect(hostWs.ws.readyState).toBe(WebSocket.OPEN)
+      expect((await request('/me', 'GET', undefined, host.accessToken)).status).toBe(200)
+    } finally {
+      releaseSave()
+      saveSpy.mockRestore()
+    }
+  })
+
+  it('re-validates auth inside writeQueue for queued register, register-owned-role, and self-revoke', async () => {
+    const blocker = await device('host')
+    const caller = await device('client')
+    const reEnrolled = await device('client')
+    const login = await request('/auth/login', 'POST', { email: account, password })
+    expect(login.status).toBe(200)
+
+    const origSave = (app.store as unknown as { save: (...args: unknown[]) => Promise<void> }).save.bind(app.store)
+    let markBlocked!: () => void
+    let releaseBlocker!: () => void
+    const blocked = new Promise<void>(resolve => { markBlocked = resolve })
+    const blockerGate = new Promise<void>(resolve => { releaseBlocker = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: (...args: unknown[]) => Promise<void> }, 'save')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        markBlocked()
+        await blockerGate
+        await origSave(...args)
+      })
+    const revokeSpy = vi.spyOn(app.store, 'revoke')
+    const registerSpy = vi.spyOn(app.store, 'register')
+
+    try {
+      const blockerReq = request(`/devices/${blocker.deviceId}/name`, 'POST', { name: 'blocker-name' }, accountToken)
+      await blocked
+
+      // 1. Revoke caller queued ahead of caller's register-owned-role.
+      const revokeCallerReq = request(`/account/devices/${caller.deviceId}`, 'DELETE', undefined, accountToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(1))
+
+      const ownedTargetId = randomUUID()
+      const ownedReq = request('/devices/register-owned-role', 'POST', {
+        v: 1,
+        device: {
+          deviceId: ownedTargetId,
+          identityKey: generateKeyPair().publicKey,
+          name: 'queued-owned-host',
+          role: 'host',
+          platform: 'linux',
+          clientVersion: '0.6.9',
+        },
+      }, caller.accessToken)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(1))
+
+      // 2. Account register queued while session logs out synchronously.
+      const accountTargetId = randomUUID()
+      const accountRegReq = request('/devices/register', 'POST', {
+        v: 1,
+        device: {
+          deviceId: accountTargetId,
+          identityKey: generateKeyPair().publicKey,
+          name: 'queued-account-client',
+          role: 'client',
+          platform: 'linux',
+          clientVersion: '0.6.9',
+        },
+      }, login.data.token)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(2))
+      expect((await request('/auth/logout', 'POST', {}, login.data.token)).status).toBe(200)
+
+      // 3. Re-register queued ahead of DELETE /devices/self with the soon-to-be-invalidated token.
+      const reEnrollReq = request('/devices/register', 'POST', {
+        v: 1,
+        device: {
+          deviceId: reEnrolled.deviceId,
+          identityKey: reEnrolled.identityKey,
+          name: 're-enrolled-client',
+          role: reEnrolled.role,
+          platform: reEnrolled.platform,
+          clientVersion: reEnrolled.clientVersion,
+        },
+      }, accountToken)
+      await vi.waitFor(() => expect(registerSpy).toHaveBeenCalledTimes(3))
+
+      const selfRevokeReq = request('/devices/self', 'DELETE', undefined, reEnrolled.accessToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(2))
+
+      releaseBlocker()
+      const [blockerRes, revokeCallerRes, ownedRes, accountRegRes, reEnrollRes, selfRevokeRes] = await Promise.all([
+        blockerReq, revokeCallerReq, ownedReq, accountRegReq, reEnrollReq, selfRevokeReq,
+      ])
+
+      expect(blockerRes.status).toBe(200)
+      expect(revokeCallerRes.status).toBe(200)
+      expect([401, 403]).toContain(ownedRes.status)
+      expect(accountRegRes.status).toBe(401)
+      expect(accountRegRes.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+      expect(reEnrollRes.status).toBe(200)
+      expect(selfRevokeRes.status).toBe(401)
+      expect(selfRevokeRes.data.error.code).toBe('AUTH_INVALID')
+
+      const listedIds = (await request('/account/devices', 'GET', undefined, accountToken)).data.items.map((item: { deviceId: string }) => item.deviceId)
+      expect(listedIds).not.toContain(ownedTargetId)
+      expect(listedIds).not.toContain(accountTargetId)
+      expect(listedIds).toContain(reEnrolled.deviceId)
+      expect((await request('/me', 'GET', undefined, reEnrollRes.data.accessToken)).status).toBe(200)
+    } finally {
+      releaseBlocker()
+      saveSpy.mockRestore()
+      revokeSpy.mockRestore()
+      registerSpy.mockRestore()
+    }
+  })
+
+  it('returns 200 from POST /devices/:id/name when a revoke is queued right behind it', async () => {
+    const blocker = await device('host')
+    const target = await device('host')
+    const origSave = (app.store as unknown as { save: (...args: unknown[]) => Promise<void> }).save.bind(app.store)
+    let markBlocked!: () => void
+    let releaseBlocker!: () => void
+    const blocked = new Promise<void>(resolve => { markBlocked = resolve })
+    const blockerGate = new Promise<void>(resolve => { releaseBlocker = resolve })
+    const saveSpy = vi.spyOn(app.store as unknown as { save: (...args: unknown[]) => Promise<void> }, 'save')
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        markBlocked()
+        await blockerGate
+        await origSave(...args)
+      })
+    const renameSpy = vi.spyOn(app.store, 'rename')
+    const revokeSpy = vi.spyOn(app.store, 'revoke')
+
+    try {
+      const blockerReq = request(`/devices/${blocker.deviceId}/name`, 'POST', { name: 'hold-queue' }, accountToken)
+      await blocked
+
+      const renameReq = request(`/devices/${target.deviceId}/name`, 'POST', { name: 'renamed-before-revoke' }, accountToken)
+      await vi.waitFor(() => expect(renameSpy).toHaveBeenCalledTimes(2))
+
+      const revokeReq = request(`/account/devices/${target.deviceId}`, 'DELETE', undefined, accountToken)
+      await vi.waitFor(() => expect(revokeSpy).toHaveBeenCalledTimes(1))
+
+      releaseBlocker()
+      const [blockerRes, renameRes, revokeRes] = await Promise.all([blockerReq, renameReq, revokeReq])
+      expect(blockerRes.status).toBe(200)
+      expect(renameRes.status).toBe(200)
+      expect(renameRes.data).toMatchObject({ deviceId: target.deviceId, name: 'renamed-before-revoke' })
+      expect(revokeRes.status).toBe(200)
+    } finally {
+      releaseBlocker()
+      saveSpy.mockRestore()
+      renameSpy.mockRestore()
+      revokeSpy.mockRestore()
+    }
+  })
+
+  it('redacts local file paths and logs only errorName and errorCode on store_save_failed', () => {
+    const errorSpy = vi.spyOn(app.logger, 'error')
+    try {
+      const err = Object.assign(new Error(`ENOSPC: no space left on device, open '${join(dir, 'state.json.tmp')}'`), { code: 'ENOSPC' })
+      app.store.onPersistError(err)
+      expect(errorSpy).toHaveBeenCalledWith('store_save_failed', { errorName: 'Error', errorCode: 'ENOSPC' })
+      const serialized = JSON.stringify(errorSpy.mock.calls[0])
+      expect(serialized).not.toContain(dir)
+      expect(serialized).not.toContain('state.json')
+      expect(serialized).not.toContain('no space left')
+    } finally {
+      errorSpy.mockRestore()
+    }
   })
 })

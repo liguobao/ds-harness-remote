@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,7 +32,8 @@ import {
 } from '../services/plugin-inventory'
 import { sessionToolsError } from './session-tools-error'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
-import { androidRipple, continuousRadius, monoFontFamily } from '../ui/platform-style'
+import { continuousRadius, monoFontFamily } from '../ui/platform-style'
+import { resolveTopInset } from '../ui/responsive'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 
@@ -45,6 +47,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const [inventory, setInventory] = useState<PluginInventory>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string>()
@@ -193,7 +196,7 @@ export function PluginsModal({ visible, onClose }: PluginsModalProps) {
 
   return (
     <Modal visible={visible} animationType="slide" transparent={false} onRequestClose={() => bundle === undefined ? onClose() : setSelected(undefined)}>
-      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+      <View style={[styles.container, { paddingTop: Platform.OS === 'ios' && Platform.isPad ? Math.max(topInset, 44) : topInset, paddingBottom: insets.bottom }]}>
         {header}
         {body}
       </View>
@@ -253,7 +256,6 @@ function BundleCard({ bundle, busy, first, onToggle, onOpen }: {
       <Pressable
         accessibilityRole={detail ? undefined : 'button'}
         accessibilityLabel={bundle.title}
-        android_ripple={detail ? undefined : androidRipple(colors)}
         onPress={onOpen}
         disabled={detail}
         style={({ pressed }) => [styles.itemMain, pressed && !detail && styles.pressed]}

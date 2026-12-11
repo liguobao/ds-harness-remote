@@ -1,5 +1,5 @@
-import { mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
@@ -82,17 +82,23 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
     const scope = `${prefix}:native-1`
     const otherScope = `${prefix}:other`
     const wrongBackendScope = `${backend === 'cursor' ? 'opencode' : 'cursor'}:native-1`
-    const temp = await mkdtemp(join(tmpdir(), 'acp-tools-'))
-    const cwd = await realpath(temp)
+    const temp = await mkdtemp(join(homedir(), '.dsh-acp-tools-'))
+    const root = await realpath(temp)
+    const cwd = join(root, 'workspace')
+    const externalFile = join(root, 'outside.txt')
+    await mkdir(cwd)
+    await writeFile(externalFile, 'outside file')
     await writeFile(join(cwd, 'a.txt'), 'shared workspace')
     await symlink(tmpdir(), join(cwd, 'outside'))
     let enabled = true
+    let fullAccessEnabled = false
     const writes: string[] = []
     const acp = { start: async () => {}, isReady: () => true, call: async () => ({ sessionId: 'native-1' }),
       respond: async () => {}, respondError: async () => {}, onInbound: () => () => {}, onUnavailable: () => () => {}, close: async () => {} }
     const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'agy', args: [] }] },
       logger, () => acp, undefined, () => enabled, async () => ({ output: (async function* () {})(),
-        write: data => { writes.push(data) }, resize: () => {}, terminate: () => {}, completed: new Promise(() => {}) }))
+        write: data => { writes.push(data) }, resize: () => {}, terminate: () => {}, completed: new Promise(() => {}) }),
+      undefined, undefined, undefined, undefined, undefined, undefined, () => fullAccessEnabled)
     const frames: Array<{ event: string; data: unknown }> = []
     try {
       await gateway.start()
@@ -112,6 +118,22 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
           details: { reason },
         })
       }
+      const outsideArgs = { workspaceFileScopeId: scope, path: externalFile }
+      const select = (preset: string) => peer.call({
+        method: 'dsh/selectPermission', params: { backend, sessionId: 'native-1', preset },
+      })
+      const denied = { code: 'ACP_WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+      await expect(select('danger-full-access')).resolves.toEqual({ preset: 'danger-full-access' })
+      await expect(call('workspaceFiles/stat', outsideArgs)).rejects.toMatchObject(denied)
+      fullAccessEnabled = true
+      await expect(call('workspaceFiles/stat', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
+      await expect(call('workspaceFiles/readAll', outsideArgs)).resolves.toMatchObject({ text: 'outside file' })
+      await expect(call('workspaceFiles/readBytes', { ...outsideArgs, range: { offset: 0, length: 7 } }))
+        .resolves.toMatchObject({ data: Buffer.from('outside').toString('base64'), eof: false })
+      await expect(call('workspaceFiles/list', { ...outsideArgs, path: root })).rejects.toMatchObject(denied)
+      await expect(call('workspaceFiles/readAll', { ...outsideArgs, path: '../outside.txt' })).rejects.toMatchObject(denied)
+      await expect(select('workspace-write')).resolves.toEqual({ preset: 'workspace-write' })
+      await expect(call('workspaceFiles/readBytes', outsideArgs)).rejects.toMatchObject(denied)
       await expect(call('workspaceFiles/list', { workspaceFileScopeId: otherScope })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
       for (const args of [{}, { workspaceFileScopeId: wrongBackendScope }, { workspaceFileScopeId: scope, agentId: otherScope }]) {
         await expect(call('workspaceFiles/list', args)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })

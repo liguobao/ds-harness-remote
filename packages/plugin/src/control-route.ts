@@ -6,6 +6,7 @@ export const CONTROL_RPC_PREFIX = '/ds-harness-remote'
 
 /** Loopback control endpoint carrying the status event stream. */
 export const STATUS_STREAM_ENDPOINT = 'status.events'
+const DOWNLOAD_TICKET_PATH = /^workspace\.download\/([0-9a-f-]{36})$/u
 
 /** Full URL path of the loopback status event stream. */
 export const STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`
@@ -56,6 +57,7 @@ export function registerControlRoute(
   handler: ControlRouteHandler,
   webServer?: HostWebServerLike,
   statusStream?: ControlStatusStreamLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
 ): () => Promise<void> {
   if (webServer !== undefined) {
     // DSH 0.2.3+ authorizes `auth: 'required'` routes inside `webServer` and
@@ -65,7 +67,7 @@ export function registerControlRoute(
       kind: 'prefix',
       path: CONTROL_RPC_PREFIX,
       auth: 'required',
-      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer),
+      handler: (req, res, peer) => handleControlRequest(connection, handler, req, res, statusStream, peer, serveDownload),
     })
     return async () => {
       statusStream?.close()
@@ -96,6 +98,7 @@ async function handleControlRequest(
   res: ServerResponse,
   statusStream?: ControlStatusStreamLike,
   admittedPeer?: HostAdmittedPeerLike,
+  serveDownload?: (ticket: string, response: ServerResponse) => Promise<void>,
 ): Promise<void> {
   const rejection = requestRejectionStatus(connection, req, admittedPeer)
   if (rejection !== undefined) {
@@ -107,6 +110,11 @@ async function handleControlRequest(
   const endpoint = endpointFromPath(CONTROL_RPC_PREFIX, new URL(req.url ?? '/', 'http://dsh.internal').pathname)
   if (req.method === 'GET' && endpoint === STATUS_STREAM_ENDPOINT && statusStream !== undefined) {
     await statusStream.handle(res)
+    return
+  }
+  const download = req.method === 'GET' ? DOWNLOAD_TICKET_PATH.exec(endpoint ?? '') : null
+  if (download && serveDownload) {
+    await serveDownload(download[1]!, res)
     return
   }
   if (req.method !== 'POST' || endpoint === undefined) {

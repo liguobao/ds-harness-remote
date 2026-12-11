@@ -2,6 +2,7 @@ import {
   createRpcRequest,
   decodeMessage,
   encodeMessage,
+  NEGOTIATED_SECURE_MESSAGE_BYTES,
   type EventPayload,
   type RemoteEventName,
   type RemoteMessage,
@@ -34,6 +35,7 @@ export class RemoteClientCore {
   private unsubscribeClose?: () => void
   private readonly closeHandlers = new Set<(error?: Error) => void>()
   private closeNotified = false
+  private largeSecureMessages = false
   // Keep the first close reason so late stream cleanup fails without a new timer.
   private terminalCode?: 'TRANSPORT_CLOSED' | 'CLIENT_CLOSED'
 
@@ -53,6 +55,20 @@ export class RemoteClientCore {
       this.unsubscribeClose?.()
       this.unsubscribeClose = undefined
       throw error
+    }
+  }
+
+  async negotiateSecureMessageLimit(signal?: AbortSignal): Promise<void> {
+    if (!this.transport.enableLargeSecureMessages || this.largeSecureMessages) return
+    let accepted: { maxMessageBytes?: unknown }
+    try {
+      accepted = await this.rpc('remote.secure.negotiate', { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES }, signal, { timeoutMs: 5000 })
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && (error.code === 'METHOD_NOT_FOUND' || error.code === 'FEATURE_NOT_SUPPORTED')) return
+      throw error
+    }
+    if (accepted?.maxMessageBytes !== NEGOTIATED_SECURE_MESSAGE_BYTES) {
+      throw Object.assign(new Error('The Host returned an invalid secure message limit.'), { code: 'INVALID_MESSAGE' })
     }
   }
 
@@ -170,7 +186,14 @@ export class RemoteClientCore {
   private handleResponse(message: RemoteMessage<RpcResponsePayload>): void {
     const pending = this.takePending(message.payload.requestId)
     if (pending === undefined) return
-    pending.resolve(message.payload.result)
+    const result = message.payload.result
+    if (pending.method === 'remote.secure.negotiate' && typeof result === 'object' && result !== null
+      && 'maxMessageBytes' in result && result.maxMessageBytes === NEGOTIATED_SECURE_MESSAGE_BYTES) {
+      this.transport.enableLargeSecureMessages?.('incoming')
+      this.transport.enableLargeSecureMessages?.('outgoing')
+      this.largeSecureMessages = true
+    }
+    pending.resolve(result)
   }
 
   private handleError(message: RemoteMessage<RpcErrorPayload>): void {
@@ -245,6 +268,7 @@ export type { EventPayload, RemoteEventName, RemoteTransport }
 export * from './remote-gateway.js'
 export * from './harness-alpha-client.js'
 export * from './codex-client.js'
+export * from './codex-usage.js'
 export * from './acp-client.js'
 export * from './transport-upgrader.js'
 export * from './attention-client.js'

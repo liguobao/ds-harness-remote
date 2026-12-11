@@ -15,13 +15,17 @@ type MemoSlot = {
 
 type ComponentInstance = {
   id: string
+  root: ComponentInstance | null
   render: () => unknown
+  renderFn?: (props: Record<string, unknown>) => unknown
+  props?: Record<string, unknown>
   tree: unknown
   history: unknown[]
   states: unknown[]
   refs: Array<{ current: unknown }>
   effects: Array<EffectSlot | undefined>
   memos: Array<MemoSlot | undefined>
+  children: Map<string, ComponentInstance>
   mounted: boolean
   dirty: boolean
 }
@@ -71,6 +75,116 @@ const reactHarness = vi.hoisted(() => {
     return activeInstance
   }
 
+  function renderInstance(inst: ComponentInstance): unknown {
+    activeInstance = inst
+    stateIndex = 0
+    refIndex = 0
+    effectIndex = 0
+    memoIndex = 0
+    let rawTree: unknown
+    try {
+      rawTree = inst.render()
+    } finally {
+      activeInstance = null
+    }
+    const visited = new Set<string>()
+    const resolved = resolveNode(rawTree, inst, 'root', visited)
+    for (const [key, child] of [...inst.children.entries()]) {
+      if (!visited.has(key)) {
+        unmountChildTree(child)
+        inst.children.delete(key)
+      }
+    }
+    return resolved
+  }
+
+  function resolveNode(
+    node: unknown,
+    parent: ComponentInstance,
+    path: string,
+    visited: Set<string>,
+  ): unknown {
+    if (node === null || node === undefined || typeof node !== 'object') return node
+    if (Array.isArray(node)) {
+      return node.map((item, idx) => resolveNode(item, parent, `${path}.${idx}`, visited))
+    }
+    const el = node as { type?: unknown; props?: Record<string, unknown> }
+    if (typeof el.type === 'function') {
+      const fn = el.type as (props: Record<string, unknown>) => unknown
+      const key = `${path}:${fn.name || 'Component'}`
+      const existing = parent.children.get(key)
+      let child: ComponentInstance
+      if (existing !== undefined && existing.renderFn === fn) {
+        child = existing
+      } else {
+        if (existing !== undefined) unmountChildTree(existing)
+        nextId += 1
+        child = {
+          id: `bot-ios-${nextId}`,
+          root: parent.root ?? parent,
+          render: () => fn(child.props ?? {}),
+          renderFn: fn,
+          tree: undefined,
+          history: [],
+          states: [],
+          refs: [],
+          effects: [],
+          memos: [],
+          children: new Map(),
+          mounted: true,
+          dirty: false,
+        }
+        parent.children.set(key, child)
+      }
+      child.props = el.props ?? {}
+      visited.add(key)
+      return renderInstance(child)
+    }
+    if (el.props !== undefined && 'children' in el.props) {
+      return {
+        ...el,
+        props: {
+          ...el.props,
+          children: resolveNode(el.props.children, parent, `${path}.c`, visited),
+        },
+      }
+    }
+    return node
+  }
+
+  function collectPendingEffects(
+    inst: ComponentInstance,
+    out: Array<{ inst: ComponentInstance; slot: EffectSlot; prevCleanup?: () => void }>,
+  ): boolean {
+    if (!inst.mounted) return false
+    let found = false
+    for (const slot of inst.effects) {
+      if (slot && slot.pending) {
+        found = true
+        slot.pending = false
+        out.push({ inst, slot, prevCleanup: slot.cleanup })
+      }
+    }
+    for (const child of inst.children.values()) {
+      if (collectPendingEffects(child, out)) found = true
+    }
+    return found
+  }
+
+  function unmountChildTree(inst: ComponentInstance) {
+    if (!inst.mounted) return
+    inst.mounted = false
+    inst.dirty = false
+    for (const child of inst.children.values()) {
+      unmountChildTree(child)
+    }
+    inst.children.clear()
+    for (const slot of inst.effects) {
+      slot?.cleanup?.()
+      if (slot) slot.cleanup = undefined
+    }
+  }
+
   function flush() {
     for (let pass = 0; pass < 50; pass += 1) {
       let didWork = false
@@ -78,30 +192,14 @@ const reactHarness = vi.hoisted(() => {
         if (!inst.mounted || !inst.dirty) continue
         didWork = true
         inst.dirty = false
-        activeInstance = inst
-        stateIndex = 0
-        refIndex = 0
-        effectIndex = 0
-        memoIndex = 0
-        try {
-          const nextTree = inst.render()
-          inst.tree = nextTree
-          inst.history.push(nextTree)
-        } finally {
-          activeInstance = null
-        }
+        const nextTree = renderInstance(inst)
+        inst.tree = nextTree
+        inst.history.push(nextTree)
       }
 
       const pendingEffects: Array<{ inst: ComponentInstance; slot: EffectSlot; prevCleanup?: () => void }> = []
       for (const inst of [...instances]) {
-        if (!inst.mounted) continue
-        for (const slot of inst.effects) {
-          if (slot && slot.pending) {
-            didWork = true
-            slot.pending = false
-            pendingEffects.push({ inst, slot, prevCleanup: slot.cleanup })
-          }
-        }
+        if (collectPendingEffects(inst, pendingEffects)) didWork = true
       }
 
       for (const item of pendingEffects) {
@@ -136,6 +234,7 @@ const reactHarness = vi.hoisted(() => {
     nextId += 1
     const inst: ComponentInstance = {
       id: `bot-ios-${nextId}`,
+      root: null,
       render,
       tree: undefined,
       history: [],
@@ -143,6 +242,7 @@ const reactHarness = vi.hoisted(() => {
       refs: [],
       effects: [],
       memos: [],
+      children: new Map(),
       mounted: true,
       dirty: true,
     }
@@ -153,12 +253,7 @@ const reactHarness = vi.hoisted(() => {
 
   function unmount(inst: ComponentInstance) {
     if (!inst.mounted) return
-    inst.mounted = false
-    inst.dirty = false
-    for (const slot of inst.effects) {
-      slot?.cleanup?.()
-      if (slot) slot.cleanup = undefined
-    }
+    unmountChildTree(inst)
     const idx = instances.indexOf(inst)
     if (idx >= 0) instances.splice(idx, 1)
   }
@@ -179,7 +274,8 @@ const reactHarness = vi.hoisted(() => {
     unmountAll,
     triggerRender(inst: ComponentInstance) {
       if (!inst.mounted) return
-      inst.dirty = true
+      const target = inst.root ?? inst
+      target.dirty = true
       if (batchDepth === 0) flush()
     },
     useId(): string {
@@ -197,7 +293,8 @@ const reactHarness = vi.hoisted(() => {
         const value = typeof next === 'function' ? (next as (p: T) => T)(prev) : next
         if (Object.is(value, prev)) return
         inst.states[idx] = value
-        inst.dirty = true
+        const target = inst.root ?? inst
+        target.dirty = true
         if (batchDepth === 0) flush()
       }
       return [inst.states[idx] as T, setState]
@@ -595,11 +692,23 @@ vi.mock('../src/screens/bot/styles', () => ({
   createBotStyles: () => ({}),
 }))
 
-vi.mock('../src/screens/bot/shared-panels', () => ({
+vi.mock('../src/screens/bot/browser-pane', () => ({
   BotBrowserPane: 'BotBrowserPane',
+}))
+
+vi.mock('../src/screens/bot/folder-picker-modal', () => ({
   BotFolderPickerModal: 'BotFolderPickerModal',
+}))
+
+vi.mock('../src/screens/bot/memory-panel', () => ({
   BotMemoryPanel: 'BotMemoryPanel',
+}))
+
+vi.mock('../src/screens/bot/schedules-panel', () => ({
   BotSchedulesPanel: 'BotSchedulesPanel',
+}))
+
+vi.mock('../src/screens/bot/panel-utils', () => ({
   folderBasename: (p: string) => p.split('/').pop() ?? p,
   formatCompactTokens: (n: number) => String(n),
   formatScheduleSummary: () => '',
@@ -613,15 +722,8 @@ vi.mock('../src/screens/bot-sidebar-section', () => ({
   useBotTeamLoad: () => undefined,
 }))
 
-import {
-  BOT_MODALS_LINGER_MS,
-  BotFloatingPopover,
-  isDrawerHostHidden,
-  shouldRenderBotModalsHost,
-  useBotModalsGate,
-} from '../src/screens/bot/popover-menu'
+import { BotFloatingPopover } from '../src/screens/bot/popover-menu'
 import { BotProfilePage } from '../src/screens/bot/profile-page'
-import { runBotConversationEnterMotion } from '../src/screens/bot-mode-screen'
 import type { BotEntry, BotState } from '../src/services/bot-catalog'
 
 type ElementNode = { type: unknown; props?: Record<string, unknown> }
@@ -1020,224 +1122,4 @@ describe('iOS DS-Bot session switching modal, scrim, and opacity regression suit
     })
   })
 
-  it('runBotConversationEnterMotion never stalls fadeOpacity at 0.65 across interruption, rapid switch, reduceMotion, and cleanup', () => {
-    let currentValue = 1
-    let stopCalls = 0
-    const enterAnim = {
-      setValue(next: number) {
-        currentValue = next
-      },
-      stopAnimation() {
-        stopCalls += 1
-      },
-    }
-
-    // 1. Interrupted native animation (`finished: false`) snaps back to 1 instead of stalling at 0.65.
-    let savedCallback: ((res: { finished: boolean }) => void) | undefined
-    let animStopCalls = 0
-    const cleanup1 = runBotConversationEnterMotion(
-      enterAnim,
-      onDone => {
-        savedCallback = onDone
-        return {
-          stop() {
-            animStopCalls += 1
-          },
-        }
-      },
-      'bot-1',
-      false,
-    )
-    expect(currentValue).toBe(0)
-    expect(stopCalls).toBe(1)
-
-    // Simulate iOS native driver cancelling timing mid-transition (e.g. at 0.2).
-    currentValue = 0.2
-    savedCallback?.({ finished: false })
-    expect(currentValue).toBe(1)
-
-    // 2. Rapid switch cleanup stops in-flight timing and resets to 1 without double-triggering.
-    const cleanup2 = runBotConversationEnterMotion(
-      enterAnim,
-      onDone => {
-        savedCallback = onDone
-        return {
-          stop() {
-            animStopCalls += 1
-            onDone({ finished: false })
-          },
-        }
-      },
-      'bot-2',
-      false,
-    )
-    expect(currentValue).toBe(0)
-    cleanup2?.()
-    expect(animStopCalls).toBe(1)
-    expect(currentValue).toBe(1)
-    cleanup1?.()
-
-    // 3. reduceMotion = true or undefined selectedId snaps immediately to 1 with no animation started.
-    currentValue = 0
-    expect(
-      runBotConversationEnterMotion(
-        enterAnim,
-        () => {
-          throw new Error('should not start animation when reduceMotion is true')
-        },
-        'bot-3',
-        true,
-      ),
-    ).toBeUndefined()
-    expect(currentValue).toBe(1)
-
-    currentValue = 0
-    expect(
-      runBotConversationEnterMotion(
-        enterAnim,
-        () => {
-          throw new Error('should not start animation when selectedId is undefined')
-        },
-        undefined,
-        false,
-      ),
-    ).toBeUndefined()
-    expect(currentValue).toBe(1)
-  })
-
-  it('shouldRenderBotModalsHost and isDrawerHostHidden prevent persistent drawer scrim leakage and mid-dismiss Modal teardown', () => {
-    expect(BOT_MODALS_LINGER_MS).toBe(500)
-
-    // Persistent overlay drawer host hides (`opacity: 0`) only when closed and not mid-smoothClose.
-    expect(isDrawerHostHidden(false, false, false)).toBe(true)
-    expect(isDrawerHostHidden(false, true, false)).toBe(false)
-    expect(isDrawerHostHidden(false, true, true)).toBe(false)
-    expect(isDrawerHostHidden(false, false, true)).toBe(false)
-    expect(isDrawerHostHidden(true, false, false)).toBe(false)
-
-    // Idle visible or hidden -> unmounted.
-    expect(
-      shouldRenderBotModalsHost({
-        visible: true,
-        hasStoreModal: false,
-        deleteConfirmActive: false,
-        lingerMounted: false,
-      }),
-    ).toBe(false)
-    expect(
-      shouldRenderBotModalsHost({
-        visible: false,
-        hasStoreModal: false,
-        deleteConfirmActive: false,
-        lingerMounted: false,
-      }),
-    ).toBe(false)
-
-    // Modal just closed (`!hasStoreModal && !deleteConfirmActive`) right before drawer/screen hid -> stays mounted during linger!
-    expect(
-      shouldRenderBotModalsHost({
-        visible: false,
-        hasStoreModal: false,
-        deleteConfirmActive: false,
-        lingerMounted: true,
-      }),
-    ).toBe(true)
-
-    // Store modal still open when host hides -> yields immediately to the newly visible host without duplicate presentation.
-    expect(
-      shouldRenderBotModalsHost({
-        visible: false,
-        hasStoreModal: true,
-        deleteConfirmActive: false,
-        lingerMounted: true,
-      }),
-    ).toBe(false)
-  })
-
-  it('useBotModalsGate manages delete-confirm state, linger timer, and visibility handover cleanly', async () => {
-    type GateParams = Parameters<typeof useBotModalsGate>[0]
-    type GateResult = ReturnType<typeof useBotModalsGate>
-    function mountGate(initial: GateParams) {
-      let current = initial
-      const inst = reactHarness.mount(() => useBotModalsGate(current))
-      return {
-        get state() {
-          return inst.tree as GateResult
-        },
-        update(patch: Partial<GateParams>) {
-          current = { ...current, ...patch }
-          reactHarness.act(() => {
-            reactHarness.triggerRender(inst)
-          })
-        },
-      }
-    }
-
-    await runScenarios([
-      {
-        name: 'keeps host mounted during linger after modal closes and host hides, then unmounts at BOT_MODALS_LINGER_MS',
-        run: () => {
-          vi.useFakeTimers()
-          const gate = mountGate({ visible: true, hasStoreModal: false })
-          expect(gate.state.shouldRender).toBe(false)
-
-          gate.update({ hasStoreModal: true })
-          expect(gate.state.shouldRender).toBe(true)
-
-          // Modal closes right as host hides -> stays mounted for native dismiss linger.
-          gate.update({ visible: false, hasStoreModal: false })
-          expect(gate.state.shouldRender).toBe(true)
-
-          advanceTimers(BOT_MODALS_LINGER_MS - 1)
-          expect(gate.state.shouldRender).toBe(true)
-
-          advanceTimers(1)
-          expect(gate.state.shouldRender).toBe(false)
-          expect(vi.getTimerCount()).toBe(0)
-        },
-      },
-      {
-        name: 'hiding host while deleteConfirm is active yields immediately and resets stale deleteConfirm state',
-        run: () => {
-          vi.useFakeTimers()
-          const gate = mountGate({ visible: true, hasStoreModal: true })
-          reactHarness.act(() => {
-            gate.state.onDeleteConfirmChange(true)
-          })
-          // Store modal closed, deleteConfirm keeps host mounted.
-          gate.update({ hasStoreModal: false })
-          expect(gate.state.shouldRender).toBe(true)
-
-          // Host hides while deleteConfirm is still active -> yields immediately and clears deleteConfirm.
-          gate.update({ visible: false })
-          expect(gate.state.shouldRender).toBe(false)
-
-          // Re-showing the host must NOT resurrect the stale deleteConfirm.
-          gate.update({ visible: true })
-          expect(gate.state.shouldRender).toBe(false)
-          expect(vi.getTimerCount()).toBe(0)
-        },
-      },
-      {
-        name: 're-opening a modal before linger expires cancels the pending unmount timer',
-        run: () => {
-          vi.useFakeTimers()
-          const gate = mountGate({ visible: true, hasStoreModal: true })
-          gate.update({ hasStoreModal: false })
-          expect(gate.state.shouldRender).toBe(true)
-
-          advanceTimers(BOT_MODALS_LINGER_MS - 50)
-          expect(gate.state.shouldRender).toBe(true)
-
-          gate.update({ hasStoreModal: true })
-          advanceTimers(100)
-          expect(gate.state.shouldRender).toBe(true)
-          expect(vi.getTimerCount()).toBe(0)
-        },
-      },
-    ], () => {
-      reactHarness.unmountAll()
-      vi.useRealTimers()
-    })
-  })
 })

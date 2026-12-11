@@ -118,13 +118,13 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                           accessibilityLabel={label}
                           style={({ pressed }) => [localStyles.presentedCard, pressed && { opacity: 0.72 }]}
                         >
-                          <FileText size={16} color={colors.primary} />
+                          <FileText size={16} color={colors.muted} />
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Text numberOfLines={1} style={[styles.body, { fontWeight: '600' }]}>{label}</Text>
                             {desc !== '' && <Text numberOfLines={2} style={styles.muted}>{desc}</Text>}
                           </View>
                           {downloadable && onDownloadPresented !== undefined && (
-                            <Download size={15} color={colors.primary} />
+                            <Download size={15} color={colors.muted} />
                           )}
                         </Pressable>
                       )
@@ -263,6 +263,6 @@ function ReplyCopy({ text }: { text: string }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={copied ? s.messageActions.copied : s.messageActions.copy}
     disabled={!text} hitSlop={8} style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
     onPress={async () => { await Clipboard.setStringAsync(text); setCopied(true) }}>
-    {copied ? <Check size={14} color={colors.primary} /> : <Copy size={14} color={colors.muted} />}
+    {copied ? <Check size={14} color={colors.muted} /> : <Copy size={14} color={colors.muted} />}
   </Pressable>
 }

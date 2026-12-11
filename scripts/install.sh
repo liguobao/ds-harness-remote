@@ -2,6 +2,7 @@
 set +x
 set +a
 set -euo pipefail
+umask 077
 # Keep the one-use code out of every install/download subprocess environment.
 registration_token=${DSH_REMOTE_REGISTRATION_TOKEN-}
 export -n registration_token
@@ -134,8 +135,14 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     }
     let st; try { st = fs.lstatSync(unitPath); } catch(e) { if(e.code !== 'ENOENT') throw e; }
     if (st && (!st.isFile() || st.isSymbolicLink() || !fs.readFileSync(unitPath, 'utf8').split('\n').includes(marker))) abort('Refusing unmanaged, symlinked or other-home systemd unit; inspect it, stop/disable it and migrate manually, or set DSH_REMOTE_AUTOSTART=0');
-    const fragment = execFileSync('systemctl', ['show', unit, '--property=FragmentPath', '--value'], {encoding:'utf8'}).trim();
-    if (fragment && (!st || fragment !== unitPath)) abort('Refusing another systemd unit with this name');
+    const result = spawnSync('systemctl', ['show', unit, '--property=LoadState,ActiveState,FragmentPath', '--all'], {encoding:'utf8'});
+    if (result.error || result.signal) abort('Could not inspect the systemd unit');
+    const properties = result.stdout.split('\n');
+    // "show" can exit nonzero for a unit that has never been installed.
+    const missing = properties.includes('LoadState=not-found') && properties.includes('ActiveState=inactive') && properties.includes('FragmentPath=');
+    if (!st && missing) return;
+    if (result.status !== 0 || !st || !properties.includes('LoadState=loaded') || !properties.includes('FragmentPath='+unitPath))
+      abort('Could not verify ownership of the systemd unit');
   }
   if (autostart === '1') checkOwner();
   if (mode === 'owner') return;
@@ -144,9 +151,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   const entry = pkg.exports?.['.']?.import || pkg.main;
   if (typeof entry !== 'string') abort('Remote package has no import entry');
   const remote = await import(pathToFileURL(path.resolve(path.dirname(pkgPath), entry)).href);
-  const pluginReq = createRequire(pkgPath);
-  const cordisReq = createRequire(pluginReq.resolve('@deepseek-ai/cordis/package.json'));
-  const includeReq = createRequire(cordisReq.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
+  const includeReq = createRequire(req.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
   const yaml = includeReq('js-yaml');
   class Expression { constructor(source) { this.source = source; } }
   const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type('tag:yaml.org,2002:js', {kind:'scalar', construct: source => new Expression(source)})]);
@@ -188,18 +193,23 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     const identity = await new remote.IdentityStore({directory}).loadOrCreate(config.deviceName);
     const store = new remote.ServerCredentialStore(directory);
     if(typeof store.withRefreshLock !== 'function') abort('Remote version lacks credential locking');
-    await store.withRefreshLock(async () => {
+    const shouldAuthorize = await store.withRefreshLock(async () => {
       let credentialsExist = false;
       try { fs.lstatSync(store.path); credentialsExist = true; } catch(error) { if(error.code !== 'ENOENT') throw error; }
       if (credentialsExist) {
         if(token) abort('Host credentials already exist; stop Harness and sign out before registering again');
         if(!await store.load(config.serverUrl, identity.deviceId)) abort('Existing credentials do not match this Host identity');
-        process.stdout.write('Existing Host credentials preserved.\n'); return;
+        process.stdout.write('Existing Host credentials preserved.\n'); return false;
       }
-      if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return; }
-      await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
-      process.stdout.write('Host registration completed.\n');
+      if(!token) { process.stdout.write('No Token supplied; sign in using Remote before expecting Host connectivity.\n'); return false; }
+      return true;
     });
+    if (!shouldAuthorize) return;
+    if(typeof store.requireNoCredentials !== 'function') abort('Remote version lacks guarded Host registration; upgrade Remote before using a registration Token.');
+    // Recheck absence under the API's lock and fence concurrent logins through token saving.
+    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token, { requireMissingCredentials: true });
+    if (!await store.load(config.serverUrl, identity.deviceId)) abort('Host registration did not leave readable credentials for this Server and device.');
+    process.stdout.write('Host registration completed.\n');
     return;
   }
   if (mode !== 'service') abort('Invalid helper mode');

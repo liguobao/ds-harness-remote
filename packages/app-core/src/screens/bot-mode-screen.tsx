@@ -25,6 +25,7 @@ import { getConnectionGeneration, requireBotClient, useAppStore } from '../state
 import { useBotTeamStore } from '../state/bot-store'
 import { BlurHeaderFrame, Button, EmptyState, ErrorBanner, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
+import { resolveTopInset } from '../ui/responsive'
 import { useTheme } from '../ui/theme-context'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -273,6 +274,7 @@ export function BotModeScreen({
   }
 
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const navBack = splitView ? undefined : (onOpenDrawer ?? (selectedId ? () => handleSelect(undefined) : onBack))
   const goalSteps = objects(room?.goal?.stages ?? room?.goal?.steps)
   const goalDoneCount = goalSteps.filter(step => text(step.status) === 'done').length
@@ -355,7 +357,7 @@ export function BotModeScreen({
   }
 
   const header = selectedId && (bot || room) ? (
-    <View style={[styles.headerBar, { paddingTop: insets.top + 8, minHeight: 54 + insets.top }]}>
+    <View style={[styles.headerBar, { paddingTop: topInset + 8, minHeight: 54 + topInset }]}>
       <View style={styles.headerSide}>
         {navBack !== undefined && (
           <Pressable
@@ -383,7 +385,7 @@ export function BotModeScreen({
         ) : roomLeadBot ? (
           <BotAvatar bot={roomLeadBot} size={26} />
         ) : (
-          <Users size={18} color={colors.primary} />
+          <Users size={18} color={colors.muted} />
         )}
         <Text numberOfLines={1} style={styles.headerPillName}>
           {goalTitle || (bot?.name ?? room?.name ?? s.bots.title)}
@@ -418,14 +420,14 @@ export function BotModeScreen({
       backLabel={onOpenDrawer ? s.chat.openHostSessions : undefined}
       onBack={navBack}
       onTitlePress={onDeviceInfo}
-      action={
+      action={splitView ? undefined : (
         <IconButton
           dense
           label={s.settings.more}
           icon={MoreVertical}
           onPress={onMore}
         />
-      }
+      )}
     />
   )
 
@@ -478,7 +480,7 @@ export function BotModeScreen({
                 />
               ) : (loading && visibleError === undefined) || (connectionPhase === 'connected' && targetSessionId && !openError && state !== undefined) ? (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                  <ActivityIndicator color={colors.primary} />
+                  <ActivityIndicator color={colors.muted} />
                 </View>
               ) : connectionPhase !== 'connected' && targetSessionId && state !== undefined ? (
                 <EmptyState
@@ -522,7 +524,10 @@ export function BotModeScreen({
           anchor="top-right"
         />
         {conversationReady && expandedComposerProps !== null && (
-          <ExpandedComposer {...expandedComposerProps} />
+          <ExpandedComposer
+            key={`${selectedId}:${session.sessionId}`}
+            {...expandedComposerProps}
+          />
         )}
         <BotModalsGate visible={!drawerOpen} />
       </View>

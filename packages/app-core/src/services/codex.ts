@@ -2,6 +2,7 @@ import {
   deriveCodexCwdWorkspaces,
   projectCodexThread,
   type CodexRemoteClient,
+  type CodexThreadGoal,
   type DisplayHistoryItem,
   type DisplaySession,
 } from '@dsh-remote/client-core'
@@ -117,7 +118,7 @@ export async function readCodexHistoryPage(
   beforeSeq?: number,
   maxMessages = 60,
   signal?: AbortSignal,
-): Promise<SessionHistoryPage> {
+): Promise<SessionHistoryPage & { permissionPreset?: CodexPermissionPreset; goalActive?: boolean }> {
   const params = {
     threadId,
     ...(beforeSeq === undefined ? {} : { beforeSeq }),
@@ -144,9 +145,13 @@ export async function readCodexHistoryPage(
     } satisfies HistoryEntry]
   })
   const activeTurnId = string(page.activeTurnId)
+  const preset = string(page.permissionPreset)
+  const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
   return {
     events,
     hasMore: page.hasMore,
+    ...(typeof page.goalActive === 'boolean' ? { goalActive: page.goalActive } : {}),
+    ...(permissionPreset === undefined ? {} : { permissionPreset }),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
   }
 }
@@ -217,6 +222,12 @@ export async function loadCodexModels(client: CodexRemoteClient, current?: Model
   }
 }
 
+export function codexGoalFrame(threadId: string, goal: CodexThreadGoal | null) {
+  return goal === null
+    ? { method: 'thread/goal/cleared', params: { threadId } }
+    : { method: 'thread/goal/updated', params: { threadId, goal } }
+}
+
 export function codexSession(
   display: DisplaySession,
   permissionPreset = CODEX_PERMISSION_DEFAULT,
@@ -226,7 +237,7 @@ export function codexSession(
     backend: 'codex',
     nativeId: display.nativeId,
     updatedAt: display.updatedAt || display.createdAt || Date.now(),
-    running: display.status === 'running' || display.status === 'waiting',
+    running: display.goalActive === true || display.status === 'running' || display.status === 'waiting',
     blank: display.title === undefined && display.preview === undefined,
     ...(display.title === undefined ? {} : { title: display.title }),
     ...(display.cwd === undefined ? {} : { cwd: display.cwd }),
@@ -241,6 +252,9 @@ export function codexSession(
           },
         }),
         codexStatus: display.status,
+        ...(display.goal === undefined ? {} : {
+          goal: display.goal === null ? null : { goal: { ...display.goal, phase: display.goal.status } },
+        }),
         permissions: codexPermissions(permissionPreset),
         imageLimits: codexImageLimits(),
       },

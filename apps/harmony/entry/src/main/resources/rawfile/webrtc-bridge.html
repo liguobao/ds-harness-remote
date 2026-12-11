@@ -151,45 +151,55 @@
     return false;
   }
   function detectTransport(peer) {
-    if (!peer || typeof peer.getStats !== 'function') { return 'lan'; }
-    return peer.getStats().then(function (report) {
-      var pairs = [];
-      var byId = {};
-      report.forEach(function (entry) { byId[entry.id] = entry; });
+    if (!peer || typeof peer.getStats !== 'function') { return Promise.resolve(''); }
+    return Promise.resolve().then(function () { return peer.getStats(); }).then(function (report) {
+      var byId = Object.create(null);
+      var selectedId = '';
+      var selected = null;
+      var nominated = [];
       report.forEach(function (entry) {
-        if (entry.type === 'candidate-pair' && (entry.selected === true || entry.nominated === true)) {
-          pairs.push(entry);
+        byId[entry.id] = entry;
+        if (entry.type === 'transport' && entry.selectedCandidatePairId) {
+          selectedId = entry.selectedCandidatePairId;
+        }
+        if (entry.type === 'candidate-pair' || entry.type === 'CandidatePair') {
+          if (entry.selected === true) { selected = entry; }
+          if (entry.nominated === true && entry.state === 'succeeded') { nominated.push(entry); }
         }
       });
-      if (pairs.length === 0) {
-        report.forEach(function (entry) { if (entry.type === 'transport' && entry.selectedCandidatePairId) { pairs.push(byId[entry.selectedCandidatePairId]); } });
+      // 连通不等于选中。没有明确指针时，只接受唯一已成功且提名的候选对。
+      var pair = selectedId ? byId[selectedId] : selected || (nominated.length === 1 ? nominated[0] : null);
+      if (!pair) { return ''; }
+      var localKind = classifyCandidate(byId[pair.localCandidateId]);
+      var remoteKind = classifyCandidate(byId[pair.remoteCandidateId]);
+      if (localKind === 'turn' || remoteKind === 'turn') { return 'turn'; }
+      if (!localKind || !remoteKind) { return ''; }
+      return localKind === 'lan' || remoteKind === 'lan' ? 'lan' : 'p2p';
+    }).catch(function () { return ''; });
+  }
+
+  function reportTransport(peer, channel, attempt) {
+    if (peer !== pc || channel !== dc || channel.readyState !== 'open') { return; }
+    detectTransport(peer).then(function (kind) {
+      // 统计查询可能比关桥或换腿晚返回，不能把旧连接的路径交给新回调。
+      if (peer !== pc || channel !== dc || channel.readyState !== 'open') { return; }
+      if (kind) {
+        call('onTransport', kind);
+      } else if (attempt < 5) {
+        setTimeout(function () { reportTransport(peer, channel, attempt + 1); }, 250);
       }
-      for (var i = 0; i < pairs.length; i++) {
-        var pair = pairs[i];
-        if (!pair) { continue; }
-        var local = byId[pair.localCandidateId];
-        var remote = byId[pair.remoteCandidateId];
-        var localKind = classifyCandidate(local);
-        var remoteKind = classifyCandidate(remote);
-        if (localKind === 'turn' || remoteKind === 'turn') { return 'turn'; }
-        if (localKind === 'lan' || remoteKind === 'lan') { return 'lan'; }
-        return 'p2p';
-      }
-      return 'lan';
-    }).catch(function () { return 'lan'; });
+    });
   }
 
   function attachChannel(channel) {
     dc = channel;
     dc.binaryType = 'arraybuffer';
+    var peer = pc;
     dc.onopen = function () {
-      log('dc open label=' + dc.label);
-      detectTransport(pc).then(function (kind) {
-        log('selected transport=' + kind);
-        call('onTransport', kind);
-      });
+      log('dc open label=' + channel.label);
+      // 保留带内升级的通道就绪语义；初始建连由 RelayTransport 等待路径确认。
       call('onDataOpen', '1');
-      // DC 打开后再报一次选中路径：候选对通常在 DC 打通之后才 nominate
+      reportTransport(peer, channel, 0);
       reportSelectedPath();
     };
     // 去掉重复绑定：只留一个 onclose
@@ -216,18 +226,19 @@
     };
   }
 
-  function ensurePc(iceJson) {
+  function ensurePc(iceJson, iceTransportPolicy) {
     var PC = window.RTCPeerConnection || window.webkitRTCPeerConnection;
     if (!PC) { throw new Error('no RTCPeerConnection in this webview'); }
     if (pc) { return pc; }
     var cfg = { iceServers: [] };
+    if (iceTransportPolicy === 'relay') { cfg.iceTransportPolicy = 'relay'; }
     try {
       if (iceJson) {
         var parsed = JSON.parse(iceJson);
         if (Object.prototype.toString.call(parsed) === '[object Array]') {
-          cfg = { iceServers: parsed };
+          cfg.iceServers = parsed;
         } else if (parsed && Object.prototype.toString.call(parsed.iceServers) === '[object Array]') {
-          cfg = { iceServers: parsed.iceServers };   // 服务端 /turn/credentials 的形状
+          cfg.iceServers = parsed.iceServers;   // 服务端 /turn/credentials 的形状
         }
         log('ice servers: ' + (cfg.iceServers ? cfg.iceServers.length : 0)
           + ' urls=' + (cfg.iceServers || []).map(function (s) { return String(s.urls); }).join(','));
@@ -341,10 +352,10 @@
   }
 
   // Client 是 offer 侧：先建 DC，再 createOffer
-  function startOffer(iceJson) {
+  function startOffer(iceJson, iceTransportPolicy) {
     try {
       closeAll();
-      var p = ensurePc(iceJson);
+      var p = ensurePc(iceJson, iceTransportPolicy);
       attachChannel(p.createDataChannel(DC_LABEL, { ordered: true }));
       p.createOffer()
         .then(function (offer) { return p.setLocalDescription(offer); })

@@ -1,7 +1,7 @@
 import type { SafeLogger } from '../../logging.js'
 import { execFileCommand } from '../windows-spawn.js'
 import { ClaudeAcpClient } from './claude-process.js'
-import type { CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
+import type { AcpSessionRetentionOptions, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
 
 const NEGATIVE_CACHE_TTL_MS = 30_000
 const NATIVE_PROBE_TIMEOUT_MS = 5_000
@@ -50,7 +50,7 @@ export class AntigravityNativeAcpClient extends ClaudeAcpClient {
     binary = 'agy',
     logger?: SafeLogger,
     spawnAcp?: SpawnCursorAcp,
-    options: Pick<CursorAcpOptions, 'args' | 'cwd'> = {},
+    options: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {},
   ) {
     super(binary, logger, spawnAcp, {
       ...options,

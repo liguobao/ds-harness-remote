@@ -318,15 +318,15 @@ Server 每次首次刷新都会轮换 refresh token。插件必须将整组新�
 
 Plugin 在凭据文件旁保存 `server-credentials.json.refresh-lock` 文件。文件内容为
 `DSH_REFRESH_LOCK_V2`。它标记 V2 刷新队列，也阻止 0.6.3 创建同名目录锁。
-每个刷新进程用独立 Holder 文件排队。进程退出后，新进程清理已确认死亡的 Holder。
+每个刷新进程用独立 Holder 文件（`.holder-<pid>-<uuidV7>`）排队，不按时间抢锁。进程退出后，新进程清理已确认死亡的 Holder。
 获得队列后，Plugin 重新读取凭据，再执行刷新和原子落盘。等待 15 秒后仍未入队时，
 Plugin 返回 `SERVER_CREDENTIALS_BUSY`。进程状态不明时，Plugin 保留 Holder。
 如果旧版在 `server-credentials.json.refresh-lock` 路径留下目录，Plugin 会报告
 `SERVER_CREDENTIALS_LOCK_DIRECTORY`。先停止所有 Harness 实例，确认没有进程仍在使用该目录，
 再将这一个旧锁目录移到凭据目录之外，重启 Host。正常的 V2 标记文件和凭据文件应保留。
 硬链接不可用时，Plugin 返回 `SERVER_CREDENTIALS_LOCK_UNSUPPORTED`，停止自动重连。检查凭据目录写权限和文件系统的硬链接支持后，可在 Remote 设置中手动重连。
-默认目录迁移和刷新共用目录外的闸门。迁移等待活跃刷新，并清理死亡 Holder。
-迁移识别队列写入留下的 `.tmp` 文件；这些文件不授予队列所有权。
+
+默认凭据根目录为 `$DSH_HOME/ds-harness-remote`（日志前缀统一为 `ds-harness-remote`；自定义 `IdentityStore.directory` 保持原路径）。默认目录迁移与刷新共用凭据树外的 `.ds-harness-remote-migration/` 闸门串行执行：迁移等待活跃刷新并清理死亡 Holder，识别队列写入留下的 `.tmp` 文件（这些文件不授予队列所有权）。迁移前只读全验旧 `remote` 目录白名单、设备公私钥配对、信任指纹与 Server scope 哈希；容忍 `trusted-peers.json.<pid>.<UUIDv7>.tmp` 及普通 `.DS_Store`/`desktop.ini`/`Thumbs.db`，拒绝 `._*`、符号链接、硬链接与未知文件。若目录 `rename` 失败（如权限、占用或跨文件系统），在凭据树外写入 `legacy-root.json` 固定原目录的 `dev/inode` 沿用，禁止合并覆盖或另建替代身份。
 刷新失败日志只标记 `phase: credential_refresh` 与错误码，不记录响应正文或 token。
 
 此锁正式支持 Linux 单机本地 ext4 和 XFS。WSL2 ext4.vhdx 用于开发和测试。

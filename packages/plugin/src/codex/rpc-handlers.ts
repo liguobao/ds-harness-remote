@@ -1,0 +1,677 @@
+import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { AttentionBackendObserver } from '../attention-tracker.js'
+import { RpcError } from '../safe-error.js'
+import {
+  normalizeVirtualHistoryTurnWindow,
+  VirtualHistoryResponseTooLargeError,
+} from '../virtual-history-pagination.js'
+import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
+import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
+import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
+import type { CodexFrameBuffer } from './frame-buffer.js'
+import { findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
+import { codexThreadGoal, type AllowedCodexAppMethod } from './method-policy.js'
+import type { CodexPeerBridge } from './peer-bridge.js'
+import { codexPermissionPresetFromResponse } from './permissions.js'
+import {
+  codexPermission,
+  codexThreadPermissionParams,
+  codexTurnPermissionParams,
+  errorCode,
+  extractThread,
+  extractTurnId,
+  isRecord,
+  isUnpersistedThreadError,
+  mapAppServerError,
+  optionalInteger,
+  sanitizeAccount,
+  sanitizeCodexThreadReadResult,
+  sanitizeProjectList,
+  sanitizeProjectResponse,
+  sanitizeThreadList,
+} from './sanitizers.js'
+import type { CodexThreadLifecycle } from './thread-lifecycle.js'
+import { paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
+import {
+  filterThreadListByWorkspaceAuthority,
+  type CodexWorkspaceAuthorityService,
+  type KnownCodexThread,
+} from './workspace-authority.js'
+
+export interface CodexRpcContext {
+  hasPeer: (connectionId: string) => boolean
+  getPeer: (connectionId: string) => CodexPeerBridge | undefined
+  getPeerDeviceId: (connectionId: string) => string
+  hasSubscriber: (threadId: string) => boolean
+  callUpstream: (method: string, params: unknown, timeoutMs?: number) => Promise<unknown>
+  workspaceAuthority: CodexWorkspaceAuthorityService
+  historyReader: CodexHistoryReader
+  frameBuffer: CodexFrameBuffer
+  approvalsAndTurns: CodexApprovalTurnCoordinator
+  threadLifecycle: CodexThreadLifecycle
+  rememberThread: (connectionId: string, threadId: string, releaseDetached?: boolean) => void
+  rememberThreadMeta: (threadId: string, thread: Record<string, unknown> | undefined, cwd?: string) => void
+  rememberPermission: (threadId: string, value: unknown) => void
+  getPermissionPreset: (threadId: string) => CodexPermissionPreset | undefined
+  publishPermission: (threadId: string, value: unknown) => Promise<void>
+  getThreadGoalActive: (threadId: string) => boolean | undefined
+  readThreadGoal: (threadId: string) => Promise<{ active: boolean; goalActive?: boolean }>
+  releaseThread: (threadId: string) => Promise<void>
+  attention?: AttentionBackendObserver
+  attentionSessionInfo: (threadId: string) => AttentionSessionInfo
+  turnDiff?: TurnDiffLifecycleObserver
+}
+
+export type CodexRpcHandler = (
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+) => Promise<unknown>
+
+async function authorizeThread(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  threadId: string,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<KnownCodexThread> {
+  const allowedThread = await ctx.workspaceAuthority.readKnownThread(threadId)
+  assertCurrent()
+  diagnosticScope.authorized = true
+  ctx.rememberThread(connectionId, threadId)
+  ctx.rememberThreadMeta(threadId, allowedThread.thread, allowedThread.cwd)
+  return allowedThread
+}
+
+// --- Account and Project handlers ---
+
+async function handleAccountRead(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  return sanitizeAccount(await ctx.callUpstream('account/read', params))
+}
+
+async function handleModelList(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  return ctx.callUpstream('model/list', codexPermission(params).params)
+}
+
+async function handleProjectList(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  return sanitizeProjectList(await ctx.callUpstream('project/list', params))
+}
+
+async function handleProjectMutation(
+  method: 'project/update' | 'project/move' | 'project/delete',
+  ctx: CodexRpcContext,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+): Promise<unknown> {
+  const { projectId, beforeProjectId } = params
+  const authority = await ctx.workspaceAuthority.readWorkspaceAuthority()
+  if (!authority.projectIds.has(String(projectId))
+    || (typeof beforeProjectId === 'string' && !authority.projectIds.has(beforeProjectId))) {
+    throw new RpcError('CODEX_PROJECT_NOT_FOUND', 'The selected Codex project is no longer available.')
+  }
+  assertCurrent()
+  const result = await ctx.callUpstream(method, params)
+  if (method === 'project/update') return sanitizeProjectResponse(result)
+  if (!isRecord(result)) throw new RpcError('CODEX_INVALID_RESPONSE', 'Invalid Codex project mutation response.')
+  return {}
+}
+
+async function handleProjectCreate(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+): Promise<unknown> {
+  const roots = params.roots as Array<{ path: string }>
+  const path = await ctx.workspaceAuthority.requireNewCodexProjectPath(roots[0]!.path)
+  assertCurrent()
+  return sanitizeProjectResponse(await ctx.callUpstream('project/create', {
+    name: params.name,
+    roots: [{ path }],
+    idempotencyKey: params.idempotencyKey,
+  }))
+}
+
+// --- History and Directory handlers ---
+
+async function handleSessionHistory(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  const latestHistory = params.beforeSeq === undefined && params.throughSeq === undefined
+  const watermark = latestHistory ? ctx.frameBuffer.currentSeq() : undefined
+  const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
+    diagnosticScope.authorized = true
+  })
+  assertCurrent()
+  if (watermark !== undefined) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
+  let page: ReturnType<typeof paginateCodexNativeHistory>
+  try {
+    page = paginateCodexNativeHistory(
+      projectCodexNativeHistory(thread, `codex:${threadId}`),
+      {
+        beforeSeq: optionalInteger(params.beforeSeq),
+        throughSeq: optionalInteger(params.throughSeq),
+        maxMessages: optionalInteger(params.maxMessages),
+        turnWindow: normalizeVirtualHistoryTurnWindow(params.turnWindow),
+      },
+    )
+  } catch (error) {
+    if (error instanceof VirtualHistoryResponseTooLargeError) {
+      throw new RpcError(
+        'RESPONSE_TOO_LARGE',
+        error.message,
+        { actualBytes: error.actualBytes, maxBytes: error.maxBytes },
+        false,
+      )
+    }
+    throw error
+  }
+  const activeTurnId = typeof page.activeTurnId === 'string'
+    ? page.activeTurnId
+    : ctx.approvalsAndTurns.getTurnOwner(threadId)?.turnId
+  let goalActive = ctx.getThreadGoalActive(threadId)
+  if (latestHistory && goalActive === undefined) {
+    const snapshot = await ctx.readThreadGoal(threadId)
+    assertCurrent()
+    goalActive = ctx.getThreadGoalActive(threadId) ?? snapshot.goalActive
+  }
+  return {
+    ...page,
+    ...(goalActive === undefined ? {} : { goalActive }),
+    ...(activeTurnId === undefined ? {} : { activeTurnId }),
+    permissionPreset: ctx.getPermissionPreset(threadId) ?? null,
+  }
+}
+
+async function handleSessionAttachment(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  _assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  const attachmentId = params.attachmentId as string
+  const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
+    diagnosticScope.authorized = true
+  })
+  const history = projectCodexNativeHistory(thread, `codex:${threadId}`)
+  const found = findProjectedImageAttachment(history.entries, attachmentId)
+  if (found === undefined) {
+    throw new RpcError('CODEX_ATTACHMENT_NOT_FOUND', 'The CodeX image is not available in this Session.')
+  }
+  return found
+}
+
+async function handleDirectoryList(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  return ctx.workspaceAuthority.listCodexDirectory(params.path as string)
+}
+
+// --- Thread and Permission handlers ---
+
+async function handleThreadList(
+  ctx: CodexRpcContext,
+  _connectionId: string,
+  params: Record<string, unknown>,
+): Promise<unknown> {
+  const result = sanitizeThreadList(await ctx.callUpstream('thread/list', params)) as {
+    data: Record<string, unknown>[]
+  }
+  return filterThreadListByWorkspaceAuthority(
+    result,
+    await ctx.workspaceAuthority.readWorkspaceAuthority(result.data),
+  )
+}
+
+async function handleThreadStart(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const attached = ctx.hasPeer(connectionId)
+  const cwd = await ctx.workspaceAuthority.requireCodexWorkspacePath(params.cwd as string)
+  assertCurrent()
+  diagnosticScope.authorized = true
+  const permission = codexPermission(params, 'workspace-write')
+  const result = await ctx.callUpstream('thread/start', {
+    ...permission.params,
+    cwd,
+    ...codexThreadPermissionParams(permission),
+    serviceName: 'deepseek_harness_remote',
+  })
+  const createdId = extractThread(result)?.id
+  if (typeof createdId === 'string') {
+    ctx.rememberThread(connectionId, createdId, attached)
+    ctx.rememberThreadMeta(createdId, extractThread(result))
+  }
+  assertCurrent()
+  if (typeof createdId !== 'string') {
+    throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid thread.')
+  }
+  ctx.rememberPermission(createdId, result)
+  return result
+}
+
+async function handleThreadRead(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  // authorizeThread already produced a bounded summary, but make the requested
+  // read again so includeTurns has its official semantics.
+  const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : undefined
+  const result = await ctx.callUpstream('thread/read', params)
+  assertCurrent()
+  if (watermark !== undefined) {
+    const thread = extractThread(result)
+    if (thread !== undefined && thread.id === threadId) {
+      ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
+    }
+  }
+  return sanitizeCodexThreadReadResult(result)
+}
+
+async function handleThreadGoal(
+  method: 'thread/goal/get' | 'thread/goal/set' | 'thread/goal/clear',
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  const result = await ctx.callUpstream(method, params)
+  assertCurrent()
+  if (isRecord(result)) {
+    if (method === 'thread/goal/clear' && typeof result.cleared === 'boolean') {
+      return { cleared: result.cleared }
+    }
+    if (method === 'thread/goal/get' && result.goal === null) return { goal: null }
+    if (method !== 'thread/goal/clear') {
+      const goal = codexThreadGoal.safeParse(result.goal)
+      if (goal.success && goal.data.threadId === threadId) return { goal: goal.data }
+    }
+  }
+  throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid goal response.')
+}
+
+async function handleThreadUnsubscribe(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  ctx.getPeer(connectionId)?.removeThreadSubscriptions(threadId)
+  await ctx.releaseThread(threadId)
+  if (!ctx.hasSubscriber(threadId)) ctx.frameBuffer.deleteThread(threadId)
+  return { status: 'unsubscribed' }
+}
+
+async function changeThreadPermission(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  threadId: string,
+  params: Record<string, unknown>,
+  allowed: KnownCodexThread,
+  assertCurrent: () => void,
+): Promise<unknown> {
+  const assertCanMutate = () => {
+    assertCurrent()
+    const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
+    if (owner !== undefined && owner.connectionId !== connectionId) {
+      throw new RpcError('CODEX_THREAD_BUSY', 'Another Remote client is writing to this CodeX thread.')
+    }
+  }
+  const permission = codexPermission(params)
+  const settings: Record<string, unknown> = {
+    ...codexTurnPermissionParams(permission, allowed.cwd),
+    ...(params.model === undefined ? {} : { model: params.model }),
+  }
+  let result: unknown
+  try {
+    // Loaded threads can reject resume or ignore its configuration overrides.
+    assertCanMutate()
+    await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+    assertCanMutate()
+    result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
+  } catch (error) {
+    assertCanMutate()
+    // Threads created in this App Server process may not be persisted yet;
+    // the resume contract rejects them even though the thread is usable.
+    // Treating that as a loaded thread keeps new-session permission changes
+    // working while genuine upstream failures still fail closed.
+    if (isUnpersistedThreadError(error)) {
+      return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
+    }
+    // Unloaded threads and older App Servers still use the resume contract.
+    try {
+      result = await ctx.callUpstream('thread/resume', {
+        ...permission.params,
+        ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
+        ...codexThreadPermissionParams(permission),
+        excludeTurns: true,
+      })
+      assertCanMutate()
+    } catch (resumeError) {
+      assertCanMutate()
+      if (isUnpersistedThreadError(resumeError)) {
+        return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
+      }
+      throw resumeError
+    }
+    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+    assertCanMutate()
+    if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
+      await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+      assertCanMutate()
+      result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
+    }
+  }
+  await ctx.publishPermission(threadId, result)
+  return result
+}
+
+async function handleThreadResume(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  if (params.permissionPreset !== undefined) {
+    const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
+    if (owner !== undefined && owner.connectionId !== connectionId) {
+      throw new RpcError('CODEX_THREAD_BUSY', 'Another Remote client is writing to this CodeX thread.')
+    }
+    if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+      throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before changing permissions.')
+    }
+    return changeThreadPermission(ctx, connectionId, threadId, params, allowedThread, assertCurrent)
+  }
+  const permission = codexPermission(params)
+  let result: unknown
+  try {
+    result = await ctx.callUpstream('thread/resume', {
+      ...permission.params,
+      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true,
+    })
+  } catch (error) {
+    assertCurrent()
+    // App Server rejects thread/resume when this process already has the
+    // thread loaded. Remote callers should be able to resume defensively
+    // before every turn, including immediately after thread/start.
+    if (error instanceof RpcError
+      && (error.code === 'CODEX_UPSTREAM_ERROR' || error.code === CODEX_THREAD_UNMATERIALIZED)) {
+      return { thread: allowedThread.thread }
+    }
+    throw mapAppServerError(error)
+  }
+  assertCurrent()
+  await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+  assertCurrent()
+  const resultId = extractThread(result)?.id
+  if (typeof resultId === 'string') {
+    ctx.rememberPermission(resultId, result)
+  }
+  return result
+}
+
+async function handleThreadFork(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const attached = ctx.hasPeer(connectionId)
+  const threadId = params.threadId as string
+  const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  const permission = codexPermission(params)
+  let result: unknown
+  try {
+    result = await ctx.callUpstream('thread/fork', {
+      ...permission.params,
+      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true,
+    })
+  } catch (error) {
+    assertCurrent()
+    throw error
+  }
+  const createdId = extractThread(result)?.id
+  if (typeof createdId === 'string') ctx.rememberThread(connectionId, createdId, attached)
+  assertCurrent()
+  await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+  assertCurrent()
+  if (typeof createdId === 'string') {
+    ctx.rememberPermission(createdId, result)
+    if (params.permissionPreset !== undefined) await ctx.publishPermission(createdId, result)
+  }
+  return result
+}
+
+async function handleThreadSimpleMutation(
+  method: 'thread/name/set' | 'thread/archive' | 'thread/unarchive',
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  let result: unknown
+  try {
+    result = await ctx.callUpstream(method, codexPermission(params).params)
+  } catch (error) {
+    assertCurrent()
+    throw error
+  }
+  assertCurrent()
+  if (method === 'thread/unarchive') {
+    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+    assertCurrent()
+  }
+  return result
+}
+
+// --- Turn Mutation handlers ---
+
+async function handleTurnStart(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
+    const currentOwner = ctx.approvalsAndTurns.getTurnOwner(threadId)
+    const peerDeviceId = ctx.getPeerDeviceId(connectionId)
+    if (currentOwner !== undefined && currentOwner.connectionId !== connectionId && currentOwner.peerDeviceId !== peerDeviceId) {
+      throw new RpcError('CODEX_TURN_OWNED', 'Another Remote connection owns the active Codex turn.')
+    }
+    throw new RpcError('CODEX_THREAD_BUSY', 'Resolve pending CodeX approvals before starting a new turn.')
+  }
+  const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/start')
+  const finishStart = ctx.threadLifecycle.starting(threadId)
+  try {
+    const permission = codexPermission(params)
+    await raceTurnStarting(ctx.turnDiff, `codex:${threadId}`)
+    assertCurrent()
+    let result: unknown
+    try {
+      result = await ctx.callUpstream('turn/start', {
+        ...permission.params,
+        ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+        ...codexTurnPermissionParams(permission, allowedThread.cwd),
+      })
+    } catch (error) {
+      assertCurrent()
+      throw error
+    }
+    finishStart(true)
+    assertCurrent()
+    const startedTurnId = extractTurnId(result)
+    ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId)
+    ctx.approvalsAndTurns.armTurnWatchdog(threadId)
+    ctx.attention?.onSessionRunning(ctx.attentionSessionInfo(threadId))
+    ctx.turnDiff?.onTurnStarted(`codex:${threadId}`, startedTurnId)
+    if (params.permissionPreset !== undefined) {
+      await ctx.publishPermission(threadId, codexTurnPermissionParams(permission, allowedThread.cwd))
+    }
+    return result
+  } catch (error) {
+    finishStart(errorCode(error) === 'CODEX_REQUEST_TIMEOUT')
+    if (claim.claimed) {
+      ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, true)
+    }
+    throw mapAppServerError(error)
+  }
+}
+
+async function handleTurnSteer(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/steer')
+  try {
+    const result = await ctx.callUpstream('turn/steer', codexPermission(params).params)
+    assertCurrent()
+    return result
+  } catch (error) {
+    if (claim.claimed) {
+      ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, false)
+    }
+    assertCurrent()
+    throw mapAppServerError(error)
+  }
+}
+
+async function handleTurnInterrupt(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  params: Record<string, unknown>,
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  const threadId = params.threadId as string
+  await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
+  const claim = ctx.approvalsAndTurns.claimTurn(
+    threadId,
+    connectionId,
+    'turn/interrupt',
+    typeof params.turnId === 'string' ? params.turnId : undefined,
+  )
+  ctx.approvalsAndTurns.declineApprovalsForThreadSync(threadId)
+  try {
+    const result = await ctx.callUpstream('turn/interrupt', codexPermission(params).params)
+    assertCurrent()
+    return result
+  } catch (error) {
+    if (claim.claimed) {
+      ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, false)
+    }
+    assertCurrent()
+    throw mapAppServerError(error)
+  }
+}
+
+const CODEX_RPC_HANDLERS: Record<AllowedCodexAppMethod, CodexRpcHandler> = {
+  // Account & Project
+  'account/read': handleAccountRead,
+  'model/list': handleModelList,
+  'project/list': handleProjectList,
+  'project/update': (ctx, _c, params, assertCurrent) => handleProjectMutation('project/update', ctx, params, assertCurrent),
+  'project/move': (ctx, _c, params, assertCurrent) => handleProjectMutation('project/move', ctx, params, assertCurrent),
+  'project/delete': (ctx, _c, params, assertCurrent) => handleProjectMutation('project/delete', ctx, params, assertCurrent),
+  'project/create': handleProjectCreate,
+
+  // History & Directory
+  'dsh/sessionHistory': handleSessionHistory,
+  'dsh/sessionAttachment': handleSessionAttachment,
+  'dsh/directoryList': handleDirectoryList,
+
+  // Thread & Permission
+  'thread/list': handleThreadList,
+  'thread/start': handleThreadStart,
+  'thread/read': handleThreadRead,
+  'thread/resume': handleThreadResume,
+  'thread/fork': handleThreadFork,
+  'thread/name/set': (ctx, c, params, assertCurrent, scope) => handleThreadSimpleMutation('thread/name/set', ctx, c, params, assertCurrent, scope),
+  'thread/goal/get': (ctx, c, params, assertCurrent, scope) => handleThreadGoal('thread/goal/get', ctx, c, params, assertCurrent, scope),
+  'thread/goal/set': (ctx, c, params, assertCurrent, scope) => handleThreadGoal('thread/goal/set', ctx, c, params, assertCurrent, scope),
+  'thread/goal/clear': (ctx, c, params, assertCurrent, scope) => handleThreadGoal('thread/goal/clear', ctx, c, params, assertCurrent, scope),
+  'thread/archive': (ctx, c, params, assertCurrent, scope) => handleThreadSimpleMutation('thread/archive', ctx, c, params, assertCurrent, scope),
+  'thread/unarchive': (ctx, c, params, assertCurrent, scope) => handleThreadSimpleMutation('thread/unarchive', ctx, c, params, assertCurrent, scope),
+  'thread/unsubscribe': handleThreadUnsubscribe,
+
+  // Turn Mutation
+  'turn/start': handleTurnStart,
+  'turn/steer': handleTurnSteer,
+  'turn/interrupt': handleTurnInterrupt,
+}
+
+export async function dispatchCodexRpcCall(
+  ctx: CodexRpcContext,
+  connectionId: string,
+  call: { method: AllowedCodexAppMethod; params: Record<string, unknown> },
+  assertCurrent: () => void,
+  diagnosticScope: { authorized: boolean },
+): Promise<unknown> {
+  assertCurrent()
+  return CODEX_RPC_HANDLERS[call.method](ctx, connectionId, call.params, assertCurrent, diagnosticScope)
+}

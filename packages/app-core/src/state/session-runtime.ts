@@ -1,3 +1,4 @@
+import type { AgentAcpFrameData } from '@dsh-remote/protocol'
 import { loadAcpModels } from '../services/acp-models'
 import type { AcpStream, CodexStream, CodexTimelineState } from '@dsh-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
@@ -18,6 +19,47 @@ export interface SessionAccess extends StoreAccess {
 
 const MUX_FLUSH_MS = 100
 const MUX_FLUSH_MAX = 250
+const ACP_ACTIVE_UPDATE_KINDS = new Set([
+  'agent_message_chunk',
+  'agent_message',
+  'agent_thought_chunk',
+  'agent_thought',
+  'tool_call',
+  'tool_call_update',
+  'user_message_chunk',
+])
+
+export function isAcpActiveUpdateKind(kind: string | undefined): boolean {
+  return kind !== undefined && ACP_ACTIVE_UPDATE_KINDS.has(kind)
+}
+
+function shouldFlushCursorFrameImmediately(
+  frame: AgentAcpFrameData,
+  selectedSession: RemoteSession | undefined,
+): boolean {
+  try {
+    const rawFrame = frame?.frame as unknown
+    if (rawFrame === null || typeof rawFrame !== 'object' || Array.isArray(rawFrame)) return false
+    const inner = rawFrame as Record<string, unknown>
+    const method = typeof inner.method === 'string' ? inner.method : undefined
+    if (method === 'session/request_permission' || method === 'cursor/ask_question' || method === 'cursor/create_plan') {
+      return true
+    }
+    if (method !== 'session/update') return false
+    const rawParams = inner.params
+    if (rawParams === null || typeof rawParams !== 'object' || Array.isArray(rawParams)) return false
+    const params = rawParams as Record<string, unknown>
+    const rawUpdate = params.update
+    const update = rawUpdate !== null && typeof rawUpdate === 'object' && !Array.isArray(rawUpdate)
+      ? rawUpdate as Record<string, unknown>
+      : params
+    const kind = typeof update.sessionUpdate === 'string' ? update.sessionUpdate : undefined
+    if (kind === 'prompt_completed' || kind === 'prompt_failed') return true
+    return selectedSession !== undefined && !selectedSession.running && isAcpActiveUpdateKind(kind)
+  } catch {
+    return false
+  }
+}
 const RECENT_WORKSPACE_LIMIT = 3
 const CATALOG_SYNC_DEBOUNCE_MS = 300
 const ACP_STREAM_RECOVERY_DELAYS_MS = [1_500, 3_000, 6_000, 12_000] as const
@@ -51,6 +93,8 @@ export class SessionRuntime {
   muxFlushTimer: ReturnType<typeof setTimeout> | undefined
   private pendingCodexFrames: { generation: number; frame: { method: string; params: unknown } }[] = []
   private codexFlushTimer: ReturnType<typeof setTimeout> | undefined
+  private pendingCursorFrames: { sessionId: string; frame: AgentAcpFrameData }[] = []
+  private cursorFlushTimer: ReturnType<typeof setTimeout> | undefined
   private codexRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorStreamGeneration = 0
@@ -65,6 +109,9 @@ export class SessionRuntime {
   emptyAcpHistory: { sessionId: string; loadGeneration: number; connectionGeneration: number } | undefined
   reconnectFlight: Promise<boolean> | undefined
   createSessionFlight: Promise<boolean> | undefined
+  archivedSessionsLoadedGeneration?: number
+  archivedSessionsLoadedSignature?: string
+  archivedSessionsFlight?: Promise<void>
   private catalogSyncTimer: ReturnType<typeof setTimeout> | undefined
   private catalogSyncInFlight = false
   private catalogSyncQueued = false
@@ -186,6 +233,12 @@ export class SessionRuntime {
     this.catalogSyncQueued = false
   }
 
+  clearArchivedSessionsState(): void {
+    this.archivedSessionsLoadedGeneration = undefined
+    this.archivedSessionsLoadedSignature = undefined
+    this.archivedSessionsFlight = undefined
+  }
+
   private acpCatalogOptions(): AcpCatalogFilterOptions {
     const state = this.store.get()
     const scope = browseMemory.browseScope?.(state)
@@ -275,6 +328,44 @@ export class SessionRuntime {
     this.cursorRecoveryTimer = undefined
   }
 
+  /**
+   * Coalesce ACP live stream frames in 100 ms / 250-frame batches so React can
+   * render streaming deltas without per-chunk Zustand churn. Increment
+   * `acpFrameRevision` immediately so in-flight reconnect reconciles still see
+   * frame arrival before the flush timer fires.
+   */
+  enqueueCursorFrame(sessionId: string, frame: AgentAcpFrameData): void {
+    this.acpFrameRevision++
+    this.pendingCursorFrames.push({ sessionId, frame })
+    if (this.pendingCursorFrames.length >= MUX_FLUSH_MAX
+      || shouldFlushCursorFrameImmediately(frame, this.store.get().selectedSession)) {
+      this.flushPendingCursorFrames()
+    } else if (this.cursorFlushTimer === undefined) {
+      this.cursorFlushTimer = setTimeout(() => this.flushPendingCursorFrames(), MUX_FLUSH_MS)
+      this.cursorFlushTimer.unref?.()
+    }
+  }
+
+  /** Drain queued ACP frames before any store read or stream teardown that must observe them. */
+  flushPendingCursorFrames(): void {
+    if (this.cursorFlushTimer !== undefined) clearTimeout(this.cursorFlushTimer)
+    this.cursorFlushTimer = undefined
+    if (this.pendingCursorFrames.length === 0) return
+    const pending = this.pendingCursorFrames
+    this.pendingCursorFrames = []
+    const selectedId = this.store.get().selectedSession?.sessionId
+    const frames = pending
+      .filter(item => item.sessionId === selectedId)
+      .map(item => item.frame)
+    if (frames.length > 0) this.store.get().handleCursorFrames(frames)
+  }
+
+  clearPendingCursorFrames(): void {
+    if (this.cursorFlushTimer !== undefined) clearTimeout(this.cursorFlushTimer)
+    this.cursorFlushTimer = undefined
+    this.pendingCursorFrames = []
+  }
+
   private scheduleCursorRecovery(delayMs: number, task: () => void): void {
     this.clearCursorRecoveryTimer()
     this.cursorRecoveryTimer = setTimeout(() => {
@@ -287,6 +378,7 @@ export class SessionRuntime {
   async closeActiveCursorStream(notifyRemote = true): Promise<void> {
     this.cursorStreamGeneration++
     this.clearCursorRecoveryTimer()
+    this.clearPendingCursorFrames()
     const stream = this.activeCursorStream
     this.activeCursorStream = undefined
     if (notifyRemote && stream !== undefined) await stream.close().catch(() => undefined)
@@ -299,6 +391,7 @@ export class SessionRuntime {
   ): Promise<void> {
     const streamGeneration = ++this.cursorStreamGeneration
     this.clearCursorRecoveryTimer()
+    this.clearPendingCursorFrames()
     const previous = this.activeCursorStream
     this.activeCursorStream = undefined
     if (previous !== undefined) await previous.close().catch(() => undefined)
@@ -333,6 +426,7 @@ export class SessionRuntime {
       if (!current() || streamGeneration !== this.cursorStreamGeneration) return
       if (this.store.get().selectedSession?.sessionId !== session.sessionId) return
       if (this.activeCursorStream?.streamId !== closed.streamId) return
+      this.flushPendingCursorFrames()
       this.activeCursorStream = undefined
       this.store.set(state => ({
         sessions: state.sessions.map(item => item.sessionId === session.sessionId ? { ...item, running: false } : item),
@@ -353,8 +447,9 @@ export class SessionRuntime {
         nativeId,
         frame => {
           if (!current() || (openedStream === undefined && streamGeneration !== this.cursorStreamGeneration)) return
-          if (openedStream !== undefined) nextAttempt = 0
-          this.store.get().handleCursorFrame(frame)
+          if (openedStream !== undefined && this.activeCursorStream === undefined) return
+          if (openedStream !== undefined && streamGeneration === this.cursorStreamGeneration) nextAttempt = 0
+          this.enqueueCursorFrame(session.sessionId, frame)
         },
         closed => {
           if (openedStream === undefined) {

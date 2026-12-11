@@ -1,4 +1,4 @@
-import type { RemoteSession } from '../types'
+import type { ChatItem, RemoteSession } from '../types'
 import { strings } from '../locales/i18n'
 
 export type BotObject = Record<string, unknown>
@@ -155,25 +155,10 @@ export const BOT_OPERATIONS = [
 ] as const
 export type BotOperation = typeof BOT_OPERATIONS[number]
 
-const BOT_STEER_MIN_VERSION = '0.4.5'
-
-function versionAtLeast(version: string | undefined, minimum: string): boolean {
-  if (version === undefined) return false
-  const parts = (value: string) => (value.replace(/^v/, '').split(/[-+]/)[0] ?? '')
-    .split('.').map(part => Number.parseInt(part, 10) || 0)
-  const [left, right] = [parts(version), parts(minimum)]
-  for (let index = 0; index < Math.max(left.length, right.length); index++) {
-    const delta = (left[index] ?? 0) - (right[index] ?? 0)
-    if (delta !== 0) return delta > 0
-  }
-  return true
-}
-
 export interface BotHelloInfo {
   api: number | null
   capabilities: ReadonlySet<string>
   rpc?: { call: string; feed: string }
-  pluginVersion?: string
   revision?: number
   boot?: string
   seq?: number
@@ -208,10 +193,6 @@ export class BotRemoteClient {
     )
   }
 
-  supportsSteer(): boolean {
-    return this.hasCapability('steer') || versionAtLeast(this.helloInfo?.pluginVersion, BOT_STEER_MIN_VERSION)
-  }
-
   async negotiate(signal?: AbortSignal): Promise<BotHelloInfo | null> {
     this.assertCurrent()
     checkAborted(signal)
@@ -235,14 +216,10 @@ export class BotRemoteClient {
           && typeof raw.rpc.feed === 'string'
           ? { call: raw.rpc.call, feed: raw.rpc.feed }
           : undefined
-        const pluginVersion = isBotObject(raw.plugin) && typeof raw.plugin.version === 'string' && raw.plugin.version.trim() !== ''
-          ? raw.plugin.version.trim()
-          : undefined
         const info: BotHelloInfo = {
           api: typeof raw.api === 'number' || raw.api === null ? raw.api : null,
           capabilities,
           ...(rpcObj !== undefined ? { rpc: rpcObj } : {}),
-          ...(pluginVersion !== undefined ? { pluginVersion } : {}),
           ...(typeof raw.revision === 'number' ? { revision: raw.revision } : {}),
           ...(typeof raw.boot === 'string' ? { boot: raw.boot } : {}),
           ...(typeof raw.seq === 'number' ? { seq: raw.seq } : {}),
@@ -885,6 +862,26 @@ export function botMessageRequest(
   }
 }
 
+/** Batch steering accepts only private-chat user rows. Other owned rows keep
+ * the Harness queue action; a failed/unknown mutation is never replayed. */
+export async function steerBotQueueItem({ sessionId, privateBot, inbox, id, rpcId, perform, updateQueue }: {
+  sessionId: string
+  privateBot: boolean
+  inbox: unknown
+  id: string
+  rpcId?: string
+  perform: (endpoint: BotOperation, payload: BotObject) => Promise<{ ok: boolean; value?: unknown }>
+  updateQueue: (id: string, rpcId?: string) => Promise<boolean>
+}): Promise<boolean> {
+  const row = objects(object(inbox)['next-turn']).find(item => item.id === id)
+  const kind = text(object(row?.source).kind)
+  if (kind !== 'user' && kind !== 'schedule' && kind !== 'user-question-reply') return false
+  if (!privateBot || kind !== 'user') return updateQueue(id, rpcId)
+  const request = botSteerQueueRequest(sessionId, [id])
+  const result = await perform(request.endpoint, request.payload)
+  return result.ok && Number(object(result.value).steered) > 0
+}
+
 /** Promote queued user rows into the running turn in one Host step, preserving FIFO order. */
 export function botSteerQueueRequest(sessionId: string, ids: readonly string[]): { endpoint: BotOperation; payload: BotObject } {
   return { endpoint: 'bot-steer-queue', payload: { sessionId, ids: [...ids] } }
@@ -980,4 +977,15 @@ export function botSessionOwnerKey(
 ): string | undefined {
   if (!scope || !selectedId || !targetSessionId) return undefined
   return `${scope}|epoch:${connectionEpoch}|${selectedId}|${targetSessionId}`
+}
+
+/** Hide usage-only rows and internal exchange turns while keeping pending approvals/questions visible. */
+export function filterVisibleBotMessages(
+  messages: readonly ChatItem[],
+  hidden: unknown,
+): ChatItem[] {
+  const hiddenTurns = new Set(Array.isArray(hidden) ? hidden.map(String) : [])
+  return messages.filter(item => !(item.kind === 'message' && item.usageOnly === true)
+    && (item.kind === 'approval' || item.kind === 'question'
+      || !(item.turn !== undefined && hiddenTurns.has(item.turn))))
 }

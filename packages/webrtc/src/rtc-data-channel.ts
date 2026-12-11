@@ -96,6 +96,7 @@ export interface RtcConnectionDiagnostics {
   connectionState: string
   iceConnectionState: string
   iceGatheringState: string
+  candidatePairsCollected: boolean
   localCandidates: RtcCandidateTelemetry
   remoteCandidates: RtcCandidateTelemetry
   candidatePairs: RtcCandidatePairTelemetry
@@ -189,6 +190,7 @@ export class RtcDataChannelTransport {
   private readonly localCandidateTelemetry = emptyCandidateTelemetry()
   private readonly remoteCandidateTelemetry = emptyCandidateTelemetry()
   private candidatePairTelemetry = emptyCandidatePairTelemetry()
+  private candidatePairsCollected = false
   private readonly filteredLocalCandidateTelemetry = emptyCandidateTelemetry()
   private readonly filteredCandidatePairTelemetry = emptyCandidateTelemetry()
   private lastBufferedAmount = 0
@@ -303,6 +305,7 @@ export class RtcDataChannelTransport {
       connectionState: this.pc.connectionState,
       iceConnectionState: this.pc.iceConnectionState,
       iceGatheringState: this.pc.iceGatheringState,
+      candidatePairsCollected: this.candidatePairsCollected,
       localCandidates: cloneCandidateTelemetry(this.localCandidateTelemetry),
       remoteCandidates: cloneCandidateTelemetry(this.remoteCandidateTelemetry),
       candidatePairs: cloneCandidatePairTelemetry(this.candidatePairTelemetry),
@@ -470,8 +473,8 @@ export class RtcDataChannelTransport {
     }
     this.channel = channel
     channel.binaryType = 'arraybuffer'
-    channel.onopen = () => {
-      if (this.closed || this.opened || this.opening) return
+    const markChannelOpen = () => {
+      if (this.closed || this.opened || this.opening || this.channel !== channel) return
       this.opening = true
       this.clearNegotiation()
       void this.resolveSelectedTransport().then(() => {
@@ -487,8 +490,13 @@ export class RtcDataChannelTransport {
         resolve?.()
       })
     }
+    channel.onopen = markChannelOpen
     channel.onmessage = event => {
-      if (this.closed || (!this.opened && !this.opening)) return
+      if (this.closed) return
+      if (!this.opened && !this.opening) {
+        if (channel.readyState !== 'open') return
+        markChannelOpen()
+      }
       const data = event.data
       const frame = typeof data === 'string' ? new TextEncoder().encode(data) : new Uint8Array(data)
       this.bytesReceived += frame.byteLength
@@ -517,6 +525,7 @@ export class RtcDataChannelTransport {
       this.failOpen(error)
       for (const handler of this.errorHandlers) handler(error)
     }
+    if (channel.readyState === 'open') markChannelOpen()
   }
 
   private async resolveSelectedTransport(): Promise<void> {
@@ -636,6 +645,7 @@ export class RtcDataChannelTransport {
     })]
     if (this.closed) return {}
     this.candidatePairTelemetry = inspectCandidatePairs(stats)
+    this.candidatePairsCollected = true
     return inspectSelectedPath(stats, onGlobalIpv6Pair)
   }
 

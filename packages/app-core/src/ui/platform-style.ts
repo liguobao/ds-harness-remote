@@ -1,5 +1,4 @@
-import { Platform, type PressableAndroidRippleConfig, type TextStyle, type ViewStyle } from 'react-native'
-import { hexToRgba } from './theme'
+import { Platform, type TextStyle, type ViewStyle } from 'react-native'
 
 function getPlatform(): typeof Platform | undefined {
   try {
@@ -9,10 +8,14 @@ function getPlatform(): typeof Platform | undefined {
   }
 }
 
+// Android must not rely on the generic `monospace` family: some vendor skins
+// (ColorOS) replace every Java-side Typeface with the theme font, so code blocks
+// silently render proportional (see upstream issue #741). Bundled JetBrains Mono
+// is copied into native assets by apps/android/plugins/with-markdown-link-font.js.
 export const monoFontFamily: string = (() => {
   const platform = getPlatform()
   return typeof platform?.select === 'function'
-    ? platform.select({ ios: 'Menlo', default: 'monospace' })
+    ? platform.select({ ios: 'Menlo', android: 'JetBrainsMono', default: 'monospace' })
     : 'monospace'
 })()
 
@@ -54,16 +57,5 @@ export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3)
         shadowRadius: 20,
         elevation: 8,
       }
-  }
-}
-
-export function androidRipple(
-  colors: { ink: string },
-  borderless = false,
-): PressableAndroidRippleConfig | undefined {
-  if (getPlatform()?.OS !== 'android') return undefined
-  return {
-    color: hexToRgba(colors.ink, 0.11),
-    borderless,
   }
 }

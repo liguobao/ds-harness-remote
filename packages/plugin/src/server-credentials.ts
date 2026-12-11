@@ -1,8 +1,8 @@
-import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, sep } from 'node:path'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
-import { CREDENTIALS_LOCK_DIRECTORY_MESSAGE, CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE } from './safe-error.js'
+import { CREDENTIALS_LOCK_DIRECTORY_MESSAGE, CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE, SafeCodedError } from './safe-error.js'
 
 const credentialSchema = z.object({
   schemaVersion: z.literal(1),
@@ -36,9 +36,8 @@ export interface AuthorizationReset {
   next: string
 }
 
-export class AuthorizationChangedError extends Error {
-  readonly code = 'CONNECTION_CLOSED'
-  constructor() { super('Authorization changed during the request.') }
+export class AuthorizationChangedError extends SafeCodedError<'CONNECTION_CLOSED'> {
+  constructor() { super('CONNECTION_CLOSED', 'Authorization changed during the request.') }
 }
 
 export type CredentialLookupFailure = 'credentials_missing' | 'server_url_mismatch' | 'device_id_mismatch'
@@ -145,6 +144,17 @@ export class ServerCredentialStore {
     if (await this.authorizationGeneration() !== expected) throw new AuthorizationChangedError()
   }
 
+  /** Enrollment precondition; caller holds the refresh lock. Reject any existing file, including invalid credentials. */
+  async requireNoCredentials(): Promise<void> {
+    try {
+      await lstat(this.path)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+      throw error
+    }
+    throw new AuthorizationChangedError()
+  }
+
   async requireIdentity(deviceId: string): Promise<void> {
     const path = join(dirname(this.path), 'device.json')
     if (!await exists(path)) return
@@ -242,27 +252,24 @@ async function withQueueLock<T>(lock: string, operation: () => Promise<T>): Prom
   }
 }
 
-export class ServerCredentialsInvalidError extends Error {
-  readonly code = 'SERVER_CREDENTIALS_INVALID'
+export class ServerCredentialsInvalidError extends SafeCodedError<'SERVER_CREDENTIALS_INVALID'> {
+  constructor(message = '') { super('SERVER_CREDENTIALS_INVALID', message) }
 }
 
-export class ServerCredentialsBusyError extends Error {
-  readonly code = 'SERVER_CREDENTIALS_BUSY'
+export class ServerCredentialsBusyError extends SafeCodedError<'SERVER_CREDENTIALS_BUSY'> {
   constructor() {
-    super('Credential refresh is busy. Stop other instances. Remove a legacy refresh lock only after every instance stops.')
+    super('SERVER_CREDENTIALS_BUSY', 'Credential refresh is busy. Stop other instances. Remove a legacy refresh lock only after every instance stops.')
   }
 }
 
-export class ServerCredentialsLockUnsupportedError extends Error {
-  readonly code = 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED'
+export class ServerCredentialsLockUnsupportedError extends SafeCodedError<'SERVER_CREDENTIALS_LOCK_UNSUPPORTED'> {
   constructor() {
-    super(CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE)
+    super('SERVER_CREDENTIALS_LOCK_UNSUPPORTED', CREDENTIALS_LOCK_UNSUPPORTED_MESSAGE)
   }
 }
 
-export class ServerCredentialsLockDirectoryError extends Error {
-  readonly code = 'SERVER_CREDENTIALS_LOCK_DIRECTORY'
-  constructor() { super(CREDENTIALS_LOCK_DIRECTORY_MESSAGE) }
+export class ServerCredentialsLockDirectoryError extends SafeCodedError<'SERVER_CREDENTIALS_LOCK_DIRECTORY'> {
+  constructor() { super('SERVER_CREDENTIALS_LOCK_DIRECTORY', CREDENTIALS_LOCK_DIRECTORY_MESSAGE) }
 }
 
 export const SERVER_CREDENTIALS_QUEUE_MARKER = 'DSH_REFRESH_LOCK_V2\n'
@@ -387,10 +394,33 @@ async function ownerExited(pid: number): Promise<boolean> {
 export async function atomicWritePrivate(path: string, contents: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`
-  await writeFile(temporary, contents, { encoding: 'utf8', mode: 0o600, flag: 'wx' })
-  await chmod(temporary, 0o600)
-  await rename(temporary, path)
-  await chmod(path, 0o600)
+  const file = await openPrivateFile(temporary, 'wx', 0o600)
+  try {
+    try {
+      await file.writeFile(contents, 'utf8')
+      await file.chmod(0o600)
+      await file.sync()
+    } finally {
+      await file.close()
+    }
+    await rename(temporary, path)
+  } catch (error) {
+    await rm(temporary, { force: true })
+    throw error
+  }
+  // Win32 cannot open directory handles with fs.open. The file itself is
+  // already flushed before publication on every platform.
+  if (process.platform !== 'win32') {
+    const directory = await openPrivateFile(dirname(path), 'r')
+    try {
+      await directory.sync()
+    } catch (error) {
+      // Some filesystems support file fsync but reject it on directories.
+      if (!['EINVAL', 'ENOTSUP', 'EOPNOTSUPP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    } finally {
+      await directory.close()
+    }
+  }
 }
 
 async function exists(path: string): Promise<boolean> {

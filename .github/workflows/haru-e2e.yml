@@ -40,9 +40,14 @@ jobs:
             echo "sha=$CI_SHA" >> "$GITHUB_OUTPUT"
           fi
 
-  android:
+  check-runner-hours:
     needs: select
     if: needs.select.outputs.sha != ''
+    uses: ./.github/workflows/harmony-runner-window.yml
+
+  android:
+    needs: [select, check-runner-hours]
+    if: needs.check-runner-hours.outputs.available == 'true'
     env:
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
     runs-on: [self-hosted, linux, x64, harmonyos]

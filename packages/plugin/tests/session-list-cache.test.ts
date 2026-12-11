@@ -454,6 +454,240 @@ describe('HostSessionListCache', () => {
       vi.useRealTimers()
     }
   })
+
+  it('excludes archivedSessionIds and subagent descendants for active filter while defaulting omitted archivedFilter to all (title-only archived), serving archived/all from one shared scan, and prioritizing active rows under 2048 budget', async () => {
+    await runScenarios([
+      {
+        name: 'filters archivedSessionIds and subagent descendants, keeps independent forks, shares single scan, strips archived projections, and restores full projections on unarchive',
+        run: async () => {
+          let archivedIds: string[] = ['arch-1']
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: {
+              items: [
+                {
+                  sessionId: 'active-1',
+                  updatedAt: 100,
+                  cwd: '/ws/active',
+                  projections: {
+                    asOfSeq: 12,
+                    values: {
+                      title: 'Active Title',
+                      summary: 'Active Summary',
+                      turnOutline: [{ turn: 1 }],
+                      tokenUsage: { total: 42 },
+                    },
+                  },
+                },
+                {
+                  sessionId: 'arch-1',
+                  updatedAt: 90,
+                  cwd: '/ws/arch',
+                  projections: {
+                    asOfSeq: 8,
+                    values: {
+                      title: 'Archived Title',
+                      summary: 'Archived Heavy Summary',
+                      turnOutline: [{ turn: 1 }, { turn: 2 }],
+                      inbox: { items: ['x'] },
+                      tokenUsage: { total: 999 },
+                      sessionStats: { turns: 5 },
+                    },
+                  },
+                },
+                {
+                  sessionId: 'arch-1-sub',
+                  parentSessionId: 'arch-1',
+                  origin: 'subagent',
+                  updatedAt: 95,
+                  cwd: '/ws/arch',
+                  projections: {
+                    asOfSeq: 3,
+                    values: {
+                      sessionTitle: 'Subagent Title',
+                      turnOutline: [{ turn: 1 }],
+                    },
+                  },
+                },
+                { sessionId: 'arch-1-sub-child', parentSessionId: 'arch-1-sub', origin: 'subagent', updatedAt: 96, cwd: '/ws/arch' },
+                {
+                  sessionId: 'fork-from-arch',
+                  parentSessionId: 'arch-1',
+                  updatedAt: 98,
+                  cwd: '/ws/fork',
+                  projections: {
+                    asOfSeq: 5,
+                    values: {
+                      title: 'Fork Title',
+                      summary: 'Fork Summary',
+                    },
+                  },
+                },
+                { sessionId: 'fork-sub', parentSessionId: 'fork-from-arch', origin: 'subagent', updatedAt: 99, cwd: '/ws/fork' },
+              ],
+            },
+          }))
+          const cache = new HostSessionListCache(
+            gateway({ dispatch }),
+            { readArchivedSessionIds: () => archivedIds },
+          )
+
+          try {
+            const active = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.cache).toBe('miss')
+            expect(active.scannedCount).toBe(6)
+            expect(active.returnedCount).toBe(3)
+            const activeItems = (active.result as { ok: true; value: { items: Array<Record<string, unknown>> } }).value.items
+            expect(activeItems.map(item => item.sessionId)).toEqual([
+              'active-1',
+              'fork-from-arch',
+              'fork-sub',
+            ])
+            expect(activeItems[0]).toMatchObject({
+              sessionId: 'active-1',
+              title: 'Active Title',
+              projections: { asOfSeq: 12, values: { title: 'Active Title', summary: 'Active Summary', turnOutline: [{ turn: 1 }], tokenUsage: { total: 42 } } },
+            })
+            expect(activeItems[1]).toMatchObject({
+              sessionId: 'fork-from-arch',
+              title: 'Fork Title',
+              projections: { asOfSeq: 5, values: { title: 'Fork Title', summary: 'Fork Summary' } },
+            })
+
+            // Archived & all views reuse the single Host scan and strip archived rows to title-only projections.
+            const archived = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'archived')
+            expect(archived.cache).toBe('hit')
+            expect(archived.scannedCount).toBe(6)
+            expect(archived.returnedCount).toBe(1)
+            expect(archived.result).toEqual({
+              ok: true,
+              value: {
+                items: [
+                  {
+                    sessionId: 'arch-1',
+                    title: 'Archived Title',
+                    updatedAt: 90,
+                    cwd: '/ws/arch',
+                    projections: { asOfSeq: 8, values: { title: 'Archived Title' } },
+                  },
+                ],
+              },
+            })
+
+            const all = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'all')
+            expect(all.cache).toBe('hit')
+            expect(all.scannedCount).toBe(6)
+            expect(all.returnedCount).toBe(6)
+            const omittedDefault = await cache.get({ args: { _request: {} } }, new AbortController().signal)
+            expect(omittedDefault.cache).toBe('hit')
+            expect(omittedDefault.result).toEqual(all.result)
+            const allItems = (all.result as { ok: true; value: { items: Array<Record<string, unknown>> } }).value.items
+            expect(allItems.find(item => item.sessionId === 'active-1')).toMatchObject({
+              projections: { asOfSeq: 12, values: { title: 'Active Title', summary: 'Active Summary', turnOutline: [{ turn: 1 }], tokenUsage: { total: 42 } } },
+            })
+            expect(allItems.find(item => item.sessionId === 'arch-1')).toEqual({
+              sessionId: 'arch-1',
+              title: 'Archived Title',
+              updatedAt: 90,
+              cwd: '/ws/arch',
+              projections: { asOfSeq: 8, values: { title: 'Archived Title' } },
+            })
+            expect(allItems.find(item => item.sessionId === 'arch-1-sub')).toEqual({
+              sessionId: 'arch-1-sub',
+              parentSessionId: 'arch-1',
+              origin: 'subagent',
+              title: 'Subagent Title',
+              updatedAt: 95,
+              cwd: '/ws/arch',
+              projections: { asOfSeq: 3, values: { title: 'Subagent Title' } },
+            })
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Live updates to archivedIds take effect on subsequent cache hits, and unarchiving restores full projections without rescanning.
+            archivedIds = ['arch-1', 'active-1']
+            const afterArchive = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(afterArchive.cache).toBe('hit')
+            expect((afterArchive.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'fork-from-arch',
+              'fork-sub',
+            ])
+            archivedIds = ['active-1']
+            const afterUnarchive = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(afterUnarchive.cache).toBe('hit')
+            const restoredArch = (afterUnarchive.result as { ok: true; value: { items: Array<Record<string, unknown>> } }).value.items.find(item => item.sessionId === 'arch-1')
+            expect(restoredArch).toMatchObject({
+              sessionId: 'arch-1',
+              projections: {
+                asOfSeq: 8,
+                values: {
+                  title: 'Archived Title',
+                  summary: 'Archived Heavy Summary',
+                  turnOutline: [{ turn: 1 }, { turn: 2 }],
+                  tokenUsage: { total: 999 },
+                },
+              },
+            })
+            expect(dispatch).toHaveBeenCalledTimes(1)
+
+            // Archived sessions remain resolvable for workspace root checks.
+            await expect(cache.resolveWorkspaceRoot('arch-1', new AbortController().signal)).resolves.toBe('/ws/arch')
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+      {
+        name: 'degrades safely when readArchivedSessionIds throws or returns undefined',
+        run: async () => {
+          const dispatch = vi.fn(async (): Promise<TypertRpcResult> => ({
+            ok: true,
+            value: { items: [{ sessionId: 's1', updatedAt: 10 }, { sessionId: 's2', updatedAt: 20 }] },
+          }))
+          const throwingCache = new HostSessionListCache(gateway({ dispatch }), {
+            readArchivedSessionIds: () => { throw new Error('Service.init not ready') },
+          })
+          try {
+            const active = await throwingCache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.returnedCount).toBe(2)
+            const archived = await throwingCache.get({ args: { _request: {} } }, new AbortController().signal, 'archived')
+            expect(archived.returnedCount).toBe(0)
+          } finally {
+            await throwingCache.close()
+          }
+        },
+      },
+      {
+        name: 'excludes archived sessions before applying the 2048 row budget and keeps active roots ahead of newer archived rows in all mode',
+        run: async () => {
+          const archivedIds = Array.from({ length: 2_100 }, (_, i) => `arch-${i}`)
+          const items = [
+            ...archivedIds.map((id, i) => ({ sessionId: id, updatedAt: 10_000 + i })),
+            { sessionId: 'active-old', updatedAt: 1 },
+          ]
+          const cache = new HostSessionListCache(
+            gateway({ dispatch: async () => ({ ok: true, value: { items } }) }),
+            { readArchivedSessionIds: () => archivedIds },
+          )
+          try {
+            const active = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'active')
+            expect(active.scannedCount).toBe(2_101)
+            expect(active.returnedCount).toBe(1)
+            expect((active.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)).toEqual([
+              'active-old',
+            ])
+
+            const all = await cache.get({ args: { _request: {} } }, new AbortController().signal, 'all')
+            expect(all.returnedCount).toBe(2_048)
+            const allIds = (all.result as { ok: true; value: { items: Array<{ sessionId: string }> } }).value.items.map(item => item.sessionId)
+            expect(allIds[0]).toBe('active-old')
+            expect(allIds[1]).toBe('arch-2099')
+          } finally {
+            await cache.close()
+          }
+        },
+      },
+    ])
+  })
 })
 
 function gateway(overrides: Partial<LocalTypertGateway> = {}): LocalTypertGateway {

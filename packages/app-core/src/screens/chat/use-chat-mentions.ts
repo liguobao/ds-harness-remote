@@ -3,6 +3,7 @@ import { TextInput } from 'react-native'
 import { Alert } from '../../ui/alert'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
 import { strings } from '../../locales/i18n'
+import { useProgrammaticSelection } from './composer-input-mirror'
 import type { SkillEntry } from '../../services/session-tools'
 import { requireSessionTools } from '../../state/store'
 import type { RemoteSession, WorkspaceView } from '../../types'
@@ -20,13 +21,29 @@ type Options = {
   setDraft: (value: string) => void
   setPermissionPickerOpen: (value: boolean) => void
   setModelPickerOpen: (value: boolean) => void
+  canOpenModelPicker?: boolean
+  canOpenPermissionPicker?: boolean
 }
 
-export function useChatMentions({ session, sessions, workspaces, connectionPhase, draft, setDraft, setPermissionPickerOpen, setModelPickerOpen }: Options) {
+export function useChatMentions({
+  session,
+  sessions,
+  workspaces,
+  connectionPhase,
+  draft,
+  setDraft,
+  setPermissionPickerOpen,
+  setModelPickerOpen,
+  canOpenModelPicker = true,
+  canOpenPermissionPicker = true,
+}: Options) {
   // `/` command and `@` reference popover state anchored to the composer cursor.
   const [mentionType, setMentionType] = useState<MentionType | null>(null)
   const [mentionQuery, setMentionQuery] = useState('')
-  const [selection, setSelection] = useState({ start: 0, end: 0 })
+  // Native typing/deleting must never forward a controlled selection (it races
+  // the controlled value and can flash stale text on Android); only explicit
+  // cursor placement goes through `selection` for the TextInput.
+  const programmaticSelection = useProgrammaticSelection()
   const composerInputRef = useRef<TextInput>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
@@ -39,6 +56,8 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
   const [fileListFailed, setFileListFailed] = useState(false)
   const skillRequestedRef = useRef<string | undefined>(undefined)
   const filesRequestedRef = useRef<string | undefined>(undefined)
+  const isAcpSession = isAcpManagedBackend(session?.backend)
+  const isHarnessSession = session?.backend === undefined || session.backend === 'harness'
   // `/` 技能目录与 `@` 文件树按会话懒加载一次；未拉取成功时技能分组回落到内置技能。
   useEffect(() => {
     setSkillCatalog(undefined)
@@ -53,7 +72,7 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const sessionId = session?.sessionId
     if (mentionType === null || sessionId === undefined) return
     if (session?.backend === 'codex' || connectionPhase !== 'connected') return
-    if (mentionType === 'command' && skillCatalog === undefined && skillRequestedRef.current !== sessionId) {
+    if (isHarnessSession && mentionType === 'command' && skillCatalog === undefined && skillRequestedRef.current !== sessionId) {
       skillRequestedRef.current = sessionId
       void Promise.resolve().then(() => requireSessionTools(sessionId).listSkills(sessionId))
         .then(rows => { if (skillRequestedRef.current === sessionId) setSkillCatalog(rows) })
@@ -65,7 +84,7 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
         .then(rows => { if (filesRequestedRef.current === sessionId) setWorkspaceFileRefs(rows) })
         .catch(() => { if (filesRequestedRef.current === sessionId) setFileListFailed(true) })
     }
-  }, [mentionType, session?.sessionId, session?.backend, connectionPhase, skillCatalog, workspaceFileRefs])
+  }, [mentionType, session?.sessionId, session?.backend, isHarnessSession, connectionPhase, skillCatalog, workspaceFileRefs])
   const skillItems: MentionItem[] = useMemo(() => (skillCatalog ?? []).map(row => ({
     id: `skill:${row.name}`,
     icon: OfficialMenuIcons.skill,
@@ -120,6 +139,19 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     setMentionType(detected.type)
   }
 
+  const clearMentionTrigger = () => {
+    const start = mentionSpanRef.current
+    const end = selectionRef.current.end
+    const current = draftRef.current
+    if (start >= 0 && end >= start && end <= current.length) {
+      const next = current.slice(0, start) + current.slice(end)
+      applyDraft(next)
+      selectionRef.current = { start, end: start }
+      programmaticSelection.push({ start, end: start })
+    }
+    setMentionType(null)
+  }
+
   /** Insert the picked command or reference text at the trigger span, keeping the caret behind it (web composer grammar). */
   const insertMentionText = (text: string) => {
     const start = mentionSpanRef.current
@@ -129,20 +161,23 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const cursor = start + text.length
     applyDraft(next)
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    programmaticSelection.push({ start: cursor, end: cursor })
     setMentionType(null)
     composerInputRef.current?.focus()
   }
 
   const onChangeText = (next: string) => {
     if (next === draftRef.current) return
-    // Keep the tracked caret in step with the edit so the controlled selection
-    // never yanks the cursor; onSelectionChange refines it right afterwards.
+    // Keep the tracked caret in step with the edit so mention detection sees
+    // the right cursor; the native caret is left untouched (no controlled
+    // selection on the input path).
     const delta = next.length - draftRef.current.length
     applyDraft(next)
     const cursor = Math.max(0, Math.min(next.length, selectionRef.current.end + delta))
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    // A pending programmatic selection is stale once the text changes; clear
+    // it here because Android may not emit another onSelectionChange.
+    programmaticSelection.clear()
     updateMention(next, cursor)
   }
 
@@ -150,7 +185,7 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const next = event.nativeEvent.selection
     if (next.start === selectionRef.current.start && next.end === selectionRef.current.end) return
     selectionRef.current = next
-    setSelection(next)
+    programmaticSelection.trackNativeSelection(next)
     if (next.start === next.end) updateMention(draftRef.current, next.end)
   }
 
@@ -167,8 +202,6 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
       })
   }
 
-  const isAcpSession = isAcpManagedBackend(session?.backend)
-  const isHarnessSession = session?.backend === undefined || session.backend === 'harness'
   // 「/」菜单：Harness 保留原生三组；ACP（含 AGY）优先展示上游 availableCommands + 会话控制。
   const commandAddItems: MentionItem[] = isHarnessSession
     ? [
@@ -192,16 +225,22 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
       onPress: () => insertMentionText(`/${cmd.name} `),
     }))
   }, [isAcpSession, session?.availableCommands])
+  const pickerCommandItems: MentionItem[] = [
+    ...(canOpenPermissionPicker
+      ? [{ id: 'permission', icon: OfficialMenuIcons.permission, title: strings.mention.permission, description: strings.mention.permissionDescription, onPress: () => { clearMentionTrigger(); setPermissionPickerOpen(true) } }]
+      : []),
+    ...(canOpenModelPicker
+      ? [{ id: 'model', icon: OfficialMenuIcons.model, title: strings.mention.model, description: strings.mention.modelDescription, onPress: () => { clearMentionTrigger(); setModelPickerOpen(true) } }]
+      : []),
+  ]
   const commandControlItems: MentionItem[] = isHarnessSession
     ? [
         { id: 'compact', icon: OfficialMenuIcons.compact, title: strings.mention.compact, description: strings.mention.compactDescription, onPress: () => insertMentionText('/compact') },
-        { id: 'permission', icon: OfficialMenuIcons.permission, title: strings.mention.permission, description: strings.mention.permissionDescription, onPress: () => { setMentionType(null); setPermissionPickerOpen(true) } },
-        { id: 'model', icon: OfficialMenuIcons.model, title: strings.mention.model, description: strings.mention.modelDescription, onPress: () => { setMentionType(null); setModelPickerOpen(true) } },
+        ...pickerCommandItems,
         { id: 'export', icon: OfficialMenuIcons.export, title: strings.mention.export, description: strings.mention.exportDescription, onPress: runSessionExport },
       ]
     : [
-        { id: 'permission', icon: OfficialMenuIcons.permission, title: strings.mention.permission, description: strings.mention.permissionDescription, onPress: () => { setMentionType(null); setPermissionPickerOpen(true) } },
-        { id: 'model', icon: OfficialMenuIcons.model, title: strings.mention.model, description: strings.mention.modelDescription, onPress: () => { setMentionType(null); setModelPickerOpen(true) } },
+        ...pickerCommandItems,
         ...acpCommandItems,
       ]
   const mentionTexts = (item: MentionItem) => [item.title, item.description ?? '', item.meta ?? '']
@@ -245,22 +284,22 @@ export function useChatMentions({ session, sessions, workspaces, connectionPhase
     const cursor = before.length + inserted.length
     applyDraft(next)
     selectionRef.current = { start: cursor, end: cursor }
-    setSelection({ start: cursor, end: cursor })
+    programmaticSelection.push({ start: cursor, end: cursor })
     setMentionType(null)
     composerInputRef.current?.focus()
   }
 
   const resetSelection = () => {
     selectionRef.current = { start: 0, end: 0 }
-    setSelection({ start: 0, end: 0 })
+    programmaticSelection.push({ start: 0, end: 0 })
   }
   const setCursor = (cursor: number) => {
     const clamped = Math.max(0, Math.min(draftRef.current.length, cursor))
     selectionRef.current = { start: clamped, end: clamped }
-    setSelection({ start: clamped, end: clamped })
+    programmaticSelection.push({ start: clamped, end: clamped })
   }
   return {
-    composerInputRef, draftRef, mentionType, setMentionType, selection, mentionGroups,
+    composerInputRef, draftRef, mentionType, setMentionType, selection: programmaticSelection.selection, mentionGroups,
     applyDraft, closeMention, onChangeText, onSelectionChange, resetSelection, setCursor, insertAtSelection
   }
 }

@@ -2,7 +2,7 @@ import type { CodexPermissionPreset } from '@dsh-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { isCanonicalBase64 } from './codex-image-codec.js'
 import type { JsonRecord } from './virtual-values.js'
-import { errorCode, isRecord, record, requiredString, string } from './virtual-values.js'
+import { errorCode, isRecord, requiredString } from './virtual-values.js'
 import {
   AsyncValueQueue,
   business as sharedBusiness,
@@ -79,6 +79,7 @@ export interface FollowState {
   liveToolResultSeq: Map<string, number>
   pendingToolImages: JsonRecord[]
   requestId?: string
+  goalActive?: boolean
   activeTurnId?: string
   completedTurnId?: string
   recoveringTurnId?: string

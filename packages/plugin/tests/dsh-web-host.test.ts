@@ -784,14 +784,59 @@ describe('DSH Web connector establishment', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each(['network_error', 'unauthorized'] as const)('handles initial %s without reallocating', async code => {
+  it('opens only the registered loopback service and closes the connector on revocation', async () => {
     const id = 'tbcdefghijkm'
     const url = `https://${id}.tun-test.4ba.io/`
+    const grant = { url, browserGrant: 'b'.repeat(43), expiresAt: Date.now() + 30_000 }
+    const api = {
+      dshWebRequest: vi.fn(async (action: string) => action === 'allocate' ? {
+        sessionId: id, url, connectUrl: `wss://tun-test.4ba.io/api/tunnels/${id}/connect`,
+        connectToken: 't'.repeat(43), leaseExpiresAt: Date.now() + 60_000,
+      } : grant),
+      closeDshWeb: vi.fn(async () => undefined),
+    }
+    const connector = Object.assign(Object.create(Connection.prototype), {
+      closed: new Promise(() => undefined),
+      close: vi.fn(),
+    })
+    const dial = vi.spyOn(Connection, 'open').mockResolvedValue(connector)
+    const policy = new AbortController()
+    let allowed = false
+    const peer = new DshWebPeer(api, { clientDeviceId: 'client', connectionId: 'connection' },
+      () => undefined, port => allowed && port === 5173 ? policy.signal : undefined)
+    try {
+      expect(() => peer.open(5173)).toThrow(expect.objectContaining({ code: 'LOOPBACK_PORT_DENIED' }))
+      expect(api.dshWebRequest).not.toHaveBeenCalled()
+      allowed = true
+      expect(() => peer.open(8080)).toThrow(expect.objectContaining({ code: 'LOOPBACK_PORT_DENIED' }))
+      await expect(peer.open(5173)).resolves.toEqual(grant)
+      const options = dial.mock.calls[0]![0]
+      expect(options.target.href).toBe('http://127.0.0.1:5173/')
+      const request: OpenMessage = {
+        method: 'GET', path: '/', body: false,
+        headers: [['cookie', 'worker=session'], ['authorization', 'private'], ['origin', new URL(url).origin]],
+      }
+      expect(options.authorize(request)?.headers).toEqual([['origin', new URL(url).origin]])
+      expect(options.stripResponseHeaders([['content-type', 'text/html'], ['set-cookie', 'local=private']]))
+        .toEqual([['content-type', 'text/html']])
+      expect(options.authorize({ ...request, path: '/ds-harness-remote/status' })).toBeUndefined()
+      policy.abort()
+      expect(connector.close).toHaveBeenCalledOnce()
+      expect(options.authorize(request)).toBeUndefined()
+    } finally {
+      await peer.dispose()
+    }
+    expect(api.closeDshWeb).toHaveBeenCalledWith(id)
+  })
+
+  it.each(['network_error', 'unauthorized'] as const)('handles initial %s without reallocating', async code => {
+    const id = 'tbcdefghijkm'
+    const url = 'https://browser.tunnel.example/'
     const leaseExpiresAt = Date.now() + 30 * 60_000
     const grant = { url, browserGrant: 'b'.repeat(43), expiresAt: Date.now() + 30_000 }
     const api = {
       dshWebRequest: vi.fn(async (action: string, _input: unknown) => action === 'allocate' ? {
-        sessionId: id, url, connectUrl: `wss://tun-test.4ba.io/api/tunnels/${id}/connect`,
+        sessionId: id, url, connectUrl: `wss://tunnel.example/api/tunnels/${id}/connect`,
         connectToken: 't'.repeat(43), leaseExpiresAt,
       } : grant),
       closeDshWeb: vi.fn(async () => undefined),
@@ -822,10 +867,18 @@ describe('DSH Web connector establishment', () => {
         await expect(host.open()).resolves.toEqual(grant)
         expect(dial).toHaveBeenCalledTimes(2)
         expect(dial.mock.calls[0]?.[0].tunnel).toEqual(dial.mock.calls[1]?.[0].tunnel)
+        expect(dial.mock.calls[1]?.[0].tunnel.url).toBe(url)
         expect(api.dshWebRequest.mock.calls.map(([action]) => action)).toEqual(['allocate', 'grant'])
         expect(api.dshWebRequest.mock.calls[0]?.[1]).toMatchObject({ useServerLease: true })
         expect(api.dshWebRequest.mock.calls[1]?.[1]).toMatchObject({ leaseExpiresAt })
-        const authorize = dial.mock.calls[1]![0].authorize
+        const { authorize, stripResponseHeaders } = dial.mock.calls[1]![0]
+        expect(stripResponseHeaders([['content-type', 'text/html; charset=utf-8'], ['set-cookie', 'local=session']]))
+          .toEqual([
+            ['content-type', 'text/html; charset=utf-8'],
+            ['set-cookie', '__Host-dsh-remote-hostc-page=1; Path=/; Secure; SameSite=Strict'],
+          ])
+        expect(stripResponseHeaders([['content-type', 'text/javascript'], ['set-cookie', 'local=session']]))
+          .toEqual([['content-type', 'text/javascript']])
         const index: OpenMessage = { method: 'GET', path: '/', headers: [], body: false }
         expect(authorize(index)?.headers).toEqual([['cookie', 'local=session']])
         authInstance = { ...authInstance }
@@ -985,10 +1038,10 @@ describe('DSH 0.2.3 token auth integration', () => {
 
     const fiber = await ctx.plugin(remotePlugin, { codex: { enabled: false }, acp: { enabled: false } })
     try {
-      await vi.waitFor(() => expect(ctx.dshRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
+      await vi.waitFor(() => expect(ctx.dsHarnessRemote.currentIdentity()).toBeDefined(), { timeout: 5_000 })
       let onInbound: (message: RemoteMessage) => void = () => undefined
       const sent: RemoteMessage[] = []
-      await ctx.dshRemote.acceptAuthenticatedPeer({
+      await ctx.dsHarnessRemote.acceptAuthenticatedPeer({
         security: { protocol: 'Noise_IK_25519_ChaChaPoly_SHA256', connectionId: 'conn-023', membershipId: 'mem-023' },
         peerDeviceId: 'client-phone',
         peerIdentityKey: 'key-client-phone',

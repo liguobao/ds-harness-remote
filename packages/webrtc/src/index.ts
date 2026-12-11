@@ -9,6 +9,8 @@ import {
   decodeRelayDataFrame,
   encodeControlFrame,
   encodeRelayDataFrame,
+  fromBase64Url,
+  toBase64Url,
   type ControlFrameByteLimits,
   type ConnectAcceptedPayload,
   type HelloAckPayload,
@@ -17,7 +19,6 @@ import {
   type TransportStats,
 } from '@dsh-remote/protocol'
 import { BaseTransport } from './transport.js'
-import { fromBase64Url, toBase64Url } from './util.js'
 
 export * from './transport.js'
 export * from './rtc-adapter.js'
@@ -358,7 +359,7 @@ export class RelayTransport extends BaseTransport {
   }
 }
 
-export { waitForRelayCapacity } from './websocket-backpressure.js'
+export { paceRelayFragments, waitForRelayCapacity } from './websocket-backpressure.js'
 
 export { SerialSend } from './serial-send.js'
 

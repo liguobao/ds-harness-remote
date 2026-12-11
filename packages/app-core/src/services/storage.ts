@@ -273,28 +273,6 @@ export async function saveDefaultPermissionPreset(value: DefaultPermissionPreset
   await writeJson(KEYS.defaultPermissionPreset, { value })
 }
 
-export async function loadCollapsedWorkspaceIds(deviceId: string): Promise<string[]> {
-  const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.collapsedWorkspaces)
-  const deviceValue = stored?.byDevice?.[deviceId]
-  return Array.isArray(deviceValue)
-    ? deviceValue.filter((value): value is string => typeof value === 'string')
-    : []
-}
-
-let collapsedWorkspacesWrite = Promise.resolve()
-
-export function saveCollapsedWorkspaceIds(deviceId: string, workspaceIds: readonly string[]): Promise<void> {
-  const ids = [...new Set(workspaceIds)]
-  collapsedWorkspacesWrite = collapsedWorkspacesWrite.catch(() => undefined).then(async () => {
-    const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.collapsedWorkspaces)
-    const byDevice = { ...stored?.byDevice }
-    if (ids.length === 0) delete byDevice[deviceId]
-    else byDevice[deviceId] = ids
-    await writeJson(KEYS.collapsedWorkspaces, { byDevice })
-  })
-  return collapsedWorkspacesWrite
-}
-
 // One queue protects read/modify/write across hosts and drawer remounts. A failed
 // operation rejects its caller, but must not poison later reads or writes.
 let hostSessionsDrawerWrite = Promise.resolve()
@@ -420,12 +398,6 @@ export function saveHostSessionsDrawerPreferences(
   })
   hostSessionsDrawerWrite = nextWrite.catch(() => undefined)
   return nextWrite
-}
-
-export async function loadWorkspaceBackend(deviceId: string): Promise<AgentBackend | undefined> {
-  const stored = await readJson<{ byDevice?: Record<string, unknown> }>(KEYS.workspaceBackends)
-  const value = stored?.byDevice?.[deviceId]
-  return value === 'harness' || value === 'codex' || value === 'cursor' || value === 'antigravity' || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi' ? value : undefined
 }
 
 let workspaceBackendsWrite = Promise.resolve()

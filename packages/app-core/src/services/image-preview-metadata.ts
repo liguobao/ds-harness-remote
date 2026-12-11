@@ -18,7 +18,7 @@ const MAX_WEBP_CHUNKS = 32
  * Compressed bytes can stay under the payload cap while still decoding into a
  * huge bitmap, so the pixel budget is enforced from the header before rendering.
  */
-export function imagePreviewMetadata(bytes: Uint8Array): ImagePreviewMetadataResult {
+export function imagePreviewMetadata(bytes: Uint8Array, maxPixels = MAX_IMAGE_PIXELS): ImagePreviewMetadataResult {
   const mimeType = imageMagicMimeType(bytes)
   if (mimeType === undefined) return { ok: false, reason: 'unsupported' }
   const size = mimeType === 'image/png'
@@ -31,7 +31,7 @@ export function imagePreviewMetadata(bytes: Uint8Array): ImagePreviewMetadataRes
   if (size === undefined) return { ok: false, reason: 'invalid' }
   const [width, height] = size
   if (width <= 0 || height <= 0) return { ok: false, reason: 'invalid' }
-  if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > MAX_IMAGE_PIXELS) {
+  if (width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION || width * height > maxPixels) {
     return { ok: false, reason: 'too-large', mimeType, width, height }
   }
   return { ok: true, mimeType, width, height }

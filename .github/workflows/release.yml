@@ -170,6 +170,12 @@ jobs:
       - name: Run tests
         run: pnpm -r test
 
+      - name: Check HarmonyOS client conformance
+        run: |
+          pnpm exec vitest run apps/harmony/tests
+          node apps/harmony/scripts/check-i18n.mjs
+          node apps/harmony/scripts/bump-version.mjs --check
+
       # Android prebuild recompiles shared packages. Serialize workspace builds
       # so Plugin bundling cannot read dist files while tsc rewrites them.
       - name: Build workspace
@@ -179,6 +185,8 @@ jobs:
         run: |
           git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
           node scripts/verify-dsh-plugin.mjs
+          DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
+          node scripts/verify-packed-webrtc.mjs
 
       - name: Pack npm plugin
         run: |
@@ -187,6 +195,28 @@ jobs:
 
       - name: Pack npm TUI
         run: pnpm --dir packages/tui pack --pack-destination "$GITHUB_WORKSPACE/release-assets"
+
+      - name: Pack ds-remote
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE_DIR="$RUNNER_TEMP/ds-remote"
+          mkdir -p "$PACKAGE_DIR"
+          tar -xzf "release-assets/ds-harness-remote-$VERSION.tgz" -C "$PACKAGE_DIR"
+
+          node --input-type=module - "$PACKAGE_DIR/package/package.json" <<'NODE'
+          import { readFile, writeFile } from 'node:fs/promises'
+
+          const manifestPath = process.argv[2]
+          const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+          manifest.name = 'ds-remote'
+          manifest.bin['ds-remote'] = manifest.bin['ds-harness-remote']
+          // The bundle patch imports the canonical package, which must resolve
+          // even when this alias is the only package the user installs.
+          manifest.dependencies['ds-harness-remote'] = manifest.version
+          await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+          NODE
+
+          npm pack "$PACKAGE_DIR/package" --pack-destination release-assets
 
       - name: Stage release assets
         run: |
@@ -222,6 +252,24 @@ jobs:
       - name: Report npm publish failure
         if: steps.npm-publish.outcome == 'failure'
         run: echo '::warning::npm publish failed; GitHub Packages, GitHub Release, and Android APK publication will continue. Retry this tag after refreshing npm registry credentials.'
+
+      - name: Publish ds-remote
+        id: npm-ds-remote-publish
+        continue-on-error: true
+        env:
+          # Bootstrap the package before configuring its own trusted publisher.
+          NODE_AUTH_TOKEN: ${{ secrets.DS_REMOTE_NPM_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if npm view "ds-remote@$VERSION" version >/dev/null 2>&1; then
+            echo "Version already exists on npm, skip publish."
+          else
+            npm publish "./release-assets/ds-remote-$VERSION.tgz" --access public --provenance
+          fi
+
+      - name: Report ds-remote publish failure
+        if: steps.npm-ds-remote-publish.outcome == 'failure'
+        run: echo '::warning::ds-remote npm publish failed. Check publishing authorization for ds-remote.'
 
       - name: Publish npm TUI
         id: npm-tui-publish
@@ -292,7 +340,7 @@ jobs:
           generate_release_notes: false
 
   harmony-hap:
-    name: Build and attach unsigned HarmonyOS HAP
+    name: Build and attach unsigned HarmonyOS HAPs
     needs: release
     uses: ./.github/workflows/harmony-hap.yml
     permissions:

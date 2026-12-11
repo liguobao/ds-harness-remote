@@ -1,11 +1,14 @@
 import {
+  LARGE_SECURE_MESSAGES_CAPABILITY,
   base64ToBytes as decodeCanonicalBase64,
   bytesToBase64,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_HARNESS_API_TRANSFER_BYTES,
   MAX_REMOTE_CAPABILITY_ENTRIES,
   REMOTE_SESSION_EVENTS_CAPABILITY,
+  REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
   parseRemoteWorkspaceTypes,
+  type SessionListArchivedFilter,
   type EventPayload,
   type HarnessRemoteFrameData,
   type HarnessRemoteStreamClosedData,
@@ -28,7 +31,7 @@ const replayableReads = new Set([
   'pluginManager/listBundles', 'pluginManager/listPlugins', 'pluginManager/listVersions',
   'pluginManager/readBundleDetail', 'schedule/list', 'schedule/catalog', 'schedule/history',
   'session/attachment', 'session/list', 'session/events', 'session/history', 'session/page', 'session/projections',
-  'session/search', 'session/modelCatalog', 'sessionReferenceResolver/candidates', 'settings/describe',
+  'session/search', 'session/modelCatalog', 'models/catalog', 'sessionReferenceResolver/candidates', 'settings/describe',
   'skills/list', 'speech/catalog', 'subagent/history', 'subagents/list',
   'workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes',
   'workspaceFiles/readAll', 'workspaceFiles/readRelated', 'workspaceFiles/search', 'workspaceFiles/changes',
@@ -69,6 +72,7 @@ const SPEECH_TRANSCRIBE_TIMEOUT_MS = 3 * 60_000
 export interface RemoteGatewayOptions extends RemoteRpcOptions {
   maxResponseBytes?: number
   chunkTimeoutMs?: number
+  archivedFilter?: SessionListArchivedFilter
 }
 
 export interface RemoteHostFeatures {
@@ -79,6 +83,7 @@ export interface RemoteHostFeatures {
   sessionFormat?: 3
   remoteTransfer: boolean
   sessionEvents: boolean
+  sessionListArchiveFilter: boolean
   pluginRoute: boolean
   capabilities: readonly string[]
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
@@ -141,6 +146,7 @@ export function remoteHostFeatures(clientVersion?: string): RemoteHostFeatures {
     remoteGateway: false,
     remoteTransfer: false,
     sessionEvents: false,
+    sessionListArchiveFilter: false,
     pluginRoute: false,
     capabilities: ['harness.api.v1'],
   }
@@ -170,6 +176,7 @@ export async function probeRemoteHostFeatures(
   }
   const description = value as unknown as HarnessTransportDescription
   const capabilities = new Set(description.capabilities)
+  if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const apiProxy = capabilities.has('harness.api.v1')
   const remoteV1 = capabilities.has('harness.remote.v1')
   const remoteV3 = capabilities.has('harness.remote.v3')
@@ -199,6 +206,7 @@ export async function probeRemoteHostFeatures(
     ...(sessionFormat === undefined ? {} : { sessionFormat }),
     remoteTransfer: capabilities.has('harness.remote.transfer.v1'),
     sessionEvents: capabilities.has(REMOTE_SESSION_EVENTS_CAPABILITY),
+    sessionListArchiveFilter: capabilities.has(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY),
     pluginRoute: capabilities.has('plugin.route.v1'),
     capabilities: description.capabilities,
     ...(sameLinkIpv6Endpoints?.length ? { sameLinkIpv6Endpoints } : {}),
@@ -275,7 +283,9 @@ export class RemoteTypertGateway {
     const directOptions = defaultDirectTimeoutMs !== undefined && options?.timeoutMs === undefined
       ? { ...options, timeoutMs: defaultDirectTimeoutMs }
       : options
-    const request = { endpoint, payload }
+    const request = options?.archivedFilter === undefined
+      ? { endpoint, payload }
+      : { endpoint, payload, archivedFilter: options.archivedFilter }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
     const activeSignal = signal ?? new AbortController().signal

@@ -1,5 +1,7 @@
 export { LAN_UPLOAD_CAPABILITY, LAN_UPLOAD_MIN_BYTES, LAN_UPLOAD_TICKET_MS, LAN_UPLOAD_CONNECT_MS, lanUploadScopeSchema, lanUploadRequestSchema, lanUploadOfferSchema, isLanUploadAddress, validateLanUploadOffer, createLanUploadPrologue, type LanUploadOffer } from './lan-upload.js'
+import { TRANSPORT_UPGRADE_METHODS } from './transport-upgrade.js'
 export {
+  TRANSPORT_UPGRADE_METHODS,
   TRANSPORT_UPGRADE_CAPABILITY,
   UPGRADE_SEQUENCE_HEADER_BYTES,
   MAX_REORDER_BUFFERED_FRAMES,
@@ -19,6 +21,8 @@ export {
   SequencedCiphertextReorderBuffer,
   type TransportTier,
 } from './transport-upgrade.js'
+import { encodeBinaryWorkspaceRead, decodeBinaryWorkspaceRead } from './binary-workspace-read.js'
+export { BINARY_WORKSPACE_READ_CAPABILITY } from './binary-workspace-read.js'
 import { encodeBinaryUpload, decodeBinaryUpload } from './binary-upload.js'
 export { BINARY_UPLOAD_CAPABILITY, BINARY_UPLOAD_CHUNK_BYTES } from './binary-upload.js'
 export * from './loopback.js'
@@ -34,6 +38,7 @@ import {
 } from './attention.js'
 export * from './attention.js'
 import { WORKSPACE_GIT_METHODS } from './workspace-git.js'
+import { MODEL_SHARE_METHODS } from './model-share.js'
 import { z } from 'zod'
 
 export const WEBRTC_RESUME_CAPABILITY = 'transport.webrtc.resume.v1'
@@ -69,8 +74,13 @@ export const MAX_CONTROL_FRAME_BYTES = 64 * 1024
 export const MAX_RELAY_FRAME_BYTES = 1024 * 1024
 export const SECURE_FRAGMENT_CHUNK_BYTES = 48 * 1024
 export const MAX_SECURE_MESSAGE_BYTES = 4 * 1024 * 1024
+export const NEGOTIATED_SECURE_MESSAGE_BYTES = 16 * 1024 * 1024
+export const LARGE_SECURE_MESSAGES_CAPABILITY = 'remote.secure.16m.v1' as const
+const MAX_SECURE_REASSEMBLY_BYTES = 32 * 1024 * 1024
 /** Decoded bytes carried by one authenticated Harness business transfer chunk. */
 export const HARNESS_API_TRANSFER_CHUNK_BYTES = 512 * 1024
+/** Complete workspace binary file limit, matching the Harness default. */
+export const MAX_COMPLETE_WORKSPACE_READ_BYTES = 32 * 1024 * 1024
 /** Decoded bytes carried by one authenticated Codex domain transfer chunk. */
 export const CODEX_APP_TRANSFER_CHUNK_BYTES = 512 * 1024
 /** Decoded bytes carried by one authenticated Agent ACP domain transfer chunk. */
@@ -228,9 +238,11 @@ export const sessionTransferMethods = [
 ] as const
 
 export const rpcMethods = [
+  ...TRANSPORT_UPGRADE_METHODS,
   ...sessionTransferMethods,
   ...attentionRpcMethods,
   ...WORKSPACE_GIT_METHODS,
+  ...MODEL_SHARE_METHODS,
   'workspace.upload.lan.open',
   'workspace.upload.open',
   'workspace.upload.chunk',
@@ -238,6 +250,7 @@ export const rpcMethods = [
   'workspace.upload.commit',
   'workspace.upload.abort',
   'harness.transport.describe',
+  'remote.secure.negotiate',
   'dsh.web.open',
   'dsh.web.close',
   'dsh.web.lan.direct.open',
@@ -257,6 +270,11 @@ export const rpcMethods = [
   'harness.remote.transfer.chunk',
   'harness.remote.transfer.commit',
   'harness.remote.transfer.read',
+  'workspace.read.binary.open',
+  'workspace.read.binary.chunk',
+  'workspace.download.open',
+  'workspace.download.chunk',
+  'workspace.download.close',
   'harness.remote.transfer.close',
   'harness.remote.stream.open',
   'harness.remote.stream.close',
@@ -597,12 +615,17 @@ export const controlCapabilities = [
  * the capability matching its Session generation (harness.remote.v1 XOR
  * harness.remote.v3); advertising both is a protocol violation.
  */
+export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
+export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
+export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024
+
 export const harnessCapabilityValues = [
   'session.transfer.export.v1',
   'session.transfer.import.v1',
   'remote.history.compact.v1',
   'remote.compaction.async.v1',
   'remote.session.events.v1',
+  'remote.session.list.archive-filter.v1',
   'workspace.upload.v1',
   'workspace.upload.binary.v1',
   'harness.api.v1',
@@ -611,6 +634,9 @@ export const harnessCapabilityValues = [
   'harness.remote.v3',
   'harness.remote.transfer.v1',
   'harness.remote.stream.transfer.v1',
+  WORKSPACE_DOWNLOAD_CAPABILITY,
+  WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
+  'workspace.read.binary.v1',
   'codex.appserver.v1',
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
@@ -821,6 +847,8 @@ export interface HarnessApiStreamClosedData {
 export interface HarnessRemoteCallParams {
   endpoint: string
   payload: unknown
+  /** Optional archive filter for `session/list` when Host advertises `remote.session.list.archive-filter.v1`. */
+  archivedFilter?: SessionListArchivedFilter
 }
 
 export interface HarnessRemoteStreamOpenParams {
@@ -868,6 +896,9 @@ export interface HarnessRemoteStreamClosedData {
  */
 export const REMOTE_COMPACTION_CAPABILITY = 'remote.compaction.async.v1'
 export const REMOTE_SESSION_EVENTS_CAPABILITY = 'remote.session.events.v1'
+export const REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = 'remote.session.list.archive-filter.v1'
+export const sessionListArchivedFilters = ['active', 'archived', 'all'] as const
+export type SessionListArchivedFilter = typeof sessionListArchivedFilters[number]
 
 /** Operation states visible to Remote clients. */
 export type RemoteCompactionState =
@@ -1566,11 +1597,11 @@ function parseRelayDataFrame(input: unknown): RelayDataFrame {
 }
 
 export function encodeMessage(message: RemoteMessage): Uint8Array {
-  return encodeBinaryUpload(message) ?? new TextEncoder().encode(JSON.stringify(message))
+  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? new TextEncoder().encode(JSON.stringify(message))
 }
 
 export function decodeMessage(data: Uint8Array | string): RemoteMessage {
-  return parseRemoteMessage(decodeBinaryUpload(data) ?? parseWireJson(data))
+  return parseRemoteMessage(decodeBinaryUpload(data) ?? decodeBinaryWorkspaceRead(data) ?? parseWireJson(data))
 }
 
 interface FragmentAssembly {
@@ -1589,8 +1620,16 @@ export class SecureMessageCodec {
   private nextMessageId = 1
   private readonly assemblies = new Map<number, FragmentAssembly>()
 
+  private messageLimit = MAX_SECURE_MESSAGE_BYTES
+
+  get maxMessageBytes(): number { return this.messageLimit }
+
+  enableLargeMessages(): void {
+    this.messageLimit = NEGOTIATED_SECURE_MESSAGE_BYTES
+  }
+
   encode(message: Uint8Array): Uint8Array[] {
-    if (message.byteLength > MAX_SECURE_MESSAGE_BYTES) {
+    if (message.byteLength > this.messageLimit) {
       throw new Error('Secure message exceeds the reassembly limit.')
     }
     if (message.byteLength <= SECURE_FRAGMENT_CHUNK_BYTES) return [message]
@@ -1617,7 +1656,10 @@ export class SecureMessageCodec {
   }
 
   decode(frame: Uint8Array): Uint8Array | undefined {
-    if (!isSecureFragment(frame)) return frame
+    if (!isSecureFragment(frame)) {
+      if (frame.byteLength > this.messageLimit) throw new Error('Secure message exceeds the reassembly limit.')
+      return frame
+    }
     if (frame.byteLength < SECURE_FRAGMENT_HEADER_BYTES || frame[4] !== SECURE_FRAGMENT_VERSION) {
       throw new Error('Secure fragment header is invalid.')
     }
@@ -1627,7 +1669,7 @@ export class SecureMessageCodec {
     const total = view.getUint16(11)
     const totalBytes = view.getUint32(13)
     if (messageId === 0 || total < 2 || index >= total || totalBytes <= SECURE_FRAGMENT_CHUNK_BYTES
-      || totalBytes > MAX_SECURE_MESSAGE_BYTES
+      || totalBytes > this.messageLimit
       || total !== Math.ceil(totalBytes / SECURE_FRAGMENT_CHUNK_BYTES)) {
       throw new Error('Secure fragment metadata is invalid.')
     }
@@ -1643,6 +1685,9 @@ export class SecureMessageCodec {
       if (index !== 0 || this.assemblies.size >= MAX_IN_FLIGHT_SECURE_MESSAGES) {
         throw new Error('Secure fragment sequence is invalid.')
       }
+      let reservedBytes = totalBytes
+      for (const pending of this.assemblies.values()) reservedBytes += pending.totalBytes
+      if (reservedBytes > MAX_SECURE_REASSEMBLY_BYTES) throw new Error('Secure reassembly budget exceeded.')
       assembly = { total, totalBytes, receivedBytes: 0, chunks: [] }
       this.assemblies.set(messageId, assembly)
     }
@@ -1666,6 +1711,7 @@ export class SecureMessageCodec {
 
   reset(): void {
     this.nextMessageId = 1
+    this.messageLimit = MAX_SECURE_MESSAGE_BYTES
     this.assemblies.clear()
   }
 }
@@ -1681,8 +1727,10 @@ function isSecureFragment(frame: Uint8Array): boolean {
 function assertControlFrameSize(bytes: number, type: ControlFrameType, limits: ControlFrameByteLimits): void {
   const configured = type === 'relay' ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes
   const protocolMaximum = type === 'relay' ? MAX_RELAY_FRAME_BYTES : MAX_CONTROL_FRAME_BYTES
+  if (configured !== undefined && (!Number.isSafeInteger(configured) || configured <= 0)) {
+    throw new Error('Control frame limit is invalid.')
+  }
   const maximum = configured === undefined ? protocolMaximum : Math.min(protocolMaximum, configured)
-  if (!Number.isSafeInteger(maximum) || maximum <= 0) throw new Error('Control frame limit is invalid.')
   if (bytes > maximum) throw new Error(`${type === 'relay' ? 'Relay' : 'Control'} frame exceeds its limit.`)
 }
 
@@ -1694,5 +1742,7 @@ function cryptoRandomId(): string {
 
 export * from './dsh-web.js'
 export * from './workspace-git.js'
+export * from './model-share.js'
 export * from './base64.js'
+export * from './base64url.js'
 export * from './ice-servers.js'

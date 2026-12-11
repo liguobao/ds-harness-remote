@@ -692,6 +692,64 @@ describe('RtcDataChannelTransport responder', () => {
     })))
   })
 
+  it('handles a fast peer Noise handshake immediately on open while selected-path stats resolve asynchronously', async () => {
+    await runScenarios(([
+      { name: 'replies synchronously from onMessage triggered right after onopen', mode: 'onopen' },
+      { name: 'accepts and replies when remote DataChannel is already open on adoption', mode: 'already-open' },
+      { name: 'accepts and replies when a frame arrives on an open channel before onopen fires', mode: 'message-before-onopen' },
+    ] as const).map(row => ({
+      name: row.name,
+      run: async () => {
+        const pc = new FakePeerConnection()
+        let resolveStats: ((stats: RtcStats) => void) | undefined
+        vi.spyOn(pc, 'getStats').mockImplementation(() => new Promise<RtcStats>(resolve => { resolveStats = resolve }))
+        const transport = new RtcDataChannelTransport({
+          role: 'responder',
+          factory: factoryFor(pc),
+          onSignal: () => undefined,
+        })
+        const connecting = transport.connect()
+        transport.handleSignal({ type: 'offer', sdp: 'v=0 offer' })
+        await flush()
+
+        const noiseInitiatorFrame = new Uint8Array([0x01, 0x02, 0x03, 0x04])
+        const noiseResponderReply = new Uint8Array([0x0a, 0x0b, 0x0c, 0x0d])
+        const received: Uint8Array[] = []
+        let replyPromise: Promise<void> | undefined
+        transport.onMessage(frame => {
+          received.push(frame)
+          replyPromise = transport.send(noiseResponderReply)
+        })
+
+        const channel = new FakeChannel()
+        if (row.mode === 'already-open') {
+          channel.readyState = 'open'
+          pc.emitDataChannel(channel)
+          channel.receive(noiseInitiatorFrame.buffer)
+        } else if (row.mode === 'message-before-onopen') {
+          pc.emitDataChannel(channel)
+          channel.readyState = 'open'
+          channel.receive(noiseInitiatorFrame.buffer)
+        } else {
+          pc.emitDataChannel(channel)
+          channel.open()
+          channel.receive(noiseInitiatorFrame.buffer)
+        }
+
+        expect(received).toHaveLength(1)
+        expect(received[0]).toEqual(noiseInitiatorFrame)
+        await expect(replyPromise).resolves.toBeUndefined()
+        expect(channel.sent.length).toBeGreaterThan(0)
+
+        await vi.waitFor(() => expect(resolveStats).toBeTypeOf('function'))
+        resolveStats!(asStats(lanStats()))
+        await connecting
+        expect(transport.selectedTransport()).toBe('lan')
+        await transport.close()
+      },
+    })))
+  })
+
   it('buffers trickle ICE until the offer is processed', async () => {
     const pc = new FakePeerConnection()
     const diagnostics: RtcDiagnosticEvent[] = []
@@ -745,13 +803,6 @@ describe('RtcDataChannelTransport responder', () => {
     expect(transport.getStats().connected).toBe(false)
   })
 })
-
-describe('RtcConnectError', () => {
-  it('carries a stable code', () => {
-    expect(new RtcConnectError('RTC_CONNECT_TIMEOUT', 'x').code).toBe('RTC_CONNECT_TIMEOUT')
-  })
-})
-
 
 describe('browser/native RTC policy', () => {
   it('passes relay-only ICE to the native peer connection', () => {

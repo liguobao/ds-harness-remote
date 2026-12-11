@@ -1627,9 +1627,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     connectedMenu)),
                 React.createElement('div', {
                   className: `dshRemoteHostList${connectingHost === undefined ? '' : ' isCollapsed'}`,
-                  'aria-busy': connectingHost === undefined ? undefined : true,
+                  'aria-busy': refreshingHosts || connectingHost !== undefined,
                 }, listedHosts.length === 0
-                  ? (error !== undefined || refreshingHosts ? null : React.createElement('p', null, t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : 'noRemoteHosts')))
+                  ? (error !== undefined ? null : React.createElement('p', null, t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : 'noRemoteHosts')))
                   : listedHosts.map(device => React.createElement('button', {
                     type: 'button',
                     key: device.deviceId,

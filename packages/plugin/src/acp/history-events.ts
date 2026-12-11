@@ -7,8 +7,17 @@ type Block = Record<string, unknown>
 
 interface Tool {
   id: string
+  /** ACP `title` (or legacy `name`): the user-facing call label. */
   name: string
+  /** Backend-specific tool key when the update carried one apart from the title. */
+  toolName?: string
+  /** Latest non-null `rawInput`/`args`; `undefined` while the backend has not sent any. */
   input: unknown
+  /** Command-line fallback taken from the opening update's `title`; later updates may omit `title`. */
+  titleArguments: string
+  /** Emitted `tool/call` and its turn bucket so a later `tool_call_update` can settle `arguments`. */
+  callEvent?: HistoryEventEnvelope
+  callBucket?: TurnBucket
   output: Array<{ type: string; text: string }>
   outputBytes: number
   failed: boolean
@@ -99,11 +108,13 @@ export class AcpHistoryAccumulator {
   private toolPendingBytes = 0
   private truncated = false
   private overflowed = false
+  private reachedPageEnd = false
 
   constructor(
     private readonly sessionId: string,
     private readonly provider: string,
     private readonly limits: AcpHistoryLimits = {},
+    private readonly beforeSeq?: number,
   ) {}
 
   /**
@@ -112,6 +123,7 @@ export class AcpHistoryAccumulator {
    */
   push(message: CursorAcpInbound): boolean {
     if (this.overflowed) return false
+    if (this.reachedPageEnd) return true
     const params = message.params as { sessionId?: string; update?: Record<string, any> } | undefined
     if (message.kind !== 'notification' || message.method !== 'session/update' || params?.sessionId !== this.sessionId) {
       return true
@@ -130,6 +142,7 @@ export class AcpHistoryAccumulator {
       } else if (!this.turn) {
         this.startNewTurn(false)
       }
+      if (this.reachedPageEnd) return true
       if (this.pending && this.pending.role !== role) this.flushMessage()
       this.flushTools()
       if (role === 'assistant' && this.afterTools) {
@@ -177,13 +190,16 @@ export class AcpHistoryAccumulator {
     if ((kind === 'tool_call' || kind === 'tool_call_update') && typeof update.toolCallId === 'string') {
       this.flushMessage()
       if (!this.turn) this.startNewTurn(false)
+      if (this.reachedPageEnd) return true
       this.afterTools = true
       let tool = this.tools.get(update.toolCallId)
       if (!tool) {
         tool = {
           id: update.toolCallId,
           name: typeof update.title === 'string' ? update.title : typeof update.name === 'string' ? update.name : 'tool',
-          input: update.rawInput ?? update.args,
+          ...(typeof update.name === 'string' && update.name.length > 0 ? { toolName: update.name } : {}),
+          input: undefined,
+          titleArguments: commandTitleArguments(update),
           output: [],
           outputBytes: 0,
           failed: false,
@@ -191,13 +207,37 @@ export class AcpHistoryAccumulator {
           emitted: false,
         }
         this.tools.set(tool.id, tool)
-        this.pushEvent('tool/call', {
+        tool.callBucket = this.currentTurn
+        tool.callEvent = this.pushEvent('tool/call', {
           turn: this.turn,
           step: this.step,
           callId: tool.id,
           name: tool.name,
-          arguments: typeof tool.input === 'string' ? tool.input : JSON.stringify(tool.input ?? {}),
+          ...(tool.toolName === undefined ? {} : { toolName: tool.toolName }),
+          arguments: tool.titleArguments,
         })
+      }
+      // Backends stream partial arguments (Pi sends `{ "par` first, the final
+      // object on a later update). Keep the newest non-null input and settle the
+      // already-emitted call instead of freezing the first fragment. Never
+      // fabricate `{}` for a backend that sent no input: an execute-kind call
+      // whose title is the command line is the only honest fallback.
+      const input = update.rawInput ?? update.args
+      if (input !== undefined && input !== null) tool.input = input
+      const argumentsText = tool.input === undefined ? tool.titleArguments : formatToolArguments(tool.input)
+      const callData = tool.callEvent?.event.data
+      if (isRecord(callData) && callData.arguments !== argumentsText) {
+        const nextData = { ...callData, arguments: argumentsText }
+        // Settled arguments count toward the owning turn's retention budget. A tool
+        // never outlives its turn (endTurn clears the map), so the completed-bucket
+        // branch is defensive only.
+        const bucket = tool.callBucket
+        if (bucket !== undefined) {
+          const delta = Buffer.byteLength(JSON.stringify(nextData), 'utf8') - Buffer.byteLength(JSON.stringify(callData), 'utf8')
+          bucket.bytes += delta
+          if (this.completedTurns.includes(bucket)) this.completedBytes += delta
+        }
+        tool.callEvent!.event.data = nextData
       }
       const decoded = piToolResult(update)
       if (!decoded.content.length && update.rawOutput !== undefined) {
@@ -228,14 +268,14 @@ export class AcpHistoryAccumulator {
     if (this.overflowed) {
       return { events: [], truncated: this.truncated, overflow: true }
     }
-    this.endTurn()
+    if (!this.reachedPageEnd) this.endTurn()
     if (!this.enforceLimits()) {
       return { events: [], truncated: this.truncated, overflow: true }
     }
     const events: HistoryEventEnvelope[] = []
     for (const bucket of this.completedTurns) events.push(...bucket.events)
     if (this.currentTurn) events.push(...this.currentTurn.events)
-    if (this.truncated) {
+    if (this.truncated && this.beforeSeq === undefined) {
       for (let i = 0; i < events.length; i += 1) {
         events[i]!.event.seq = i
       }
@@ -247,7 +287,7 @@ export class AcpHistoryAccumulator {
     return `${this.provider}-history:${this.sessionId}:${this.emittedCount}`
   }
 
-  private pushEvent(type: string, data: unknown, surface = false): void {
+  private pushEvent(type: string, data: unknown, surface = false): HistoryEventEnvelope {
     this.currentTurn ??= { events: [], bytes: 0 }
     const entry: HistoryEventEnvelope = {
       type: 'event',
@@ -262,6 +302,7 @@ export class AcpHistoryAccumulator {
     this.emittedCount++
     this.currentTurn.events.push(entry)
     this.currentTurn.bytes += Buffer.byteLength(JSON.stringify(entry), 'utf8')
+    return entry
   }
 
   private flushMessage(): void {
@@ -314,6 +355,12 @@ export class AcpHistoryAccumulator {
 
   private startNewTurn(resetStep: boolean): void {
     this.endTurn()
+    // Stop at a complete turn boundary so newer image-heavy turns cannot
+    // evict the requested page during replay. The gateway slices within it.
+    if (this.beforeSeq !== undefined && this.emittedCount >= this.beforeSeq) {
+      this.reachedPageEnd = true
+      return
+    }
     if (this.currentTurn && this.currentTurn.events.length > 0) {
       this.completedTurns.push(this.currentTurn)
       this.completedBytes += this.currentTurn.bytes
@@ -369,4 +416,28 @@ export function acpHistoryEvents(
   const accumulator = new AcpHistoryAccumulator(sessionId, provider)
   for (const message of messages) accumulator.push(message)
   return accumulator.finish().events
+}
+
+/**
+ * `execute`-kind calls (pi-acp `bash`) put the command line in `title` and send no
+ * `rawInput`. A bare label such as `bash` is not a command line, so only a
+ * whitespace-bearing title is surfaced as `{ command }`.
+ */
+export function commandTitleArguments(update: Record<string, unknown>): string {
+  if (update.kind !== 'execute' || typeof update.title !== 'string') return ''
+  const title = update.title.trim()
+  return title.length > 0 && /\s/.test(title) ? JSON.stringify({ command: title }) : ''
+}
+
+function formatToolArguments(input: unknown): string {
+  if (typeof input === 'string') return input
+  try {
+    return JSON.stringify(input) ?? ''
+  } catch {
+    return ''
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

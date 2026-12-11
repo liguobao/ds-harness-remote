@@ -119,7 +119,7 @@ ds-harness-remote:
 ```
 
 `binary` 必须指向支持 `codex app-server` 的 Codex CLI。在 macOS 保持默认 `codex` 时，Plugin 会先
-尝试当前 ChatGPT App 内置的 Codex，再回退到 `PATH`；显式配置的 binary 始终原样使用。
+尝试当前 ChatGPT App 内置的 Codex，再回退到 `PATH`。Windows 先检查用户目录中的 Codex 构建，再查询当前用户注册的 Microsoft Store 包，最后尝试 `PATH`。显式配置的 binary 始终原样使用。
 
 旧 `dsh-remote` 设置不再自动导入；已有旧配置应通过本机设置界面重新配置。身份与凭据目录迁移属于另一流程，见[接入指南](plugin-integration.md)。
 

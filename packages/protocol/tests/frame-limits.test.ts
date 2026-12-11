@@ -1,14 +1,21 @@
+import { readFileSync } from 'node:fs'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it } from 'vitest'
 import {
   PROTOCOL_VERSION,
+  decodeMessage,
+  encodeMessage,
   SECURE_FRAGMENT_CHUNK_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
+  NEGOTIATED_SECURE_MESSAGE_BYTES,
   HARNESS_API_TRANSFER_CHUNK_BYTES,
   MAX_HARNESS_API_TRANSFER_BYTES,
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   MAX_CODEX_APP_TRANSFER_BYTES,
   SecureMessageCodec,
+  MODEL_SHARE_CHANNEL_MESSAGE_BYTES,
+  MODEL_SHARE_ATTACH_MAX_BASE64,
+  MODEL_SHARE_ATTACH_MAX_BYTES,
 } from '../src/index.js'
 
 const MAX_IN_FLIGHT_SECURE_MESSAGES = 8
@@ -32,6 +39,20 @@ describe('protocol limit constants', () => {
         name: 'MAX_SECURE_MESSAGE_BYTES is 4 MiB',
         run: () => {
           expect(MAX_SECURE_MESSAGE_BYTES).toBe(4 * 1024 * 1024)
+        },
+      },
+      {
+        // Model sharing sizes its attachment limit against the negotiated
+        // channel, not the pre-negotiation default. The constant is restated in
+        // model-share to avoid an import cycle, so this pins the two together.
+        name: 'model sharing sizes attachments against the negotiated channel',
+        run: () => {
+          expect(MODEL_SHARE_CHANNEL_MESSAGE_BYTES).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
+          // Base64 payload stays inside one negotiated message with envelope
+          // headroom, and the raw ceiling follows from it.
+          expect(MODEL_SHARE_ATTACH_MAX_BASE64).toBeLessThan(NEGOTIATED_SECURE_MESSAGE_BYTES)
+          expect(MODEL_SHARE_ATTACH_MAX_BYTES).toBe(Math.floor(MODEL_SHARE_ATTACH_MAX_BASE64 / 4) * 3)
+          expect(MODEL_SHARE_ATTACH_MAX_BYTES).toBeGreaterThan(8 * 1024 * 1024)
         },
       },
       {
@@ -319,6 +340,7 @@ describe('SecureMessageCodec round-trip integrity', () => {
       const frames = encoder.encode(message)
 
       expect(frames).toHaveLength(Math.ceil(size / SECURE_FRAGMENT_CHUNK_BYTES))
+      expect(frames.every(frame => frame.byteLength < 65_519)).toBe(true)
 
       let result: Uint8Array | undefined
       for (const frame of frames) {
@@ -355,4 +377,35 @@ describe('SecureMessageCodec round-trip integrity', () => {
     expect(result).toBeDefined()
     expect(result!.byteLength).toBe(message2.byteLength)
   })
+})
+
+it('round-trips the secure message limit negotiation vector using the default envelope', () => {
+  const fixture = JSON.parse(readFileSync(new URL(
+    '../../../fixtures/protocol/v1/negotiation/secure-message-limit.json', import.meta.url,
+  ), 'utf8'))
+  expect(fixture.request.payload.params.maxMessageBytes).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
+  expect(fixture.accepted.payload.result.maxMessageBytes).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
+  expect(decodeMessage(encodeMessage(fixture.request))).toEqual(fixture.request)
+  expect(decodeMessage(encodeMessage(fixture.accepted))).toEqual(fixture.accepted)
+})
+
+it('accepts 16 MiB only on an upgraded codec and bounds parallel reassembly', () => {
+  const sender = new SecureMessageCodec()
+  const receiver = new SecureMessageCodec()
+  const payload = new Uint8Array(NEGOTIATED_SECURE_MESSAGE_BYTES).fill(5)
+  expect(() => sender.encode(payload)).toThrow(/limit/)
+  sender.enableLargeMessages()
+  const frames = sender.encode(payload)
+  expect(() => receiver.decode(frames[0]!)).toThrow(/metadata/)
+  receiver.enableLargeMessages()
+  expect(() => sender.encode(new Uint8Array(NEGOTIATED_SECURE_MESSAGE_BYTES + 1))).toThrow(/limit/)
+  for (const frame of frames.slice(0, -1)) expect(receiver.decode(frame)).toBeUndefined()
+  const result = receiver.decode(frames.at(-1)!)
+  expect(result?.byteLength).toBe(payload.byteLength)
+  expect(result?.every(byte => byte === 5)).toBe(true)
+  receiver.decode(sender.encode(payload)[0]!)
+  receiver.decode(sender.encode(payload)[0]!)
+  expect(() => receiver.decode(sender.encode(payload)[0]!)).toThrow(/budget/)
+  receiver.reset()
+  expect(receiver.maxMessageBytes).toBe(MAX_SECURE_MESSAGE_BYTES)
 })

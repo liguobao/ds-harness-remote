@@ -1,7 +1,12 @@
 import { AgentAcpClient } from '@dsh-remote/client-core'
 import type { AcpAvailableCommand, AcpSessionModels, AcpSessionModes } from '@dsh-remote/protocol'
 import { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@dsh-remote/protocol'
-import { AcpSessionHistoryCache, type CachedAcpSessionHistory } from '../session-history-cache.js'
+import {
+  AcpSessionHistoryCache,
+  MAX_ACP_CACHED_EVENTS_PER_SESSION,
+  type CachedAcpSessionHistory,
+  type CachedAcpSessionMetadata,
+} from '../session-history-cache.js'
 import type { RemoteTypertGatewayTarget, TypertGatewayRequest, TypertRpcResult } from '../typert-gateway-contract.js'
 import {
   normalizeVirtualHistoryTurnWindow,
@@ -73,6 +78,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
   private readonly pendingApprovals = new Map<string, PendingApproval>()
   private readonly pendingHistory = new Map<string, Promise<void>>()
   private readonly pendingOlderHistory = new Map<string, Promise<boolean>>()
+  private readonly sessionCacheSync = new WeakMap<AcpSessionState, { version: number; eventsRef: AcpSessionState['events']; length: number }>()
   private selectedWorkspaceId?: string
   private lastOpenedSessionId?: string
   private readonly openedWorkspaceSessions = new Map<string, string>()
@@ -123,7 +129,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       permissionsProjection: (...args) => owner.permissionsProjection(...args),
       permissionSelection: (...args) => owner.permissionSelection(...args),
       rememberOpenedSession: sessionId => owner.rememberOpenedSession(sessionId),
-      syncSessionCache: session => owner.syncSessionCache(session),
+      syncSessionCache: (session, appendedEvent) => owner.syncSessionCache(session, appendedEvent),
     })
     this.events = new AcpEventCarrier({
       get archivedSessionIds() { return owner.archivedSessionIds },
@@ -321,7 +327,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
         case 'session/attachment': return business(await this.attachment(requestArg(args)))
         case 'agentPresets/list': return business(await this.agentPresetsList())
         case 'agentPresets/select': return business(await this.agentPresetSelect(args, signal))
-        case 'session/modelCatalog': {
+        case 'session/modelCatalog':
+        case 'models/catalog': {
           const sessionId = await this.preferredSessionId()
           const catalog = modelCatalog(this.backend)
           if (!sessionId) return business(success(catalog))
@@ -345,7 +352,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
           this.setPermissionSelection(sessionId, preset)
           return business(success({ preset }))
         }
-        case 'session/initializeDefaultModel': return business(success(undefined))
+        case 'session/initializeDefaultModel':
+        case 'models/initializeDefaultModel': return business(success(undefined))
         case 'session/canOpenWorkspacePath': return business(this.selectedWorkspaceId !== undefined)
         case 'session/openWorkspacePath': return business(failure('bad-request', `Opening Host paths is unavailable in ${this.backendLabel()} mode.`))
         case 'host/describe': return business(success(this.describeHost()))
@@ -858,7 +866,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     if (session.blank || (session.events.length > 0 && !session.staleHistory)) return
     const cached = this.historyCache.getFresh(session.sessionId)
     if (cached !== undefined && (!Number.isFinite(session.updatedAt) || session.updatedAt === cached.hostUpdatedAt)) {
-      this.restoreCachedSession(session, cached, false)
+      this.restoreCachedSession(session, cached, false, this.historyCache.getVersion(session.sessionId))
       return
     }
     const pending = this.pendingHistory.get(session.sessionId)
@@ -898,7 +906,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       } catch (error) {
         const stale = this.historyCache.getStale(session.sessionId)
         if (stale !== undefined && stale.events.length > 0) {
-          this.restoreCachedSession(session, stale, true)
+          this.restoreCachedSession(session, stale, true, this.historyCache.getVersion(session.sessionId))
           return
         }
         if (this.backend === 'pi' || this.backend === 'claude' || this.backend === 'opencode' || this.backend === 'hermes' || this.backend === 'kimi') throw error
@@ -911,7 +919,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       } catch (error) {
         const stale = this.historyCache.getStale(session.sessionId)
         if (stale !== undefined && stale.events.length > 0) {
-          this.restoreCachedSession(session, stale, true)
+          this.restoreCachedSession(session, stale, true, this.historyCache.getVersion(session.sessionId))
           return
         }
         // A failed history read is not a successful empty baseline; do not continue
@@ -924,11 +932,11 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       session.hydrated = true
       session.staleHistory = false
       session.events = events as unknown as Array<{ type: 'event'; event: NativeEvent }>
+      for (const event of session.events) this.cacheImageAttachments(session.sessionId, array(record(event.event.data).content ?? record(record(event.event.data).message).content))
+      this.syncSessionCache(session, undefined, true)
       const firstUser = session.events.find(entry => entry.event.type === 'user/message')
       this.titles.applyPrompt(session, extractPromptText(array(record(firstUser?.event.data).content)))
       session.blank = false
-      for (const event of session.events) this.cacheImageAttachments(session.sessionId, array(record(event.event.data).content ?? record(record(event.event.data).message).content))
-      this.syncSessionCache(session)
     }
   }
 
@@ -972,7 +980,7 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
         && nextOldest < cursorBefore
       session.hostHistoryHasMore = advanced
       session.hostHistoryOldestSeq = advanced ? nextOldest : undefined
-      this.syncSessionCache(session)
+      this.syncSessionCache(session, undefined, prepended.length > 0)
       return prepended.length > 0 || advanced
     })()
     this.pendingOlderHistory.set(session.sessionId, task)
@@ -1002,7 +1010,20 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     }
   }
 
-  private restoreCachedSession(session: AcpSessionState, cached: CachedAcpSessionHistory, staleFallback: boolean): void {
+  private recordSessionCacheSync(session: AcpSessionState, version: number): void {
+    this.sessionCacheSync.set(session, {
+      version,
+      eventsRef: session.events,
+      length: session.events.length,
+    })
+  }
+
+  private restoreCachedSession(
+    session: AcpSessionState,
+    cached: CachedAcpSessionHistory,
+    staleFallback: boolean,
+    cacheVersion?: number,
+  ): void {
     session.events = cached.events
     session.hydrated = !staleFallback && !cached.stale && !cached.truncated
     session.staleHistory = staleFallback || Boolean(cached.stale) || Boolean(cached.truncated)
@@ -1023,18 +1044,26 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
     for (const event of session.events) {
       this.cacheImageAttachments(session.sessionId, array(record(event.event.data).content ?? record(record(event.event.data).message).content))
     }
+    if (cacheVersion !== undefined) {
+      this.recordSessionCacheSync(session, cacheVersion)
+    } else {
+      this.sessionCacheSync.delete(session)
+    }
   }
 
-  private syncSessionCache(session: AcpSessionState): void {
-    const existing = this.historyCache.getStale(session.sessionId)
+  private syncSessionCache(
+    session: AcpSessionState,
+    appendedEvent?: { type: 'event'; event: NativeEvent },
+    forceFullSync = false,
+  ): void {
+    const existingHostUpdatedAt = this.historyCache.getHostUpdatedAt(session.sessionId)
     const isStale = Boolean(session.running || session.staleHistory)
-    const hostUpdatedAt = session.staleHistory && existing !== undefined
-      ? existing.hostUpdatedAt
+    const hostUpdatedAt = session.staleHistory && existingHostUpdatedAt !== undefined
+      ? existingHostUpdatedAt
       : session.updatedAt
     const selectedModel = this.selectedModels.get(session.sessionId)
     const permissionPreset = this.selectedPermissions.get(session.sessionId)
-    this.historyCache.set(session.sessionId, {
-      events: session.events,
+    const metadata: CachedAcpSessionMetadata = {
       blank: session.blank && session.events.length === 0,
       hydrated: Boolean((session.hydrated || session.events.length > 0) && !session.staleHistory),
       stale: isStale,
@@ -1045,7 +1074,56 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
       hostUpdatedAt,
       ...(selectedModel === undefined ? {} : { selectedModel }),
       ...(permissionPreset === undefined ? {} : { permissionPreset }),
+    }
+    const synced = this.sessionCacheSync.get(session)
+    if (!forceFullSync && synced !== undefined && synced.eventsRef === session.events) {
+      if (
+        appendedEvent !== undefined
+        && session.events.length > 0
+        && session.events.length === synced.length + 1
+        && session.events[session.events.length - 1] === appendedEvent
+      ) {
+        const priorEventCount = session.events.length - 1
+        const priorStartIndex = Math.max(0, priorEventCount - MAX_ACP_CACHED_EVENTS_PER_SESSION)
+        const priorFirstSeq = priorEventCount > 0 ? session.events[priorStartIndex]?.event.seq : undefined
+        const priorLastSeq = priorEventCount > 0 ? session.events[priorEventCount - 1]?.event.seq : undefined
+        const nextVersion = this.historyCache.appendEvent(
+          session.sessionId,
+          appendedEvent,
+          metadata,
+          synced.version,
+          priorEventCount,
+          priorFirstSeq,
+          priorLastSeq,
+        )
+        if (nextVersion !== false) {
+          this.recordSessionCacheSync(session, nextVersion)
+          return
+        }
+      } else if (appendedEvent === undefined && session.events.length === synced.length) {
+        const expectedEventCount = session.events.length
+        const expectedStartIndex = Math.max(0, expectedEventCount - MAX_ACP_CACHED_EVENTS_PER_SESSION)
+        const expectedFirstSeq = expectedEventCount > 0 ? session.events[expectedStartIndex]?.event.seq : undefined
+        const expectedLastSeq = expectedEventCount > 0 ? session.events[expectedEventCount - 1]?.event.seq : undefined
+        const nextVersion = this.historyCache.updateMetadata(
+          session.sessionId,
+          metadata,
+          synced.version,
+          expectedEventCount,
+          expectedFirstSeq,
+          expectedLastSeq,
+        )
+        if (nextVersion !== false) {
+          this.recordSessionCacheSync(session, nextVersion)
+          return
+        }
+      }
+    }
+    const nextVersion = this.historyCache.set(session.sessionId, {
+      events: session.events,
+      ...metadata,
     })
+    this.recordSessionCacheSync(session, nextVersion)
   }
 
   private async sessionHistory(request: JsonRecord): Promise<unknown> {

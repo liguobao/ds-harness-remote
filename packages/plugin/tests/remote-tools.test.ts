@@ -41,14 +41,19 @@ describe('Remote discovery authority and lifecycle', () => {
         { deviceId: 'offline', online: false, name: 'Offline', platform: 'linux', membershipId: 'member' },
       ]),
       discoverToolWorkspaces: vi.fn(),
+      discoverToolWebServices: vi.fn(async () => ({ ports: [5173, 8080] })),
     }
-    const [hosts, workspaces] = remoteDiscoveryTools(() => client)
+    const [hosts, workspaces, webServices] = remoteDiscoveryTools(() => client)
     const exec = { signal: new AbortController().signal }
     expect(await hosts!.execute({}, exec)).toEqual({ hosts: [{ hostId: 'online', name: 'Host', platform: 'linux' }] })
     for (const args of [{ hostId: '' }, { hostId: 'online', method: 'session/create' }, { hostId: 'online', path: '/tmp' }]) {
       expect(() => workspaces!.execute(args, exec)).toThrow()
     }
     expect(client.discoverToolWorkspaces).not.toHaveBeenCalled()
+    expect(() => webServices!.execute({ hostId: 'online', port: 22 }, exec)).toThrow()
+    expect(await webServices!.execute({ hostId: 'online' }, exec)).toEqual({ hostId: 'online', ports: [5173, 8080] })
+    expect(client.discoverToolWebServices).toHaveBeenCalledWith('online', expect.any(AbortSignal))
+    expect(client.discoverToolWebServices).toHaveBeenCalledOnce()
     const aborted = AbortSignal.abort()
     await expect(workspaces!.execute({ hostId: 'online' }, { signal: aborted })).rejects.toThrow()
     expect(client.discoverToolWorkspaces).not.toHaveBeenCalled()
@@ -61,6 +66,7 @@ describe('Remote discovery authority and lifecycle', () => {
       let current: RemoteDiscoveryClient | undefined = {
         devices: vi.fn(() => action === 'error' ? Promise.reject(new Error('token=secret')) : new Promise<never[]>(resolve => { finish = resolve })),
         discoverToolWorkspaces: vi.fn(),
+        discoverToolWebServices: vi.fn(),
       }
       const tool = remoteDiscoveryTools(() => current)[0]!
       const pending = tool.execute({}, { signal: controller.signal })
@@ -77,7 +83,7 @@ describe('Remote discovery authority and lifecycle', () => {
     const ui = { client: { close: vi.fn() }, target: { deviceId: 'ui-host' } } as unknown as ConnectedRemote
     state.connected = ui
     const carriers: Array<{ close: ReturnType<typeof vi.fn>; rpc: ReturnType<typeof vi.fn> }> = []
-    const connect = vi.spyOn(state.connection, 'connect').mockImplementation(async hostId => {
+    vi.spyOn(state.connection, 'connect').mockImplementation(async hostId => {
       const client = {
         close: vi.fn(async () => undefined),
         rpc: vi.fn(async (_method, request) => {
@@ -94,15 +100,18 @@ describe('Remote discovery authority and lifecycle', () => {
         workspaces: [{ backend: 'antigravity', workspaceId: `antigravity:cwd:${encodeURIComponent(`/${hostId}/project`)}`, path: `/${hostId}/project`, title: hostId }],
         unavailable: [{ backend: 'cursor', code: 'BACKEND_UNAVAILABLE' }],
       })
-      expect(connect.mock.calls[index]?.[2]).toEqual({ background: true })
     }
     for (const carrier of carriers) {
-      expect(carrier.close).toHaveBeenCalledOnce()
+      expect(carrier.close).not.toHaveBeenCalled()
       expect(carrier.rpc.mock.calls.every(([method, request]) => method === 'agent.acp.call' && request.method === 'dsh/workspaceList')).toBe(true)
     }
     expect(state.connected).toBe(ui)
     expect(ui.client.close).not.toHaveBeenCalled()
     state.connected = undefined
+    await runtime.close()
+    for (const carrier of carriers) {
+      expect(carrier.close).toHaveBeenCalledOnce()
+    }
   })
 
   it('closes late discovery carriers after caller cancellation, sign-out or shutdown', async () => {

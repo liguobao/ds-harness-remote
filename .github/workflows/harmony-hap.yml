@@ -4,19 +4,43 @@ name: HarmonyOS HAP
 # Do not run untrusted fork pull requests on a self-hosted runner.
 on:
   workflow_dispatch:
-    inputs:
-      signed:
-        description: Sign with repository secrets (trusted code only)
-        type: boolean
-        default: false
   workflow_call:
 
 permissions:
   contents: write
 
 jobs:
-  hap:
+  check-runner-hours:
     if: github.repository == 'liguobao/ds-harness-remote'
+    uses: ./.github/workflows/harmony-runner-window.yml
+    with:
+      required: true
+
+  terminal-renderer:
+    needs: check-runner-hours
+    name: Build the shared terminal renderer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+      - run: |
+          pnpm --filter @dsh-remote/app-core install --frozen-lockfile
+          node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmony-terminal-renderer
+          path: apps/harmony/entry/src/main/resources/rawfile/terminal.html
+          if-no-files-found: error
+
+  hap:
+    needs: terminal-renderer
     name: Build HAP with HarmonyOS SDK
     runs-on: [self-hosted, harmonyos]
     timeout-minutes: 30
@@ -41,75 +65,84 @@ jobs:
           hvigorw --version
           node --version
 
-      - uses: pnpm/action-setup@v6
-
-      - name: Build the shared terminal renderer
-        run: |
-          pnpm --dir ../.. --filter @dsh-remote/app-core install --frozen-lockfile
-          node ../../packages/app-core/scripts/build-terminal.mjs entry/src/main/resources/rawfile/terminal.html
+      - name: Download the shared terminal renderer
+        uses: actions/download-artifact@v4
+        with:
+          name: harmony-terminal-renderer
+          path: apps/harmony/entry/src/main/resources/rawfile
 
       - name: Install HarmonyOS dependencies
         run: ohpm install --all
 
-      - name: Configure unsigned validation build
-        if: github.event_name != 'workflow_dispatch' || !inputs.signed
+      - name: Disable HAP signing
         run: node scripts/inject-signing.mjs --unsigned
 
-      - name: Inject release signing material
-        if: github.event_name == 'workflow_dispatch' && inputs.signed
-        env:
-          HARMONY_SIGNING_STORE_B64: ${{ secrets.HARMONY_SIGNING_STORE_B64 }}
-          HARMONY_SIGNING_STORE_PASSWORD: ${{ secrets.HARMONY_SIGNING_STORE_PASSWORD }}
-          HARMONY_SIGNING_KEY_ALIAS: ${{ secrets.HARMONY_SIGNING_KEY_ALIAS }}
-          HARMONY_SIGNING_KEY_PASSWORD: ${{ secrets.HARMONY_SIGNING_KEY_PASSWORD }}
-          HARMONY_SIGNING_CERT_B64: ${{ secrets.HARMONY_SIGNING_CERT_B64 }}
-          HARMONY_SIGNING_PROFILE_B64: ${{ secrets.HARMONY_SIGNING_PROFILE_B64 }}
+      - name: Build unsigned release and debug HAPs
         run: |
-          umask 077
-          export HARMONY_SIGNING_SOURCE_DIR="$HOME/.config/dsh-remote/harmony-signing"
-          node scripts/inject-signing.mjs
+          outputs=entry/build/default/outputs/default
+          for mode in release debug; do
+            rm -rf "$outputs" "build/ci/$mode"
+            hvigorw --no-daemon assembleHap -p product=default -p buildMode="$mode"
+            haps=("$outputs"/*-unsigned.hap)
+            test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+            mkdir -p "build/ci/$mode"
+            cp "${haps[0]}" "build/ci/$mode/"
+          done
 
-      - name: Build release HAP
+      - name: Build ohosTest HAP (SDK compile check only)
         run: |
-          hvigorw --no-daemon assembleHap -p product=default -p buildMode=release
-          mkdir -p build/ci/release
-          cp entry/build/default/outputs/default/*.hap build/ci/release/
-
-      - name: Build hdc sideload HAP
-        run: |
-          hvigorw --no-daemon assembleHap -p product=default -p buildMode=debug
-          mkdir -p build/ci/sideload
-          cp entry/build/default/outputs/default/*.hap build/ci/sideload/
+          outputs=entry/build/default/outputs/ohosTest
+          rm -rf "$outputs" build/ci/ohosTest
+          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=test
+          haps=("$outputs"/*-unsigned.hap)
+          test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+          mkdir -p build/ci/ohosTest
+          cp "${haps[0]}" build/ci/ohosTest/
 
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
           name: harmony-hap
           path: |
-            apps/harmony/build/ci/release/*.hap
-            apps/harmony/build/ci/sideload/*.hap
+            apps/harmony/build/ci/release/*-unsigned.hap
+            apps/harmony/build/ci/debug/*-unsigned.hap
+            apps/harmony/build/ci/ohosTest/*.hap
           if-no-files-found: error
 
-      - name: Stage unsigned release HAP
+      - name: Summarize HarmonyOS SDK checks
+        run: |
+          {
+            echo '### HarmonyOS SDK checks'
+            echo 'Compiled and packaged the release, debug, and entry@ohosTest HAPs.'
+            echo 'Run apps/harmony/scripts/run-ohos-test.sh on a signed device to execute the tests.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Stage unsigned HAPs for release
         if: github.event_name == 'push'
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           mkdir -p build/release-assets
-          haps=(build/ci/release/*-unsigned.hap)
-          test "${#haps[@]}" -eq 1 && test -f "${haps[0]}"
-          cp "${haps[0]}" "build/release-assets/dsh-remote-harmony-${RELEASE_TAG}-unsigned.hap"
+          for mode in release debug; do
+            haps=(build/ci/"$mode"/*-unsigned.hap)
+            test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+            suffix=
+            if [ "$mode" = debug ]; then
+              suffix=-debug
+            fi
+            cp "${haps[0]}" "build/release-assets/dsh-remote-harmony-${RELEASE_TAG}${suffix}-unsigned.hap"
+          done
 
       - name: Attach HAP to GitHub Release
         if: github.event_name == 'push'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
-          files: apps/harmony/build/release-assets/*.hap
+          files: |
+            apps/harmony/build/release-assets/dsh-remote-harmony-${{ github.ref_name }}-unsigned.hap
+            apps/harmony/build/release-assets/dsh-remote-harmony-${{ github.ref_name }}-debug-unsigned.hap
           fail_on_unmatched_files: true
 
-      - name: Remove signing material and restore profile
+      - name: Restore build profile
         if: always()
-        run: |
-          rm -rf .signing
-          git restore -- build-profile.json5
+        run: git restore -- build-profile.json5

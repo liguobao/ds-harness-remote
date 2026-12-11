@@ -3,9 +3,11 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   aggregateTurnUsage,
   aggregateTurnUsageByTurn,
+  processDetail,
   processSegments,
   resolveUncachedInputTokens,
   shouldShowTurnResponseActions,
+  toolActivity,
 } from '../src/screens/chat-process'
 import { applyCursorFrame } from '../src/services/cursor'
 import { foldHistory } from '../src/state/event-reducer'
@@ -241,5 +243,39 @@ describe('chat process turn footer & usage aggregation', () => {
         },
       },
     ])
+  })
+
+  it('classifies AGY tool names and extracts PascalCase tool details', () => {
+    const cases: Array<{ name: string; args: Record<string, unknown>; activity: ReturnType<typeof toolActivity>; detail: string }> = [
+      { name: 'replace_file_content', args: { TargetFile: 'src/app.ts' }, activity: 'edit', detail: 'src/app.ts' },
+      { name: 'multi_replace_file_content', args: { TargetFile: 'src/lib.ts' }, activity: 'edit', detail: 'src/lib.ts' },
+      { name: 'write_to_file', args: { TargetFile: 'src/new.ts' }, activity: 'write', detail: 'src/new.ts' },
+      { name: 'grep_search', args: { Query: 'handleCursorFrame', SearchPath: 'packages/app-core' }, activity: 'search', detail: 'handleCursorFrame' },
+      { name: 'find_by_name', args: { Pattern: '*.tsx', SearchPath: 'packages/app-core' }, activity: 'search', detail: '*.tsx' },
+      { name: 'list_dir', args: { DirectoryPath: 'packages/app-core/src' }, activity: 'search', detail: 'packages/app-core/src' },
+      { name: 'view_file_outline', args: { AbsolutePath: 'src/index.ts' }, activity: 'read', detail: 'src/index.ts' },
+      { name: 'view_code_item', args: { AbsolutePath: 'src/index.ts' }, activity: 'read', detail: 'src/index.ts' },
+      { name: 'search_web', args: { Query: 'expo sdk 57' }, activity: 'webSearch', detail: 'expo sdk 57' },
+      { name: 'read_url_content', args: { Url: 'https://example.invalid/docs' }, activity: 'webFetch', detail: 'https://example.invalid/docs' },
+      { name: 'browser_subagent', args: { TaskName: 'Verify page' }, activity: 'subagents', detail: 'Verify page' },
+      { name: 'task_boundary', args: { TaskName: 'Implement fix' }, activity: 'plan', detail: 'Implement fix' },
+      { name: 'update_steps', args: { TaskName: 'Run tests' }, activity: 'plan', detail: 'Run tests' },
+      { name: 'ask_question', args: { question: 'Proceed?' }, activity: 'questions', detail: 'Proceed?' },
+      { name: 'run_command', args: { CommandLine: 'pnpm test' }, activity: 'commands', detail: 'pnpm test' },
+    ]
+    for (const c of cases) {
+      const item: ToolActivity = {
+        kind: 'tool',
+        id: `t-${c.name}`,
+        sessionId: 'antigravity:s1',
+        toolName: c.name,
+        toolKey: c.name,
+        arguments: JSON.stringify(c.args),
+        state: 'finished',
+        createdAt: 1000,
+      }
+      expect(toolActivity(item)).toBe(c.activity)
+      expect(processDetail(item)).toBe(c.detail)
+    }
   })
 })

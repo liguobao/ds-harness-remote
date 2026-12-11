@@ -1,12 +1,13 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, createRpcError, createRpcResponse, encodeMessage, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
+import { createEvent, createRpcError, createRpcResponse, decodeMessage, encodeMessage, NEGOTIATED_SECURE_MESSAGE_BYTES, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
 import { BaseTransport } from '@dsh-remote/webrtc'
 import {
   CodexRemoteClient,
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteClientError,
+  RemoteGatewayError,
   RemoteTypertGateway,
   canReplayOversizedResponse,
   probeRemoteHostFeatures,
@@ -40,6 +41,24 @@ const cleanupContract1 = () => {
 afterEach(cleanupContract1)
 
 describe('RemoteClientCore', () => {
+  it.each([false, true])('negotiates larger messages only when the Host accepts: %s', async supported => {
+    const transport = Object.assign(new LoopbackTransport(), { enableLargeSecureMessages: vi.fn() })
+    const client = new RemoteClientCore(transport)
+    await client.connect()
+    const pending = client.negotiateSecureMessageLimit()
+    const request = decodeMessage(transport.sent[0]!)
+    expect(request.payload).toEqual({
+      method: 'remote.secure.negotiate', params: { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES },
+    })
+    expect(transport.enableLargeSecureMessages).not.toHaveBeenCalled()
+    transport.push(encodeMessage(supported
+      ? createRpcResponse(request.id, { maxMessageBytes: NEGOTIATED_SECURE_MESSAGE_BYTES })
+      : createRpcError(request.id, 'METHOD_NOT_FOUND', 'Unsupported')))
+    await pending
+    expect(transport.enableLargeSecureMessages.mock.calls).toEqual(supported ? [['incoming'], ['outgoing']] : [])
+    await client.close()
+  })
+
   it('preserves terminal close reasons for recovery and notifies only once', async () => {
     const transport = new LoopbackTransport()
     const client = new RemoteClientCore(transport)
@@ -1226,6 +1245,39 @@ class ScriptedCore {
 }
 
 describe('HarnessAlphaClient', () => {
+  it('requires workspaceId or cwd on sessionCreate and rejects empty payloads locally', async () => {
+    await runScenarios([
+      { name: 'no arguments', args: [] as [string?, string?] },
+      { name: 'empty workspaceId', args: [''] as [string?, string?] },
+      { name: 'whitespace workspaceId and cwd', args: ['   ', '   '] as [string?, string?] },
+    ].map(({ name, args }) => ({
+      name: `rejects ${name}`,
+      run: async () => {
+        const core = new ScriptedCore()
+        const rpc = vi.spyOn(core, 'rpc')
+        const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+        await expect(client.sessionCreate(...args)).rejects.toSatisfy(
+          (err: unknown) => err instanceof RemoteGatewayError && err.code === 'INVALID_MESSAGE',
+        )
+        expect(rpc).not.toHaveBeenCalled()
+        await client.close()
+      },
+    })))
+
+    const core = new ScriptedCore()
+    const rpc = vi.spyOn(core, 'rpc')
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-ws' } })
+      .mockResolvedValueOnce({ ok: true, value: { sessionId: 's-cwd' } })
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore)
+    await expect(client.sessionCreate('ws-1')).resolves.toEqual({ sessionId: 's-ws' })
+    await expect(client.sessionCreate(undefined, '/repo')).resolves.toEqual({ sessionId: 's-cwd' })
+    expect(rpc.mock.calls.map(([method, params]) => [method, params])).toEqual([
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { workspaceId: 'ws-1' } } } }],
+      ['harness.remote.call', { endpoint: 'session/create', payload: { args: { request: { cwd: '/repo' } } } }],
+    ])
+    await client.close()
+  })
+
   it('sets schedule activity through the official edit request and rejects conflicts', async () => {
     const core = new ScriptedCore()
     const updatedAt = '2026-10-29T08:00:00.000Z'
@@ -2613,6 +2665,76 @@ describe('HarnessAlphaClient live session events and control changes', () => {
             })
           })
           await client.close()
+        },
+      },
+    ], cleanupContract1)
+  })
+
+  it('gates sessionList archivedFilter on remote.session.list.archive-filter.v1 and isolates concurrent active/archived requests', async () => {
+    await runScenarios([
+      {
+        name: 'probeRemoteHostFeatures sets sessionListArchiveFilter from capability',
+        run: async () => {
+          const transport = new LoopbackTransport()
+          const client = new RemoteClientCore(transport)
+          await client.connect()
+          const probing = probeRemoteHostFeatures(client)
+          const request = JSON.parse(new TextDecoder().decode(transport.sent[0]!))
+          transport.push(encodeMessage(createRpcResponse(request.id, {
+            capabilities: ['harness.remote.v3', 'remote.session.list.archive-filter.v1'],
+          })))
+          await expect(probing).resolves.toMatchObject({ sessionListArchiveFilter: true })
+          await client.close()
+        },
+      },
+      {
+        name: 'sends archivedFilter only when supported and keeps active vs archived in-flight requests separate',
+        run: async () => {
+          const legacyRpc = vi.fn(async () => ({ ok: true, value: { items: [] } }))
+          const legacyClient = new HarnessAlphaClient({ rpc: legacyRpc } as unknown as RemoteClientCore, {
+            capabilities: ['harness.remote.v3'],
+          })
+          expect(legacyClient.supportsSessionListArchiveFilter()).toBe(false)
+          await legacyClient.sessionList({ archivedFilter: 'archived' })
+          expect(legacyRpc).toHaveBeenCalledWith(
+            'harness.remote.call',
+            { endpoint: 'session/list', payload: { args: { _request: {} } } },
+            expect.any(AbortSignal),
+            expect.objectContaining({ timeoutMs: 60_000 }),
+          )
+
+          let releaseActive!: (v: unknown) => void
+          let releaseArchived!: (v: unknown) => void
+          const capableRpc = vi.fn((_method: string, params: unknown) => {
+            const p = params as { archivedFilter?: string }
+            if (p.archivedFilter === 'archived') {
+              return new Promise(resolve => { releaseArchived = resolve })
+            }
+            return new Promise(resolve => { releaseActive = resolve })
+          })
+          const capableClient = new HarnessAlphaClient({ rpc: capableRpc } as unknown as RemoteClientCore, {
+            capabilities: ['harness.remote.v3', 'remote.session.list.archive-filter.v1'],
+          })
+          expect(capableClient.supportsSessionListArchiveFilter()).toBe(true)
+
+          const activePromise = capableClient.sessionList()
+          const archivedPromise = capableClient.sessionList({ archivedFilter: 'archived' })
+          expect(capableRpc).toHaveBeenCalledTimes(2)
+          expect(capableRpc.mock.calls[0]?.[1]).toEqual({
+            endpoint: 'session/list',
+            payload: { args: { _request: {} } },
+            archivedFilter: 'active',
+          })
+          expect(capableRpc.mock.calls[1]?.[1]).toEqual({
+            endpoint: 'session/list',
+            payload: { args: { _request: {} } },
+            archivedFilter: 'archived',
+          })
+
+          releaseActive({ ok: true, value: { items: [{ sessionId: 's-active', updatedAt: 2, running: false, blank: false }] } })
+          releaseArchived({ ok: true, value: { items: [{ sessionId: 's-archived', updatedAt: 1, running: false, blank: false }] } })
+          await expect(activePromise).resolves.toMatchObject([{ sessionId: 's-active' }])
+          await expect(archivedPromise).resolves.toMatchObject([{ sessionId: 's-archived' }])
         },
       },
     ], cleanupContract1)

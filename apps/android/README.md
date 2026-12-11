@@ -17,7 +17,7 @@ Harness `0.1.1-rc.2` ApiProxy-only Hosts are no longer supported; capability dis
   Saving refreshes the available login methods from that server; only configured
   OAuth providers are shown, and QR entry points follow their advertised support.
   Switching servers disconnects the old host and clears its credentials and trust.
-- Sign-in tabs offer Zhihu, GitHub, Google, and email. Each OAuth tab can switch
+- Available sign-in methods follow server discovery and can include QQ, Zhihu, GitHub, Google, and email. Supported OAuth providers can switch
   between direct authorization and its own QR code when supported by the Server;
   email uses the password form. Zhihu direct authorization opens the installed
   Zhihu app first and falls back to the browser if it cannot be launched.
@@ -80,10 +80,9 @@ Large Codex tool results load when expanded on supporting Hosts; older Hosts ret
 existing bounded-transfer path.
 
 Text drafts, favorites, reading anchors and recent visits are stored encrypted and isolated by
-server/account/Host identity. Conversation text previews are no longer persisted; hydration
-removes legacy previews while preserving drafts and preferences. Image drafts remain in memory
-for the current process. Approval handles, pending sends, permissions and tool output are not
-persisted as conversation previews.
+server/account/Host identity. For offline reading, the encrypted cache retains up to 30 recent
+message, tool or question entries per conversation, across up to 10 conversations. Cached text
+can include reasoning and tool input or output. Image drafts remain in memory.
 
 Settings offers optional last-conversation restoration (off by default), completion/live-input
 notifications and system notification settings. Notifications require a live connection and
@@ -106,7 +105,7 @@ To generate and install the native Android development build:
 pnpm --filter @dsh-remote/android android
 ```
 
-The Android `start`, `android`, `ios`, and `build` commands rebuild the shared protocol, crypto,
+The Android `start`, `android`, and `build` commands rebuild the shared protocol, crypto,
 WebRTC, and client-core packages first, then verify that the compiled client contains the
 Typert Remote, CodeX Remote, and Agent ACP capability paths. This prevents Metro or Gradle from
 silently packaging stale workspace `dist` files.
@@ -134,7 +133,7 @@ configuration uses the development keystore; this script does not change signing
 
 ```bash
 pnpm --filter @dsh-remote/android check
-pnpm --filter @dsh-remote/android test
+pnpm --filter @dsh-remote/app-core test
 NODE_ENV=production pnpm --filter @dsh-remote/android build
 pnpm dlx expo-doctor@latest
 
@@ -145,10 +144,12 @@ cd android
 ./gradlew assembleDebug
 ```
 
+When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @dsh-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
+
 ## Structure
 
 ```text
-src/
+packages/app-core/src/
   lib/       URL validation and user-facing errors
   screens/   server sign-in, devices, sessions, chat, settings
   services/  REST, secure storage, secure transport, Remote Runtime, Typert and CodeX clients
@@ -244,6 +245,9 @@ group resolves its current identity against the official Harness Session catalog
 Older Host responses, disconnects and replaced connections fail closed. Mutations
 are never automatically retried. Team state remains in memory and polling pauses
 when the app is backgrounded. Settings translations use the App locale dictionaries.
+
+The main composer in Bot chats and groups saves text drafts in the encrypted local
+cache. Reopen the same chat after restarting the app to recover saved text.
 
 DS Bot 0.2.1 support adds `/btw <question>` in private Bot chats, answer/cancel cards,
 side questions from earlier parts, and **Continue group** when Bot relays reach the

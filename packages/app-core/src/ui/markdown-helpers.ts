@@ -237,7 +237,7 @@ export function createMarkdownStyles(
     code: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, includeFontPadding: false },
     blockquote: {
       borderLeftWidth: 3,
-      borderLeftColor: colors.primary,
+      borderLeftColor: colors.border,
       backgroundColor: colors.toolSurface ?? colors.surfaceStrong,
       paddingHorizontal: 12,
       paddingVertical: Math.max(8, Math.round(m.paragraphGap * 0.85)),
@@ -247,7 +247,7 @@ export function createMarkdownStyles(
     blockquoteContent: {
       marginBottom: -m.paragraphGap,
     },
-    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.primary, borderRadius: 6, marginVertical: m.listGap },
+    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.border, borderRadius: 6, marginVertical: m.listGap },
     calloutCard: { borderRadius: radius.md, borderWidth: 1, padding: 10, marginVertical: m.paragraphGap, alignSelf: 'stretch' },
     calloutHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
     calloutIconWrap: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
@@ -265,7 +265,7 @@ export function createMarkdownStyles(
     checkboxChecked: { width: m.checkboxSize, height: m.checkboxSize, borderRadius: Math.max(4, Math.round(m.checkboxSize * 0.25)), alignItems: 'center', justifyContent: 'center' as const, marginRight: 8, marginTop: Math.max(2, Math.round((m.bodyLineHeight - m.checkboxSize) / 2)) },
     checkboxUnchecked: { width: m.checkboxSize, height: m.checkboxSize, borderRadius: Math.max(4, Math.round(m.checkboxSize * 0.25)), borderWidth: 1.5, marginRight: 8, marginTop: Math.max(2, Math.round((m.bodyLineHeight - m.checkboxSize) / 2)) },
     rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginTop: m.headingTopGap, marginBottom: m.paragraphGap },
-    tableContainer: { alignSelf: 'stretch', marginVertical: m.paragraphGap },
+    tableContainer: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, marginVertical: m.paragraphGap },
     tableScrollContent: { minWidth: '100%' },
     table: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden', minWidth: '100%' },
     tableRow: { flexDirection: 'row', minWidth: '100%' },

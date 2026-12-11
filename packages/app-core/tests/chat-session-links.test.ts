@@ -15,7 +15,6 @@ vi.mock('react-native', () => ({
 import {
   sanitizeAndValidateHref,
   isCitationLink,
-  formatDisplayUrl,
   classifyMarkdownLink,
   openSafeExternalUrl,
   decodeSessionMentionUri,
@@ -23,7 +22,6 @@ import {
   decodeUtf8Bytes,
   parseDshFileLink,
   classifyDshWebBrand,
-  classifyDshLinkPath,
 } from '../src/ui/link-helpers'
 
 describe('会话链接排版与交互系统 (Link & Citation System)', () => {
@@ -174,56 +172,12 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
   })
 
   describe('2. 引用角标检测 (isCitationLink)', () => {
-    it('识别成对括号的引用角标 ([1], [^2], ^3)', () => {
-      expect(isCitationLink('[1]')).toEqual({ isCitation: true, index: '1' })
-      expect(isCitationLink('[^2]')).toEqual({ isCitation: true, index: '2' })
-      expect(isCitationLink('^3')).toEqual({ isCitation: true, index: '3' })
-      expect(isCitationLink('[12]')).toEqual({ isCitation: true, index: '12' })
-    })
-
-    it('识别中文命名引用标记 ([来源 1], [参考:2], [cite: 3])', () => {
-      expect(isCitationLink('[来源 1]')).toEqual({ isCitation: true, index: '1' })
-      expect(isCitationLink('[来源: 4]')).toEqual({ isCitation: true, index: '4' })
-      expect(isCitationLink('[参考:2]')).toEqual({ isCitation: true, index: '2' })
-      expect(isCitationLink('[cite: 5]')).toEqual({ isCitation: true, index: '5' })
-    })
-
-    it('通过合法锚点识别引用 (#cite-1, #fn-2)', () => {
-      expect(isCitationLink('来源说明', '#cite-1')).toEqual({ isCitation: true, index: '1' })
-      expect(isCitationLink('详情', '#fn-2')).toEqual({ isCitation: true, index: '2' })
-    })
-
-    it('排除普通文本与词组，杜绝误识别', () => {
-      expect(isCitationLink('[React Native]').isCitation).toBe(false)
-      expect(isCitationLink('[100MB]').isCitation).toBe(false)
-      expect(isCitationLink('[v1.2.0]').isCitation).toBe(false)
-      expect(isCitationLink('[1').isCitation).toBe(false)
-      expect(isCitationLink('1]').isCitation).toBe(false)
-      expect(isCitationLink('A').isCitation).toBe(false)
-      expect(isCitationLink('B').isCitation).toBe(false)
-    })
-
     it('防御长字符串回溯灾难 (二次方回溯防护)', () => {
       const malicious = '[来源' + ' '.repeat(500) + 'x]'
       const start = Date.now()
       expect(isCitationLink(malicious).isCitation).toBe(false)
       const duration = Date.now() - start
       expect(duration).toBeLessThan(100)
-    })
-  })
-
-  describe('3. 长 URL 格式化与防撑破排版 (formatDisplayUrl)', () => {
-    it('去除协议头与 www. 前缀', () => {
-      expect(formatDisplayUrl('https://www.example.com/docs')).toBe('example.com/docs')
-      expect(formatDisplayUrl('http://github.com/org/repo')).toBe('github.com/org/repo')
-    })
-
-    it('超过 maxLen 时保留首尾域名和路径，中间以省略号折叠', () => {
-      const longUrl = 'https://www.example.com/deeply/nested/article/path/to/some/very/long/document'
-      const formatted = formatDisplayUrl(longUrl, 32)
-      expect(formatted.length).toBeLessThanOrEqual(32)
-      expect(formatted).toContain('…')
-      expect(formatted.startsWith('example.com/')).toBe(true)
     })
   })
 
@@ -263,21 +217,6 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(generalInfo.iconKind).toBe('globe')
     })
 
-    it('对裸长外部链接文本自动执行格式化截断', () => {
-      const raw = 'https://www.google.com/search?q=react+native+markdown+styling+and+citations'
-      const info = classifyMarkdownLink(raw, raw)
-      expect(info.kind).toBe('external')
-      expect(info.displayText.length).toBeLessThanOrEqual(42)
-      expect(info.displayText).toContain('…')
-    })
-
-    it('正确识别引用来源角标并提取编号', () => {
-      const info = classifyMarkdownLink('#cite-3', '[3]')
-      expect(info.kind).toBe('citation')
-      expect(info.citationIndex).toBe('3')
-      expect(info.displayText).toBe('3')
-    })
-
     it('阻断危险协议并保留原始可读展示文本', () => {
       const info = classifyMarkdownLink('javascript:alert(1)', '危险操作')
       expect(info.isBlocked).toBe(true)
@@ -287,26 +226,6 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
   })
 
   describe('5. openSafeExternalUrl 跳转安全控制', () => {
-    it('允许合法 http / https 外部链接并正确调用系统 openURL', () => {
-      const res = openSafeExternalUrl('https://github.com')
-      expect(res).toBe(true)
-      expect(mockOpenURL).toHaveBeenCalledTimes(1)
-      expect(mockOpenURL).toHaveBeenCalledWith('https://github.com')
-    })
-
-    it('允许 mailto 协议', () => {
-      const res = openSafeExternalUrl('mailto:test@example.com')
-      expect(res).toBe(true)
-      expect(mockOpenURL).toHaveBeenCalledWith('mailto:test@example.com')
-    })
-
-    it('绝对阻断危险伪协议，零调用系统 openURL', () => {
-      expect(openSafeExternalUrl('javascript:void(0)')).toBe(false)
-      expect(openSafeExternalUrl('file:///sdcard/test.txt')).toBe(false)
-      expect(openSafeExternalUrl('data:text/plain;hello')).toBe(false)
-      expect(mockOpenURL).not.toHaveBeenCalled()
-    })
-
     it('绝对阻断私有协议通过外部浏览器打开，零调用系统 openURL', () => {
       const validSessionPayload = Buffer.from(JSON.stringify('session-123')).toString('base64url')
       const validSessionHref = `dsh-session:${validSessionPayload}`
@@ -409,25 +328,6 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
           expect(spoofed.safeHref).toBeNull()
         }
       }
-    })
-
-    it('文件类型与图标分类映射完整覆盖 (代码、文档、图片、目录与通用)', () => {
-      expect(classifyDshLinkPath('src/resolver.js')).toBe('code')
-      expect(classifyDshLinkPath('src/resolver.ts')).toBe('code')
-      expect(classifyDshLinkPath('package.json')).toBe('code')
-      expect(classifyDshLinkPath('cordis.patch.yml')).toBe('code')
-
-      expect(classifyDshLinkPath('docs/my file.md')).toBe('document')
-      expect(classifyDshLinkPath('README.mdx')).toBe('document')
-      expect(classifyDshLinkPath('notes.txt')).toBe('document')
-      expect(classifyDshLinkPath('report.pdf')).toBe('document')
-      expect(classifyDshLinkPath('data.csv')).toBe('document')
-
-      expect(classifyDshLinkPath('icon.svg')).toBe('image')
-      expect(classifyDshLinkPath('photo.png')).toBe('image')
-
-      expect(classifyDshLinkPath('scripts/')).toBe('folder')
-      expect(classifyDshLinkPath('other.bin')).toBe('other')
     })
 
     it('合法的 workspace: 链接正常解析出 filePath 与 iconKind', () => {

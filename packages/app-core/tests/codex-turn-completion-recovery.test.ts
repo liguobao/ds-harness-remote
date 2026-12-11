@@ -1,7 +1,9 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStore } from 'zustand/vanilla'
 import type { CodexStream } from '@dsh-remote/client-core'
 import type { RemoteSession } from '../src/types'
+import { contextPressureFromProjection } from '../src/lib/session-usage'
 
 const mocks = vi.hoisted(() => ({
   checkHealth: vi.fn<() => Promise<boolean>>(),
@@ -47,6 +49,19 @@ vi.mock('../src/services/remote-runtime', () => {
     sessionList: async () => [],
   }
   const codexClient = {
+    async getGoal(threadId: string, signal?: AbortSignal) {
+      const value = await mocks.codexRequest('thread/goal/get', { threadId }, signal) as { goal?: unknown }
+      if (value.goal === undefined) throw Error('Goal is unavailable')
+      return value.goal
+    },
+    async setGoal(threadId: string, update: Record<string, unknown>) {
+      const value = await mocks.codexRequest('thread/goal/set', { threadId, ...update, origin: 'user' }) as { goal: unknown }
+      return value.goal
+    },
+    async clearGoal(threadId: string) {
+      await mocks.codexRequest('thread/goal/clear', { threadId, origin: 'user' })
+    },
+    interrupt: async (threadId: string, turnId: string) => mocks.codexRequest('turn/interrupt', { threadId, turnId }),
     request: mocks.codexRequest,
     subscribe: mocks.codexSubscribe,
   }
@@ -65,6 +80,7 @@ vi.mock('../src/services/remote-runtime', () => {
       requireCodex() { return codexClient }
       hasSessionEvents() { return true }
       hasWorkspaceGit() { return false }
+      hasWorkspaceGitTurns() { return false }
       hasCodex() { return true }
       hasCursor() { return false }
       hasAntigravity() { return false }
@@ -84,6 +100,7 @@ vi.mock('../src/services/remote-runtime', () => {
 import { browseKey, browseScope } from '../src/services/browse-memory'
 import { reconcileCodexSessionIfNeeded } from '../src/state/codex-reconcile'
 import { createConnectionActions } from '../src/state/connection-actions'
+import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { SessionRuntime } from '../src/state/session-runtime'
@@ -128,6 +145,7 @@ function createHarness() {
         scheduleLoading: false,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
+        hostWorkspaceGitTurns: false,
         codexAvailable: true,
         cursorAvailable: false,
         antigravityAvailable: false,
@@ -141,6 +159,7 @@ function createHarness() {
       } as unknown as AppState),
       ...createConnectionActions({ set, get, runtime }),
       ...createSessionActions({ set, get, runtime }),
+      ...createPromptActions({ set, get, runtime }),
       ...createSessionEventActions({ set, get, runtime }),
       ...createWorkspaceActions({
         set,
@@ -284,6 +303,132 @@ describe('Codex turn completion recovery (#655)', () => {
     expect(store.getState().messages['codex:thread-1']).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'a-1', role: 'assistant', text: 'Finished reply from disk.' }),
     ]))
+  })
+
+  it('keeps an active Goal running between turns and clears it on Goal completion', async () => {
+    const { store, runtime } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return { ...completedHistoryPage('First turn finished.'), goalActive: true }
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    expect(runtime.activeCodexTimeline?.activeTurnId).toBeUndefined()
+    expect(store.getState().selectedSession?.running).toBe(true)
+    expect(store.getState().sessions.find(item => item.sessionId === session.sessionId)?.running).toBe(true)
+
+    store.getState().handleCodexFrames([{ method: 'dsh/goalStatus', params: { goalActive: false } }])
+    expect(store.getState().selectedSession?.running).toBe(false)
+  })
+
+  it('stops Goals between turns and before interrupting active turns without replaying mutations', async () => {
+    await runScenarios([
+      { name: 'between turns', activeGoal: true, turn: false, pauseFails: false },
+      { name: 'active Goal turn', activeGoal: true, turn: true, pauseFails: false },
+      { name: 'ordinary turn', activeGoal: false, turn: true, pauseFails: false },
+      { name: 'uncertain pause', activeGoal: true, turn: true, pauseFails: true },
+      { name: 'turn starts during pause', activeGoal: true, turn: false, pauseFails: false, startsTurn: true },
+      { name: 'switch during pause', activeGoal: true, turn: false, pauseFails: false, superseded: true },
+    ].map(scenario => ({ name: scenario.name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+      expect(await store.getState().connectDevice(device)).toBe(true)
+      const goal = { threadId: 'thread-1', objective: 'Finish checks', status: 'active', tokensUsed: 0 }
+      let paused = false
+      let turn = scenario.turn
+      const superseded = 'superseded' in scenario && scenario.superseded === true
+      const startsTurn = 'startsTurn' in scenario && scenario.startsTurn === true
+      mocks.codexRequest.mockImplementation(async method => {
+        if (method === 'thread/read') return { thread: {
+          id: 'thread-1', cwd: '/repo', status: { type: scenario.turn ? 'active' : 'idle' }, createdAt: 100, updatedAt: 200,
+        } }
+        if (method === 'dsh/sessionHistory') return {
+          ...(turn ? inProgressHistoryPage() : completedHistoryPage()),
+          goalActive: scenario.activeGoal && !paused,
+        }
+        if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+        if (method === 'thread/goal/get') return { goal: scenario.activeGoal ? goal : null }
+        if (method === 'thread/goal/set') {
+          if (scenario.pauseFails) throw Object.assign(new Error('Request timed out'), { code: 'TIMEOUT' })
+          paused = true
+          if (startsTurn) turn = true
+          if (superseded) {
+            runtime.sessionLoadGeneration++
+            store.setState({ selectedSession: undefined })
+          }
+          return { goal: { ...goal, status: 'paused' } }
+        }
+        if (method === 'turn/interrupt') return {}
+        throw Error(method)
+      })
+      const session = codexSessionFixture(scenario.turn, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      await vi.waitFor(() => expect(runtime.activeCodexTimeline?.session.goal).toEqual(scenario.activeGoal ? goal : null))
+      mocks.codexRequest.mockClear()
+      await store.getState().stopSession()
+      const mutations = mocks.codexRequest.mock.calls.filter(([method]) => method !== 'dsh/sessionHistory')
+      expect(mutations.map(([method]) => method)).toEqual(scenario.activeGoal
+        ? scenario.pauseFails || superseded || !turn ? ['thread/goal/set'] : ['thread/goal/set', 'turn/interrupt']
+        : ['turn/interrupt'])
+      if (scenario.activeGoal) expect(mutations[0]?.[1]).toEqual({ threadId: 'thread-1', status: 'paused', origin: 'user' })
+      if (scenario.pauseFails || superseded) {
+        if (scenario.pauseFails) expect(store.getState().error).toBeTruthy()
+        expect(runtime.activeCodexTimeline?.session.goal?.status).toBe('active')
+      } else {
+        expect(store.getState().error).toBeUndefined()
+        if (scenario.activeGoal) expect(runtime.activeCodexTimeline?.session.goal?.status).toBe('paused')
+      }
+      expect(store.getState().selectedSession?.running).toBe(superseded ? undefined : scenario.turn)
+      expect(store.getState().busyAction).toBeUndefined()
+    } })))
+  })
+
+  it('projects a native Goal on open, renders completion, and routes slash commands as goal RPCs', async () => {
+    const { store } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    const threadId = 'thread-1'
+    const goal = { threadId, objective: 'Finish checks', status: 'active', tokensUsed: 0 }
+    mocks.codexRequest.mockImplementation(async method => {
+      if (method === 'thread/read') return { thread: {
+        id: threadId, cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage()
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      if (method === 'thread/goal/get') return { goal }
+      if (method === 'thread/goal/set') return { goal: { ...goal, status: 'paused' } }
+      if (method === 'thread/goal/clear') return { cleared: true }
+      throw Error(method)
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    const selected = () => store.getState().selectedSession
+    await vi.waitFor(() => expect(selected()?.projections?.values?.goal).toMatchObject({ goal: { phase: 'active' } }))
+    expect(await store.getState().sendMessage('/goal pause')).toBe('sent')
+    expect(mocks.codexRequest).toHaveBeenCalledWith('thread/goal/set', {
+      threadId, status: 'paused', origin: 'user',
+    })
+    expect(selected()?.projections?.values?.goal).toMatchObject({ goal: { phase: 'paused' } })
+
+    store.getState().handleCodexFrame({
+      method: 'thread/goal/updated', params: { threadId, goal: { ...goal, status: 'complete' } },
+    })
+    expect(selected()).toMatchObject({ running: false, projections: { values: { goal: { goal: { phase: 'complete' } } } } })
+    expect(await store.getState().sendMessage('/goal clear')).toBe('sent')
+    expect(selected()?.projections?.values?.goal).toBeNull()
+    expect(mocks.codexRequest.mock.calls.some(([method]) => method === 'turn/start' || method === 'turn/steer')).toBe(false)
   })
 
   it('automatically reopens a session selected while disconnected/connecting once connectDevice finishes', async () => {
@@ -490,5 +635,93 @@ describe('Codex turn completion recovery (#655)', () => {
     expect(store.getState().messages['codex:thread-1']).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'a-1', role: 'assistant', text: 'Finished before subscribe completed.' }),
     ]))
+  })
+})
+
+describe('CodeX token usage frames reach the session projections', () => {
+  it('maps thread/tokenUsage/updated onto tokenUsage and contextPressure', async () => {
+    const { store, runtime } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage('Turn finished.')
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+    expect(runtime.activeCodexTimeline).toBeDefined()
+
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 21_478, inputTokens: 21_348, cachedInputTokens: 5_888, cacheWriteInputTokens: 0, outputTokens: 130 },
+        last: { totalTokens: 2_374, inputTokens: 2_300, cachedInputTokens: 2_120, cacheWriteInputTokens: 0, outputTokens: 74 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+
+    const values = store.getState().selectedSession?.projections?.values
+    expect(values?.tokenUsage).toEqual({
+      uncachedInputTokens: 15_460, outputTokens: 130, cacheReadTokens: 5_888, cacheWriteTokens: 0,
+    })
+    expect(values?.contextPressure).toEqual({ used: 2_374, size: 258_400, ratio: 2_374 / 258_400 })
+    expect(store.getState().sessions.find(item => item.sessionId === 'codex:thread-1')?.projections?.values?.tokenUsage)
+      .toEqual(values?.tokenUsage)
+  })
+
+  it('keeps cumulative usage but hides the window when the payload has no last breakdown', async () => {
+    const { store } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    mocks.codexRequest.mockImplementation(async (method: string) => {
+      if (method === 'thread/read') return { thread: {
+        id: 'thread-1', cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+      } }
+      if (method === 'dsh/sessionHistory') return completedHistoryPage('Turn finished.')
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+
+    const session = codexSessionFixture(false, 200_000)
+    store.setState({ sessions: [session] })
+    expect(await store.getState().openSession(session)).toBe(true)
+
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+
+    const values = store.getState().selectedSession?.projections?.values
+    expect(values?.tokenUsage).toEqual({
+      uncachedInputTokens: 17_941, outputTokens: 275, cacheReadTokens: 27_008, cacheWriteTokens: 0,
+    })
+    // Merge-only projection stores need an explicit null to drop a stale share.
+    expect(values?.contextPressure).toBeNull()
+    expect(contextPressureFromProjection(values?.contextPressure)).toBeUndefined()
+
+    // A malformed frame must not clobber the stored usage.
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: { threadId: 'thread-1', tokenUsage: { total: { inputTokens: -1 } } } }])
+    expect(store.getState().selectedSession?.projections?.values?.tokenUsage).toEqual(values?.tokenUsage)
+
+    // A later per-turn sample restores the window share.
+    store.getState().handleCodexFrames([{ method: 'thread/tokenUsage/updated', params: {
+      threadId: 'thread-1',
+      tokenUsage: {
+        total: { totalTokens: 45_224, inputTokens: 44_949, cachedInputTokens: 27_008, cacheWriteInputTokens: 0, outputTokens: 275 },
+        last: { totalTokens: 7_000, inputTokens: 6_900, cachedInputTokens: 6_400, cacheWriteInputTokens: 0, outputTokens: 100 },
+        modelContextWindow: 258_400,
+      },
+    } }])
+    expect(store.getState().selectedSession?.projections?.values?.contextPressure)
+      .toEqual({ used: 7_000, size: 258_400, ratio: 7_000 / 258_400 })
   })
 })

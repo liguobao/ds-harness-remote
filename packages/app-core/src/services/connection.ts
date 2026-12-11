@@ -1,9 +1,11 @@
 import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
 import {
   WORKSPACE_GIT_CAPABILITY,
+  WORKSPACE_GIT_TURN_CAPABILITY,
   ATTENTION_INBOX_CAPABILITY,
   ATTENTION_SIGNAL_CAPABILITY,
   DSH_WEB_CAPABILITY,
+  DSH_WEB_SERVICE_CAPABILITY,
   DSH_WEB_LAN_CAPABILITY,
   DSH_WEB_LAN_IPV6_CAPABILITY,
   LAN_UPLOAD_CAPABILITY,
@@ -58,6 +60,12 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
   return pair.success ? pair.data : undefined
 }
 
+const HEALTH_PROBE_TIMEOUT_MS = 5_000
+const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
+// A health timer delayed this far past its deadline means the JS runtime was
+// suspended; the carrier it guards cannot be trusted to have survived.
+const SUSPENDED_TIMER_GAP_MS = 10_000
+
 export type MuxFrameHandler = (frame: MuxStreamFrame) => void
 export type CloseHandler = (options?: { retryable: boolean; rediscoverGateway?: boolean; lastTransport?: 'lan' | 'p2p' | 'turn' | 'relay' }) => void
 type RemoteHarnessClient = HarnessAlphaClient
@@ -85,9 +93,11 @@ export class AndroidRemoteConnection {
   private sameLinkIpv6Endpoints: readonly string[] = []
   private sameLinkIpv6PairProbe = false
   private dshWeb = false
+  private dshWebService = false
   private lanUploads?: LanUploadRoutes
   private sessionEventsSupported = false
   private workspaceGitSupported = false
+  private workspaceGitTurnsSupported = false
   private pluginRouteSupported = false
   private attentionInboxSupported = false
   private pushWakeSupported = false
@@ -97,19 +107,21 @@ export class AndroidRemoteConnection {
   private proxy?: RemoteHarnessClient
   private codex?: CodexRemoteClient
   private cursor?: AgentAcpClient
+  private cursorCore?: RemoteClientCore
   private acpBackends = new Set<string>()
   private codexAvailable = false
   private sessionTools?: HarnessSessionTools
   private closeMux?: (notifyRemote?: boolean) => Promise<void>
   private unsubscribeClose?: () => void
   private unsubscribeArchived?: () => void
+  private onOpencodeArchived?: (sessionId: string) => void
   private muxHandler?: MuxFrameHandler
   private transport?: AdaptiveTransport
   private secureChannel?: SecureTransport
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
-  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean> }
+  private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
   /** Consecutive failed health probes for the active core; reset per carrier and on success. */
   private healthCheckFailures = 0
 
@@ -133,6 +145,7 @@ export class AndroidRemoteConnection {
     connectionLog('connect', { attempt, phase: 'starting', forceRelay: options.forceRelay === true })
     await this.clearConnection()
     if (attempt !== this.connectionAttempt) throw new Error('The connection attempt was superseded.')
+    this.onOpencodeArchived = options.onOpencodeArchived
     this.muxHandler = onFrame
     let webRtcFallback = false
     let retryableClose = true
@@ -239,11 +252,14 @@ export class AndroidRemoteConnection {
         this.codex = undefined
         this.sessionEventsSupported = false
         this.workspaceGitSupported = false
+        this.workspaceGitTurnsSupported = false
         this.attentionInboxSupported = false
         this.pushWakeSupported = false
         this.attentionClient = undefined
         this.codexAvailable = false
         this.cursor = undefined
+        this.cursorCore = undefined
+        this.onOpencodeArchived = undefined
         this.acpBackends.clear()
         this.sessionTools = undefined
         options.onClose?.({ retryable: retryableClose, ...(rediscoverGateway && { rediscoverGateway }), ...(lastTransport !== undefined ? { lastTransport } : {}) })
@@ -322,9 +338,6 @@ export class AndroidRemoteConnection {
         connectionId: () => carrier.connectionInfo().connectionId,
       })
       this.applyBackendFeatures(core, features)
-      this.unsubscribeArchived = this.cursor?.onSessionArchived(data => {
-        if (this.core === core) options.onOpencodeArchived?.(data.sessionId)
-      })
       if (features.remoteGateway) {
         this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core))
         const alpha = new HarnessAlphaClient(
@@ -368,6 +381,7 @@ export class AndroidRemoteConnection {
   private applyBackendFeatures(core: RemoteClientCore, features: RemoteHostFeatures): void {
     this.sessionEventsSupported = features.sessionEvents
     this.workspaceGitSupported = features.capabilities.includes(WORKSPACE_GIT_CAPABILITY)
+    this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
     this.pluginRouteSupported = features.pluginRoute
     if (!this.pluginRouteSupported) this.botClient = undefined
     this.lanWeb = features.capabilities.includes(DSH_WEB_LAN_CAPABILITY)
@@ -377,6 +391,7 @@ export class AndroidRemoteConnection {
     this.attentionInboxSupported = features.capabilities.includes(ATTENTION_INBOX_CAPABILITY)
     this.attentionClient = createRemoteAttentionClient(createAttentionRpcTransport(core))
     this.dshWeb = features.capabilities.includes(DSH_WEB_CAPABILITY)
+    this.dshWebService = features.capabilities.includes(DSH_WEB_SERVICE_CAPABILITY)
     this.codexAvailable = features.capabilities.includes('codex.appserver.transfer.v1')
       && remoteWorkspaceTypeAvailable(features.capabilities, features.workspaceTypes, 'codex', 'codex.appserver.v1')
     if (this.codexAvailable) this.codex ??= new CodexRemoteClient(core, true)
@@ -391,7 +406,23 @@ export class AndroidRemoteConnection {
         registerAcpBackendId(backend)
       }
     }
-    this.cursor = this.acpBackends.size > 0 ? new AgentAcpClient(core, features.capabilities) : undefined
+    if (this.acpBackends.size > 0) {
+      if (this.cursor !== undefined && this.cursorCore === core) {
+        this.cursor.updateCapabilities(features.capabilities)
+      } else {
+        this.unsubscribeArchived?.()
+        this.cursor = new AgentAcpClient(core, features.capabilities)
+        this.cursorCore = core
+        this.unsubscribeArchived = this.cursor.onSessionArchived(data => {
+          if (this.core === core) this.onOpencodeArchived?.(data.sessionId)
+        })
+      }
+    } else {
+      this.unsubscribeArchived?.()
+      this.unsubscribeArchived = undefined
+      this.cursor = undefined
+      this.cursorCore = undefined
+    }
   }
 
   /** Harness business client; only available while connected. */
@@ -513,6 +544,8 @@ export class AndroidRemoteConnection {
     return this.core !== undefined && (this.dshWeb || (this.lanWeb && (mode === 'LAN' || (this.lanWebIpv6 && mode === 'P2P'))))
   }
 
+  supportsDshWebService(): boolean { return this.core !== undefined && this.dshWebService }
+
   supportsDshWebTunnel(): boolean { return this.core !== undefined && this.dshWeb }
 
   supportsBinaryUpload(): boolean { return this.core !== undefined && this.binaryUploads }
@@ -580,6 +613,10 @@ export class AndroidRemoteConnection {
     return this.workspaceGitSupported
   }
 
+  hasWorkspaceGitTurns(): boolean {
+    return this.workspaceGitTurnsSupported
+  }
+
   hasCodex(): boolean {
     return this.codex !== undefined && this.codexAvailable
   }
@@ -616,34 +653,61 @@ export class AndroidRemoteConnection {
   }
 
   /** A locally open socket can be half-open after Android suspends networking. */
-  checkHealth(): Promise<boolean> {
+  checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
     const core = this.core
     if (core === undefined || !core.getStats().connected) return Promise.resolve(false)
-    if (this.healthFlight?.core === core) return this.healthFlight.result
-    const result = this.probeHealth(core)
-    this.healthFlight = { core, result }
+    const flight = this.healthFlight
+    if (flight?.core === core) {
+      // A caller with a tighter budget must not inherit the longer budget of an
+      // in-flight probe: a resume that races the periodic 5s probe still has to
+      // give up after its own 2s. Only share the result when the probe will
+      // settle within the caller's budget; otherwise settle the caller at its
+      // own deadline without disturbing the shared flight for the core.
+      return flight.deadline - Date.now() <= timeoutMs
+        ? flight.result
+        : this.raceHealthDeadline(flight.result, timeoutMs)
+    }
+    const result = this.probeHealth(core, timeoutMs)
+    this.healthFlight = { core, result, deadline: Date.now() + timeoutMs }
     void result.finally(() => {
       if (this.healthFlight?.result === result) this.healthFlight = undefined
     })
     return result
   }
 
-  private async probeHealth(core: RemoteClientCore): Promise<boolean> {
+  private raceHealthDeadline(result: Promise<boolean>, timeoutMs: number): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const deadline = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), timeoutMs)
+    })
+    return Promise.race([result, deadline]).finally(() => {
+      if (timer !== undefined) clearTimeout(timer)
+    })
+  }
+
+  private async probeHealth(core: RemoteClientCore, timeoutMs: number): Promise<boolean> {
     try {
       // Existing authenticated, encrypted capability RPC; no new wire heartbeat.
-      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs: 5_000 })
+      await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs })
       return this.core === core
     } catch {
       return false
     }
   }
 
-  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000): void {
+  private scheduleHealthCheck(core: RemoteClientCore, delayMs = 25_000, timeoutMs = HEALTH_PROBE_TIMEOUT_MS): void {
     this.clearHealthTimer()
+    const dueAt = Date.now() + delayMs
     this.healthTimer = setTimeout(() => {
       this.healthTimer = undefined
       if (this.core !== core) return
-      void this.checkHealth().then(healthy => {
+      // A timer that fires well past its deadline proves the JS runtime was
+      // suspended (Android screen-off freeze): the guarded socket is stale, so
+      // confirm it with a short budget instead of two full relay deadlines.
+      const probeTimeoutMs = Date.now() - dueAt >= SUSPENDED_TIMER_GAP_MS
+        ? SUSPENDED_PROBE_TIMEOUT_MS
+        : timeoutMs
+      void this.checkHealth(probeTimeoutMs).then(healthy => {
         if (this.core !== core) return
         if (healthy) {
           this.healthCheckFailures = 0
@@ -662,7 +726,7 @@ export class AndroidRemoteConnection {
           void core.close().catch(() => undefined)
         } else {
           connectionLog('health-failed', { phase: 'checking' })
-          this.scheduleHealthCheck(core, 5_000)
+          this.scheduleHealthCheck(core, 5_000, probeTimeoutMs)
         }
       })
     }, delayMs)
@@ -733,6 +797,7 @@ export class AndroidRemoteConnection {
     this.unsubscribeClose = undefined
     this.unsubscribeArchived?.()
     this.unsubscribeArchived = undefined
+    this.onOpencodeArchived = undefined
     this.transport = undefined
     this.proxy = undefined
     this.pluginRouteSupported = false
@@ -740,10 +805,12 @@ export class AndroidRemoteConnection {
     this.codex = undefined
     this.codexAvailable = false
     this.workspaceGitSupported = false
+    this.workspaceGitTurnsSupported = false
     this.attentionInboxSupported = false
     this.pushWakeSupported = false
     this.attentionClient = undefined
     this.cursor = undefined
+    this.cursorCore = undefined
     this.acpBackends.clear()
     this.sessionTools = undefined
     if (mux !== undefined) await mux(false).catch(() => undefined)

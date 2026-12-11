@@ -1,7 +1,8 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
-import { describe, expect, it } from 'vitest'
-import type { ChatItem, MuxStreamFrame, NativeSessionEvent } from '../src/types'
-import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, sessionRunningForMuxFrame, settleTurnItems } from '../src/state/event-reducer'
+import { describe, expect, it, vi } from 'vitest'
+import type { ChatItem, ChatMessage, MuxStreamFrame, NativeSessionEvent } from '../src/types'
+import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, hasVisibleMessageText, sessionRunningForMuxFrame, settleTurnItems } from '../src/state/event-reducer'
+import { mergeReplyReasoning } from '../src/state/message-helpers'
 
 let syntheticSeq = 0
 function sessionEvent(event: Partial<NativeSessionEvent> & { type: string; data: Record<string, unknown> }): NativeSessionEvent {
@@ -771,5 +772,151 @@ describe('assistant attempt abandonment', () => {
       event: sessionEvent({ type: 'assistant/message', seq: 1, time: 5, data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: 'stale' }] } } }),
     }))
     expect(olderOverwrite.find(item => item.id === 'a1')).toMatchObject({ text: 'ok', nativeSeq: 2 })
+  })
+})
+
+const INVISIBLE_CODE_POINTS: readonly number[] = [
+  0x00AD, // soft hyphen
+  0x034F, // combining grapheme joiner
+  0x061C, // Arabic letter mark
+  0x180E, // Mongolian vowel separator
+  0x200B, 0x200C, 0x200D, 0x200E, 0x200F, // zero-width & directional marks
+  0x202A, 0x202B, 0x202C, 0x202D, 0x202E, // bidi embeddings & overrides
+  0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2065, 0x2066, 0x2067,
+  0x2068, 0x2069, 0x206A, 0x206B, 0x206C, 0x206D, 0x206E, 0x206F, // word joiner & invisible operators/isolates
+  0xFEFF, // zero-width no-break space / BOM
+]
+
+const WHITESPACE_SAMPLES: readonly string[] = [
+  ' ', '\t', '\n', '\r', '\f', '\v',
+  '\u00A0', '\u1680', '\u2000', '\u200A', '\u2028', '\u2029', '\u202F', '\u205F', '\u3000',
+]
+
+describe('hasVisibleMessageText', () => {
+  it('returns false for empty strings, whitespace, and every invisible code point', () => {
+    expect(hasVisibleMessageText('')).toBe(false)
+    for (const ws of WHITESPACE_SAMPLES) {
+      expect(hasVisibleMessageText(ws)).toBe(false)
+    }
+    expect(hasVisibleMessageText(WHITESPACE_SAMPLES.join(''))).toBe(false)
+
+    const allInvisible = INVISIBLE_CODE_POINTS.map(cp => String.fromCodePoint(cp))
+    for (const ch of allInvisible) {
+      expect(hasVisibleMessageText(ch)).toBe(false)
+      expect(hasVisibleMessageText(` \t\n${ch}\r `)).toBe(false)
+    }
+    expect(hasVisibleMessageText(allInvisible.join(''))).toBe(false)
+  })
+
+  it('returns true for visible ASCII, CJK, astral emoji, surrogate pairs, and lone surrogates', () => {
+    const visibleSamples = [
+      'a',
+      '0',
+      '你好',
+      '🚀',
+      '👨‍👩‍👧‍👦',
+      '\uD83D\uDE00', // surrogate pair for 😀
+      '\uD800', // lone high surrogate
+      '\uDC00', // lone low surrogate
+      '\u200B\uFEFF\u00ADx\u2060',
+      '   \u200B🚀\u200F  ',
+    ]
+    for (const sample of visibleSamples) {
+      expect(hasVisibleMessageText(sample)).toBe(true)
+    }
+  })
+
+  it('remains stateless across repeated calls', () => {
+    const inputs = ['hello', '\u200B\uFEFF', '🚀', '   ', '\uD800', 'a', '']
+    for (let round = 0; round < 5; round += 1) {
+      expect(inputs.map(hasVisibleMessageText)).toEqual([true, false, true, false, true, true, false])
+    }
+  })
+
+  it('does not allocate via String.prototype.replace', () => {
+    const replaceSpy = vi.spyOn(String.prototype, 'replace')
+    let results: boolean[]
+    let callCount: number
+    try {
+      results = [
+        hasVisibleMessageText(''),
+        hasVisibleMessageText(' \t\n\u200B\uFEFF'),
+        hasVisibleMessageText('visible reply text'),
+        hasVisibleMessageText('\u200B🚀'),
+      ]
+      callCount = replaceSpy.mock.calls.length
+    } finally {
+      replaceSpy.mockRestore()
+    }
+    expect(results).toEqual([false, false, true, true])
+    expect(callCount).toBe(0)
+  })
+})
+
+describe('mergeReplyReasoning visibility handling', () => {
+  function assistantMessage(id: string, overrides: Partial<ChatMessage>): ChatMessage {
+    return {
+      kind: 'message',
+      id,
+      sessionId: 's1',
+      role: 'assistant',
+      text: '',
+      createdAt: 1000,
+      replyGroup: 'turn-1',
+      ...overrides,
+    }
+  }
+
+  it('treats empty, whitespace, and invisible-only text or reasoning as non-visible while merging visible replies', () => {
+    const allInvisible = INVISIBLE_CODE_POINTS.map(cp => String.fromCodePoint(cp)).join('')
+    const items: ChatItem[] = [
+      assistantMessage('m-empty', { text: '', reasoning: `${WHITESPACE_SAMPLES.join('')}${allInvisible}` }),
+      assistantMessage('m-reason-1', { text: allInvisible, reasoning: 'step 1' }),
+      assistantMessage('m-reason-2', { text: ' \n\t ', reasoning: '\u200B🚀' }),
+      assistantMessage('m-answer', { text: '\uFEFFFinal answer', reasoning: allInvisible }),
+    ]
+
+    const merged = mergeReplyReasoning(items)
+    expect(merged).toHaveLength(2)
+    expect(merged[0]).toMatchObject({ id: 'm-empty' })
+    expect(merged[1]).toMatchObject({
+      id: 'm-answer',
+      text: '\uFEFFFinal answer',
+      reasoning: 'step 1\n\n\u200B🚀',
+    })
+  })
+
+  it('recognizes astral emoji, surrogate pairs, and lone surrogates as visible text and reasoning across repeated calls', () => {
+    const samples = ['🚀', '\uD83D\uDE00', '\uD800', '\uDC00']
+    for (let round = 0; round < 3; round += 1) {
+      for (const sample of samples) {
+        const items: ChatItem[] = [
+          assistantMessage('m-reason', { text: '\u200B\u2060', reasoning: sample }),
+          assistantMessage('m-reply', { text: sample }),
+        ]
+        const merged = mergeReplyReasoning(items)
+        expect(merged).toHaveLength(1)
+        expect(merged[0]).toMatchObject({ id: 'm-reply', text: sample, reasoning: sample })
+      }
+    }
+  })
+
+  it('does not call String.prototype.replace when merging reply reasoning', () => {
+    const items: ChatItem[] = [
+      assistantMessage('m-reason', { text: '\u200B\uFEFF', reasoning: 'thinking' }),
+      assistantMessage('m-reply', { text: 'done' }),
+    ]
+    const replaceSpy = vi.spyOn(String.prototype, 'replace')
+    let merged: ChatItem[]
+    let callCount: number
+    try {
+      merged = mergeReplyReasoning(items)
+      callCount = replaceSpy.mock.calls.length
+    } finally {
+      replaceSpy.mockRestore()
+    }
+    expect(merged).toHaveLength(1)
+    expect(merged[0]).toMatchObject({ id: 'm-reply', text: 'done', reasoning: 'thinking' })
+    expect(callCount).toBe(0)
   })
 })

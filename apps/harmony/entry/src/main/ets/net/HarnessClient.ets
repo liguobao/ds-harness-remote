@@ -171,6 +171,7 @@ export class HarnessAlphaClient {
   private onFrame: (frame: HarnessClientFrame) => void;
   private hostSessionFormat: number;
   readonly supportsWorkspaceGit: boolean;
+  readonly supportsSessionListArchiveFilter: boolean;
   private sessionsCache: Map<string, HarnessRemoteSession> = new Map();
   private followCursors: Map<string, number> = new Map();
   private pendingEvents: Map<string, PendingRemoteEvent> = new Map();
@@ -185,6 +186,7 @@ export class HarnessAlphaClient {
     this.core = core;
     this.gateway = new RemoteGateway(core, capabilities.includes('harness.remote.stream.transfer.v1'));
     this.supportsWorkspaceGit = capabilities.includes('workspace.git.read.v1');
+    this.supportsSessionListArchiveFilter = capabilities.includes('remote.session.list.archive-filter.v1');
     this.onFrame = onFrame;
     this.hostSessionFormat = hostSessionFormat;
   }
@@ -226,10 +228,13 @@ export class HarnessAlphaClient {
     this.eventClientId = '';
   }
 
-  async sessionList(timeoutMs?: number): Promise<HarnessRemoteSession[]> {
+  async sessionList(timeoutMs?: number, archivedFilter?: string): Promise<HarnessRemoteSession[]> {
     const request: Record<string, Object> = {};
     const args: Record<string, Object> = { '_request': request };
-    const value: Object = await this.callValue('session/list', args, timeoutMs);
+    const effectiveFilter: string | undefined = this.supportsSessionListArchiveFilter
+      ? (archivedFilter !== undefined && archivedFilter.length > 0 ? archivedFilter : 'active')
+      : undefined;
+    const value: Object = await this.callValue('session/list', args, timeoutMs, effectiveFilter);
     const root: Record<string, Object> | undefined = asRecord(value);
     const items: Object[] | undefined = root !== undefined ? asArray(root['items']) : undefined;
     const sessions: HarnessRemoteSession[] = [];
@@ -253,10 +258,15 @@ export class HarnessAlphaClient {
    * 指定 workspaceId 时由 Host 决定路径。
    */
   async sessionCreate(cwd: string, workspaceId: string = ''): Promise<string> {
+    const trimmedWorkspaceId: string = workspaceId.trim();
+    const trimmedCwd: string = cwd.trim();
+    if (trimmedWorkspaceId.length === 0 && trimmedCwd.length === 0) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'A workspaceId or explicit workspace cwd is required to create a session.');
+    }
     const request: Record<string, Object> = {};
-    if (workspaceId.length > 0) {
-      request['workspaceId'] = workspaceId;
-    } else if (cwd.length > 0) {
+    if (trimmedWorkspaceId.length > 0) {
+      request['workspaceId'] = trimmedWorkspaceId;
+    } else {
       request['cwd'] = cwd;
     }
     const args: Record<string, Object> = { 'request': request };
@@ -1129,9 +1139,10 @@ export class HarnessAlphaClient {
     return value['application'] as string;
   }
 
-  private async callValue(endpoint: string, args: Record<string, Object>, timeoutMs?: number): Promise<Object> {
+  private async callValue(endpoint: string, args: Record<string, Object>, timeoutMs?: number,
+    archivedFilter?: string): Promise<Object> {
     const payload: Record<string, Object> = { 'args': args };
-    const value: Object = await this.gateway.call(endpoint, payload, timeoutMs);
+    const value: Object = await this.gateway.call(endpoint, payload, timeoutMs, archivedFilter);
     const root: Record<string, Object> | undefined = asRecord(value);
     if (root !== undefined) {
       const okValue: Object | undefined = root['ok'];

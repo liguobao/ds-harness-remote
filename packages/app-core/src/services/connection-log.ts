@@ -6,7 +6,7 @@ const allowed = new Set(['attempt', 'forceRelay', 'phase', 'reason', 'closeCode'
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])
 const safeWords = new Set(['auto', 'lan', 'p2p', 'turn', 'relay', 'starting', 'secure', 'ready', 'failed',
-  'closed', 'new', 'connecting', 'connected', 'disconnected', 'checking', 'completed',
+  'closed', 'new', 'connecting', 'connected', 'disconnected', 'checking', 'completed', 'file-read', 'text-decode', 'outside-root',
   'gathering', 'complete', 'host', 'srflx', 'prflx', 'GET', 'POST', 'PATCH', 'DELETE',
   'tcp', 'udp', 'reassembly', 'message-handler', 'control-closed', 'webrtc-closed', 'timeout', 'network', 'control-close', 'control-error', 'invalid-control-frame',
   'transport-close', 'data-channel-close', 'decrypt', 'decode', 'dispatch', 'unknown',
@@ -39,7 +39,7 @@ export function subscribeConnectionLog(listener: ConnectionLogListener): () => v
 
 export function connectionLog(
   event: 'connect' | 'handshake' | 'disconnect' | 'fallback' | 'selected-path' | 'stream-failed'
-    | 'health-failed' | 'secure-send-failed' | 'secure-receive-failed' | 'http' | 'devices' | 'transport-upgrade',
+    | 'workspace-text-preview' | 'health-failed' | 'secure-send-failed' | 'secure-receive-failed' | 'http' | 'devices' | 'transport-upgrade',
   fields: Record<string, unknown> = {},
 ): void {
   const safe = Object.fromEntries(Object.entries(fields).filter(([key]) => allowed.has(key)).map(([key, value]) => [key, safeValue(value)]))

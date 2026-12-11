@@ -2,7 +2,7 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
@@ -22,9 +22,11 @@ import type {
 import {
   CODEX_THREAD_UNMATERIALIZED,
   CODEX_UNMATERIALIZED_THREAD_MESSAGE,
+  CodexAppServerClient,
   CodexAppServerError,
 } from '../src/codex/app-server.js'
-import { CodexRemoteDomain, codexBinaryCandidates } from '../src/codex/domain.js'
+import { CodexRemoteDomain, codexBinaryCandidates, codexBinaryCandidatesAsync } from '../src/codex/domain.js'
+import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
 
@@ -275,6 +277,34 @@ describe('CodexRemoteDomain', () => {
                 },
               }),
             ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+            const customDshHome = join(base, 'codex-dsh-home')
+            await mkdir(customDshHome, { recursive: true })
+            const prevDshHome = process.env.DSH_HOME
+            process.env.DSH_HOME = customDshHome
+            try {
+              const disallowedPaths = [
+                homedir(),
+                customDshHome,
+                ...(process.platform === 'win32' ? [] : ['/etc']),
+              ]
+              for (const [index, disallowed] of disallowedPaths.entries()) {
+                const callsBefore = app.calls.length
+                await expect(
+                  domain.call('connection-1', {
+                    method: 'project/create',
+                    params: {
+                      name: `Disallowed-${index}`,
+                      roots: [{ path: disallowed }],
+                      idempotencyKey: `018f47f6-5f5a-7b5a-8d74-2e797b4d74a${index}`,
+                    },
+                  }),
+                ).rejects.toMatchObject({ code: 'CODEX_PATH_NOT_ALLOWED' })
+                expect(app.calls).toHaveLength(callsBefore)
+              }
+            } finally {
+              if (prevDshHome === undefined) delete process.env.DSH_HOME
+              else process.env.DSH_HOME = prevDshHome
+            }
             await domain.close()
           },
         },
@@ -694,15 +724,16 @@ describe('CodexRemoteDomain', () => {
             const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
             await domain.start()
 
+            app.goal = { threadId: 'allowed-thread', status: 'active' }
             const tail = await domain.call('connection-1', {
               method: 'dsh/sessionHistory',
               params: { threadId: 'allowed-thread', maxMessages: 1 },
             })
-            expect(tail).toMatchObject({ cursor: 5, hasMore: true })
+            expect(tail).toMatchObject({ cursor: 5, hasMore: true, goalActive: true })
             expect(
               (tail as { records: Array<{ event: { seq: number } }> }).records.map((entry) => entry.event.seq),
             ).toEqual([3, 4, 5])
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/turns/list',
               params: { threadId: 'allowed-thread', limit: 25, sortDirection: 'asc', itemsView: 'full' },
             })
@@ -752,7 +783,7 @@ describe('CodexRemoteDomain', () => {
 
             expect(history).toMatchObject({ cursor: 5, hasMore: true })
             expect(app.calls.map((call) => call.method)).toContain('thread/turns/list')
-            expect(app.calls.at(-1)).toEqual({
+            expect(app.calls.filter(call => call.method !== 'thread/goal/get').at(-1)).toEqual({
               method: 'thread/read',
               params: { threadId: 'allowed-thread', includeTurns: true },
             })
@@ -1254,6 +1285,61 @@ describe('CodexRemoteDomain', () => {
     })), cleanupScenario1)
   })
 
+  it('authorizes goal RPCs and delivers full goal state only to the matching thread stream', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const publish = vi.fn(async (_event: string, _data: unknown) => undefined)
+    const peer = domain.createPeer({ connectionId: 'first', peerDeviceId: 'one' }, publish)!
+    const threadId = 'allowed-thread'
+    const goal = {
+      threadId, objective: 'Finish the checks', status: 'active',
+      tokensUsed: 0, timeUsedSeconds: 0, tokenBudget: null, createdAt: 1, updatedAt: 1,
+    }
+    const original = app.call.bind(app)
+    app.call = async (method, params) => {
+      if (method === 'thread/goal/set') {
+        expect(params).toEqual({ threadId, objective: goal.objective, origin: 'user' })
+        app.goal = goal
+        return { goal }
+      }
+      if (method === 'thread/goal/clear') {
+        expect(params).toEqual({ threadId, origin: 'user' })
+        app.goal = null
+        return { cleared: true }
+      }
+      return original(method, params)
+    }
+    try {
+      await expect(peer.call({
+        method: 'thread/goal/get', params: { threadId: 'unprojected-thread' },
+      })).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, status: 'paused', origin: 'automatic' },
+      })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      await expect(peer.call({ method: 'thread/goal/get', params: { threadId } })).resolves.toEqual({ goal: null })
+      await expect(peer.call({
+        method: 'thread/goal/set', params: { threadId, objective: goal.objective, origin: 'user' },
+      })).resolves.toEqual({ goal })
+      await peer.openStream({ streamId: 'one', threadId })
+      const completed = { ...goal, status: 'complete', tokensUsed: 30, updatedAt: 2 }
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId, goal: completed } })
+      app.emit({ kind: 'notification', method: 'thread/goal/updated', params: { threadId: 'other-thread', goal: { ...completed, threadId: 'other-thread' } } })
+      await flush()
+      expect(publish.mock.calls.map(([, data]) => data)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ frame: { method: 'dsh/goalStatus', params: { threadId, goalActive: false } } }),
+        expect.objectContaining({ frame: { method: 'thread/goal/updated', params: { threadId, goal: completed } } }),
+      ]))
+      expect(JSON.stringify(publish.mock.calls)).not.toContain('other-thread')
+      await expect(peer.call({
+        method: 'thread/goal/clear', params: { threadId, origin: 'user' },
+      })).resolves.toEqual({ cleared: true })
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('keeps a goal created after disconnect through its automatic continuation', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)
@@ -1703,11 +1789,10 @@ describe('CodexRemoteDomain', () => {
     })
 
     first.crash('CODEX_APP_SERVER_EXITED')
-    await flush()
-    await flush()
-
-    expect(create).toHaveBeenCalledTimes(2)
-    expect(domain.status()).toMatchObject({ available: true, state: 'ready', restartAttempt: 0 })
+    await vi.waitFor(() => {
+      expect(create).toHaveBeenCalledTimes(2)
+      expect(domain.status()).toMatchObject({ available: true, state: 'ready', restartAttempt: 0 })
+    })
     expect(frames).toContainEqual({
       event: 'codex.app.stream.closed',
       data: { streamId: 'stream-1', reason: 'failed' },
@@ -3312,8 +3397,7 @@ describe('CodexRemoteDomain', () => {
         try {
           if (scenario === 'cold-start-failure-during-reconfigure') {
             const firstStart = domain.start()
-            await flush()
-            expect(created).toHaveLength(1)
+            await vi.waitFor(() => expect(created).toHaveLength(1))
             holdStart = false
             const reconfig = domain.reconfigure({ enabled: true, binary: 'codex-v2' })
             // Wait for old appServer to close (or reject with transient error) as reconfigure takes over
@@ -3328,10 +3412,8 @@ describe('CodexRemoteDomain', () => {
             await domain.start()
             expect(created).toHaveLength(1)
             created[0]!.emitUnavailable?.('CODEX_EXITED')
-            await flush()
-            await new Promise(resolve => setTimeout(resolve, 35))
-            // Second attempt (restartAfterFailure) is now paused in app2.start()
-            expect(created).toHaveLength(2)
+            // Wait until the second attempt (restartAfterFailure) is paused in app2.start()
+            await vi.waitFor(() => expect(created).toHaveLength(2))
             await domain.reconfigure({ enabled: true, binary: 'codex-v2' })
             expect(created).toHaveLength(3)
             expect(domain.isAvailable()).toBe(true)
@@ -3677,13 +3759,311 @@ describe('codexBinaryCandidates', () => {
     try {
       // Newest build first, then the configured `codex` fallback.
       expect(codexBinaryCandidates('codex', 'win32', join(localAppData, 'home'))).toEqual([newer, older, 'codex'])
+      await expect(codexBinaryCandidatesAsync('codex', 'win32', join(localAppData, 'home'))).resolves.toEqual([newer, older, 'codex'])
       // An explicitly configured binary is never replaced.
       expect(codexBinaryCandidates('C:\\tools\\codex.exe', 'win32', '/unused')).toEqual(['C:\\tools\\codex.exe'])
+      await expect(codexBinaryCandidatesAsync('C:\\tools\\codex.exe', 'win32', '/unused')).resolves.toEqual(['C:\\tools\\codex.exe'])
       // Non-Windows platforms keep the plain configured value when no desktop app matches.
       expect(codexBinaryCandidates('codex', 'linux', '/unused')).toEqual(['codex'])
+      await expect(codexBinaryCandidatesAsync('codex', 'linux', '/unused')).resolves.toEqual(['codex'])
     } finally {
       if (previous === undefined) delete process.env.LOCALAPPDATA
       else process.env.LOCALAPPDATA = previous
     }
+  })
+
+  // Simulate the fixed PowerShell executable with a POSIX fixture. Store
+  // registration itself must be verified on an MSIX-installed Windows host.
+  it.runIf(process.platform !== 'win32')('resolves the registered Store install root before PATH', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-store-probe-'))
+    cleanup.push(root)
+    const shellDir = join(root, 'System32', 'WindowsPowerShell', 'v1.0')
+    const packageRoot = join(root, 'Store Apps', 'OpenAI.Codex')
+    const bin = join(packageRoot, 'app', 'resources', 'codex.exe')
+    await mkdir(shellDir, { recursive: true })
+    await mkdir(join(packageRoot, 'app', 'resources'), { recursive: true })
+    await writeFile(bin, '')
+    await writeFile(join(shellDir, 'powershell.exe'), '#!/bin/sh\nprintf "%s\\n" "$LOCALAPPDATA/Store Apps/OpenAI.Codex"\n', { mode: 0o700 })
+    vi.stubEnv('SystemRoot', root)
+    vi.stubEnv('LOCALAPPDATA', root)
+    try {
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual([bin, 'codex'])
+      await rm(bin)
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual(['codex'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('caches CODEX_BINARY_UNAVAILABLE across instances, skips non-binary failures, and handles async spawn close races', async () => {
+    await runScenarios([
+      {
+        name: 'CODEX_BINARY_UNAVAILABLE caches across restarts and clears on reconfigure, PATH change, TTL expiry, and bypass',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-probe-cache-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          let nowMs = 1_000_000
+          const { root } = await directories()
+
+          const missing = new FakeAppServer(root)
+          missing.start = vi.fn(async () => {
+            throw new CodexAppServerError('CODEX_BINARY_UNAVAILABLE', 'missing binary')
+          })
+          const create1 = vi.fn(() => missing)
+          const domain1 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create1,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain1.start()
+          expect(create1).toHaveBeenCalledTimes(1)
+          expect(domain1.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain1.close()
+
+          const healthy = new FakeAppServer(root)
+          const create2 = vi.fn(() => healthy)
+          const domain2 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create2,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain2.start()
+          expect(create2).not.toHaveBeenCalled()
+          expect(domain2.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+
+          // Explicit bypass recovers and clears the cached negative entry.
+          domain2.tryRecoverOnDemand({ bypassNegativeCache: true })
+          await vi.waitFor(() => expect(domain2.isAvailable()).toBe(true))
+          expect(create2).toHaveBeenCalledTimes(1)
+          await domain2.close()
+
+          // Seed cache again, then verify PATH change invalidates fingerprint.
+          const create3 = vi.fn(() => missing)
+          const domain3 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create3,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain3.start()
+          expect(create3).toHaveBeenCalledTimes(1)
+          await domain3.close()
+
+          const prevPath = process.env.PATH
+          process.env.PATH = `${prevPath ?? ''}:/extra/codex-bin`
+          try {
+            const recoveredAfterPath = new FakeAppServer(root)
+            const create4 = vi.fn(() => recoveredAfterPath)
+            const domain4 = new CodexRemoteDomain(
+              { enabled: true, binary: '/missing/codex' },
+              logger(),
+              create4,
+              [10],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+            )
+            await domain4.start()
+            expect(create4).toHaveBeenCalledTimes(1)
+            expect(domain4.isAvailable()).toBe(true)
+            await domain4.close()
+          } finally {
+            process.env.PATH = prevPath
+          }
+
+          // Re-seed cache and test reconfigure() + TTL expiry.
+          const create5 = vi.fn(() => missing)
+          const domain5 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create5,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain5.start()
+          const healthyReconfig = new FakeAppServer(root)
+          let useHealthy = false
+          const domain5Create = vi.fn(() => (useHealthy ? healthyReconfig : missing))
+          ;(domain5 as unknown as { createAppServer: typeof domain5Create }).createAppServer = domain5Create
+          useHealthy = true
+          await domain5.reconfigure({ enabled: true, binary: '/reconfigured/codex' })
+          expect(domain5.isAvailable()).toBe(true)
+          await domain5.close()
+
+          // TTL expiry re-probes automatically.
+          const domain6Fail = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            () => missing,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain6Fail.start()
+          await domain6Fail.close()
+
+          nowMs += 60_001
+          const create7 = vi.fn(() => new FakeAppServer(root))
+          const domain7 = new CodexRemoteDomain(
+            { enabled: true, binary: '/missing/codex' },
+            logger(),
+            create7,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile, 60_000, () => nowMs),
+          )
+          await domain7.start()
+          expect(create7).toHaveBeenCalledTimes(1)
+          expect(domain7.isAvailable()).toBe(true)
+          await domain7.close()
+        },
+      },
+      {
+        name: 'CODEX_AUTH_REQUIRED and CODEX_START_FAILED are never persisted in negative probe cache',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-nonbinary-cache-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          const { root } = await directories()
+
+          for (const errCode of ['CODEX_AUTH_REQUIRED', 'CODEX_START_FAILED'] as const) {
+            const cache = new BackendProbeCache(cacheFile)
+            const failing = new FakeAppServer(root)
+            if (errCode === 'CODEX_START_FAILED') {
+              failing.start = vi.fn(async () => {
+                throw new CodexAppServerError('CODEX_START_FAILED', 'transient')
+              })
+            } else {
+              failing.call = vi.fn(async method => {
+                if (method === 'account/read') return { requiresOpenaiAuth: true, account: null }
+                return {}
+              })
+            }
+            const domainA = new CodexRemoteDomain(
+              { enabled: true, binary: '/test/codex' },
+              logger(),
+              () => failing,
+              [],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              cache,
+            )
+            await domainA.start()
+            expect(domainA.status().error).toBe(errCode)
+            await domainA.close()
+
+            const healthy = new FakeAppServer(root)
+            const createB = vi.fn(() => healthy)
+            const domainB = new CodexRemoteDomain(
+              { enabled: true, binary: '/test/codex' },
+              logger(),
+              createB,
+              [],
+              undefined,
+              30_000,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              new BackendProbeCache(cacheFile),
+            )
+            await domainB.start()
+            expect(createB).toHaveBeenCalledTimes(1)
+            expect(domainB.isAvailable()).toBe(true)
+            await domainB.close()
+          }
+        },
+      },
+      {
+        name: 'CodexAppServerClient aborts startup signal, awaits startPromise on close, and terminates late-spawned child',
+        run: async () => {
+          const { EventEmitter } = await import('node:events')
+          const { PassThrough } = await import('node:stream')
+          let releaseSpawn!: (child: never) => void
+          let observedSignal: AbortSignal | undefined
+          const spawnPromise = new Promise<never>(resolve => { releaseSpawn = resolve })
+          const client = new CodexAppServerClient('/test/codex', logger(), (_binary, signal) => {
+            observedSignal = signal
+            return spawnPromise
+          })
+          const startPromise = client.start()
+          expect(observedSignal).toBeDefined()
+          expect(observedSignal?.aborted).toBe(false)
+
+          let closeSettled = false
+          const closePromise = client.close().then(() => { closeSettled = true })
+          expect(observedSignal?.aborted).toBe(true)
+          await Promise.resolve()
+          expect(closeSettled).toBe(false)
+
+          const fakeChild = Object.assign(new EventEmitter(), {
+            pid: 999999,
+            stdin: new PassThrough(),
+            stdout: new PassThrough(),
+            stderr: new PassThrough(),
+            exitCode: null as number | null,
+            signalCode: null as NodeJS.Signals | null,
+            kill: vi.fn(() => {
+              fakeChild.exitCode = 0
+              fakeChild.emit('exit', 0, 'SIGTERM')
+              return true
+            }),
+          })
+          releaseSpawn(fakeChild as never)
+          await closePromise
+          expect(closeSettled).toBe(true)
+          await expect(startPromise).rejects.toMatchObject({ code: 'CODEX_CLOSED' })
+          expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM')
+        },
+      },
+    ])
   })
 })

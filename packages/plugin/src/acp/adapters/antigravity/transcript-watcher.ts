@@ -5,9 +5,17 @@ import { homedir } from 'node:os'
 import { StringDecoder } from 'node:string_decoder'
 import type { AntigravityEvents, StepLogRecord } from './types.js'
 
+const READ_CHUNK_BYTES = 64 * 1024
+// Yield after each round so a large append cannot hold the event loop.
+const READ_ROUND_BYTES = 1024 * 1024
+// Match TranscriptLoader's limit. Skip larger lines until the next newline.
+const MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024
+
 export class TranscriptWatcher extends EventEmitter {
   private offset = 0
-  private lineRemainder = ''
+  private lineParts: string[] = []
+  private lineBytes = 0
+  private skipLine = false
   private decoder = new StringDecoder('utf8')
   private readTail = Promise.resolve()
   private readQueued = false
@@ -15,6 +23,15 @@ export class TranscriptWatcher extends EventEmitter {
   private closed = false
   private readonly transcriptPath: string
   private readonly transcriptFullPath: string
+  private fullScanCursor?: {
+    dev: number
+    ino: number
+    size: number
+    mtimeMs: number
+    ctimeMs: number
+    nextOffset: number
+    stepIndex: number
+  }
 
   constructor(
     readonly conversationId: string,
@@ -71,9 +88,12 @@ export class TranscriptWatcher extends EventEmitter {
   }
 
   private resetDecoder(): void {
-    this.lineRemainder = ''
+    this.lineParts = []
+    this.lineBytes = 0
+    this.skipLine = false
     this.decoder.end()
     this.decoder = new StringDecoder('utf8')
+    this.fullScanCursor = undefined
   }
 
   /**
@@ -105,24 +125,52 @@ export class TranscriptWatcher extends EventEmitter {
 
     const handle = await fs.open(this.transcriptPath, 'r')
     try {
-      const bytesToRead = stat.size - this.offset
-      const buffer = Buffer.alloc(bytesToRead)
-      const { bytesRead } = await handle.read(buffer, 0, bytesToRead, this.offset)
-      if (this.closed || bytesRead === 0) return
-      this.offset += bytesRead
-
-      const text = this.lineRemainder + this.decoder.write(buffer.subarray(0, bytesRead))
-      const lines = text.split('\n')
-      this.lineRemainder = lines.pop() ?? ''
-
-      for (const line of lines) {
-        if (this.closed) return
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        await this.parseAndDispatch(trimmed)
+      const buffer = Buffer.alloc(READ_CHUNK_BYTES)
+      let roundBytes = 0
+      while (!this.closed && this.offset < stat.size) {
+        const length = Math.min(buffer.length, stat.size - this.offset)
+        const { bytesRead } = await handle.read(buffer, 0, length, this.offset)
+        if (bytesRead === 0) return
+        this.offset += bytesRead
+        roundBytes += bytesRead
+        await this.consumeText(this.decoder.write(buffer.subarray(0, bytesRead)))
+        if (roundBytes >= READ_ROUND_BYTES) {
+          roundBytes = 0
+          await new Promise<void>(resolve => setImmediate(resolve))
+        }
       }
     } finally {
       await handle.close()
+    }
+  }
+
+  private appendLinePart(part: string): void {
+    if (this.skipLine || part.length === 0) return
+    this.lineBytes += Buffer.byteLength(part)
+    if (this.lineBytes > MAX_WATCHER_LINE_BYTES) {
+      this.lineParts = []
+      this.lineBytes = 0
+      this.skipLine = true
+      return
+    }
+    this.lineParts.push(part)
+  }
+
+  private async consumeText(text: string): Promise<void> {
+    let start = 0
+    while (!this.closed) {
+      const end = text.indexOf('\n', start)
+      if (end < 0) {
+        this.appendLinePart(text.slice(start))
+        return
+      }
+      this.appendLinePart(text.slice(start, end))
+      const line = this.skipLine ? '' : this.lineParts.join('').trim()
+      this.lineParts = []
+      this.lineBytes = 0
+      this.skipLine = false
+      if (line) await this.parseAndDispatch(line)
+      start = end + 1
     }
   }
 
@@ -137,6 +185,7 @@ export class TranscriptWatcher extends EventEmitter {
     if (Array.isArray(record.truncated_fields) && record.truncated_fields.length > 0) {
       record = await this.enrichFromFullTranscript(record)
     }
+    if (this.closed) return
 
     this.emit('step', record)
 
@@ -176,20 +225,104 @@ export class TranscriptWatcher extends EventEmitter {
   }
 
   private async enrichFromFullTranscript(record: StepLogRecord): Promise<StepLogRecord> {
+    let handle: fs.FileHandle | undefined
     try {
-      const content = await fs.readFile(this.transcriptFullPath, 'utf-8')
-      const lines = content.split('\n')
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-        const full = JSON.parse(trimmed) as StepLogRecord
-        if (full.step_index === record.step_index) {
-          return full
-        }
+      handle = await fs.open(this.transcriptFullPath, 'r')
+      const stat = await handle.stat()
+      const cursor = this.fullScanCursor
+      // File growth can follow an in-place rewrite. Reuse the cursor only while file metadata stays stable.
+      const start = cursor !== undefined
+        && cursor.dev === stat.dev
+        && cursor.ino === stat.ino
+        && cursor.size === stat.size
+        && cursor.mtimeMs === stat.mtimeMs
+        && cursor.ctimeMs === stat.ctimeMs
+        && record.step_index > cursor.stepIndex
+        ? cursor.nextOffset
+        : 0
+      let match = await this.scanFullTranscript(handle, record.step_index, start, stat.size)
+      if (match.record === undefined && start > 0) {
+        match = await this.scanFullTranscript(handle, record.step_index, 0, start)
       }
+      if (match.record === undefined) return record
+      // An earlier higher step can be the next match. Resume only after an ordered prefix.
+      this.fullScanCursor = match.cursorSafe ? {
+        dev: stat.dev,
+        ino: stat.ino,
+        size: stat.size,
+        mtimeMs: stat.mtimeMs,
+        ctimeMs: stat.ctimeMs,
+        nextOffset: match.nextOffset,
+        stepIndex: record.step_index,
+      } : undefined
+      return match.record
     } catch {
       // 容错降级
+      return record
+    } finally {
+      await handle?.close().catch(() => undefined)
     }
-    return record
+  }
+
+  private async scanFullTranscript(
+    handle: fs.FileHandle,
+    stepIndex: number,
+    start: number,
+    end: number,
+  ): Promise<{ record?: StepLogRecord; nextOffset: number; cursorSafe: boolean }> {
+    const buffer = Buffer.alloc(READ_CHUNK_BYTES)
+    let position = start
+    let roundBytes = 0
+    let decoder = new StringDecoder('utf8')
+    let parts: string[] = []
+    let lineBytes = 0
+    let skipLine = false
+    let cursorSafe = true
+    const parseLine = (): StepLogRecord | undefined => {
+      if (skipLine) return undefined
+      const text = (parts.join('') + decoder.end()).trim()
+      if (!text) return undefined
+      const full = JSON.parse(text) as StepLogRecord
+      if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false
+      return full.step_index === stepIndex ? full : undefined
+    }
+    while (!this.closed && position < end) {
+      const length = Math.min(buffer.length, end - position)
+      const { bytesRead } = await handle.read(buffer, 0, length, position)
+      if (this.closed) return { nextOffset: position, cursorSafe: false }
+      if (bytesRead === 0) break
+      let startOfLine = 0
+      while (startOfLine < bytesRead) {
+        const newline = buffer.indexOf(0x0a, startOfLine)
+        const lineEnd = newline < 0 || newline >= bytesRead ? bytesRead : newline
+        const segment = buffer.subarray(startOfLine, lineEnd)
+        if (!skipLine) {
+          lineBytes += segment.length
+          if (lineBytes > MAX_WATCHER_LINE_BYTES) {
+            skipLine = true
+            parts = []
+            cursorSafe = false
+          } else {
+            parts.push(decoder.write(segment))
+          }
+        }
+        if (lineEnd === bytesRead) break
+        const match = parseLine()
+        if (match !== undefined) return { record: match, nextOffset: position + lineEnd + 1, cursorSafe }
+        decoder = new StringDecoder('utf8')
+        parts = []
+        lineBytes = 0
+        skipLine = false
+        startOfLine = lineEnd + 1
+      }
+      position += bytesRead
+      roundBytes += bytesRead
+      if (roundBytes >= READ_ROUND_BYTES) {
+        roundBytes = 0
+        await new Promise<void>(resolve => setImmediate(resolve))
+      }
+    }
+    if (!this.closed) return { record: parseLine(), nextOffset: position, cursorSafe }
+    return { nextOffset: position, cursorSafe: false }
   }
 }

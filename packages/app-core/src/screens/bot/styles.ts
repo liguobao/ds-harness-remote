@@ -60,7 +60,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   detailDivider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginVertical: 4 },
   detailHint: { ...type.small, color: colors.muted, paddingHorizontal: 8, paddingTop: 12 },
   field: { gap: spacing.xs },
-  selected: { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+  selected: { backgroundColor: colors.surfaceStrong, borderColor: colors.primary },
   error: { ...type.small, color: colors.danger, padding: spacing.sm },
   storeErrorBanner: { marginHorizontal: spacing.md, marginTop: spacing.xs, marginBottom: spacing.xs },
   conversation: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20, flexGrow: 1 },
@@ -153,7 +153,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   pillTextSelected: { ...type.small, color: colors.primary, fontWeight: '600' },
   pillSurface: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 14, backgroundColor: colors.surfaceStrong },
   pillCompact: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 12, backgroundColor: colors.surfaceStrong },
-  pillPrimary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.primarySoft },
+  pillPrimary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 14, backgroundColor: colors.surfaceStrong },
   tableRow: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   cell: { width: 140, padding: spacing.xs, color: colors.ink },
 })

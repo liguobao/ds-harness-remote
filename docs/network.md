@@ -174,6 +174,8 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 ### 严格企业网络
 
+Node Host 的控制连接和 Relay 数据连接按目标协议读取 `HTTP_PROXY`（WS）或 `HTTPS_PROXY`（WSS），支持小写变量和 `NO_PROXY` 例外。
+
 只允许 HTTP 代理、TLS inspection 或限制 UDP 的网络可能使 WebRTC 失败。此时客户端应降级到 WSS Relay；代理、证书和系统休眠/唤醒行为仍需要按各平台做真实环境验证。
 
 ## 7. 帧、顺序与大消息
@@ -182,7 +184,7 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 - Relay frame 携带 `connectionId`、目标设备、递增诊断 counter 与 Noise ciphertext。
 - Noise transport 单消息上限为 65,535 bytes；超过 48 KiB 的业务消息先在 secure channel 层分片，完整消息上限为 4 MiB。
 - WebRTC 层还会对较大的 Noise ciphertext 做透明 chunking，以适配不同 DataChannel 实现的发送限制；重组发生在 Noise 之下，不改变加密语义。
-- 图片 Prompt、attachment response 与 File Viewer range read 还有各自的有界业务分块和并发限制。
+- 图片 Prompt、attachment response 与工作区二进制下载（见[下载协议](protocol.md#workspacedownloadbinaryv1)）还有各自的有界业务分块和并发限制。
 
 任何未知 connection、错误 target、非法顺序、重复分片或超限消息都必须 fail closed，不能因为网络重试而放宽身份或消息校验。
 

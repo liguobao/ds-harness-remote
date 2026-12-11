@@ -14,12 +14,13 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { BlurTargetView, BlurView } from 'expo-blur'
-import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
+import { AlertCircle, ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, WifiOff, type LucideIcon } from 'lucide-react-native'
 import { floatingShadow, hexToRgba, radius, spacing, type } from './theme'
-import { androidRipple, continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
+import { continuousRadius, elevationStyle, monoFontFamily } from './platform-style'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useThemedStyles } from './use-themed-styles'
+import { resolveTopInset } from './responsive'
 import { strings as zhCN } from '../locales/i18n'
 
 export function Screen({ children, scroll = true, refreshing = false, onRefresh, scrollRef, fill = false }: {
@@ -53,9 +54,9 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
             refreshing={refreshing}
             onRefresh={onRefresh}
             progressViewOffset={inset}
-            colors={[colors.primary]}
+            colors={[colors.muted]}
             progressBackgroundColor={colors.surface}
-            tintColor={colors.primary}
+            tintColor={colors.muted}
           />
         )}
     >
@@ -65,29 +66,99 @@ export function Screen({ children, scroll = true, refreshing = false, onRefresh,
 }
 
 const HeaderBlurTargetContext = createContext<RefObject<View | null> | undefined>(undefined)
+/**
+ * True inside a `HeaderBlurSuppressor`: the subtree is being recorded by an outer
+ * glass overlay, so headers keep only their scrim. Deriving this from position in
+ * the tree (rather than a per-call-site prop) means a new screen added inside the
+ * recorded subtree suspends automatically instead of silently adding a second
+ * recording source.
+ */
+const HeaderBlurSuspendedContext = createContext(false)
 const HeaderInsetContext = createContext(0)
 /** Set inside the TopBar's floating chips so icon buttons size themselves to the chip. */
 const FloatingChipContext = createContext(false)
+const FLOATING_CHIP_HEIGHT = 44
+
+/**
+ * Wrap the contents of a `BlurTargetView` that a full-screen glass overlay samples.
+ * While `active`, every `BlurHeaderFrame` header inside suspends its `BlurView` and
+ * keeps only the scrim, so the overlay records exactly one source. Suppression only
+ * accumulates: a nested frame can never re-enable a suspended header.
+ */
+export function HeaderBlurSuppressor({ active, children }: {
+  active: boolean
+  children: ReactNode
+}) {
+  const inherited = useContext(HeaderBlurSuspendedContext)
+  return (
+    <HeaderBlurSuspendedContext.Provider value={active || inherited}>
+      {children}
+    </HeaderBlurSuspendedContext.Provider>
+  )
+}
 
 /** Frosted backdrop shared by overlaid headers inside `BlurHeaderFrame`. */
 export function HeaderBlurBackdrop() {
   const { colors, scheme } = useTheme()
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const suspended = useContext(HeaderBlurSuspendedContext)
   if (blurTarget === undefined) return null
   return (
     <>
-      <BlurView
-        blurTarget={blurTarget}
-        blurMethod="dimezisBlurViewSdk31Plus"
-        intensity={50}
-        tint={scheme === 'dark' ? 'dark' : 'light'}
-        style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
-        pointerEvents="none"
-      />
+      {!suspended && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={50}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}
+          pointerEvents="none"
+        />
+      )}
       <View
         style={[
           StyleSheet.absoluteFill,
           { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.76 : 0.86) },
+        ]}
+        pointerEvents="none"
+      />
+    </>
+  )
+}
+
+/**
+ * Frosted glass backdrop for in-screen floating surfaces (drawer overlays,
+ * trajectory veil, floating chips). Renders a `BlurView` recording `blurTarget`
+ * plus the familiar translucent scrim, mirroring `HeaderBlurBackdrop` but with
+ * a lighter default scrim so layered content stays readable. Android 11 and
+ * below degrade to the scrim alone (no blur), same as the header path.
+ * The `BlurView` must stay a sibling of — never inside — its blur target.
+ * Without a `blurTarget` (e.g. the target view is not mounted in the current
+ * mode) only the scrim renders, never a BlurView with nothing to sample.
+ */
+export function GlassBackdrop({ blurTarget, intensity = 40, style }: {
+  blurTarget?: RefObject<View | null>
+  intensity?: number
+  style?: StyleProp<ViewStyle>
+}) {
+  const { colors, scheme } = useTheme()
+  return (
+    <>
+      {blurTarget !== undefined && (
+        <BlurView
+          blurTarget={blurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          intensity={intensity}
+          tint={scheme === 'dark' ? 'dark' : 'light'}
+          style={[StyleSheet.absoluteFill, { overflow: 'hidden' }, style]}
+          pointerEvents="none"
+        />
+      )}
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: hexToRgba(colors.background, scheme === 'dark' ? 0.55 : 0.68) },
+          style,
         ]}
         pointerEvents="none"
       />
@@ -106,16 +177,17 @@ export function useHeaderInset(): number {
  * `useHeaderInset()` (or the render-prop argument); with `inset`, fixed
  * content is pushed below the header instead.
  */
-export function BlurHeaderFrame({ header, children, inset = false }: {
+export function BlurHeaderFrame({ header, children, inset = false, hasHeaderChip = false }: {
   header: ReactNode
   children: ReactNode | ((headerHeight: number) => ReactNode)
   inset?: boolean
+  hasHeaderChip?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const styles = useThemedStyles(createStyles)
   const blurTarget = useRef<View>(null)
   // Seeded with the single-line TopBar minimum until the header measures.
-  const [height, setHeight] = useState(56 + insets.top)
+  const [height, setHeight] = useState((hasHeaderChip ? FLOATING_CHIP_HEIGHT + 2 * spacing.xs : 56) + resolveTopInset(insets.top))
   const contentInset = inset ? 0 : height
   return (
     <View style={styles.screen}>
@@ -167,9 +239,11 @@ export function TopBar({
   titleLines?: number
 }) {
   const insets = useSafeAreaInsets()
+  const topInset = resolveTopInset(insets.top)
   const { colors, scheme } = useTheme()
   // Inside a BlurHeaderFrame the bar frosts the content beneath it instead of painting a surface.
   const blurTarget = useContext(HeaderBlurTargetContext)
+  const blurSuspended = useContext(HeaderBlurSuspendedContext)
   const styles = useThemedStyles(createStyles)
   const hasSubtitle = subtitle !== undefined && subtitle.length > 0
   const leftAligned = titleAlign === 'left'
@@ -184,12 +258,12 @@ export function TopBar({
     <View
       style={[
         styles.topBar,
-        { paddingTop: insets.top + spacing.xs, minHeight: 56 + insets.top },
+        { paddingTop: topInset + spacing.xs, minHeight: 56 + topInset },
         tallerBar && styles.topBarWithSubtitle,
         blurTarget !== undefined && styles.topBarBlurred,
       ]}
     >
-      {blurTarget !== undefined && (
+      {blurTarget !== undefined && !blurSuspended && (
         <BlurView
           blurTarget={blurTarget}
           blurMethod="dimezisBlurViewSdk31Plus"
@@ -297,7 +371,7 @@ export function TopBar({
   )
 }
 
-export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false }: {
+export function IconButton({ label, icon: Icon, onPress, disabled = false, tint, fill, dense = false, hitSlop, filled = false, large = false, round = false }: {
   label: string
   icon: ComponentType<{ size?: number; color?: string; fill?: string; strokeWidth?: number }>
   onPress: () => void
@@ -317,8 +391,10 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   large?: boolean
   /** Optional larger touch expansion for controls placed at screen edges. */
   hitSlop?: number
-  /** Solid DeepSeek-blue disc for the screen's primary action (e.g. create). */
+  /** Solid accent disc for the screen's primary action (e.g. create). */
   filled?: boolean
+  /** Elevated circular surface for standalone header controls that need a visible container. */
+  round?: boolean
 }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -329,13 +405,13 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
       accessibilityLabel={label}
       disabled={disabled}
       hitSlop={hitSlop ?? (dense ? 4 : 8)}
-      android_ripple={androidRipple(colors, true)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.iconButton,
         dense && styles.iconButtonDense,
         inChip && styles.iconButtonInChip,
         large && styles.iconButtonLarge,
+        round && styles.iconButtonRound,
         filled && styles.iconButtonFilled,
         pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
         disabled && styles.disabled,
@@ -376,7 +452,6 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
       accessibilityLabel={label}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
@@ -502,52 +577,11 @@ export function EmptyState({ icon: Icon = WifiOff, title, body, action }: {
   const styles = useThemedStyles(createStyles)
   return (
     <View style={styles.emptyState}>
-      <View style={styles.emptyIcon}><Icon size={25} color={colors.primary} /></View>
+      <View style={styles.emptyIcon}><Icon size={25} color={colors.muted} /></View>
       <Text style={styles.emptyTitle}>{title}</Text>
       <Text style={styles.emptyBody}>{body}</Text>
       {action !== undefined && <View style={styles.emptyAction}>{action}</View>}
     </View>
-  )
-}
-
-export function ListRow({ title, subtitle, meta, metaInline = false, icon: Icon, onPress, status }: {
-  title: string
-  subtitle?: string
-  meta?: string
-  metaInline?: boolean
-  icon?: LucideIcon
-  onPress: () => void
-  status?: ReactNode
-}) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return (
-    <Pressable
-      accessibilityRole="button"
-      android_ripple={androidRipple(colors)}
-      onPress={onPress}
-      style={({ pressed }) => [styles.listRow, pressed && styles.listRowPressed]}
-    >
-      {Icon !== undefined && <View style={styles.rowIcon}><Icon size={21} color={colors.primary} /></View>}
-      <View style={styles.rowCopy}>
-        <View style={styles.rowTitleLine}>
-          <Text style={styles.rowTitle} numberOfLines={1}>{title}</Text>
-          {status}
-        </View>
-        {metaInline
-          ? (subtitle !== undefined || meta !== undefined) && (
-              <View style={styles.rowDetailLine}>
-                {subtitle !== undefined && <Text style={[styles.rowSubtitle, styles.rowInlineSubtitle]} numberOfLines={1}>{subtitle}</Text>}
-                {meta !== undefined && <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>}
-              </View>
-            )
-          : <>
-              {subtitle !== undefined && <Text style={styles.rowSubtitle} numberOfLines={2}>{subtitle}</Text>}
-              {meta !== undefined && <Text style={styles.rowMeta} numberOfLines={1}>{meta}</Text>}
-            </>}
-      </View>
-      <ChevronRight size={20} color={colors.subtle} />
-    </Pressable>
   )
 }
 
@@ -570,19 +604,8 @@ export function KeyValue({ label, value, mono = false, onPress, expanded }: { la
   )
 }
 
-export function LoadingRows({ count = 3 }: { count?: number }) {
-  const styles = useThemedStyles(createStyles)
-  return <View>{Array.from({ length: count }, (_, index) => <View key={index} style={styles.skeletonRow}><View style={styles.skeletonIcon} /><View style={styles.skeletonCopy}><View style={styles.skeletonTitle} /><View style={styles.skeletonText} /></View></View>)}</View>
-}
-
 export function RefreshAction({ refreshing, onPress }: { refreshing: boolean; onPress: () => void }) {
   return <IconButton label={zhCN.common.refresh} icon={RefreshCw} onPress={onPress} disabled={refreshing} />
-}
-
-export function SuccessNotice({ children }: { children: ReactNode }) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return <View style={styles.successNotice}><CircleCheck size={19} color={colors.success} /><Text style={styles.successNoticeText}>{children}</Text></View>
 }
 
 /** Rounded inset section, the settings-style container used across screens. */
@@ -620,11 +643,11 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
   const content = ({ pressed }: { pressed: boolean }) => (
     <View style={[styles.groupRow, pressed && styles.groupRowPressed]}>
       {Icon !== undefined
-        ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : selected ? colors.primary : colors.ink} strokeWidth={1.8} /></View>
+        ? <View style={styles.groupRowIcon}><Icon size={21} color={danger ? colors.danger : colors.ink} strokeWidth={1.8} /></View>
         : iconSpace && <View style={styles.groupRowIcon} />}
       <View style={[styles.groupRowBody, !first && styles.groupRowDivider]}>
         <View style={styles.groupRowCopy}>
-          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { color: colors.primary }]} numberOfLines={1}>{label}</Text>
+          <Text style={[styles.groupRowLabel, danger && { color: colors.danger }, selected && { fontWeight: '600' }]} numberOfLines={1}>{label}</Text>
           {detail !== undefined && <Text style={styles.groupRowDetail} numberOfLines={3}>{detail}</Text>}
         </View>
         {value !== undefined && <Text style={styles.groupRowValue} numberOfLines={1}>{value}</Text>}
@@ -640,38 +663,10 @@ export function GroupRow({ icon: Icon, iconSpace = false, label, detail, value, 
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled}
-      android_ripple={androidRipple(colors)}
       onPress={onPress}
       style={disabled ? styles.disabled : undefined}
     >
-      {content}
-    </Pressable>
-  )
-}
-
-/** Rounded filter pill with an optional count, as in "全部 3 · 已归档 1". */
-export function FilterChip({ label, count, selected, onPress, icon: Icon }: {
-  label: string
-  count?: number
-  selected: boolean
-  onPress: () => void
-  icon?: ComponentType<{ size?: number; color?: string; strokeWidth?: number }>
-}) {
-  const { colors } = useTheme()
-  const styles = useThemedStyles(createStyles)
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={count === undefined ? label : `${label} ${count}`}
-      accessibilityState={{ selected }}
-      android_ripple={androidRipple(colors)}
-      onPress={onPress}
-      hitSlop={4}
-      style={({ pressed }) => [styles.filterChip, selected && styles.filterChipSelected, pressed && styles.buttonPressed]}
-    >
-      {Icon !== undefined && <Icon size={15} color={selected ? colors.ink : colors.muted} strokeWidth={2} />}
-      <Text style={[styles.filterChipText, selected && styles.filterChipTextSelected]} numberOfLines={1}>{label}</Text>
-      {count !== undefined && <Text style={styles.filterChipCount}>{count}</Text>}
+      {({ pressed }) => content({ pressed })}
     </Pressable>
   )
 }
@@ -682,10 +677,10 @@ function statusBadgeStyles(colors: ThemeColors) {
     offline: { label: zhCN.status.offline, background: colors.surfaceStrong, foreground: colors.muted },
     lan: { label: zhCN.status.lan, background: colors.successSoft, foreground: colors.success },
     relay: { label: zhCN.status.relay, background: colors.warningSoft, foreground: colors.warning },
-    p2p: { label: zhCN.status.p2p, background: colors.accentSoft, foreground: colors.accent },
+    p2p: { label: zhCN.status.p2p, background: colors.surfaceStrong, foreground: colors.muted },
     turn: { label: zhCN.status.turn, background: colors.warningSoft, foreground: colors.warning },
     waiting: { label: zhCN.status.waiting, background: colors.warningSoft, foreground: colors.warning },
-    running: { label: zhCN.status.running, background: colors.accentSoft, foreground: colors.accent },
+    running: { label: zhCN.status.running, background: colors.surfaceStrong, foreground: colors.muted },
   } as const
 }
 
@@ -701,7 +696,7 @@ function createStyles(colors: ThemeColors) {
     topBarWithSubtitle: { minHeight: 68, paddingVertical: spacing.sm },
     topBarSide: { minWidth: 44, flexDirection: 'row', alignItems: 'center' },
     // Floating chip: a white disc for one control, a capsule for several.
-    floatingChip: { minWidth: 44, height: 44, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+    floatingChip: { minWidth: 44, height: FLOATING_CHIP_HEIGHT, ...continuousRadius(radius.pill), backgroundColor: colors.elevated, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     topBarTrailing: { justifyContent: 'flex-end' },
     topBarActions: { paddingHorizontal: 2, gap: 0 },
     topBarTitles: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xs, gap: 1 },
@@ -734,10 +729,11 @@ function createStyles(colors: ThemeColors) {
     iconButtonDense: { width: 40, height: 40 },
     iconButtonInChip: { width: 40, height: 40 },
     iconButtonLarge: { width: 56, height: 56 },
+    iconButtonRound: { backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
-    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center' },
+    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     buttonPrimary: { backgroundColor: colors.primary },
     buttonTinted: { backgroundColor: colors.primarySoft },
     buttonSecondary: { backgroundColor: colors.surfaceStrong },
@@ -818,20 +814,10 @@ function createStyles(colors: ThemeColors) {
     errorRetryText: { ...type.smallStrong, color: colors.danger },
     errorDismissText: { ...type.smallStrong, color: colors.muted },
     emptyState: { paddingVertical: 56, alignItems: 'center', paddingHorizontal: spacing.xl },
-    emptyIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
+    emptyIcon: { width: 56, height: 56, borderRadius: radius.xl, backgroundColor: colors.surfaceStrong, alignItems: 'center', justifyContent: 'center', marginBottom: spacing.md },
     emptyTitle: { ...type.heading, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.body, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 320 },
     emptyAction: { marginTop: spacing.xl, alignSelf: 'stretch' },
-    listRow: { minHeight: 82, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    listRowPressed: { backgroundColor: colors.surfaceStrong },
-    rowIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center' },
-    rowCopy: { flex: 1, gap: 3 },
-    rowTitleLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-    rowTitle: { ...type.bodyStrong, color: colors.ink, flex: 1 },
-    rowDetailLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
-    rowSubtitle: { ...type.small, color: colors.muted },
-    rowInlineSubtitle: { flex: 1 },
-    rowMeta: { ...type.caption, color: colors.muted },
     sectionTitleRow: { minHeight: 36, marginTop: spacing.xl, marginBottom: spacing.xs, paddingLeft: spacing.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     sectionTitle: { ...type.small, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.muted },
     keyValue: { paddingVertical: spacing.sm, flexDirection: 'row', gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
@@ -841,13 +827,6 @@ function createStyles(colors: ThemeColors) {
     keyValueLink: { color: colors.primary },
     keyValueLinkPressed: { opacity: 0.65 },
     mono: { fontFamily: monoFontFamily, fontWeight: '500' },
-    skeletonRow: { height: 82, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    skeletonIcon: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.surfaceStrong },
-    skeletonCopy: { flex: 1, gap: spacing.xs },
-    skeletonTitle: { width: '54%', height: 14, borderRadius: 4, backgroundColor: colors.surfaceStrong },
-    skeletonText: { width: '78%', height: 11, borderRadius: 4, backgroundColor: colors.surface },
-    successNotice: { padding: spacing.sm, borderRadius: radius.md, backgroundColor: colors.successSoft, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    successNoticeText: { ...type.small, color: colors.ink, flex: 1 },
     groupCard: { ...continuousRadius(radius.xl), backgroundColor: colors.card, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, overflow: 'hidden' },
     groupCardRaised: { ...continuousRadius(radius.xl), backgroundColor: colors.cardOpaque, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...(raisedLight ? elevationStyle(colors, 1) : elevationStyle(colors, 0)) },
     groupCardClip: { ...continuousRadius(radius.xl), overflow: 'hidden' },
@@ -860,10 +839,5 @@ function createStyles(colors: ThemeColors) {
     groupRowLabel: { ...type.body, fontSize: 16, color: colors.ink },
     groupRowDetail: { ...type.small, fontSize: 13, lineHeight: 18, color: colors.muted },
     groupRowValue: { ...type.small, fontSize: 15, color: colors.muted, maxWidth: '45%' },
-    filterChip: { height: 36, paddingHorizontal: 14, borderRadius: radius.pill, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'transparent' },
-    filterChipSelected: { backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
-    filterChipText: { ...type.small, fontSize: 15, color: colors.muted },
-    filterChipTextSelected: { color: colors.ink, fontWeight: '600' },
-    filterChipCount: { ...type.small, fontSize: 15, color: colors.subtle },
   })
 }

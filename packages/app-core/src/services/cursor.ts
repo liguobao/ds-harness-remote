@@ -109,6 +109,7 @@ export async function readAcpHistory(
   options?: { beforeSeq?: number; maxMessages?: number },
 ): Promise<{
   events: unknown[]
+  models?: unknown
   modes?: { currentModeId?: string; availableModes?: Array<{ id: string; name?: string; description?: string }> }
   availableCommands?: Array<{ name: string; description?: string; input?: { hint?: string } }>
   permissionPreset?: string
@@ -125,6 +126,7 @@ export async function readAcpHistory(
       : await client.loadSessionDetails(sessionId, backend, signal)
     return {
       events: details.events,
+      ...(details.models !== undefined ? { models: details.models } : {}),
       ...(details.modes !== undefined ? { modes: details.modes } : {}),
       ...(details.commands !== undefined ? { availableCommands: details.commands } : {}),
       ...(details.permissionPreset !== undefined ? { permissionPreset: details.permissionPreset } : {}),
@@ -491,11 +493,17 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     }
     // Retire the live id so the next turn opens a new left-side bubble instead
     // of appending into the previous assistant message.
-    const reason = kind === 'prompt_failed' ? 'failed'
+    const reason: 'completed' | 'stopped' | 'failed' = kind === 'prompt_failed' ? 'failed'
       : update.stopReason === 'cancelled' || update.stopReason === 'aborted' || update.stopReason === 'interrupted'
         ? 'stopped' : 'completed'
     const turn = activeAcpTurn(next)
     const time = Date.now()
+    const hostTurnId = stringValue(update.turnId)
+    const turnEnd = {
+      reason,
+      time,
+      ...(hostTurnId === undefined ? {} : { turnId: hostTurnId }),
+    }
     const usage = normalizeAcpChatUsage(update.usage)
     const finalized = finalizeAssistantLive(next)
     const lastAssistantIdx = usage === undefined
@@ -510,25 +518,25 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
       if (withUsage.kind === 'tool') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.state === 'running' ? { state: reason === 'completed' ? 'finished' as const : 'failed' as const } : {}),
         }
       }
       if (withUsage.kind === 'approval') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.outcome === undefined ? { outcome: 'unavailable' as const } : {}),
         }
       }
       if (withUsage.kind === 'question') {
         return {
           ...withUsage,
-          turnEnd: { reason, time },
+          turnEnd,
           ...(withUsage.outcome === undefined ? { outcome: 'cancelled' as const } : {}),
         }
       }
-      return { ...withUsage, turnEnd: { reason, time } }
+      return { ...withUsage, turnEnd }
     })
   }
   if (kind === 'user_message_chunk') {
@@ -564,12 +572,29 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     const delta = typeof terminalOutput.data === 'string' ? terminalOutput.data : undefined
     const output = delta === undefined ? decodeAcpToolOutput(update)
       : `${previous?.resultDetail?.text ?? ''}${delta}`.slice(-16_000)
+    // pi-acp reports bash as an `execute` call whose title is the command line and
+    // which carries no rawInput; keep that command visible as the call detail.
+    // Same rule as the Host (`commandTitleArguments`): a bare label such as
+    // `bash` is not a command line.
+    const commandTitle = argumentsText === undefined && update.kind === 'execute'
+      && typeof update.title === 'string' && /\s/.test(update.title.trim()) ? update.title.trim() : undefined
+    const callDetail = argumentsText !== undefined
+      ? { text: argumentsText, format: 'code' as const }
+      : commandTitle !== undefined && previous?.callDetail === undefined
+        ? { text: `$ ${commandTitle}`, format: 'code' as const }
+        : previous?.callDetail
+    // pi-acp only emits `kind: 'execute'` for its bash tool, so the key lets the
+    // row be categorised as a command instead of a generic tool.
+    const toolKey = stringValue(update.toolName) ?? stringValue(update.name)
+      ?? (update.kind === 'execute' ? 'bash' : previous?.toolKey)
     const next: ToolActivity = {
       ...previous,
       kind: 'tool', id, sessionId, turn, toolName, state,
-      ...(stringValue(update.toolName) ?? stringValue(update.name) ? { toolKey: stringValue(update.toolName) ?? stringValue(update.name) } : {}),
+      ...(toolKey === undefined ? {} : { toolKey }),
       createdAt: previous?.createdAt ?? Date.now(),
-      ...(argumentsText === undefined ? {} : { arguments: argumentsText, callDetail: { text: argumentsText, format: 'code' } }),
+      ...(argumentsText === undefined
+        ? (callDetail === undefined ? {} : { callDetail })
+        : { arguments: argumentsText, callDetail: { text: argumentsText, format: 'code' } }),
       ...(output === undefined ? {} : { resultDetail: { text: output, format: 'code' } }),
     }
     if (existing >= 0) {
@@ -844,6 +869,10 @@ function decodeAcpToolOutput(update: Record<string, unknown>): string | undefine
       return []
     })
     if (decoded.length > 0) return decoded.join('\n\n').slice(0, 16_000)
+    // A bare `{ type: 'terminal' }` reference is a live-terminal handle, not
+    // result text; its JSON dump must never leak into the result detail. An
+    // empty array keeps falling through to rawOutput/output like before.
+    if (update.content.length > 0 && update.content.every(item => isRecord(item) && item.type === 'terminal')) return undefined
   }
   if (isRecord(update.rawOutput) && Array.isArray(update.rawOutput.content)) {
     const textParts = update.rawOutput.content

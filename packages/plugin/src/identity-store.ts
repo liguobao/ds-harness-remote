@@ -8,6 +8,7 @@ import { basename, dirname, join } from 'node:path'
 import { fromBase64Url, generateKeyPair } from '@dsh-remote/crypto'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
+import { SafeCodedError } from './safe-error.js'
 import { type AuthorizationReset, SERVER_CREDENTIALS_QUEUE_MARKER, ServerCredentialStore, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError, assertRefreshQueueIdle, withDefaultCredentialMigrationGate } from './server-credentials.js'
 
 const identitySchema = z.object({
@@ -88,12 +89,12 @@ const LEGACY_IDENTITY_RECORD_NAMES: ReadonlySet<string> = new Set([
   'pairing-host-only.json',
 ])
 
-export class IdentityInvalidError extends Error {
+export class IdentityInvalidError extends SafeCodedError<IdentityErrorCode> {
   constructor(
     message: string,
-    readonly code: IdentityErrorCode = 'IDENTITY_INVALID',
+    code: IdentityErrorCode = 'IDENTITY_INVALID',
   ) {
-    super(message)
+    super(code, message)
   }
 }
 
@@ -1001,7 +1002,7 @@ const LOCK_TIMEOUT_MS = 15_000
 const LOCK_RETRY_INITIAL_MS = 20
 const LOCK_RETRY_MAX_MS = 200
 
-async function withIdentityLock<T>(directory: string, operation: () => Promise<T>): Promise<T> {
+export async function withIdentityLock<T>(directory: string, operation: () => Promise<T>): Promise<T> {
   const lockPath = join(directory, LOCK_FILE_NAME)
   const deadline = Date.now() + LOCK_TIMEOUT_MS
   let delay = LOCK_RETRY_INITIAL_MS

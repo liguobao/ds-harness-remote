@@ -17,6 +17,7 @@ export interface RemoteStatus {
   workspaceSelection?: RemoteWorkspaceSelection
   available: boolean
   controlUnavailable?: boolean
+  remoteToolsEnabled?: boolean
   startupError?: {
     code: string
     message: string
@@ -25,6 +26,7 @@ export interface RemoteStatus {
   deviceId?: string
   serverUrl?: string
   connected?: boolean
+  binaryWorkspaceDownload?: boolean
   recoveryGeneration?: number
   clientAuthRequired?: boolean
   connectedTargetDeviceId?: string
@@ -236,6 +238,17 @@ export interface SidebarEntryPreference {
   read: () => SidebarEntryStyle
   subscribe: (listener: () => void) => () => void
   publish: (style: SidebarEntryStyle) => void
+}
+
+/**
+ * Whether Remote Tools injection (and thus the `@` Host mention source) is
+ * enabled. `undefined` before the initial settings read or preference publish
+ * settles. Owned by the client entry point.
+ */
+export interface RemoteToolsPreference {
+  read: () => boolean | undefined
+  subscribe: (listener: () => void) => () => void
+  publish: (enabled: boolean) => void
 }
 
 /** `ReactDOM.createPortal`, resolved once by the ModuleLoader factory. */

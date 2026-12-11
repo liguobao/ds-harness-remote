@@ -441,18 +441,37 @@ const MIME_TO_EXTENSION: Record<string, string> = {
   'video/x-msvideo': '.avi',
   'video/3gpp': '.3gp',
   'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
   'audio/mp4': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/aacp': '.aac',
   'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/wave': '.wav',
   'audio/ogg': '.ogg',
+  'audio/opus': '.opus',
+  'audio/flac': '.flac',
+  'audio/amr': '.amr',
+  'audio/3gpp': '.3gp',
+  'audio/webm': '.webm',
+  'audio/x-mpegurl': '.m3u',
+  'audio/mpegurl': '.m3u',
+  'application/vnd.apple.mpegurl': '.m3u8',
+  'application/x-mpegurl': '.m3u8',
   'application/zip': '.zip',
   'application/pdf': '.pdf',
 }
 
 export function isTextFile(fileName: string, mimeType?: string): boolean {
-  if (mimeType?.startsWith('text/')) return true
-  if (mimeType === 'application/json' || mimeType === 'application/xml' || mimeType === 'application/javascript') return true
   const baseName = fileName.split(/[?#]/, 1)[0] ?? fileName
   const ext = baseName.split('.').at(-1)?.toLowerCase() ?? ''
+  const lowerMime = mimeType?.toLowerCase().split(';', 1)[0]?.trim() ?? ''
+  // Playlists are often labeled text/plain or text/uri-list; keep them as binary
+  // attachments so GBK/UTF-16 OEM exports are not rejected by UTF-8 inline checks.
+  if (ext === 'm3u' || ext === 'm3u8' || lowerMime.includes('mpegurl')) return false
+  if (mimeType?.startsWith('text/')) return true
+  if (mimeType === 'application/json' || mimeType === 'application/xml' || mimeType === 'application/javascript') return true
   if (TEXT_EXTENSIONS.has(ext)) return true
   const lower = baseName.toLowerCase()
   if (lower === 'dockerfile' || lower === 'makefile' || lower === 'license' || lower === 'readme') return true
@@ -483,7 +502,12 @@ export function sanitizeUploadFileName(
     base = `_${base.slice(1)}`
   }
   if (base === '' || base === '.' || base === '..') {
-    base = mimeType?.toLowerCase().startsWith('video/') ? 'video' : 'file'
+    const lowerMime = mimeType?.toLowerCase() ?? ''
+    base = lowerMime.startsWith('video/')
+      ? 'video'
+      : lowerMime.startsWith('audio/') || lowerMime.includes('mpegurl')
+        ? 'audio'
+        : 'file'
   }
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(base)) {
     base = `file_${base}`

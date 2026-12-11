@@ -6,6 +6,7 @@ type UnknownRecord = Record<string, unknown>
 const MAX_TOOL_DETAIL_CHARS = 64_000
 const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u
+const VISIBLE_MESSAGE_CHAR_RE = /[^\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u
 
 /** Fold a native history event window into ordered chat items. */
 export function foldHistory(events: HistoryEntry[], sessionId: string, captureContext = false): ChatItem[] {
@@ -82,8 +83,15 @@ function applyNativeEvent(
     // Official shape: `error: { kind: 'error', error: LlmFailure }` and hook
     // interruptions carry `reason: { reason }` — dig into both.
     const detail = turnEndDetail(reasonData)
+    const eventTurnId = nonEmptyString(event.data.turnId) ?? nonEmptyString(event.data.nativeTurnId)
+    const turnEnd = {
+      reason,
+      time: event.time,
+      ...(detail === undefined ? {} : { detail }),
+      ...(eventTurnId === undefined ? {} : { turnId: eventTurnId }),
+    }
     const settled: ChatItem[] = settleTurnItems(current, turn).map(item => item.turn === turn || (item.kind === 'message' && item.replyGroup === turn)
-      ? { ...item, turnEnd: { reason, time: event.time, ...(detail === undefined ? {} : { detail }) } } : item)
+      ? { ...item, turnEnd } : item)
     // User bubbles do not render turn-end state, and context/usage-only rows are hidden.
     // A turn with only those rows still needs a process row to carry the failure.
     const owned = settled.some(item => (item.kind !== 'message' || (item.role === 'assistant' && !item.context && !item.usageOnly))
@@ -100,7 +108,7 @@ function applyNativeEvent(
       text: '',
       createdAt: event.time,
       turn,
-      turnEnd: { reason, time: event.time, ...(detail === undefined ? {} : { detail }) },
+      turnEnd,
     }
     return [...settled, failureRow]
   }
@@ -428,7 +436,7 @@ function applyAssistantChunk(
 
 /** True when text contains something that can produce visible chat content. */
 export function hasVisibleMessageText(text: string): boolean {
-  return text.replace(/[\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/gu, '').length > 0
+  return VISIBLE_MESSAGE_CHAR_RE.test(text)
 }
 
 function applyToolCall(
@@ -455,6 +463,7 @@ function applyToolCall(
   const failed = state === 'finished' && toolResultFailed(data)
   const uiMeta = state === 'finished' && !failed && ['ui_render', 'ui_patch', 'ui_render_widget', 'ui_compose'].includes(stringValue(data.name) ?? stringValue(data.toolName) ?? (current.find(item => item.id === id && item.kind === 'tool') as ToolActivity | undefined)?.toolKey ?? '')
     ? data.meta : undefined
+  const toolKey = stringValue(data.toolName) ?? stringValue(data.name)
   const next: ToolActivity = {
     kind: 'tool',
     id,
@@ -462,7 +471,7 @@ function applyToolCall(
     toolName: name,
     ...(isRecord(data.remoteDetail) && typeof data.remoteDetail.threadId === 'string' && typeof data.remoteDetail.detailId === 'string'
       ? {remoteDetail: {threadId: data.remoteDetail.threadId, detailId: data.remoteDetail.detailId}} : {}),
-    ...(stringValue(data.name) ?? stringValue(data.toolName) ? { toolKey: stringValue(data.name) ?? stringValue(data.toolName) } : {}),
+    ...(toolKey === undefined ? {} : { toolKey }),
     ...(argumentsText.length > 0 ? { arguments: argumentsText } : {}),
     ...(summary === undefined ? {} : { summary }),
     ...(uiMeta === undefined ? {} : { uiResultMeta: uiMeta }),
@@ -906,6 +915,10 @@ function keyPart(value: unknown): string {
 
 function stringValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 ? value : undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

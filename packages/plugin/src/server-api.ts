@@ -11,6 +11,7 @@ import {
 } from './server-credentials.js'
 import { uuidV7 } from './ids.js'
 import { normalizeServerUrl } from './config.js'
+import { SafeCodedError } from './safe-error.js'
 import { PLUGIN_VERSION } from './version.js'
 
 interface ErrorEnvelope {
@@ -171,7 +172,7 @@ export class HostServerApi {
         if (result.pairingRestricted) await this.store.restrictPairingHostOnly()
       }
       this.assertCredentialsEpoch(epoch)
-      if (existing && (alreadyAdopted || existing.refreshTokenExpiresAt > Date.now() + 30_000)) {
+      if (existing && alreadyAdopted) {
         this.credentials = existing
       } else {
         await this.saveEnrollmentWhileLocked(epoch, { serverUrl: this.baseUrl, deviceId: identity.deviceId,
@@ -410,7 +411,7 @@ export class HostServerApi {
     }
   }
 
-  async authorizeHostWithCode(identity: HostIdentity, code: string): Promise<DeviceAuthorization> {
+  async authorizeHostWithCode(identity: HostIdentity, code: string, options?: { requireMissingCredentials?: boolean }): Promise<DeviceAuthorization> {
     if (this.role !== 'host') {
       throw new ServerApiError('METHOD_NOT_ALLOWED', 'Host registration codes can only authorize a Host device.', false)
     }
@@ -420,7 +421,14 @@ export class HostServerApi {
     }
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
-    const generation = await this.store.authorizationGeneration()
+    const generation = options?.requireMissingCredentials
+      ? await this.withRefreshLock(async () => {
+          this.assertCredentialsEpoch(epoch)
+          await this.store.requireIdentity(identity.deviceId)
+          await this.store.requireNoCredentials()
+          return this.store.authorizationGeneration()
+        })
+      : await this.store.authorizationGeneration()
     const tokens = await this.publicRequest<TokenPair>('/api/v1/devices/register-with-code', {
       method: 'POST',
       body: JSON.stringify({ v: 1, code: registrationCode, device: this.deviceDescriptor(identity) }),
@@ -892,15 +900,15 @@ export class ClientServerApi extends HostServerApi {
   }
 }
 
-export class ServerApiError extends Error {
+export class ServerApiError extends SafeCodedError {
   constructor(
-    readonly code: string,
+    code: string,
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
     readonly phase?: 'credential_lookup' | 'credential_refresh',
     readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
-  ) { super(message) }
+  ) { super(code, message) }
 }
 
 export interface AccountVerification {

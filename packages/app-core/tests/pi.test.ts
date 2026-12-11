@@ -28,6 +28,27 @@ describe('PI ACP client isolation and recovery', () => {
     expect(merged.sessions.find(item => item.nativeId === 'new')).toMatchObject({ blank: true })
   })
 
+  it('keeps live usage projections across a catalog refresh', async () => {
+    const catalog = {
+      workspaces: [{ ...createAcpWorkspace('pi', '/host/project'), sessionIds: ['pi:durable'] }],
+      sessions: [createAcpSession({ backend: 'pi', acpSessionId: 'durable', cwd: '/host/project', title: 'Saved title' })],
+    }
+    const live = {
+      ...catalog.sessions[0]!,
+      projections: {
+        values: {
+          contextPressure: { used: 14625, size: 1048576, ratio: 14625 / 1048576 },
+          tokenUsage: { uncachedInputTokens: 100, outputTokens: 20 },
+        },
+      },
+    }
+    const merged = mergeAcpBackendCatalog('pi', catalog, [], [live])
+    const row = merged.sessions.find(item => item.nativeId === 'durable')
+    expect(row?.projections?.values?.contextPressure).toEqual({ used: 14625, size: 1048576, ratio: 14625 / 1048576 })
+    expect(row?.projections?.values?.tokenUsage).toEqual({ uncachedInputTokens: 100, outputTokens: 20 })
+    expect(row?.title).toBe('Saved title')
+  })
+
   it('loads bounded PI history and propagates transport failure rather than inventing empty recovery', async () => {
     const transferCall = vi.fn().mockResolvedValueOnce({ events: [{ event: { type: 'user/message' } }] }).mockRejectedValueOnce(new Error('offline'))
     const client = { transferCall } as unknown as AgentAcpClient
@@ -58,6 +79,54 @@ describe('PI ACP client isolation and recovery', () => {
         expect(refolded.map(({ createdAt, ...item }) => item)).toEqual(restored.map(({ createdAt, ...item }) => item))
       },
     })))
+  })
+
+  it('keeps the command visible for live PI bash calls that carry no rawInput and hides terminal handles', () => {
+    const sessionId = 'pi:native'
+    const frame = (update: Record<string, unknown>) => ({ streamId: 's', frame: { method: 'session/update', params: { update } } })
+    // Mirrors pi-acp 0.0.35 live bash: title is the command line, content is a terminal reference.
+    let messages: ChatItem[] = applyCursorFrame([], sessionId, frame({ sessionUpdate: 'tool_call', toolCallId: 'bash-1', title: 'git status --short', kind: 'execute', status: 'pending',
+      content: [{ type: 'terminal', terminalId: 'bash-1' }], _meta: { terminal_info: { terminal_id: 'bash-1', cwd: '/host/project' } } }))
+    expect(messages[0]).toMatchObject({ kind: 'tool', toolName: 'git status --short', toolKey: 'bash', state: 'running',
+      callDetail: { text: '$ git status --short', format: 'code' } })
+    expect((messages[0] as { resultDetail?: unknown }).resultDetail).toBeUndefined()
+    messages = applyCursorFrame(messages, sessionId, frame({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-1', status: 'in_progress', _meta: { terminal_output: { data: ' M a.ts' } } }))
+    messages = applyCursorFrame(messages, sessionId, frame({ sessionUpdate: 'tool_call_update', toolCallId: 'bash-1', status: 'completed', _meta: { terminal_exit: { exit_code: 0 } } }))
+    expect(messages[0]).toMatchObject({ kind: 'tool', toolName: 'git status --short', toolKey: 'bash', state: 'finished',
+      callDetail: { text: '$ git status --short', format: 'code' }, resultDetail: { text: ' M a.ts', format: 'code' } })
+    // A non-execute call without rawInput, or a bare `bash` label, gets no invented command.
+    messages = applyCursorFrame(messages, sessionId, frame({ sessionUpdate: 'tool_call', toolCallId: 'read-1', title: 'read', kind: 'read', status: 'pending' }))
+    expect(messages[1]).toMatchObject({ kind: 'tool', toolName: 'read' })
+    expect(messages[1]).not.toHaveProperty('callDetail')
+    messages = applyCursorFrame(messages, sessionId, frame({ sessionUpdate: 'tool_call', toolCallId: 'bash-2', title: 'bash', kind: 'execute', status: 'in_progress' }))
+    expect(messages[2]).toMatchObject({ kind: 'tool', toolName: 'bash', toolKey: 'bash' })
+    expect(messages[2]).not.toHaveProperty('callDetail')
+  })
+
+  it('still decodes rawOutput and output when content is an empty array', () => {
+    const sessionId = 'claude:native'
+    const frame = (update: Record<string, unknown>) => ({ streamId: 's', frame: { method: 'session/update', params: { update } } })
+    const rawOutput = applyCursorFrame([], sessionId, frame({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'completed', content: [], rawOutput: { content: [{ type: 'text', text: 'from rawOutput' }] } }))
+    expect(rawOutput[0]).toMatchObject({ resultDetail: { text: 'from rawOutput' } })
+    const output = applyCursorFrame([], sessionId, frame({ sessionUpdate: 'tool_call_update', toolCallId: 'c2', status: 'completed', content: [], output: 'plain output' }))
+    expect(output[0]).toMatchObject({ resultDetail: { text: 'plain output' } })
+  })
+
+  it('folds replayed calls without fabricated {} and keeps a backend tool key apart from the title', () => {
+    const events = [
+      { event: { type: 'tool/call', seq: 0, time: 0, data: { turn: 1, step: 1, callId: 'write-1', name: 'write', arguments: '' } } },
+      { event: { type: 'tool/result', seq: 1, time: 0, data: { turn: 1, step: 1, message: { role: 'user', source: { kind: 'tool', callId: 'write-1' },
+        content: [{ type: 'tool-result', toolCallId: 'write-1', content: [{ type: 'text', text: 'Successfully wrote a.ts' }] }] } } } },
+      { event: { type: 'tool/call', seq: 2, time: 0, data: { turn: 1, step: 1, callId: 'read-1', name: 'Reading a.ts', toolName: 'read', arguments: JSON.stringify({ path: 'a.ts' }) } } },
+      { event: { type: 'tool/result', seq: 3, time: 0, data: { turn: 1, step: 1, message: { role: 'user', source: { kind: 'tool', callId: 'read-1' },
+        content: [{ type: 'tool-result', toolCallId: 'read-1', content: [{ type: 'text', text: 'body' }] }] } } } },
+    ]
+    const items = foldAcpHistory(events, 'pi:durable')
+    expect(items[0]).toMatchObject({ kind: 'tool', id: 'write-1', toolName: 'write', toolKey: 'write', resultDetail: { text: 'Successfully wrote a.ts' } })
+    expect(items[0]).not.toHaveProperty('arguments')
+    expect(items[0]).not.toHaveProperty('callDetail')
+    expect(items[1]).toMatchObject({ kind: 'tool', id: 'read-1', toolName: 'Reading a.ts', toolKey: 'read', arguments: JSON.stringify({ path: 'a.ts' }),
+      callDetail: { text: JSON.stringify({ path: 'a.ts' }, null, 2), format: 'code' } })
   })
 
   it('keeps ACP permission handles and bounded terminal deltas across tool updates', async () => {
