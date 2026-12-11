@@ -79642,15 +79642,70 @@ function websocketUrl(baseUrl) {
 function webrtcDiagnosticsLogFields(diagnostics) {
   if (diagnostics === void 0) return {};
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
-    rtcLocalCandidates: diagnostics.localCandidates,
-    rtcRemoteCandidates: diagnostics.remoteCandidates,
-    rtcCandidatePairs: diagnostics.candidatePairs,
-    rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
-    rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: diagnostics.selectedPath }
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
+    rtcLocalCandidates: safeCandidateTelemetry(diagnostics.localCandidates),
+    rtcRemoteCandidates: safeCandidateTelemetry(diagnostics.remoteCandidates),
+    rtcCandidatePairs: safeCandidatePairTelemetry(diagnostics.candidatePairs),
+    rtcFilteredLocalCandidates: safeCandidateTelemetry(diagnostics.filteredLocalCandidates),
+    rtcFilteredCandidatePairs: safeCandidateTelemetry(diagnostics.filteredCandidatePairs),
+    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: safeRtcSelectedPath(diagnostics.selectedPath) }
+  };
+}
+function safeRtcState(value) {
+  return safeRtcText(value, ["new", "connecting", "connected", "disconnected", "failed", "closed", "checking", "completed", "gathering", "complete"]) ?? "unknown";
+}
+function safeRtcText(value, allowed) {
+  return typeof value === "string" && allowed.includes(value) ? value : void 0;
+}
+function safeRtcProtocol(value) {
+  return typeof value === "string" ? safeRtcText(value.toLowerCase(), ["udp", "tcp", "tls"]) : void 0;
+}
+function safeRtcCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : 0;
+}
+function safeRtcCountMap(value, allowed) {
+  return Object.fromEntries(Object.entries(value).filter(([key, count]) => allowed.includes(key) && Number.isSafeInteger(count) && count >= 0));
+}
+function safeCandidateTelemetry(value) {
+  return {
+    total: safeRtcCount(value.total),
+    byType: safeRtcCountMap(value.byType, ["host", "srflx", "prflx", "relay", "unknown"]),
+    byFamily: safeRtcCountMap(value.byFamily, ["ipv4", "ipv6", "unknown"]),
+    byScope: safeRtcCountMap(value.byScope, ["private", "public", "loopback", "link-local", "cgnat", "reserved", "unknown"]),
+    byProtocol: safeRtcCountMap(value.byProtocol, ["udp", "tcp", "tls", "unknown"])
+  };
+}
+function safeCandidatePairTelemetry(value) {
+  return {
+    total: safeRtcCount(value.total),
+    nominated: safeRtcCount(value.nominated),
+    selected: safeRtcCount(value.selected),
+    byState: safeRtcCountMap(value.byState, ["new", "checking", "connected", "completed", "disconnected", "failed", "closed", "frozen", "waiting", "in-progress", "succeeded", "selected", "unknown"]),
+    byLocalType: safeRtcCountMap(value.byLocalType, ["host", "srflx", "prflx", "relay", "unknown"]),
+    byRemoteType: safeRtcCountMap(value.byRemoteType, ["host", "srflx", "prflx", "relay", "unknown"]),
+    byLocalFamily: safeRtcCountMap(value.byLocalFamily, ["ipv4", "ipv6", "unknown"]),
+    byRemoteFamily: safeRtcCountMap(value.byRemoteFamily, ["ipv4", "ipv6", "unknown"]),
+    byLocalScope: safeRtcCountMap(value.byLocalScope, ["private", "public", "loopback", "link-local", "cgnat", "reserved", "unknown"]),
+    byRemoteScope: safeRtcCountMap(value.byRemoteScope, ["private", "public", "loopback", "link-local", "cgnat", "reserved", "unknown"])
+  };
+}
+function safeRtcSelectedPath(path) {
+  const safeNumber = (value) => value !== void 0 && Number.isFinite(value) && value >= 0 ? value : void 0;
+  const protocol = safeRtcProtocol(path.protocol);
+  const relayProtocol = safeRtcProtocol(path.relayProtocol);
+  return {
+    ...safeRtcText(path.transport, ["lan", "p2p", "turn"]) === void 0 ? {} : { transport: path.transport },
+    ...safeRtcText(path.mode, ["LAN", "P2P", "TURN"]) === void 0 ? {} : { mode: path.mode },
+    ...safeRtcText(path.localCandidateType, ["host", "srflx", "prflx", "relay"]) === void 0 ? {} : { localCandidateType: path.localCandidateType },
+    ...safeRtcText(path.remoteCandidateType, ["host", "srflx", "prflx", "relay"]) === void 0 ? {} : { remoteCandidateType: path.remoteCandidateType },
+    ...safeRtcText(path.localAddressScope, ["private", "public", "loopback", "link-local", "cgnat", "reserved", "unknown"]) === void 0 ? {} : { localAddressScope: path.localAddressScope },
+    ...safeRtcText(path.remoteAddressScope, ["private", "public", "loopback", "link-local", "cgnat", "reserved", "unknown"]) === void 0 ? {} : { remoteAddressScope: path.remoteAddressScope },
+    ...protocol === void 0 ? {} : { protocol },
+    ...relayProtocol === void 0 ? {} : { relayProtocol },
+    ...safeNumber(path.currentRoundTripTimeMs) === void 0 ? {} : { currentRoundTripTimeMs: path.currentRoundTripTimeMs },
+    ...safeNumber(path.availableOutgoingBitrate) === void 0 ? {} : { availableOutgoingBitrate: path.availableOutgoingBitrate }
   };
 }
 function record3(value) {
@@ -79718,10 +79773,9 @@ async function waitForCodexFrames(stream, signal) {
     signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
-function diagnosticReason(error62) {
-  const code = "code" in error62 && typeof error62.code === "string" ? error62.code : void 0;
-  const message = error62.message.replace(/[\r\n\t]+/g, " ").slice(0, 240);
-  return code === void 0 ? message : `${code}: ${message}`;
+function rtcFailureCode(error62) {
+  const code = "code" in error62 ? error62.code : void 0;
+  return typeof code === "string" && /^RTC_(?:FAILED|UNAVAILABLE|CLOSED|ABORTED|INVALID_STATE|CONNECT_TIMEOUT|SEND_TIMEOUT)$/.test(code) ? code : "RTC_FAILED";
 }
 function preferredTransportsForAttempt(attempt) {
   if (attempt === "direct") return ["lan", "p2p", "relay"];
@@ -87002,7 +87056,7 @@ var ClientConnection = class {
             this.context.logger.warn(attempt === "direct" ? "remote Harness direct WebRTC failed; trying TURN" : "remote Harness TURN WebRTC failed; using relay", {
               targetDeviceId: shortId(target3.deviceId),
               attempt,
-              reason: diagnosticReason(error62)
+              reasonCode: rtcFailureCode(error62)
             });
             if (diagnostics !== void 0) {
               this.context.logger.debug("remote Harness WebRTC fallback diagnostics", {
@@ -127009,7 +127063,7 @@ var ConnectionController = class {
     } catch (error62) {
       this.logger?.warn("peer message handling failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
-        reason: diagnosticReason2(error62)
+        reason: diagnosticReason(error62)
       });
       await this.disconnect(connection);
     }
@@ -127031,7 +127085,7 @@ var ConnectionController = class {
       this.logger?.warn("peer send failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
         messageType: message.type,
-        reason: diagnosticReason2(error62)
+        reason: diagnosticReason(error62)
       });
       await this.disconnect(connection);
       throw error62 instanceof Error ? error62 : new Error("peer send failed", { cause: error62 });
@@ -127064,7 +127118,7 @@ var ConnectionRejectedError = class extends Error {
     this.code = code;
   }
 };
-function diagnosticReason2(error62) {
+function diagnosticReason(error62) {
   const message = error62 instanceof Error ? error62.message : String(error62);
   return message.replace(/\s+/g, " ").slice(0, 160) || "Unknown peer connection failure.";
 }
@@ -128319,7 +128373,7 @@ var HostServerConnection = class {
           this.terminalError = code;
           this.logger.error("server control frame failed", {
             code,
-            reason: diagnosticReason3(error62)
+            reason: diagnosticReason2(error62)
           });
           closeSocket(4008, "invalid control frame");
         });
@@ -128378,7 +128432,7 @@ var HostServerConnection = class {
       }
       void this.handleSignalOffer(requireSignal(frame.payload)).catch((error62) => {
         if (this.stopped) return;
-        this.logger.warn("webrtc offer handling failed", { reason: diagnosticReason3(asError2(error62)) });
+        this.logger.warn("webrtc offer handling failed", { reason: diagnosticReason2(asError2(error62)) });
       });
       return;
     }
@@ -128546,7 +128600,7 @@ var HostServerConnection = class {
       } catch (error62) {
         this.logger.warn("remote connection RTC cleanup failed", {
           connectionId: shortId3(tunnel.connectionId),
-          reason: diagnosticReason3(error62)
+          reason: diagnosticReason2(error62)
         });
       }
       tunnel.abortDataSocketOpen?.();
@@ -128911,7 +128965,7 @@ var HostServerConnection = class {
     void this.resumePendingHandshake(tunnel).catch((error62) => {
       this.logger.warn("pending secure handshake failed", {
         connectionId: shortId3(tunnel.connectionId),
-        reason: diagnosticReason3(error62)
+        reason: diagnosticReason2(error62)
       });
       void this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
     });
@@ -128922,7 +128976,7 @@ var HostServerConnection = class {
     if (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn") {
       this.logger.warn("webrtc data channel failed; disconnecting peer", {
         connectionId: shortId3(tunnel.connectionId),
-        reasonCode: rtcFailureCode(error62),
+        reasonCode: rtcFailureCode2(error62),
         ...webrtcSummaryLogFields(diagnostics)
       });
       if (diagnostics !== void 0) {
@@ -128939,7 +128993,7 @@ var HostServerConnection = class {
     await rtc.close();
     this.logger.warn("webrtc negotiation failed; falling back to relay", {
       connectionId: shortId3(tunnel.connectionId),
-      reasonCode: rtcFailureCode(error62),
+      reasonCode: rtcFailureCode2(error62),
       rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
       ...webrtcSummaryLogFields(diagnostics)
     });
@@ -128956,7 +129010,7 @@ var HostServerConnection = class {
     } catch (handshakeError) {
       this.logger.warn("pending secure handshake failed", {
         connectionId: shortId3(tunnel.connectionId),
-        reason: diagnosticReason3(handshakeError)
+        reason: diagnosticReason2(handshakeError)
       });
       await this.dropTunnel(tunnel.connectionId, "SECURE_CHANNEL_FAILED");
     }
@@ -128971,7 +129025,7 @@ var HostServerConnection = class {
       this.logger.warn("relay data attach failed", {
         connectionId: shortId3(tunnel.connectionId),
         peerDeviceId: shortId3(tunnel.peer.deviceId),
-        reason: diagnosticReason3(error62)
+        reason: diagnosticReason2(error62)
       });
       await this.dropTunnel(tunnel.connectionId, "CONNECTION_FAILED");
       if (this.socket?.readyState === 1) {
@@ -129198,7 +129252,7 @@ var HostServerConnection = class {
     } catch (error62) {
       this.logger.warn("remote connection RTC cleanup failed", {
         connectionId: shortId3(connectionId),
-        reason: diagnosticReason3(error62)
+        reason: diagnosticReason2(error62)
       });
     }
     const dataSocket = tunnel.dataSocket;
@@ -129213,7 +129267,7 @@ var HostServerConnection = class {
         await tunnel.channel.close(code).catch(() => void 0);
         this.logger.warn("remote connection channel cleanup failed", {
           connectionId: shortId3(connectionId),
-          reason: diagnosticReason3(error62)
+          reason: diagnosticReason2(error62)
         });
       }
     } else {
@@ -129550,15 +129604,15 @@ var TURN_NODE_TEXT = /^[A-Za-z0-9.[\]:-]+$/;
 function asError2(error62) {
   return error62 instanceof Error ? error62 : new Error("Unknown Server connection error.");
 }
-function diagnosticReason3(error62) {
+function diagnosticReason2(error62) {
   const message = asError2(error62).message.replace(/[\r\n]+/g, " ").slice(0, 160);
   return message || "Unknown Server connection error.";
 }
-function rtcFailureCode(error62) {
+function rtcFailureCode2(error62) {
   const code = error62.code;
   return typeof code === "string" && /^RTC_(?:FAILED|CLOSED|ABORTED|INVALID_STATE|CONNECT_TIMEOUT|SEND_TIMEOUT)$/.test(code) ? code : "RTC_FAILED";
 }
-function safeRtcState(state2) {
+function safeRtcState2(state2) {
   return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed|gathering|complete)$/.test(state2) ? state2 : "unknown";
 }
 function candidateTypeCounts(types22) {
@@ -129573,9 +129627,9 @@ function webrtcSummaryLogFields(diagnostics) {
   if (diagnostics === void 0) return {};
   const selected = diagnostics.selectedPath;
   return {
-    rtcConnectionState: safeRtcState(diagnostics.connectionState),
-    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
-    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
+    rtcConnectionState: safeRtcState2(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState2(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState2(diagnostics.iceGatheringState),
     rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
     ...diagnostics.candidatePairsCollected ? {
       rtcCandidatePairCount: diagnostics.candidatePairs.total,
@@ -129592,7 +129646,7 @@ function webrtcSummaryLogFields(diagnostics) {
     }
   };
 }
-function safeRtcSelectedPath(path) {
+function safeRtcSelectedPath2(path) {
   const safeType = (value) => value !== void 0 && /^(?:host|srflx|prflx|relay)$/.test(value) ? value : void 0;
   const safeScope = (value) => value !== void 0 && /^(?:private|public|loopback|link-local|cgnat|reserved|unknown)$/.test(value) ? value : void 0;
   const safeProtocol = (value) => value !== void 0 && /^(?:udp|tcp|tls)$/.test(value.toLowerCase()) ? value.toLowerCase() : void 0;
@@ -129613,16 +129667,16 @@ function safeRtcSelectedPath(path) {
 function webrtcDiagnosticsLogFields2(diagnostics) {
   if (diagnostics === void 0) return {};
   return {
-    rtcConnectionState: safeRtcState(diagnostics.connectionState),
-    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
-    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
+    rtcConnectionState: safeRtcState2(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState2(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState2(diagnostics.iceGatheringState),
     rtcLocalCandidates: diagnostics.localCandidates,
     rtcRemoteCandidates: diagnostics.remoteCandidates,
     rtcCandidatePairs: diagnostics.candidatePairs,
     rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
     rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
     rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
-    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: safeRtcSelectedPath(diagnostics.selectedPath) }
+    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: safeRtcSelectedPath2(diagnostics.selectedPath) }
   };
 }
 function rtcDiagnostics(rtc) {
