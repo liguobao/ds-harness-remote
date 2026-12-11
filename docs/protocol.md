@@ -2337,6 +2337,25 @@ configuration RPC or fabricated choices. The display name is `Claude`, backend I
 `codex.app.call` accepts `{method: "dsh/sessionHistory", params, previewHistory: true}` on supporting Hosts. Ordinary history is returned directly up to 2 MiB. Tool-result bodies over 4 KiB are represented by an opaque `remoteDetail: {threadId, detailId}` handle; the original remains in a per-authenticated-peer memory cache (64 entries, 16 MiB, ten minutes). `dsh/historyDetail` accepts exactly that pair, verifies the peer/thread/expiry and revalidates `thread/read` before returning the original through the existing bounded transfer. Handles never authorize mutations. Clients fall back to the existing read-only transfer only on `INVALID_MESSAGE` (older Host) or `RESPONSE_TOO_LARGE`; timeouts and authority failures are not replayed.
 
 
+### Core 0.3 recommendations and session controls
+
+When the Harness bridge is available, `harness.transport.describe` advertises
+`harness.remote.core03.v1`. It describes the bridge allowlist. The connected
+Core still decides whether a service is present and a request is valid.
+
+- Calls: `actionCards/act`, `pluginRecommendations/describe`, `goals/get`,
+  `sessionStatus/mark`, `sessionAutoResume/decide`, `subagents/interruptByUser`,
+  `subagents/selectModelByUser`, `mcpManager/probe` and `mcpManager/restart`.
+- Streams: `sessionStatus/follow`, `sessionAutoResume/watch` and `mcpManager/watch`.
+
+For an official recommendation send only `{ args: { agentId, cardId, verb } }`.
+The Host verifies the exact proposal in the session projection. `dismiss`
+requires no plugin mutation. `enable` is limited to installed official bundles
+under the existing management policy. Install, build approval, page generation
+and arbitrary actions stay local. Return Core's receipt unchanged. After an
+uncertain response read the projection again without replaying the decision.
+Clients without the capability should direct users to the Host.
+
 ### Official plugin management (2026-10-22)
 
 The authenticated Typert channel allows fixed official plugin-page endpoints, including `pluginManager/listBundles`, `pluginManager/listPlugins`, `pluginManager/listVersions`, `pluginManager/readBundleDetail`, `pluginManager/setBundleEnabled`, `pluginManager/setPluginEnabled` and `pluginManager/updateBundle`. Enablement keeps
