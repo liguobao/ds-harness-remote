@@ -3,20 +3,20 @@ import { createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRemoteServer } from '../../../apps/server/src/server.js'
-import { ClientConnection } from '../src/client-connection.js'
-import { resolveConfig } from '../src/config.js'
-import { ConnectionController } from '../src/connection-controller.js'
-import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
-import { IdentityStore } from '../src/identity-store.js'
-import { SafeLogger } from '../src/logging.js'
-import { RpcRouter } from '../src/rpc-router.js'
-import { ClientServerApi, HostServerApi } from '../src/server-api.js'
-import { ServerCredentialStore } from '../src/server-credentials.js'
-import { HostServerConnection } from '../src/server-connection.js'
-import { websocketUrl } from '../src/client-runtime-contract.js'
-import { AdaptiveTransport } from '@dsh-remote/webrtc'
-import { RemoteClientCore } from '@dsh-remote/client-core'
+import { createRemoteServer } from '../src/server.js'
+import { ClientConnection } from '../../../packages/plugin/src/client-connection.js'
+import { resolveConfig } from '../../../packages/plugin/src/config.js'
+import { ConnectionController } from '../../../packages/plugin/src/connection-controller.js'
+import { HarnessRemoteBridge } from '../../../packages/plugin/src/harness-remote-bridge.js'
+import { IdentityStore } from '../../../packages/plugin/src/identity-store.js'
+import { SafeLogger } from '../../../packages/plugin/src/logging.js'
+import { RpcRouter } from '../../../packages/plugin/src/rpc-router.js'
+import { ClientServerApi, HostServerApi } from '../../../packages/plugin/src/server-api.js'
+import { ServerCredentialStore } from '../../../packages/plugin/src/server-credentials.js'
+import { HostServerConnection } from '../../../packages/plugin/src/server-connection.js'
+import { websocketUrl } from '../../../packages/plugin/src/client-runtime-contract.js'
+import { AdaptiveTransport } from '../../../packages/webrtc/src/index.js'
+import { RemoteClientCore } from '../../../packages/client-core/src/index.js'
 
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 
@@ -39,7 +39,10 @@ async function waitFor<T>(promise: Promise<T>, timeoutMs = 15_000): Promise<T> {
   return await Promise.race([promise, new Promise<T>((_, reject) => setTimeout(() => reject(new Error('E2E timeout')), timeoutMs))])
 }
 
-function logger(): SafeLogger { return new SafeLogger(() => undefined, 'error') }
+function logger(): SafeLogger {
+  const ignore = (): void => undefined
+  return new SafeLogger({ debug: ignore, info: ignore, warn: ignore, error: ignore }, 'error')
+}
 
 describe('Remote cross-version transport E2E', () => {
   const cleanups: Array<() => Promise<void>> = []
@@ -58,7 +61,14 @@ describe('Remote cross-version transport E2E', () => {
       publicUrl: baseUrl,
       logLevel: 'error',
     })
-    await new Promise<void>((resolve, reject) => server.server.listen(port, '127.0.0.1', error => error ? reject(error) : resolve()))
+    await new Promise<void>((resolve, reject) => {
+      const onError = (error: Error): void => { reject(error) }
+      server.server.once('error', onError)
+      server.server.listen(port, '127.0.0.1', () => {
+        server.server.off('error', onError)
+        resolve()
+      })
+    })
     cleanups.push(async () => { await server.close() })
 
     const hostDir = join(root, 'host')
@@ -151,7 +161,7 @@ describe('Remote cross-version transport E2E', () => {
       preferredTransports: ['relay'],
     })
     // This is the App's real transport core under Node, not the App UI/device tier.
-    const { SecureTransport } = await import('../../app-core/src/services/secure-transport.js')
+    const { SecureTransport } = await import('../../../packages/app-core/src/services/secure-transport.js')
     const appSecure = new SecureTransport(appTransport, { ...appIdentity, platform: 'android' }, {
       deviceId: hostPeer.deviceId,
       name: hostPeer.name,
