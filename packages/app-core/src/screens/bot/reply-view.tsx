@@ -263,6 +263,6 @@ function ReplyCopy({ text }: { text: string }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={copied ? s.messageActions.copied : s.messageActions.copy}
     disabled={!text} hitSlop={8} style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
     onPress={async () => { await Clipboard.setStringAsync(text); setCopied(true) }}>
-    {copied ? <Check size={14} color={colors.success} /> : <Copy size={14} color={colors.muted} />}
+    {copied ? <Check size={14} color={colors.muted} /> : <Copy size={14} color={colors.muted} />}
   </Pressable>
 }

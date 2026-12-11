@@ -85,7 +85,7 @@ export function BotTaskBar({
             accessibilityLabel={label}
             style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: 0.72 }]}
           >
-            <View style={[localStyles.statusDot, { backgroundColor: running ? colors.info : colors.muted }]} />
+            <View style={[localStyles.statusDot, { backgroundColor: running ? colors.ink : colors.muted }]} />
             <Layers size={13} color={colors.muted} />
             <Text numberOfLines={1} style={localStyles.taskText}>{label}</Text>
           </Pressable>

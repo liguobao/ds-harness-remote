@@ -27,7 +27,7 @@ export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
       }),
     }
   })
-  const palette = colors.chartSeries
+  const palette = [colors.primary, colors.accent, colors.success, colors.warning]
   const unit = text(node.unit)
   const caption = text(node.caption)
   const kind = text(node.kind) || 'bar'

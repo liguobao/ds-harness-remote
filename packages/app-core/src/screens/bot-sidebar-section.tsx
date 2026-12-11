@@ -1233,7 +1233,7 @@ function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     rowSubtitleActive: {
-      color: colors.info,
+      color: colors.muted,
       fontWeight: '500',
     },
     rowSubtitleWarning: {

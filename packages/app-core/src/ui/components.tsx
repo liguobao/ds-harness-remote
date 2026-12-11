@@ -677,10 +677,10 @@ function statusBadgeStyles(colors: ThemeColors) {
     offline: { label: zhCN.status.offline, background: colors.surfaceStrong, foreground: colors.muted },
     lan: { label: zhCN.status.lan, background: colors.successSoft, foreground: colors.success },
     relay: { label: zhCN.status.relay, background: colors.warningSoft, foreground: colors.warning },
-    p2p: { label: zhCN.status.p2p, background: colors.infoSoft, foreground: colors.info },
+    p2p: { label: zhCN.status.p2p, background: colors.surfaceStrong, foreground: colors.muted },
     turn: { label: zhCN.status.turn, background: colors.warningSoft, foreground: colors.warning },
     waiting: { label: zhCN.status.waiting, background: colors.warningSoft, foreground: colors.warning },
-    running: { label: zhCN.status.running, background: colors.infoSoft, foreground: colors.info },
+    running: { label: zhCN.status.running, background: colors.surfaceStrong, foreground: colors.muted },
   } as const
 }
 

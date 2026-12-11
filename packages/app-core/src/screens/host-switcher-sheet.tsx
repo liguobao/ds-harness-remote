@@ -154,7 +154,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
                               <View style={styles.trailingGroup}>
                                 <View style={styles.statusLine}>
                                   <View style={[styles.statusDot, { backgroundColor: status.dot }]} />
-                                  <Text numberOfLines={1} style={[styles.statusText, isConnected && { color: colors.success }]}>{status.label}</Text>
+                                  <Text numberOfLines={1} style={styles.statusText}>{status.label}</Text>
                                   <View style={styles.checkSlot}>
                                     {isConnected ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : null}
                                   </View>

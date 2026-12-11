@@ -533,7 +533,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     jobProgressText: {
       ...typography.caption,
-      color: colors.info,
+      color: colors.muted,
     },
     jobDetailText: {
       ...typography.caption,

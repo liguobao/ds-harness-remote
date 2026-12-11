@@ -213,7 +213,7 @@ export function TaskListView({
                   ]}
                 >
                   <View style={styles.taskIconBox}>
-                    <Clock size={17} color={active ? colors.info : colors.muted} />
+                    <Clock size={17} color={colors.muted} />
                   </View>
                   <View style={styles.taskContent}>
                     <View style={styles.taskTitleRow}>

@@ -261,7 +261,7 @@ export function SessionActivityDock({
             {goal.phase === 'paused' ? (
               <PauseCircle size={14} color={colors.muted} />
             ) : (
-              <Flag size={14} color={isGoalActive ? colors.info : colors.muted} />
+              <Flag size={14} color={colors.muted} />
             )}
             <Text style={[styles.pillText, isGoalActive && styles.pillTextActive]} numberOfLines={1}>
               {copy.goal}
@@ -421,7 +421,7 @@ export function SessionActivityDock({
         <View style={styles.sheetBody} testID="activity-goal-sheet">
           <View style={styles.sheetHeader}>
             <View style={styles.sheetTitleGroup}>
-              {goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={isGoalActive ? colors.info : colors.muted} />}
+              {goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={colors.muted} />}
               <Text style={styles.sheetTitle}>{copy.goal}</Text>
             </View>
             <Pressable
@@ -631,7 +631,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   detailText: { ...typography.small, color: colors.ink, paddingBottom: spacing.xs },
   muted: { ...typography.caption, color: colors.muted },
   progressTrack: { height: 3, backgroundColor: colors.surfaceStrong, marginHorizontal: spacing.sm, marginBottom: spacing.xs, borderRadius: 2 },
-  progressFill: { height: 3, backgroundColor: colors.info, borderRadius: 2 },
+  progressFill: { height: 3, backgroundColor: colors.muted, borderRadius: 2 },
   progressComplete: { backgroundColor: colors.success },
   jobHeader: { minHeight: 48, padding: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   jobCopy: { flex: 1, gap: spacing.xxs },

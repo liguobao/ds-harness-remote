@@ -49,12 +49,6 @@ export interface ThemeColors {
   inverse: string
   onInverse: string
   onlineDot: string
-  /** Informational states; independent of the user-selected accent. */
-  info: string
-  infoSoft: string
-  /** Categorical data colors and ordered intensity colors, independent of accent. */
-  chartSeries: readonly string[]
-  chartHeatmap: readonly string[]
   success: string
   successSoft: string
   warning: string
@@ -453,16 +447,11 @@ export function buildThemeFromPalette(
   const sage = COLOR_PALETTES.sage.scale
   const amber = COLOR_PALETTES.amber.scale
   const crimson = COLOR_PALETTES.crimson.scale
-  const sky = COLOR_PALETTES.sky.scale
   const neutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
   const highlight = paletteHighlightTokens(paletteId, scheme)
 
   const semantic = scheme === 'dark'
     ? {
-        info: sky[300],
-        infoSoft: sky[900],
-        chartSeries: ['#8EC4F1', '#D9A0E8', '#85C9B7', '#E8B981', '#E89AAE', '#B7B4F0', '#C3CA86', '#9CBACB'],
-        chartHeatmap: [neutral.grouped, sky[800], sky[700], sky[500], sky[300]],
         onlineDot: STATUS_GREEN,
         success: STATUS_GREEN,
         successSoft: sage[900],
@@ -475,10 +464,6 @@ export function buildThemeFromPalette(
         onDanger: crimson[900],
       }
     : {
-        info: sky[700],
-        infoSoft: sky[50],
-        chartSeries: ['#3071A1', '#9255A8', '#347D6B', '#9B641C', '#B34F70', '#6658AE', '#6A742C', '#526F80'],
-        chartHeatmap: [neutral.grouped, sky[100], sky[300], sky[500], sky[700]],
         onlineDot: STATUS_GREEN,
         success: STATUS_GREEN_STRONG,
         successSoft: sage[50],

@@ -113,7 +113,7 @@ export function DsBotConnectorsSubpage({
             pressed && { opacity: 0.75 },
           ]}
         >
-          <Text style={[styles.connectBtnText, isConnected && { color: colors.success }]}>
+          <Text style={[styles.connectBtnText, isConnected && { color: colors.ink }]}>
             {isConnected ? s.dsBotSettings.connected : s.dsBotSettings.connect}
           </Text>
         </Pressable>
@@ -819,7 +819,7 @@ export function DsBotUsageSubpage({
                                 style={{
                                   width: '100%',
                                   height: `${Math.max(4, Math.round((segTokens / b.tokens) * 100))}%`,
-                                  backgroundColor: colorByKey.get(segKey) ?? colors.chartSeries[0],
+                                  backgroundColor: colorByKey.get(segKey) ?? colors.primary,
                                 }}
                               />
                             ))}
@@ -830,7 +830,7 @@ export function DsBotUsageSubpage({
                               styles.chartBarFill,
                               {
                                 height: `${Math.round(totalRatio * 100)}%`,
-                                backgroundColor: colors.chartSeries[0],
+                                backgroundColor: colors.primary,
                               },
                             ]}
                           />
@@ -959,7 +959,13 @@ export function DsBotUsageSubpage({
                 {activityYear.weeks.map((week, wIdx) => (
                   <View key={wIdx} style={{ gap: 3 }}>
                     {week.map(cell => {
-                      const cellColors = colors.chartHeatmap
+                      const cellColors = [
+                        colors.grouped,
+                        `${colors.primary}38`,
+                        `${colors.primary}70`,
+                        `${colors.primary}B0`,
+                        colors.primary,
+                      ]
                       return (
                         <View
                           key={cell.date}
@@ -978,7 +984,13 @@ export function DsBotUsageSubpage({
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.less}</Text>
               {[0, 1, 2, 3, 4].map(lvl => {
-                const cellColors = colors.chartHeatmap
+                const cellColors = [
+                  colors.grouped,
+                  `${colors.primary}38`,
+                  `${colors.primary}70`,
+                  `${colors.primary}B0`,
+                  colors.primary,
+                ]
                 return (
                   <View
                     key={lvl}
@@ -1147,8 +1159,8 @@ const createSubStyles = (colors: ThemeColors) =>
       borderColor: colors.separator,
     },
     connectBtnConnected: {
-      backgroundColor: colors.successSoft,
-      borderColor: colors.successSoft,
+      backgroundColor: colors.surfaceStrong,
+      borderColor: colors.border,
     },
     connectBtnText: {
       fontSize: 12.5,
