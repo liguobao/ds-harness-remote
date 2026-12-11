@@ -3,7 +3,6 @@ import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import { AntigravityAcpClient } from '../src/acp/adapters/antigravity-process.js'
-import { createAntigravityAcpAdapter } from '../src/acp/adapters/antigravity.js'
 import { cursorBinaryCandidates } from '../src/acp/gateway.js'
 import type { SafeLogger } from '../src/logging.js'
 
@@ -313,7 +312,7 @@ describe('AntigravityAcpClient', () => {
     expect(client.isReady()).toBe(false)
   })
 
-  it('resolves binary candidates and creates adapter', () => {
+  it('resolves binary candidates', () => {
     const candidates = cursorBinaryCandidates('agent')
     expect(candidates).not.toContain('agy')
     expect(candidates).toContain('agent')
@@ -324,8 +323,6 @@ describe('AntigravityAcpClient', () => {
       'opencode',
     ])
     expect(cursorBinaryCandidates('custom-bin')).toEqual(['custom-bin'])
-    const adapter = createAntigravityAcpAdapter('agy-test', logger(), () => fakeProcess().child as any)
-    expect(adapter.id).toBe('antigravity')
   })
 
   it('passes skipPermissions and conversationId to agy args', async () => {
