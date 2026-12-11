@@ -486,7 +486,7 @@ export const zh: Record<keyof typeof en, string> = {
   pairingError: "暂时无法完成配对，请检查网络。\n若已提交验证码，请恢复原提交，不要更换验证码。",
 
   remoteTools: '注入 Remote Tools',
-  remoteToolsHint: '按需加载远程工具；旧版 Harness 会加载全部工具。更改后重启 Host 生效。',
+  remoteToolsHint: '默认开启，按需自动注入 Remote Tool，支持在 Agent 中操作远程主机、工作区对话、上传下载等。',
   remoteToolsSaved: 'Remote Tools 设置已保存。',
   debugLogging: 'Debug 日志',
   debugLoggingHint: '开启后记录详细连接诊断（默认也会记录 Info 及以上日志），立即生效；排查完成后可关闭。',
