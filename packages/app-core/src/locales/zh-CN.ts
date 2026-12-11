@@ -749,7 +749,7 @@ const zhCN = {
     oauth: '知乎', githubOAuth: 'GitHub', passwordMethod: '邮箱', zhihu: '使用知乎账号登录', github: '使用 GitHub 账号登录', oauthHint: '浏览器授权后将自动返回',
     qr: '扫码登录', qrEntryHint: '点此显示登录二维码', qrScanTitle: '使用手机扫码登录', qrScanHint: '手机扫码并确认后，此设备将自动登录', qrWaiting: '等待手机扫码…', qrExpired: '二维码已过期，请刷新后重试。', qrRefresh: '刷新二维码', qrUnsupported: '服务器未开启扫码登录，请换种方式登录', qrFailed: '扫码登录未完成，请重试。',
     email: '邮箱', emailPlaceholder: '输入邮箱', password: '密码', passwordPlaceholder: '输入密码', passwordHint: '仅限邀请码或自建账号，非 DeepSeek 官方。',
-    server: '服务地址',   
+    server: '服务地址',
   },
   settings: {
     membership: { hideLink: "隐藏会员计划入口", plan: "会员计划", title: "会员状态", expiresAt: "到期日期", loading: "查询中…", none: "未开通", active: "有效", expired: "已过期", revoked: "已撤销" },
@@ -773,7 +773,7 @@ const zhCN = {
     general: '通用',
     themeAndColor: '主题与色彩',
     title: '设置', thisPhone: '此手机', androidDevice: 'Android 设备', accountAndServer: "账号与服务器", diagnostics: "诊断", server: '服务器', account: '账号', loginMethod: '登录方式', protocol: '协议', notConfigured: '未配置', notSignedIn: '未登录',
-    language: '语言', languageSystem: '跟随系统', languageChinese: '简体中文', languageEnglish: 'English', 
+    language: '语言', languageSystem: '跟随系统', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: '无法保存会话精简设置',
     compactHistory: '会话精简模式', compactHistoryNote: '缩减历史工具详情，保留正文和状态。需 Host 支持；切换后重新打开会话生效。',
     chatAppearance: '会话排版与配色',
@@ -788,7 +788,7 @@ const zhCN = {
     bubbleSoft: '柔和', bubbleTinted: '淡雅主题', bubbleSolid: '品牌实心', bubbleMinimal: '极简描边',
     codeTheme: '代码块风格',
     codeThemeAuto: '跟随主题', codeThemeDark: '深邃暗色', codeThemeLight: '明亮浅色',
-    activityDockMode: '活动组件展示', 
+    activityDockMode: '活动组件展示',
     activityDockCompact: '紧凑胶囊栏', activityDockCards: '独立折叠卡片', activityDockHidden: '始终隐藏', activityDockModeSaveFailed: '无法保存活动组件展示设置',
     quickPromptActionMode: '快捷提示词点击', quickPromptActionFill: '填入输入框', quickPromptActionSend: '直接发送', quickPromptActionSaveFailed: '无法保存快捷提示词设置',
     busySendMode: '运行中发送方式', busySendQueue: '排队发送', busySendQueueNote: '暂存于输入框上方，点按可插队', busySendSteer: '插话发送', busySendSteerNote: '直接插入当前对话', busySendModeSaveFailed: '无法保存运行中发送方式设置',
@@ -1022,8 +1022,8 @@ const zhCN = {
   workspaces: {
     loadFailed: '工作区加载失败',
     offlineBody: '重新连接电脑后，即可查看工作区和对话。',
-    title: '工作区', create: '新建工作区', type: '工作区类型', dsh: 'DSH',  
-     
+    title: '工作区', create: '新建工作区', type: '工作区类型', dsh: 'DSH',
+
     emptyTitle: '还没有工作区', emptyBody: '选择电脑上的项目目录，将相关对话整理在一起。', search: '搜索工作区', clearSearch: '清除搜索',   options: '管理工作区', addFavorite: (title: string) => `将“${title}”加入收藏夹`, removeFavorite: (title: string) => `将“${title}”移出收藏夹`,    showMoreSessions: '显示更多',  codex: 'Codex', cursor: 'Cursor', pi: 'Pi', antigravity: 'Antigravity', opencode: 'OpenCode', claude: 'Claude',
     hermes: 'Hermes',
     kimi: 'Kimi',
@@ -1040,8 +1040,8 @@ const zhCN = {
     referencedChat: (label: string) => `引用：${label}`,
     renderFailed: "这段内容渲染失败", renderFailedHint: "可继续输入并查看其余内容", reloadSession: "重新加载会话",
     heartbeatExpand: '查看巡检原文', heartbeatCollapse: '收起巡检原文',
-     
-     openHostSessions: '打开当前主机的对话列表',   
+
+     openHostSessions: '打开当前主机的对话列表',
     quickCheckChanges: '检查改动', quickCheckChangesPrompt: '检查当前代码改动并指出问题。', quickCommit: '提交代码', quickCommitPrompt: '检查当前改动并直接提交代码，不要再询问确认。', quickViewScreenshot: '查看截图', quickViewScreenshotPrompt: '查看最新截图并检查界面问题。',
     fullAccessTitle: '开启完全访问权限？', fullAccessBody: '开启后，DeepSeek Harness 可以直接修改文件和运行命令。只建议在你信任当前任务时使用。', codexFullAccessTitle: '允许 Codex 完全访问电脑？', codexFullAccessBody: '开启后，Codex 可访问电脑上的全部文件，并在后续回合中不再逐次请求命令或文件修改确认。只建议在你完全信任当前任务时使用。', enable: '开启完全访问', stop: '停止回复', selectModel: '选择模型',  reasoningEffortLabel: (name: string) => `思考程度：${name}`, approvalMode: '操作权限',  reconnect: '重新连接当前对话', reconnecting: '正在恢复当前对话…', offline: '设备连接已断开，点击此处重新连接。', offlineNotice: '离线只读模式，连接电脑后自动同步', offlineSendBlocked: '连接恢复后才能发送', syncingHistory: '正在同步最新消息…',  hostOperation: (name: string) => `${name}（电脑端）`,
     completeTurn: '继续补齐本轮',
@@ -1054,9 +1054,9 @@ const zhCN = {
     shareFailedTitle: '无法承接分享',
     shareItemSkipped: (name: string) => `无法添加“${name}”，已跳过。`,
     shareNothingApplied: '这次分享没有可添加到当前对话的内容。',
-    hermesGenerating: '正在思考', kimiGenerating: '正在思考', stopping: '正在停止', reasoning: '思考', reasoningActive: '思考中', reasoningExpand: '展开思考过程', reasoningCollapse: '收起思考过程', expandComposer: '展开输入框', collapseComposer: '收起输入框', failed: '未完成', completed: '已完成', toolCall: '调用内容', toolResult: '执行结果', toolExpand: (name: string) => `查看“${name}”详情`, toolCollapse: (name: string) => `收起“${name}”详情`, toolTruncated: '内容过长，仅显示前 64 KB。', denied: '已拒绝', allowedOnce: '已允许本次操作', approvalHandled: '已在其他设备处理', permissionTitle: '是否允许这次操作？', permissionScope: '允许后仅对当前请求生效，其他操作仍需要你确认。', allowOnce: '允许这一次', deny: '不允许', answered: '已回答', questionCancelled: '问题已取消', questionQueued: '回答已排队，等待 Agent 接收', questionContinued: 'Agent 已继续执行，你仍可补充回答', questionRemaining: (seconds: number) => `剩余 ${seconds} 秒`, questionTitle: 'DeepSeek Harness 需要你确认', answerToContinue: '回答后将继续执行', submitAnswer: '提交回答', welcomeSlogan: '探索未至之境', moreActions: '更多操作', openWorkspaces: '工作区', welcomeBadge: '预览版', takePhoto: '拍照', photos: '相册', videos: '视频', files: '文件', mode: '模式', selectMode: '选择模式', modeDefault: '默认', reasoningEffort: '推理强度', reasoningEffortDefault: '默认', toolAccess: '工具访问', quickPrompts: '快捷提示词', toolPrompts: '提示词', toolFilesDescription: '查看电脑上的文件和目录', toolChangesDescription: '查看 Git 差异并引用到对话', toolTerminalDescription: '在电脑上运行命令',  toolPromptEdit: '编辑提示词',  toolPromptAdd: '新建提示词', toolPromptEditTitle: (title: string) => `编辑“${title}”`, toolPromptTitlePlaceholder: '提示词名称', toolPromptTextPlaceholder: '提示词内容', toolPromptSave: '保存', toolPromptSaveFailedTitle: '无法保存提示词', toolPromptSaveFailedBody: '本地存储写入失败，请重试。', toolPromptDeleteTitle: (title: string) => `删除“${title}”？`, toolPromptDeleteBody: '删除后不能恢复。', toolPromptEmptyTitle: '没有提示词', toolPromptEmptyBody: '点击「编辑提示词」增加常用提示词。', toolPromptSent: (title: string) => `已发送“${title}”`, toolPromptSendFailed: '发送失败，请检查连接后重试。', newChat: '新对话', newChatFailedTitle: '无法新建对话', newChatFailedBody: '请检查连接后重试。', addToWorkspace: '添加到工作区', searchInChat: '在聊天中查找', searchNoResults: '无结果', searchPrevious: '上一处匹配', searchNext: '下一处匹配', selectWorkspace: '选择工作区',  workspaceNone: '未分组', workspacePickerEmptyTitle: '还没有可用的工作区', workspacePickerEmptyBody: '在电脑端 DeepSeek Harness 中添加项目目录后，就可以把对话移进工作区。', manageWorkspaces: '管理工作区', moveStartedTitle: '这段对话不能直接移动', moveStartedBody: (name: string) => `这段对话已经在其他目录开始，工作目录不能更改。要在“${name}”中新建对话继续吗？`, moveStartedConfirm: '在该工作区新建对话', moveFailedTitle: '无法在该工作区新建对话', moveFailedBody: '请检查连接后重试。', modeLockedTitle: '无法切换模式', modeLockedBody: '这段对话已经开始，模式只能在开始之前更改。请新建对话后再选择。', modeSelectFailedBody: '模式切换没有成功，请检查连接后重试。', modeLoadFailed: '模式列表加载失败，请重新打开「更多操作」重试。', cameraPermissionTitle: '无法使用相机', cameraPermissionBody: '请在系统设置中允许 DSH Remote 使用相机。', filePickerFailedTitle: '无法读取文件', filePickerFailedBody: '无法读取所选文件，请重试。', invalidTextFileSkipped: (name: string) => `“${name}”包含非有效 UTF-8 字符或控制字符，已跳过。`, permissionReadOnly: '仅可查看', permissionReadOnlyDescription: '只能读取；修改文件和运行命令都需要你逐次确认。', permissionWorkspaceWrite: '工作区内修改', permissionWorkspaceWriteDescription: '可改文件、运行命令，工作区外需确认', permissionFullAccess: '完全权限', permissionFullAccessDescription: '不再逐次确认，可直接修改文件和运行命令。只建议在你信任当前任务时使用。', presetStandardName: '标准模式', presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。', presetPtcName: 'PTC 模式', presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。', presetMinimalName: '极简模式', presetMinimalDescription: 'Agent 仅使用终端工具完成任务，适合测试和对比其基础表现。', presetCordisName: '创造模式', presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',          
-       
-     
+    hermesGenerating: '正在思考', kimiGenerating: '正在思考', stopping: '正在停止', reasoning: '思考', reasoningActive: '思考中', reasoningExpand: '展开思考过程', reasoningCollapse: '收起思考过程', expandComposer: '展开输入框', collapseComposer: '收起输入框', failed: '未完成', completed: '已完成', toolCall: '调用内容', toolResult: '执行结果', toolExpand: (name: string) => `查看“${name}”详情`, toolCollapse: (name: string) => `收起“${name}”详情`, toolTruncated: '内容过长，仅显示前 64 KB。', denied: '已拒绝', allowedOnce: '已允许本次操作', approvalHandled: '已在其他设备处理', permissionTitle: '是否允许这次操作？', permissionScope: '允许后仅对当前请求生效，其他操作仍需要你确认。', allowOnce: '允许这一次', deny: '不允许', answered: '已回答', questionCancelled: '问题已取消', questionQueued: '回答已排队，等待 Agent 接收', questionContinued: 'Agent 已继续执行，你仍可补充回答', questionRemaining: (seconds: number) => `剩余 ${seconds} 秒`, questionTitle: 'DeepSeek Harness 需要你确认', answerToContinue: '回答后将继续执行', submitAnswer: '提交回答', welcomeSlogan: '探索未至之境', moreActions: '更多操作', openWorkspaces: '工作区', welcomeBadge: '预览版', takePhoto: '拍照', photos: '相册', videos: '视频', files: '文件', mode: '模式', selectMode: '选择模式', modeDefault: '默认', reasoningEffort: '推理强度', reasoningEffortDefault: '默认', toolAccess: '工具访问', quickPrompts: '快捷提示词', toolPrompts: '提示词', toolFilesDescription: '查看电脑上的文件和目录', toolChangesDescription: '查看 Git 差异并引用到对话', toolTerminalDescription: '在电脑上运行命令',  toolPromptEdit: '编辑提示词',  toolPromptAdd: '新建提示词', toolPromptEditTitle: (title: string) => `编辑“${title}”`, toolPromptTitlePlaceholder: '提示词名称', toolPromptTextPlaceholder: '提示词内容', toolPromptSave: '保存', toolPromptSaveFailedTitle: '无法保存提示词', toolPromptSaveFailedBody: '本地存储写入失败，请重试。', toolPromptDeleteTitle: (title: string) => `删除“${title}”？`, toolPromptDeleteBody: '删除后不能恢复。', toolPromptEmptyTitle: '没有提示词', toolPromptEmptyBody: '点击「编辑提示词」增加常用提示词。', toolPromptSent: (title: string) => `已发送“${title}”`, toolPromptSendFailed: '发送失败，请检查连接后重试。', newChat: '新对话', newChatFailedTitle: '无法新建对话', newChatFailedBody: '请检查连接后重试。', addToWorkspace: '添加到工作区', searchInChat: '在聊天中查找', searchNoResults: '无结果', searchPrevious: '上一处匹配', searchNext: '下一处匹配', selectWorkspace: '选择工作区',  workspaceNone: '未分组', workspacePickerEmptyTitle: '还没有可用的工作区', workspacePickerEmptyBody: '在电脑端 DeepSeek Harness 中添加项目目录后，就可以把对话移进工作区。', manageWorkspaces: '管理工作区', moveStartedTitle: '这段对话不能直接移动', moveStartedBody: (name: string) => `这段对话已经在其他目录开始，工作目录不能更改。要在“${name}”中新建对话继续吗？`, moveStartedConfirm: '在该工作区新建对话', moveFailedTitle: '无法在该工作区新建对话', moveFailedBody: '请检查连接后重试。', modeLockedTitle: '无法切换模式', modeLockedBody: '这段对话已经开始，模式只能在开始之前更改。请新建对话后再选择。', modeSelectFailedBody: '模式切换没有成功，请检查连接后重试。', modeLoadFailed: '模式列表加载失败，请重新打开「更多操作」重试。', cameraPermissionTitle: '无法使用相机', cameraPermissionBody: '请在系统设置中允许 DSH Remote 使用相机。', filePickerFailedTitle: '无法读取文件', filePickerFailedBody: '无法读取所选文件，请重试。', invalidTextFileSkipped: (name: string) => `“${name}”包含非有效 UTF-8 字符或控制字符，已跳过。`, permissionReadOnly: '仅可查看', permissionReadOnlyDescription: '只能读取；修改文件和运行命令都需要你逐次确认。', permissionWorkspaceWrite: '工作区内修改', permissionWorkspaceWriteDescription: '可改文件、运行命令，工作区外需确认', permissionFullAccess: '完全权限', permissionFullAccessDescription: '不再逐次确认，可直接修改文件和运行命令。只建议在你信任当前任务时使用。', presetStandardName: '标准模式', presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。', presetPtcName: 'PTC 模式', presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。', presetMinimalName: '极简模式', presetMinimalDescription: 'Agent 仅使用终端工具完成任务，适合测试和对比其基础表现。', presetCordisName: '创造模式', presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
+
+
     codexWorkspaceWrite: '工作区写入', codexWorkspaceWriteDescription: '可写入当前项目；更广泛的命令和文件访问仍需单次确认。', codexFullAccess: '完全访问', codexFullAccessDescription: '允许 Codex 访问电脑上的全部文件，后续操作不再逐次确认。', codexCommand: 'Codex 命令', codexFileChange: 'Codex 文件修改', codexWebSearch: 'Codex 网页搜索', codexSubagent: 'Codex 子 Agent', codexPlan: 'Codex 计划', codexOperation: 'Codex 操作', codexError: 'Codex 执行失败。',
     imageOutsideWorkspace: '图片位于会话工作区之外，远程端不可预览（可在电脑端查看）',
     imageSymlinkDenied: '图片涉及符号链接，远程端不可预览（可在电脑端查看）',
@@ -1096,12 +1096,12 @@ const zhCN = {
   messageActions: {
     selectText: '选择文本',
     quote: '引用', quoted: '已引用', copy: '复制回答', copied: '已复制', good: '好的回答', bad: '有问题的回答', branch: '在新对话中分支',
-     
-    unavailable: '当前主机或消息不支持此操作', failed: '操作未完成', 
+
+    unavailable: '当前主机或消息不支持此操作', failed: '操作未完成',
     usageUnavailable: '用量不可用', timeUnavailable: '时间不可用', usage: '用量', input: '输入', output: '输出',
     cacheRead: '缓存读取', cacheWrite: '缓存写入', reasoning: '推理', total: '总计',
     turnUsageTitle: '本轮用量', providerModel: '提供方 / 模型', uncachedInput: '未缓存输入',
-     
+
   },
   sessionActivity: {
     relatedFiles: "相关文件",

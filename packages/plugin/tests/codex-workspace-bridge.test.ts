@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 import {
   CodexWorkspaceBridge,
   CodexWorkspaceState,
@@ -87,7 +88,7 @@ async function frame(stream: AsyncIterable<unknown> | undefined): Promise<Record
 describe('CodeX workspace and terminal bridge', () => {
   it('maps file calls to each thread cwd and rejects traversal', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-codex-'))
-    const other = await mkdtemp(join(process.cwd(), '.dsh-codex-other-'))
+    const other = await createWorkspaceFixture('.dsh-codex-other-')
     await writeFile(join(root, 'hello.txt'), 'hello')
     await writeFile(join(other, 'secret.txt'), 'secret')
     await symlink(other, join(root, 'dirlink'), process.platform === 'win32' ? 'junction' : 'dir')

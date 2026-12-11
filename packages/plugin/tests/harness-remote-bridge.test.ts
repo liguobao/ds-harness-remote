@@ -12,6 +12,7 @@ import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import type { RemoteClientCore } from '@dsh-remote/client-core'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_SECURE_MESSAGE_BYTES, type RpcMethod, type RpcResponsePayload } from '@dsh-remote/protocol'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {
   it('forwards official plugin configuration and enablement with native outcomes', async () => {
@@ -1663,7 +1664,7 @@ describe('HarnessRemoteBridge', () => {
 
   it('confines native workspace file reads and rejects path traversal (issue #250)', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-native-ws-'))
-    const outside = await mkdtemp(join(process.cwd(), '.dsh-native-outside-'))
+    const outside = await createWorkspaceFixture('.dsh-native-outside-')
     try {
       const insideFile = join(root, 'inside.txt')
       const doubleDotFile = join(root, '..notes.txt')
@@ -2471,7 +2472,7 @@ describe('HarnessRemoteBridge', () => {
 })
 
 it('accepts absolute file paths through the trusted cwd alias without accepting other symlinks', async () => {
-  const fixture = await mkdtemp(join(process.cwd(), '.remote-cwd-alias-'))
+  const fixture = await createWorkspaceFixture('.remote-cwd-alias-')
   let bridge: HarnessRemoteBridge | undefined
   try {
     const workspace = join(fixture, 'workspace')
