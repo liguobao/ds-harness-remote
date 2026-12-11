@@ -676,11 +676,22 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     return objects(object(state.work.waiting[bot.id] ?? state.work.waiting[session.sessionId]).waits)
   }, [state.work.waiting, bot, session.sessionId])
   useEffect(() => {
-    if (pendingWaits.length === 0) return
-    setWaitNow(Date.now())
-    const timer = setInterval(() => setWaitNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [pendingWaits.length])
+    if (!active || pendingWaits.length === 0) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const now = Date.now()
+      setWaitNow(now)
+      // Each wait has its own minute boundary, independent of when the screen
+      // opened. Recompute after live replacements and when returning to the tab.
+      const delay = pendingWaits.reduce((next, wait) => {
+        const at = waitStartedAt(wait.at)
+        return at === undefined || at > now ? next : Math.min(next, 60_000 - ((now - at) % 60_000))
+      }, 60_000)
+      timer = setTimeout(tick, delay)
+    }
+    tick()
+    return () => clearTimeout(timer)
+  }, [pendingWaits, active])
   const hasComputerHold = useMemo(() => {
     const ownerId = bot?.id ?? session.sessionId
     const computerHolds = object(state.computerLive?.holds)
@@ -756,6 +767,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     || text(view.id) !== ''
     || approvals.length > 0
     || hasDesktopPendingRequest
+    || pendingWaits.length > 0
     || room !== undefined,
   )
   useEffect(() => {
