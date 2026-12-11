@@ -128762,7 +128762,7 @@ var HostServerConnection = class {
     tunnel.rtc = rtc;
     rtc.onMessage((data2) => tunnel.channel?.receive(void 0, data2));
     rtc.onClose(() => {
-      void this.handleRtcFailed(tunnel, rtc, new Error("WebRTC data channel closed."));
+      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
     });
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? "p2p");
@@ -129613,9 +129613,9 @@ function safeRtcSelectedPath(path) {
 function webrtcDiagnosticsLogFields2(diagnostics) {
   if (diagnostics === void 0) return {};
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
     rtcLocalCandidates: diagnostics.localCandidates,
     rtcRemoteCandidates: diagnostics.remoteCandidates,
     rtcCandidatePairs: diagnostics.candidatePairs,

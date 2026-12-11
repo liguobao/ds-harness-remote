@@ -2610,9 +2610,24 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
     const rtc = (server as unknown as { tunnels: Map<string, { rtc?: RtcDataChannelTransport }> })
       .tunnels.get('conn-rtc-fallback')?.rtc
     expect(rtc).toBeDefined()
+    if (selector === 'host') {
+      const failure = vi.spyOn(server as unknown as {
+        handleRtcFailed: (...args: unknown[]) => Promise<void>
+      }, 'handleRtcFailed').mockResolvedValueOnce(undefined)
+      const closeHandler = [...(rtc as unknown as { closeHandlers: Set<() => void> }).closeHandlers][0]
+      expect(closeHandler).toBeDefined()
+      closeHandler!()
+      expect(failure.mock.calls[0]?.[2]).toMatchObject({ code: 'RTC_CLOSED' })
+      failure.mockRestore()
+    }
     const originalDiagnostics = rtc!.diagnostics.bind(rtc)
     vi.spyOn(rtc!, 'diagnostics').mockImplementation(() => ({
       ...originalDiagnostics(),
+      ...(selector === 'host' ? {
+        connectionState: 'private.example',
+        iceConnectionState: '203.0.113.10',
+        iceGatheringState: 'credential=hidden',
+      } : {}),
       selectedPath: {
         transport: 'turn', mode: 'TURN', relayUrl: 'turn:private.example?credential=hidden',
         localCandidateType: 'srflx', remoteCandidateType: 'relay',
@@ -2659,8 +2674,8 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
     expect(summaries).toHaveLength(1)
     expect(summaries[0]?.[1]).toMatchObject({
       rtcOfferCountThisTunnel: 1,
-      rtcIceConnectionState: selector === 'host' ? 'failed' : 'new',
-      rtcIceGatheringState: selector === 'host' ? 'complete' : 'gathering',
+      rtcIceConnectionState: selector === 'host' ? 'unknown' : 'new',
+      rtcIceGatheringState: selector === 'host' ? 'unknown' : 'gathering',
       rtcCandidateStatsCollected: selector === 'host',
     })
     expect(pc.getStats).toHaveBeenCalledTimes(selector === 'host' ? 1 : 0)
@@ -2673,6 +2688,9 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
       const debugFields = vi.mocked(log.debug).mock.calls.find(([message]) =>
         message === 'webrtc negotiation failure diagnostics')?.[1]
       expect(debugFields).toMatchObject({
+        rtcConnectionState: 'unknown',
+        rtcIceConnectionState: 'unknown',
+        rtcIceGatheringState: 'unknown',
         rtcSelectedPath: {
           transport: 'turn', mode: 'TURN', localCandidateType: 'srflx', remoteCandidateType: 'relay',
           protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,

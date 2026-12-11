@@ -43,6 +43,7 @@ import {
   type TransportSelectedPayload,
 } from '@dsh-remote/protocol'
 import {
+  RtcConnectError,
   RtcDataChannelTransport,
   stunOnlyIceServers,
   type RtcConnectionDiagnostics,
@@ -1105,7 +1106,7 @@ export class HostServerConnection {
     tunnel.rtc = rtc
     rtc.onMessage(data => tunnel.channel?.receive(undefined, data))
     rtc.onClose(() => {
-      void this.handleRtcFailed(tunnel, rtc, new Error('WebRTC data channel closed.'))
+      void this.handleRtcFailed(tunnel, rtc, new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
     })
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? 'p2p')
@@ -2074,9 +2075,9 @@ function safeRtcSelectedPath(path: NonNullable<RtcConnectionDiagnostics['selecte
 function webrtcDiagnosticsLogFields(diagnostics: RtcConnectionDiagnostics | undefined): Record<string, unknown> {
   if (diagnostics === undefined) return {}
   return {
-    rtcConnectionState: diagnostics.connectionState,
-    rtcIceConnectionState: diagnostics.iceConnectionState,
-    rtcIceGatheringState: diagnostics.iceGatheringState,
+    rtcConnectionState: safeRtcState(diagnostics.connectionState),
+    rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
+    rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
     rtcLocalCandidates: diagnostics.localCandidates,
     rtcRemoteCandidates: diagnostics.remoteCandidates,
     rtcCandidatePairs: diagnostics.candidatePairs,
