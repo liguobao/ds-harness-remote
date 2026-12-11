@@ -1,5 +1,6 @@
 import ActivityKit
 import SwiftUI
+import UIKit
 import WidgetKit
 
 @main
@@ -45,13 +46,25 @@ struct HostAttentionWidget: Widget {
     }
   }
 
-  private func appIcon(size: CGFloat) -> some View {
-    Image("icon", bundle: .main)
-      .resizable()
-      .scaledToFit()
-      .frame(width: size, height: size)
-      .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
-      .accessibilityHidden(true)
+  @ViewBuilder private func appIcon(size: CGFloat) -> some View {
+    if let source = UIImage(named: "icon", in: .main, compatibleWith: nil) {
+      // ActivityKit checks the bitmap size, not only SwiftUI's display frame.
+      let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+      let thumbnail = UIGraphicsImageRenderer(size: bounds.size).image { _ in
+        source.draw(in: bounds)
+      }
+      Image(uiImage: thumbnail)
+        .renderingMode(.original)
+        .resizable()
+        .scaledToFit()
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+        .accessibilityHidden(true)
+    } else {
+      Image(systemName: "desktopcomputer")
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
   }
 
   private func startDate(_ state: HostAttentionAttributes.ContentState) -> Date? {
