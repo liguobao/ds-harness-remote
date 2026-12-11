@@ -110311,12 +110311,17 @@ var WorkspaceGitHost = class {
     const spawnArgs = options.filterOverrides !== void 0 ? [...SAFE_GIT_ARGS, ...options.filterOverrides.args, ...args] : [...SAFE_GIT_ARGS, ...args];
     const spawnEnv = options.filterOverrides !== void 0 ? options.filterOverrides.env : this.sanitizedEnv;
     return new Promise((resolvePromise, rejectPromise) => {
+      const hasStdin = options.stdin !== void 0;
       const child = this.spawnProcess(gitBin, spawnArgs, {
         cwd: options.cwd,
         env: spawnEnv,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: [hasStdin ? "pipe" : "ignore", "pipe", "pipe"],
         windowsHide: true
       });
+      if (hasStdin && child.stdin) {
+        child.stdin.on("error", () => void 0);
+        child.stdin.end(options.stdin);
+      }
       let settled = false;
       let timedOut = false;
       let aborted2 = false;
@@ -110352,7 +110357,7 @@ var WorkspaceGitHost = class {
         killProcess(child);
       }, Math.min(remainingMs, childTimeoutMs));
       timer2.unref?.();
-      child.stdout.on("data", (chunk) => {
+      child.stdout?.on("data", (chunk) => {
         if (stdoutTruncated) return;
         if (stdoutBytes + chunk.length > options.maxStdoutBytes) {
           const remaining = options.maxStdoutBytes - stdoutBytes;
@@ -110367,7 +110372,7 @@ var WorkspaceGitHost = class {
         stdoutChunks.push(chunk);
         stdoutBytes += chunk.length;
       });
-      child.stderr.on("data", (chunk) => {
+      child.stderr?.on("data", (chunk) => {
         if (stderrBytes >= MAX_STDERR_BYTES) return;
         const remaining = MAX_STDERR_BYTES - stderrBytes;
         const slice = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
@@ -111668,14 +111673,23 @@ var WorkspaceTurnDiffStore = class {
     const cachedSnapshots = session2.lastEndSnapshots;
     const preDirtyFiles = /* @__PURE__ */ new Map();
     const omittedPreDirtyPaths = /* @__PURE__ */ new Set();
-    let preBytes = 0;
+    const toRead = [];
     for (const relPath of status2.entries.keys()) {
-      if (this.closed) return;
-      if (preDirtyFiles.size >= MAX_PRE_DIRTY_FILES) {
+      if (toRead.length >= MAX_PRE_DIRTY_FILES) {
         omittedPreDirtyPaths.add(relPath);
-        continue;
+      } else {
+        toRead.push(relPath);
       }
-      const snapshot2 = await this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+    }
+    const readResults = await mapWithConcurrency(toRead, 12, async (relPath) => {
+      if (this.closed) return { kind: "missing" };
+      return this.readDiskSnapshot(repo.canonicalRoot, relPath, cachedSnapshots?.get(relPath));
+    });
+    if (this.closed) return;
+    let preBytes = 0;
+    for (let i = 0; i < toRead.length; i++) {
+      const relPath = toRead[i];
+      const snapshot2 = readResults[i];
       if (snapshot2.kind === "text") {
         const textBytes = Buffer.byteLength(snapshot2.text, "utf8");
         if (preBytes + textBytes > MAX_PRE_DIRTY_BYTES) {
@@ -111746,16 +111760,31 @@ var WorkspaceTurnDiffStore = class {
     let truncated = postStatus.truncated;
     let totalAdditions = 0;
     let totalDeletions = 0;
+    const activeCandidates = [];
     for (const relPath of candidates) {
-      if (this.closed) return;
       const postEntry = postStatus.entries.get(relPath);
       const isOmittedPreDirty = !committedPathSet.has(relPath) && (activeTurn.omittedPreDirtyPaths.has(relPath) || postEntry?.oldPath !== void 0 && activeTurn.omittedPreDirtyPaths.has(postEntry.oldPath));
       if (isOmittedPreDirty) {
         truncated = true;
         continue;
       }
-      const before = await this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry);
-      const after = await this.readDiskSnapshot(repo.canonicalRoot, relPath);
+      activeCandidates.push({ relPath, postEntry });
+    }
+    const batchBlobs = await this.prefetchGitBlobs(repo, activeTurn, activeCandidates);
+    if (this.closed) return;
+    const resolvedPairs = await mapWithConcurrency(activeCandidates, 12, async ({ relPath, postEntry }) => {
+      if (this.closed) return void 0;
+      const [before, after] = await Promise.all([
+        this.resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry, batchBlobs),
+        this.readDiskSnapshot(repo.canonicalRoot, relPath)
+      ]);
+      return { relPath, postEntry, before, after };
+    });
+    if (this.closed) return;
+    for (const resolved of resolvedPairs) {
+      if (this.closed) return;
+      if (resolved === void 0) continue;
+      const { relPath, postEntry, before, after } = resolved;
       if (after.kind === "missing") {
         nextEndSnapshots.delete(relPath);
       } else if (nextEndSnapshots.size < MAX_PRE_DIRTY_FILES || nextEndSnapshots.has(relPath)) {
@@ -111992,7 +112021,83 @@ var WorkspaceTurnDiffStore = class {
     }
     return { entries, truncated };
   }
-  async resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry) {
+  async prefetchGitBlobs(repo, activeTurn, activeCandidates) {
+    const result = /* @__PURE__ */ new Map();
+    const commitSha = activeTurn.baseHeadSha;
+    if (commitSha === void 0) return result;
+    const specs = [];
+    const seen = /* @__PURE__ */ new Set();
+    const addSpec = (relPath) => {
+      const repoPath = `${repo.prefix}${relPath}`;
+      if (repoPath.includes("\n") || repoPath.includes("\r")) return;
+      const spec = `${commitSha}:${repoPath}`;
+      if (seen.has(spec)) return;
+      seen.add(spec);
+      specs.push(spec);
+    };
+    for (const { relPath, postEntry } of activeCandidates) {
+      if (activeTurn.preDirtyFiles.has(relPath)) continue;
+      if (postEntry?.oldPath !== void 0 && activeTurn.preDirtyFiles.has(postEntry.oldPath)) continue;
+      addSpec(relPath);
+      if (postEntry?.oldPath !== void 0) addSpec(postEntry.oldPath);
+    }
+    if (specs.length < 2) return result;
+    try {
+      const maxBatchStdout = Math.min(16 * 1024 * 1024, specs.length * (this.maxSnapshotFileBytes + 128));
+      const res = await repo.runGit(["cat-file", "--batch"], {
+        cwd: repo.canonicalRoot,
+        allowTruncate: true,
+        maxStdoutBytes: maxBatchStdout,
+        stdin: `${specs.join("\n")}
+`
+      });
+      if (res.exitCode !== 0 && !res.stdoutTruncated) return result;
+      const buf = res.stdout;
+      let offset2 = 0;
+      for (const spec of specs) {
+        if (offset2 >= buf.length) break;
+        const nl = buf.indexOf(10, offset2);
+        if (nl === -1) break;
+        const header = buf.toString("utf8", offset2, nl);
+        if (header.endsWith(" missing") || header.endsWith(" ambiguous")) {
+          result.set(spec, { kind: "missing" });
+          offset2 = nl + 1;
+          continue;
+        }
+        const match = /^[0-9a-f]{40} (\S+) (\d+)$/.exec(header);
+        if (match === null) break;
+        const type = match[1];
+        const size2 = Number(match[2]);
+        if (!Number.isSafeInteger(size2) || size2 < 0) break;
+        const contentStart = nl + 1;
+        const contentEnd = contentStart + size2;
+        if (contentEnd >= buf.length || buf[contentEnd] !== 10) break;
+        offset2 = contentEnd + 1;
+        if (type !== "blob") {
+          result.set(spec, { kind: "missing" });
+          continue;
+        }
+        if (size2 > this.maxSnapshotFileBytes) {
+          const sample = buf.subarray(contentStart, contentStart + this.maxSnapshotFileBytes + 1);
+          const isBinary3 = isBinaryBuffer(sample);
+          const sha2563 = createHash7("sha256").update(sample).digest("hex");
+          result.set(spec, { kind: "too-large", sha256: sha2563, bytes: sample.length, isBinary: isBinary3, fromGitBlob: true });
+          continue;
+        }
+        const data2 = buf.subarray(contentStart, contentEnd);
+        const isBinary2 = isBinaryBuffer(data2);
+        const sha2562 = createHash7("sha256").update(data2).digest("hex");
+        if (isBinary2) {
+          result.set(spec, { kind: "binary", sha256: sha2562, bytes: data2.length, fromGitBlob: true });
+        } else {
+          result.set(spec, { kind: "text", text: data2.toString("utf8"), sha256: sha2562, bytes: data2.length, fromGitBlob: true });
+        }
+      }
+    } catch {
+    }
+    return result;
+  }
+  async resolveBeforeSnapshot(repo, activeTurn, relPath, postEntry, batchBlobs) {
     const pre = activeTurn.preDirtyFiles.get(relPath);
     if (pre !== void 0) return pre;
     if (postEntry?.oldPath !== void 0) {
@@ -112000,17 +112105,21 @@ var WorkspaceTurnDiffStore = class {
       if (preOld !== void 0) return preOld;
     }
     if (activeTurn.baseHeadSha !== void 0) {
-      const directBlob = await this.readGitBlobSnapshot(
+      const directRepoPath = `${repo.prefix}${relPath}`;
+      const directSpec = `${activeTurn.baseHeadSha}:${directRepoPath}`;
+      const directBlob = batchBlobs?.get(directSpec) ?? await this.readGitBlobSnapshot(
         repo,
         activeTurn.baseHeadSha,
-        `${repo.prefix}${relPath}`
+        directRepoPath
       );
       if (directBlob.kind !== "missing") return directBlob;
       if (postEntry?.oldPath !== void 0) {
-        return this.readGitBlobSnapshot(
+        const oldRepoPath = `${repo.prefix}${postEntry.oldPath}`;
+        const oldSpec = `${activeTurn.baseHeadSha}:${oldRepoPath}`;
+        return batchBlobs?.get(oldSpec) ?? this.readGitBlobSnapshot(
           repo,
           activeTurn.baseHeadSha,
-          `${repo.prefix}${postEntry.oldPath}`
+          oldRepoPath
         );
       }
     }
@@ -112420,6 +112529,19 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
     truncated,
     ...truncated && truncatedReason !== void 0 ? { truncatedReason } : {}
   };
+}
+async function mapWithConcurrency(items, limit, worker) {
+  if (items.length === 0) return [];
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Math.min(limit, items.length);
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (nextIndex < items.length) {
+      const idx = nextIndex++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }));
+  return results;
 }
 
 // packages/plugin/src/codex/workspace-authority.ts
@@ -114240,9 +114362,6 @@ var CodexRemoteDomain = class {
   }
 };
 
-// packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer7 } from "node:buffer";
-
 // packages/plugin/src/acp/adapters/auth-diagnostics.ts
 var DEFAULT_LOGIN_COMMANDS = {
   cursor: "agent login",
@@ -114558,10 +114677,12 @@ var AcpStdioJsonRpcChannel = class {
     this.options = options;
   }
   nextId = 1;
-  stdoutBuffer = Buffer5.alloc(0);
+  stdoutChunks = [];
+  stdoutBytes = 0;
   pending = /* @__PURE__ */ new Map();
   resetBuffer() {
-    this.stdoutBuffer = Buffer5.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
@@ -114596,21 +114717,46 @@ var AcpStdioJsonRpcChannel = class {
 `);
   }
   consumeStdout(chunk) {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer5.concat([this.stdoutBuffer, chunk]);
-    if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
-      this.options.onProtocolFailure(
-        this.options.errorCode("RESPONSE_TOO_LARGE"),
-        new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
-      );
-      return;
-    }
-    let newline = this.stdoutBuffer.indexOf(10);
-    while (newline >= 0) {
+    if (chunk.length === 0) return;
+    let offset2 = 0;
+    while (offset2 < chunk.length) {
       if (this.options.getProcess() === void 0) return;
-      const line = this.stdoutBuffer.subarray(0, newline);
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newline + 1);
+      const newline = chunk.indexOf(10, offset2);
+      if (newline < 0) {
+        const tail = offset2 === 0 ? chunk : chunk.subarray(offset2);
+        this.stdoutBytes += tail.length;
+        if (this.stdoutBytes > MAX_ACP_LINE_BYTES) {
+          this.resetBuffer();
+          this.options.onProtocolFailure(
+            this.options.errorCode("RESPONSE_TOO_LARGE"),
+            new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
+          );
+          return;
+        }
+        this.stdoutChunks.push(tail);
+        return;
+      }
+      const segment = chunk.subarray(offset2, newline);
+      const lineLength = this.stdoutBytes + segment.length;
+      if (lineLength > MAX_ACP_LINE_BYTES) {
+        this.resetBuffer();
+        this.options.onProtocolFailure(
+          this.options.errorCode("RESPONSE_TOO_LARGE"),
+          new Error(`${this.options.getLabel()} ACP emitted an oversized JSONL message.`)
+        );
+        return;
+      }
+      let line;
+      if (this.stdoutChunks.length === 0) {
+        line = segment;
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment);
+        line = Buffer5.concat(this.stdoutChunks, lineLength);
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+      }
+      offset2 = newline + 1;
       if (line.length > 0) this.handleLine(line);
-      newline = this.stdoutBuffer.indexOf(10);
     }
   }
   failPending(error62) {
@@ -115074,6 +115220,204 @@ function isRecord20(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// packages/plugin/src/acp/adapters/history-reader-pool.ts
+import { Buffer as Buffer7 } from "node:buffer";
+var AcpHistoryReaderPool = class {
+  constructor(options) {
+    this.options = options;
+  }
+  busy = false;
+  activeStop;
+  prewarmed;
+  retiringStops = /* @__PURE__ */ new Set();
+  prewarm() {
+    if (this.options.canPrewarm && !this.options.canPrewarm()) return;
+    if (this.options.isClosed() || !this.options.isReady() || this.prewarmed !== void 0) return;
+    if (this.options.waitAndRewarmWhenRetiring) {
+      if (this.busy) return;
+      if (this.retiringStops.size > 0) {
+        void Promise.all(this.retiringStops).then(() => this.prewarm());
+        return;
+      }
+    } else if (this.retiringStops.size >= this.options.maxRetiringStops) {
+      return;
+    }
+    const client = this.options.createClient();
+    const timer2 = setTimeout(() => {
+      if (this.prewarmed === entry) this.discardPrewarmed();
+    }, 6e4);
+    timer2.unref?.();
+    const entry = {
+      client,
+      ready: Promise.resolve(false),
+      timer: timer2,
+      unavailable: false
+    };
+    client.onUnavailable(() => {
+      entry.unavailable = true;
+      if (this.prewarmed === entry) this.discardPrewarmed();
+    });
+    entry.ready = client.start().then(
+      () => !entry.unavailable && !this.options.isClosed() && client.isReady(),
+      () => {
+        entry.unavailable = true;
+        if (this.prewarmed === entry) this.discardPrewarmed();
+        return false;
+      }
+    );
+    this.prewarmed = entry;
+  }
+  discardPrewarmed() {
+    const entry = this.claimPrewarmed();
+    if (!entry) return;
+    entry.unavailable = true;
+    this.retireStop(() => entry.client.close());
+  }
+  stopActive() {
+    return this.activeStop?.();
+  }
+  async closeAll() {
+    this.discardPrewarmed();
+    await Promise.all([this.activeStop?.(), ...this.retiringStops]);
+  }
+  async withBusyLock(operation, signal) {
+    signal?.throwIfAborted();
+    if (this.options.isClosed()) throw this.options.createClosedError(false);
+    if (this.busy) throw this.options.createBusyError();
+    this.busy = true;
+    try {
+      return await operation();
+    } finally {
+      this.busy = false;
+    }
+  }
+  async read(sessionId, cwd2, signal, beforeSeq) {
+    signal?.throwIfAborted();
+    if (this.options.isClosed()) throw this.options.createClosedError(false);
+    if (this.busy) throw this.options.createBusyError();
+    this.busy = true;
+    let currentStop;
+    const makeStop = (target3) => {
+      let stopping;
+      return () => stopping ??= target3.close();
+    };
+    const onAbort = () => {
+      void currentStop?.().catch(() => void 0);
+    };
+    this.activeStop = () => currentStop?.() ?? Promise.resolve();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const backend = this.options.backend();
+    const accumulator = new AcpHistoryAccumulator(sessionId, backend, acpHistoryLimitsForBackend(backend), beforeSeq);
+    const shouldKeep = this.options.createMessageFilter?.();
+    const replayState = {};
+    let client;
+    let unsubscribe;
+    let rawBytes = 0;
+    let rawCount = 0;
+    let overflow = false;
+    try {
+      const waitLimit = this.options.maxRetiringStops;
+      while (waitLimit === 0 ? this.retiringStops.size > 0 : this.retiringStops.size >= waitLimit) {
+        await Promise.race(this.retiringStops);
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+      }
+      const claimed = this.claimPrewarmed();
+      if (claimed) {
+        currentStop = makeStop(claimed.client);
+        const ok4 = await claimed.ready;
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
+          client = claimed.client;
+        } else if (this.options.awaitFailedClaimClose) {
+          await currentStop();
+          currentStop = void 0;
+          signal?.throwIfAborted();
+          if (this.options.isClosed()) throw this.options.createClosedError(true);
+        } else {
+          this.retireStop(currentStop);
+          currentStop = void 0;
+        }
+      }
+      if (!client) {
+        const fresh = this.options.createClient();
+        currentStop = makeStop(fresh);
+        await fresh.start();
+        signal?.throwIfAborted();
+        if (this.options.isClosed()) throw this.options.createClosedError(true);
+        client = fresh;
+      }
+      const reader = client;
+      const stopReader = currentStop;
+      unsubscribe = reader.onInbound((message) => {
+        if (message.kind === "request") {
+          void (this.options.cancelPermissionRequests && message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
+          return;
+        }
+        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
+        rawCount++;
+        rawBytes += Buffer7.byteLength(JSON.stringify(message));
+        const keep = shouldKeep === void 0 || shouldKeep(message);
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || keep && !accumulator.push(message)) {
+          overflow = true;
+          void stopReader().catch(() => void 0);
+        } else if (keep) {
+          this.options.onKeptUpdate?.(sessionId, message, replayState);
+        }
+      });
+      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      signal?.throwIfAborted();
+      if (this.options.isClosed()) throw this.options.createClosedError(true);
+      this.options.validateLoadResult?.(sessionId, result);
+      if (overflow) throw this.options.createOverflowError();
+      const folded = accumulator.finish();
+      if (folded.overflow) throw this.options.createOverflowError();
+      await this.options.onLoaded?.(sessionId, result, reader, replayState, signal);
+      if (folded.truncated) {
+        this.options.logger?.()?.info(`${this.options.label()} history truncated to recent turns within transfer budget`, {
+          retainedEvents: folded.events.length
+        });
+      }
+      return folded.events;
+    } catch (error62) {
+      signal?.throwIfAborted();
+      if (overflow) throw this.options.createOverflowError();
+      throw error62;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      unsubscribe?.();
+      if (client) this.options.onFinallyClient?.(client);
+      const stop = currentStop;
+      try {
+        if (stop) {
+          if (this.options.awaitCloseOnReturn?.()) {
+            await stop();
+          } else {
+            this.retireStop(stop);
+          }
+        }
+      } finally {
+        this.activeStop = void 0;
+        this.busy = false;
+      }
+    }
+  }
+  claimPrewarmed() {
+    const entry = this.prewarmed;
+    if (!entry) return void 0;
+    this.prewarmed = void 0;
+    clearTimeout(entry.timer);
+    return entry;
+  }
+  retireStop(stop) {
+    const promise2 = stop().catch(() => void 0).finally(() => {
+      this.retiringStops.delete(promise2);
+    });
+    this.retiringStops.add(promise2);
+  }
+};
+
 // packages/plugin/src/acp/adapters/isolated-process.ts
 var IsolatedAcpClient = class {
   constructor(binary, logger2, options = {}, factory = () => new CursorAcpClient(
@@ -115103,10 +115447,54 @@ var IsolatedAcpClient = class {
   busy = /* @__PURE__ */ new Set();
   loading = /* @__PURE__ */ new Map();
   historyMetadata = /* @__PURE__ */ new Map();
-  historyBusy = false;
-  historyStop;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => this.backend,
+    label: () => this.label,
+    logger: () => this.logger,
+    isClosed: () => this.closed,
+    isReady: () => this.isReady(),
+    createClient: () => this.factory(),
+    maxRetiringStops: 0,
+    waitAndRewarmWhenRetiring: true,
+    awaitFailedClaimClose: true,
+    createClosedError: (duringLoad) => new CursorAcpError("ACP_CLOSED", `${this.label} ACP ${duringLoad ? "was" : "is"} closed.`),
+    createBusyError: () => new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`),
+    onKeptUpdate: (sessionId, message, replayState) => {
+      if (this.backend === "pi") this.updateConfiguration(sessionId, message, replayState);
+    },
+    validateLoadResult: (sessionId, result) => {
+      const loadedId = result?.sessionId;
+      if (loadedId !== void 0 && loadedId !== sessionId) {
+        throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
+      }
+    },
+    onLoaded: async (sessionId, result, reader, replayState, signal) => {
+      const params = { sessionId };
+      const piConfig = this.backend === "pi" ? this.sessionConfiguration(sessionId, result, replayState) : void 0;
+      const [models, modes, commands] = await Promise.all([
+        piConfig ? piConfig.models ? this.models(piConfig) : void 0 : reader.call("dsh/sessionModels", params).catch(() => void 0),
+        piConfig ? piConfig.sessionModes : reader.call("dsh/sessionModes", params).catch(() => void 0),
+        reader.call("dsh/sessionCommands", params).catch(() => void 0)
+      ]);
+      signal?.throwIfAborted();
+      if (!this.closed) {
+        this.historyMetadata.delete(sessionId);
+        this.historyMetadata.set(sessionId, {
+          ...models && typeof models === "object" ? { models } : {},
+          ...Array.isArray(modes?.availableModes) ? { modes } : {},
+          ...Array.isArray(commands?.commands) ? { commands: commands.commands } : {}
+        });
+        if (this.historyMetadata.size > 64) {
+          const oldest = this.historyMetadata.keys().next().value;
+          if (oldest !== void 0) this.historyMetadata.delete(oldest);
+        }
+      }
+    },
+    onFinallyClient: (client) => {
+      for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key);
+    }
+  });
   get backend() {
     return this.options.backend ?? "pi";
   }
@@ -115116,7 +115504,7 @@ var IsolatedAcpClient = class {
   async start() {
     this.catalog = await this.create();
     this.catalog.onUnavailable((code) => {
-      this.discardPrewarmedHistory();
+      this.historyPool.discardPrewarmed();
       for (const handler of this.unavailable) handler(code);
     });
   }
@@ -115415,176 +115803,11 @@ var IsolatedAcpClient = class {
   }
   /** Keeps at most one warm idle history reader outside `this.all` so the 30-session pool is unaffected. */
   prewarmHistory() {
-    if (this.closed || !this.isReady() || this.historyBusy || this.prewarmedHistory !== void 0) return;
-    if (this.retiringHistoryStops.size > 0) {
-      void Promise.all(this.retiringHistoryStops).then(() => this.prewarmHistory());
-      return;
-    }
-    const client = this.factory();
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.closed && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   /** A separate wrapper prevents history reads from interrupting active sessions. */
   async history(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyBusy) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyBusy = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    signal?.addEventListener("abort", onAbort, { once: true });
-    let client;
-    let unsubscribe;
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.backend, acpHistoryLimitsForBackend(this.backend));
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    try {
-      while (this.retiringHistoryStops.size > 0) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-      }
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          await currentStop();
-          currentStop = void 0;
-          signal?.throwIfAborted();
-          if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        }
-      }
-      if (!client) {
-        const fresh = this.factory();
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      const replayConfiguration = {};
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void reader.respondError(message.id, -32601, "History reader does not support requests.").catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer7.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        } else if (this.backend === "pi") {
-          this.updateConfiguration(sessionId, message, replayConfiguration);
-        }
-      });
-      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      if (this.closed) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP was closed.`);
-      const loadedId = result?.sessionId;
-      if (loadedId !== void 0 && loadedId !== sessionId) throw new CursorAcpError("ACP_INVALID_SESSION", `${this.label} returned an invalid history session.`);
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      if (folded.truncated) {
-        this.logger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      const params = { sessionId };
-      const piConfig = this.backend === "pi" ? this.sessionConfiguration(sessionId, result, replayConfiguration) : void 0;
-      const [models, modes, commands] = await Promise.all([
-        piConfig ? piConfig.models ? this.models(piConfig) : void 0 : reader.call("dsh/sessionModels", params).catch(() => void 0),
-        piConfig ? piConfig.sessionModes : reader.call("dsh/sessionModes", params).catch(() => void 0),
-        reader.call("dsh/sessionCommands", params).catch(() => void 0)
-      ]);
-      signal?.throwIfAborted();
-      if (!this.closed) {
-        this.historyMetadata.delete(sessionId);
-        this.historyMetadata.set(sessionId, {
-          ...models && typeof models === "object" ? { models } : {},
-          ...Array.isArray(modes?.availableModes) ? { modes } : {},
-          ...Array.isArray(commands?.commands) ? { commands: commands.commands } : {}
-        });
-        if (this.historyMetadata.size > 64) {
-          const oldest = this.historyMetadata.keys().next().value;
-          if (oldest !== void 0) this.historyMetadata.delete(oldest);
-        }
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      if (client) {
-        for (const [key, pending] of this.callbacks) if (pending.client === client) this.callbacks.delete(key);
-      }
-      const stop = currentStop;
-      try {
-        if (stop) this.retireHistoryStop(stop);
-      } finally {
-        this.historyStop = void 0;
-        this.historyBusy = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal);
   }
   async respond(id7, result) {
     const pending = this.callbacks.get(String(id7));
@@ -115620,12 +115843,10 @@ var IsolatedAcpClient = class {
   }
   async close() {
     this.closed = true;
-    this.discardPrewarmedHistory();
     const clients = this.all;
     await Promise.all([
       ...[...clients].map((client) => this.dispose(client)),
-      this.historyStop?.(),
-      ...this.retiringHistoryStops
+      this.historyPool.closeAll()
     ]);
     this.clients.clear();
     this.configurations.clear();
@@ -116856,7 +117077,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       this.live.clear();
       this.clearAllLoadSuppressions();
       this.liveHistoryCollectors.clear();
-      this.discardPrewarmedHistory();
+      this.historyPool.discardPrewarmed();
     });
     super.onInbound((message) => {
       const id7 = isRecord22(message.params) && typeof message.params.sessionId === "string" ? message.params.sessionId : void 0;
@@ -116881,14 +117102,31 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   loadGen = 0;
   pendingNew = 0;
   awaitHistoryCloseOnReturn = false;
-  historyStop;
-  historyReading = false;
   shuttingDown = false;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
   historyMetadata = /* @__PURE__ */ new Map();
   makeClient;
   historyLogger;
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => this.modelLabel,
+    label: () => this.label,
+    logger: () => this.historyLogger,
+    isClosed: () => this.shuttingDown,
+    isReady: () => this.isReady(),
+    createClient: () => this.makeClient(),
+    maxRetiringStops: 2,
+    awaitCloseOnReturn: () => this.awaitHistoryCloseOnReturn,
+    cancelPermissionRequests: true,
+    createClosedError: () => new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`),
+    createBusyError: () => new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`),
+    createOverflowError: () => new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`),
+    createMessageFilter: () => this.createHistoryFilter(),
+    validateLoadResult: (sessionId, result) => {
+      this.assertLoaded(result, sessionId);
+    },
+    onLoaded: async (sessionId, _result, reader, _replayState, signal) => {
+      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal);
+    }
+  });
   /** History events and model catalogs are labelled with the backend that produced them. */
   modelLabel;
   get label() {
@@ -117095,64 +117333,61 @@ var ClaudeAcpClient = class extends CursorAcpClient {
    * spawning a second process, for backends that enforce an exclusive per-session lock.
    */
   async readLiveHistory(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let responded = false;
-    const gen = this.beginLoadSuppression(sessionId);
-    this.liveHistoryCollectors.set(sessionId, (message) => {
-      if (overflow) return;
-      rawCount++;
-      rawBytes += Buffer8.byteLength(JSON.stringify(message));
-      if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
-        overflow = true;
-        return;
-      }
-      if (!shouldKeep(message)) return;
-      if (!accumulator.push(message)) overflow = true;
-    });
-    try {
-      const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      responded = true;
-      this.assertLoaded(result, sessionId);
-      const entry = this.live.get(sessionId);
-      if (entry) {
-        entry.result = result;
-        this.touchLive(sessionId);
-      }
-      this.onSessionLoaded(sessionId);
-      this.clearLoadSuppression(sessionId, gen);
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal);
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      if (!responded && !this.shuttingDown && this.isReady()) {
-        this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      } else {
+    return this.historyPool.withBusyLock(async () => {
+      const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel));
+      const shouldKeep = this.createHistoryFilter();
+      let rawBytes = 0;
+      let rawCount = 0;
+      let overflow = false;
+      let responded = false;
+      const gen = this.beginLoadSuppression(sessionId);
+      this.liveHistoryCollectors.set(sessionId, (message) => {
+        if (overflow) return;
+        rawCount++;
+        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
+          overflow = true;
+          return;
+        }
+        if (!shouldKeep(message)) return;
+        if (!accumulator.push(message)) overflow = true;
+      });
+      try {
+        const result = await super.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        responded = true;
+        this.assertLoaded(result, sessionId);
+        const entry = this.live.get(sessionId);
+        if (entry) {
+          entry.result = result;
+          this.touchLive(sessionId);
+        }
+        this.onSessionLoaded(sessionId);
         this.clearLoadSuppression(sessionId, gen);
+        signal?.throwIfAborted();
+        if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        const folded = accumulator.finish();
+        if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal);
+        if (folded.truncated) {
+          this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
+            retainedEvents: folded.events.length
+          });
+        }
+        return folded.events;
+      } catch (error62) {
+        if (!responded && !this.shuttingDown && this.isReady()) {
+          this.armLoadTombstone(sessionId, gen, ACP_HISTORY_LOAD_TIMEOUT_MS);
+        } else {
+          this.clearLoadSuppression(sessionId, gen);
+        }
+        signal?.throwIfAborted();
+        if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
+        throw error62;
+      } finally {
+        this.liveHistoryCollectors.delete(sessionId);
+        if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
       }
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      this.liveHistoryCollectors.delete(sessionId);
-      if (!this.live.has(sessionId)) this.evictSessionState(sessionId);
-      this.historyReading = false;
-    }
+    }, signal);
   }
   async populateHistoryMetadata(sessionId, callMetadata, signal) {
     const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
@@ -117177,158 +117412,18 @@ var ClaudeAcpClient = class extends CursorAcpClient {
   }
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
   prewarmHistory() {
-    if (this.shuttingDown || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
-    const client = this.makeClient();
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.shuttingDown && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   /** One temporary process, separate from all live sessions (including active prompts). */
   async history(sessionId, cwd2, signal, beforeSeq) {
-    signal?.throwIfAborted();
-    if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-    if (this.historyReading) throw new CursorAcpError("ACP_PROCESS_LIMIT", `A ${this.label} history read is already in progress.`);
-    this.historyReading = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, this.modelLabel, acpHistoryLimitsForBackend(this.modelLabel), beforeSeq);
-    const shouldKeep = this.createHistoryFilter();
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let unsubscribe;
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-      }
-      let client;
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          this.retireHistoryStop(currentStop);
-          currentStop = void 0;
-        }
-      }
-      if (!client) {
-        const fresh = this.makeClient();
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void (message.method === "session/request_permission" ? reader.respond(message.id, { outcome: { outcome: "cancelled" } }) : reader.respondError(message.id, -32601, "History reader does not support requests.")).catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        }
-      });
-      const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      this.assertLoaded(result, sessionId);
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal);
-      if (folded.truncated) {
-        this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      const stop = currentStop;
-      try {
-        if (stop) {
-          if (this.awaitHistoryCloseOnReturn) {
-            await stop();
-          } else {
-            this.retireHistoryStop(stop);
-          }
-        }
-      } finally {
-        this.historyStop = void 0;
-        this.historyReading = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal, beforeSeq);
   }
   async close() {
     this.shuttingDown = true;
     this.clearAllLoadSuppressions();
     this.liveHistoryCollectors.clear();
     this.historyMetadata.clear();
-    this.discardPrewarmedHistory();
-    await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops]);
+    await Promise.all([super.close(), this.historyPool.closeAll()]);
     this.live.clear();
   }
 };
@@ -117901,27 +117996,67 @@ var TranscriptWatcher = class extends EventEmitter2 {
       this.emit("complete", this.conversationId);
     }
   }
+  async verifyCursorAnchor(handle, anchorOffset, anchorBytes) {
+    if (anchorBytes.length === 0) return true;
+    const probe = Buffer.allocUnsafe(anchorBytes.length);
+    const { bytesRead } = await handle.read(probe, 0, probe.length, anchorOffset);
+    return bytesRead === anchorBytes.length && probe.equals(anchorBytes);
+  }
+  async verifyPrefixAnchor(handle, prefixBytes) {
+    if (prefixBytes.length === 0) return true;
+    const probe = Buffer.allocUnsafe(prefixBytes.length);
+    const { bytesRead } = await handle.read(probe, 0, probe.length, 0);
+    return bytesRead === prefixBytes.length && probe.equals(prefixBytes);
+  }
+  async readPrefixAnchor(handle) {
+    const prefixBytes = Buffer.allocUnsafe(64);
+    const { bytesRead } = await handle.read(prefixBytes, 0, prefixBytes.length, 0);
+    return bytesRead === prefixBytes.length ? prefixBytes : prefixBytes.subarray(0, bytesRead);
+  }
+  async readCursorAnchor(handle, nextOffset) {
+    const len = Math.min(64, nextOffset);
+    if (len <= 0) return { anchorOffset: 0, anchorBytes: Buffer.alloc(0) };
+    const anchorOffset = nextOffset - len;
+    const anchorBytes = Buffer.allocUnsafe(len);
+    const { bytesRead } = await handle.read(anchorBytes, 0, len, anchorOffset);
+    return { anchorOffset, anchorBytes: bytesRead === len ? anchorBytes : anchorBytes.subarray(0, bytesRead) };
+  }
   async enrichFromFullTranscript(record13) {
     let handle;
     try {
       handle = await fs2.open(this.transcriptFullPath, "r");
       const stat17 = await handle.stat();
       const cursor3 = this.fullScanCursor;
-      const start = cursor3 !== void 0 && cursor3.dev === stat17.dev && cursor3.ino === stat17.ino && cursor3.size === stat17.size && cursor3.mtimeMs === stat17.mtimeMs && cursor3.ctimeMs === stat17.ctimeMs && record13.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      let start = 0;
+      if (cursor3 !== void 0 && cursor3.dev === stat17.dev && cursor3.ino === stat17.ino && stat17.size >= cursor3.nextOffset && record13.step_index > cursor3.stepIndex) {
+        const unchangedMeta = cursor3.size === stat17.size && cursor3.mtimeMs === stat17.mtimeMs && cursor3.ctimeMs === stat17.ctimeMs;
+        if (unchangedMeta || await this.verifyCursorAnchor(handle, cursor3.anchorOffset, cursor3.anchorBytes) && await this.verifyPrefixAnchor(handle, cursor3.prefixBytes)) {
+          start = cursor3.nextOffset;
+        }
+      }
       let match = await this.scanFullTranscript(handle, record13.step_index, start, stat17.size);
       if (match.record === void 0 && start > 0) {
         match = await this.scanFullTranscript(handle, record13.step_index, 0, start);
       }
       if (match.record === void 0) return record13;
-      this.fullScanCursor = match.cursorSafe ? {
-        dev: stat17.dev,
-        ino: stat17.ino,
-        size: stat17.size,
-        mtimeMs: stat17.mtimeMs,
-        ctimeMs: stat17.ctimeMs,
-        nextOffset: match.nextOffset,
-        stepIndex: record13.step_index
-      } : void 0;
+      if (match.cursorSafe) {
+        const anchor2 = await this.readCursorAnchor(handle, match.nextOffset);
+        const prefix = await this.readPrefixAnchor(handle);
+        this.fullScanCursor = {
+          dev: stat17.dev,
+          ino: stat17.ino,
+          size: stat17.size,
+          mtimeMs: stat17.mtimeMs,
+          ctimeMs: stat17.ctimeMs,
+          nextOffset: match.nextOffset,
+          stepIndex: record13.step_index,
+          anchorOffset: anchor2.anchorOffset,
+          anchorBytes: anchor2.anchorBytes,
+          prefixBytes: prefix
+        };
+      } else {
+        this.fullScanCursor = void 0;
+      }
       return match.record;
     } catch {
       return record13;
@@ -117938,10 +118073,17 @@ var TranscriptWatcher = class extends EventEmitter2 {
     let lineBytes = 0;
     let skipLine = false;
     let cursorSafe = true;
+    const stepIndexFieldRe = /^\{\s*"step_index"\s*:\s*(\d+)(?=\s*[,}])/;
     const parseLine = () => {
       if (skipLine) return void 0;
-      const text = (parts.join("") + decoder2.end()).trim();
+      const text = (parts.length === 1 ? parts[0] + decoder2.end() : parts.join("") + decoder2.end()).trim();
       if (!text) return void 0;
+      const quick = stepIndexFieldRe.exec(text);
+      if (text.indexOf("\\u") < 0 && quick !== null && text.indexOf('"step_index"', quick[0].length) < 0) {
+        const parsedIdx = Number(quick[1]);
+        if (!Number.isSafeInteger(parsedIdx) || parsedIdx > stepIndex) cursorSafe = false;
+        if (parsedIdx !== stepIndex) return void 0;
+      }
       const full = JSON.parse(text);
       if (!Number.isSafeInteger(full.step_index) || full.step_index > stepIndex) cursorSafe = false;
       return full.step_index === stepIndex ? full : void 0;
@@ -118035,7 +118177,11 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   inboundHandlers = /* @__PURE__ */ new Set();
   unavailableHandlers = /* @__PURE__ */ new Set();
   watcher;
-  stdoutBuffer = Buffer9.alloc(0);
+  stdoutChunks = [];
+  stdoutBytes = 0;
+  get stdoutBuffer() {
+    return this.stdoutChunks.length === 0 ? Buffer9.alloc(0) : Buffer9.concat(this.stdoutChunks, this.stdoutBytes);
+  }
   stderrBytes = 0;
   ready = false;
   closed = false;
@@ -118279,7 +118425,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const child = this.process;
     this.process = void 0;
     this.ready = false;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
     if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners("data");
       child.stderr.removeAllListeners("data");
@@ -118425,7 +118572,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     }
     this.process = child;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutChunks = [];
+    this.stdoutBytes = 0;
     this.stderrBytes = 0;
     let streamFailure;
     let initResolved = false;
@@ -118477,7 +118625,8 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           rejectInit?.(error62);
           this.ready = false;
           this.process = void 0;
-          this.stdoutBuffer = Buffer9.alloc(0);
+          this.stdoutChunks = [];
+          this.stdoutBytes = 0;
           this.watcher?.stop();
           this.watcher = void 0;
           if (this.currentPromptPending) {
@@ -118602,15 +118751,39 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     watcher.start();
   }
   consumeStdout(chunk, onRawEvent) {
-    if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
-      throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
-    }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer9.concat([this.stdoutBuffer, chunk]);
-    while (true) {
-      const newlineIndex = this.stdoutBuffer.indexOf(10);
-      if (newlineIndex === -1) break;
-      const line = this.stdoutBuffer.subarray(0, newlineIndex).toString("utf8").trim();
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newlineIndex + 1);
+    if (chunk.length === 0) return;
+    let offset2 = 0;
+    while (offset2 < chunk.length) {
+      const newlineIndex = chunk.indexOf(10, offset2);
+      if (newlineIndex === -1) {
+        const tail = offset2 === 0 ? chunk : chunk.subarray(offset2);
+        if (this.stdoutBytes + tail.length > MAX_ACP_LINE_BYTES2) {
+          this.stdoutChunks = [];
+          this.stdoutBytes = 0;
+          throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
+        }
+        this.stdoutChunks.push(tail);
+        this.stdoutBytes += tail.length;
+        return;
+      }
+      const segment = chunk.subarray(offset2, newlineIndex);
+      const lineLength = this.stdoutBytes + segment.length;
+      if (lineLength > MAX_ACP_LINE_BYTES2) {
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+        throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
+      }
+      let lineBuf;
+      if (this.stdoutChunks.length === 0) {
+        lineBuf = segment;
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment);
+        lineBuf = Buffer9.concat(this.stdoutChunks, lineLength);
+        this.stdoutChunks = [];
+        this.stdoutBytes = 0;
+      }
+      offset2 = newlineIndex + 1;
+      const line = lineBuf.toString("utf8").trim();
       if (line === "") continue;
       try {
         const parsed = JSON.parse(line);
@@ -118988,10 +119161,23 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
   startPromise;
   closePromise;
   cachedNativeApiSupported;
-  historyBusy = false;
-  historyStop;
-  prewarmedHistory;
-  retiringHistoryStops = /* @__PURE__ */ new Set();
+  historyPool = new AcpHistoryReaderPool({
+    backend: () => "opencode",
+    label: () => "OpenCode",
+    logger: () => this.logger,
+    isClosed: () => this.closed,
+    isReady: () => this.isReady(),
+    canPrewarm: () => !this.options.historyReader,
+    createClient: () => new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
+      ...this.options,
+      historyReader: true,
+      ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
+    }),
+    maxRetiringStops: 2,
+    createClosedError: (duringLoad) => new OpencodeAcpError("OPENCODE_CLOSED", duringLoad ? "OpenCode ACP was closed." : "The OpenCode domain is closed."),
+    createBusyError: () => new OpencodeAcpError("OPENCODE_HISTORY_BUSY", "An OpenCode history read is already in progress."),
+    createOverflowError: () => new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.")
+  });
   startupAbort = new AbortController();
   nativeApi;
   archivedSessions = /* @__PURE__ */ new Set();
@@ -119065,149 +119251,10 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
    */
   /** Keeps at most one warm idle history reader ready for the next `history()` call. */
   prewarmHistory() {
-    if (this.options.historyReader || this.closed || !this.isReady() || this.prewarmedHistory !== void 0 || this.retiringHistoryStops.size >= 2) return;
-    const client = new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
-      ...this.options,
-      historyReader: true,
-      ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
-    });
-    const timer2 = setTimeout(() => {
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    }, 6e4);
-    timer2.unref?.();
-    const entry = {
-      client,
-      ready: Promise.resolve(false),
-      timer: timer2,
-      unavailable: false
-    };
-    client.onUnavailable(() => {
-      entry.unavailable = true;
-      if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-    });
-    entry.ready = client.start().then(
-      () => !entry.unavailable && !this.closed && client.isReady(),
-      () => {
-        entry.unavailable = true;
-        if (this.prewarmedHistory === entry) this.discardPrewarmedHistory();
-        return false;
-      }
-    );
-    this.prewarmedHistory = entry;
-  }
-  claimPrewarmedHistory() {
-    const entry = this.prewarmedHistory;
-    if (!entry) return void 0;
-    this.prewarmedHistory = void 0;
-    clearTimeout(entry.timer);
-    return entry;
-  }
-  discardPrewarmedHistory() {
-    const entry = this.claimPrewarmedHistory();
-    if (!entry) return;
-    entry.unavailable = true;
-    this.retireHistoryStop(() => entry.client.close());
-  }
-  retireHistoryStop(stop) {
-    const promise2 = stop().catch(() => void 0).finally(() => {
-      this.retiringHistoryStops.delete(promise2);
-    });
-    this.retiringHistoryStops.add(promise2);
+    this.historyPool.prewarm();
   }
   async history(sessionId, cwd2, signal) {
-    signal?.throwIfAborted();
-    if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "The OpenCode domain is closed.");
-    if (this.historyBusy) throw new OpencodeAcpError("OPENCODE_HISTORY_BUSY", "An OpenCode history read is already in progress.");
-    this.historyBusy = true;
-    let currentStop;
-    const makeStop = (target3) => {
-      let stopping;
-      return () => stopping ??= target3.close();
-    };
-    const onAbort = () => {
-      void currentStop?.().catch(() => void 0);
-    };
-    this.historyStop = () => currentStop?.() ?? Promise.resolve();
-    const accumulator = new AcpHistoryAccumulator(sessionId, "opencode", acpHistoryLimitsForBackend("opencode"));
-    let rawBytes = 0;
-    let rawCount = 0;
-    let overflow = false;
-    let unsubscribe;
-    signal?.addEventListener("abort", onAbort, { once: true });
-    try {
-      while (this.retiringHistoryStops.size >= 2) {
-        await Promise.race(this.retiringHistoryStops);
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-      }
-      let client;
-      const claimed = this.claimPrewarmedHistory();
-      if (claimed) {
-        currentStop = makeStop(claimed.client);
-        const ok4 = await claimed.ready;
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-        if (ok4 && !claimed.unavailable && claimed.client.isReady()) {
-          client = claimed.client;
-        } else {
-          this.retireHistoryStop(currentStop);
-          currentStop = void 0;
-        }
-      }
-      if (!client) {
-        const fresh = new _OpencodeAcpClient(this.binary, this.logger, this.spawnAcp, {
-          ...this.options,
-          historyReader: true,
-          ...this.cachedNativeApiSupported === void 0 ? {} : { nativeApiSupported: this.cachedNativeApiSupported }
-        });
-        currentStop = makeStop(fresh);
-        await fresh.start();
-        signal?.throwIfAborted();
-        if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-        client = fresh;
-      }
-      const reader = client;
-      const stopReader = currentStop;
-      unsubscribe = reader.onInbound((message) => {
-        if (message.kind === "request") {
-          void reader.respondError(message.id, -32601, "History reader does not support requests.").catch(() => void 0);
-          return;
-        }
-        if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
-        rawCount++;
-        rawBytes += Buffer10.byteLength(JSON.stringify(message));
-        if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
-          overflow = true;
-          void stopReader().catch(() => void 0);
-        }
-      });
-      await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
-      signal?.throwIfAborted();
-      if (this.closed) throw new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed.");
-      if (overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      const folded = accumulator.finish();
-      if (folded.overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      if (folded.truncated) {
-        this.logger?.info("OpenCode history truncated to recent turns within transfer budget", {
-          retainedEvents: folded.events.length
-        });
-      }
-      return folded.events;
-    } catch (error62) {
-      signal?.throwIfAborted();
-      if (overflow) throw new OpencodeAcpError("OPENCODE_HISTORY_TOO_LARGE", "OpenCode history exceeds the transfer limit.");
-      throw error62;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      unsubscribe?.();
-      const stop = currentStop;
-      try {
-        if (stop) this.retireHistoryStop(stop);
-      } finally {
-        this.historyStop = void 0;
-        this.historyBusy = false;
-      }
-    }
+    return this.historyPool.read(sessionId, cwd2, signal);
   }
   models = /* @__PURE__ */ new Map();
   loads = /* @__PURE__ */ new Map();
@@ -119394,10 +119441,9 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.ready = false;
     this.models.clear();
     this.nativeApi?.close();
-    this.discardPrewarmedHistory();
     this.rpc.failPending(new OpencodeAcpError("OPENCODE_CLOSED", "OpenCode ACP was closed."));
     const inFlightStart = this.startPromise;
-    const history2 = this.historyStop?.();
+    const historyClose = this.historyPool.closeAll();
     const child = this.process;
     this.process = void 0;
     const childExit = !canSignalChild(child) ? Promise.resolve() : new Promise((resolve13) => {
@@ -119422,7 +119468,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
         resolve13();
       }
     });
-    await Promise.all([history2, childExit, ...this.retiringHistoryStops, inFlightStart?.catch(() => void 0)]);
+    await Promise.all([historyClose, childExit, inFlightStart?.catch(() => void 0)]);
   }
   async startOnce() {
     if (this.process !== void 0) {
@@ -119500,7 +119546,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
       this.nativeApi?.close();
       this.nativeApi = void 0;
       this.models.clear();
-      void this.historyStop?.().catch(() => void 0);
+      void this.historyPool.stopActive()?.catch(() => void 0);
       this.rpc.failPending(new OpencodeAcpError("OPENCODE_ACP_EXITED", "OpenCode ACP exited unexpectedly."));
       if (!this.closed) {
         this.logger?.warn("OpenCode ACP exited", {
@@ -119561,7 +119607,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.publish(inbound);
   }
   handleProcessFailure(code, cause) {
-    void this.historyStop?.().catch(() => void 0);
+    void this.historyPool.stopActive()?.catch(() => void 0);
     this.nativeApi?.close();
     this.nativeApi = void 0;
     this.ready = false;
@@ -119579,7 +119625,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     if (!this.closed) this.notifyUnavailable(code);
   }
   notifyUnavailable(code) {
-    this.discardPrewarmedHistory();
+    this.historyPool.discardPrewarmed();
     if (this.failureNotified) return;
     this.failureNotified = true;
     for (const handler of this.unavailableHandlers) handler(code);

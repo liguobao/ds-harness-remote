@@ -123,6 +123,54 @@ describe('TranscriptWatcher', () => {
     watcher.stop()
   })
 
+  it('ignores a nested step_index when enriching truncated fields', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', e => messages.push(e.text))
+
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    await fs.writeFile(fullTranscriptFile, `${JSON.stringify({
+      result: { step_index: 0, content: 'nested payload' },
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      content: 'full content after a nested step index',
+    })}\n`)
+    await fs.writeFile(transcriptFile, `${JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      content: 'truncated...',
+      truncated_fields: ['content'],
+    })}\n`)
+
+    await watcher.flush()
+
+    expect(messages).toEqual(['full content after a nested step index'])
+    watcher.stop()
+  })
+
+  it('falls back for an escaped duplicate step_index key', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', e => messages.push(e.text))
+
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const escape = String.fromCharCode(92)
+    await fs.writeFile(fullTranscriptFile, `{"step_index":1,"step${escape}u005findex":9,"type":"PLANNER_RESPONSE","content":"full after escaped key"}\n`)
+    await fs.writeFile(transcriptFile, `${JSON.stringify({
+      step_index: 9,
+      type: 'PLANNER_RESPONSE',
+      content: 'truncated...',
+      truncated_fields: ['content'],
+    })}\n`)
+
+    await watcher.flush()
+
+    expect(messages).toEqual(['full after escaped key'])
+    watcher.stop()
+  })
+
   it('reads ordered truncated records without scanning the full file for each record', async () => {
     const watcher = new TranscriptWatcher(conversationId, testDir)
     const messages: string[] = []
@@ -237,6 +285,42 @@ describe('TranscriptWatcher', () => {
       await fs.appendFile(transcriptFile, compactLine(2))
       await watcher.flush()
       expect(messages).toEqual(['original', 'first match'])
+    } finally {
+      watcher.stop()
+    }
+  })
+
+  it('returns the first full-transcript match when an in-place rewrite preserves the cursor tail', async () => {
+    const watcher = new TranscriptWatcher(conversationId, testDir)
+    const messages: string[] = []
+    watcher.on('message', event => messages.push(event.text))
+    const transcriptFile = join(brainDir, 'transcript.jsonl')
+    const fullTranscriptFile = join(brainDir, 'transcript_full.jsonl')
+    const fullLine = (stepIndex: number, content: string) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content,
+    }) + '\n'
+    const compactLine = (stepIndex: number) => JSON.stringify({
+      step_index: stepIndex, type: 'PLANNER_RESPONSE', content: 'short', truncated_fields: ['content'],
+    }) + '\n'
+    const original = fullLine(1, `original:${'a'.repeat(200)}`)
+    const targetLength = Buffer.byteLength(original) - 64
+    const baseLength = Buffer.byteLength(fullLine(2, ''))
+    const paddedContent = (label: string) => label + 'x'.repeat(targetLength - baseLength - label.length)
+    const secondLine = (label: string) => fullLine(2, paddedContent(label))
+    const firstSecond = secondLine('first match')
+    const laterSecond = secondLine('later duplicate')
+    expect(Buffer.byteLength(firstSecond)).toBe(targetLength)
+    expect(Buffer.byteLength(laterSecond)).toBe(targetLength)
+    await fs.writeFile(fullTranscriptFile, original)
+    await fs.writeFile(transcriptFile, compactLine(1))
+
+    try {
+      await watcher.flush()
+      const tail = original.slice(-64)
+      await fs.writeFile(fullTranscriptFile, firstSecond + tail + laterSecond)
+      await fs.appendFile(transcriptFile, compactLine(2))
+      await watcher.flush()
+      expect(messages).toEqual([`original:${'a'.repeat(200)}`, paddedContent('first match')])
     } finally {
       watcher.stop()
     }

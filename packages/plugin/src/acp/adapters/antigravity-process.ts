@@ -76,7 +76,11 @@ export class AntigravityAcpClient implements CursorAcpLike {
   private readonly inboundHandlers = new Set<CursorAcpInboundHandler>()
   private readonly unavailableHandlers = new Set<CursorAcpUnavailableHandler>()
   private watcher?: TranscriptWatcher
-  private stdoutBuffer: Buffer = Buffer.alloc(0)
+  private stdoutChunks: Buffer<ArrayBufferLike>[] = []
+  private stdoutBytes = 0
+  private get stdoutBuffer(): Buffer {
+    return this.stdoutChunks.length === 0 ? Buffer.alloc(0) : Buffer.concat(this.stdoutChunks, this.stdoutBytes)
+  }
   private stderrBytes = 0
   private ready = false
   private closed = false
@@ -353,7 +357,8 @@ export class AntigravityAcpClient implements CursorAcpLike {
     const child = this.process
     this.process = undefined
     this.ready = false
-    this.stdoutBuffer = Buffer.alloc(0)
+    this.stdoutChunks = []
+    this.stdoutBytes = 0
 
     if (child !== undefined && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners('data')
@@ -489,7 +494,8 @@ export class AntigravityAcpClient implements CursorAcpLike {
       throw new AntigravityAcpError('ANTIGRAVITY_CLOSED', 'The Antigravity domain is closed.')
     }
     this.process = child
-    this.stdoutBuffer = Buffer.alloc(0)
+    this.stdoutChunks = []
+    this.stdoutBytes = 0
     this.stderrBytes = 0
 
     let streamFailure: AntigravityAcpError | undefined
@@ -544,7 +550,8 @@ export class AntigravityAcpClient implements CursorAcpLike {
           rejectInit?.(error)
           this.ready = false
           this.process = undefined
-          this.stdoutBuffer = Buffer.alloc(0)
+          this.stdoutChunks = []
+          this.stdoutBytes = 0
           this.watcher?.stop()
           this.watcher = undefined
           if (this.currentPromptPending) {
@@ -675,17 +682,39 @@ export class AntigravityAcpClient implements CursorAcpLike {
   }
 
   private consumeStdout(chunk: Buffer, onRawEvent?: (event: Record<string, unknown>) => void): void {
-    // Check before allocating the combined buffer, including unterminated output.
-    if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES) {
-      throw new AntigravityAcpError('ANTIGRAVITY_RESPONSE_TOO_LARGE', 'Antigravity ACP emitted an oversized JSONL message.')
-    }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer.concat([this.stdoutBuffer, chunk])
-    while (true) {
-      const newlineIndex = this.stdoutBuffer.indexOf(0x0a)
-      if (newlineIndex === -1) break
-
-      const line = this.stdoutBuffer.subarray(0, newlineIndex).toString('utf8').trim()
-      this.stdoutBuffer = this.stdoutBuffer.subarray(newlineIndex + 1)
+    if (chunk.length === 0) return
+    let offset = 0
+    while (offset < chunk.length) {
+      const newlineIndex = chunk.indexOf(0x0a, offset)
+      if (newlineIndex === -1) {
+        const tail = offset === 0 ? chunk : chunk.subarray(offset)
+        if (this.stdoutBytes + tail.length > MAX_ACP_LINE_BYTES) {
+          this.stdoutChunks = []
+          this.stdoutBytes = 0
+          throw new AntigravityAcpError('ANTIGRAVITY_RESPONSE_TOO_LARGE', 'Antigravity ACP emitted an oversized JSONL message.')
+        }
+        this.stdoutChunks.push(tail)
+        this.stdoutBytes += tail.length
+        return
+      }
+      const segment = chunk.subarray(offset, newlineIndex)
+      const lineLength = this.stdoutBytes + segment.length
+      if (lineLength > MAX_ACP_LINE_BYTES) {
+        this.stdoutChunks = []
+        this.stdoutBytes = 0
+        throw new AntigravityAcpError('ANTIGRAVITY_RESPONSE_TOO_LARGE', 'Antigravity ACP emitted an oversized JSONL message.')
+      }
+      let lineBuf: Buffer<ArrayBufferLike>
+      if (this.stdoutChunks.length === 0) {
+        lineBuf = segment
+      } else {
+        if (segment.length > 0) this.stdoutChunks.push(segment)
+        lineBuf = Buffer.concat(this.stdoutChunks, lineLength)
+        this.stdoutChunks = []
+        this.stdoutBytes = 0
+      }
+      offset = newlineIndex + 1
+      const line = lineBuf.toString('utf8').trim()
       if (line === '') continue
 
       try {
