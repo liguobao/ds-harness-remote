@@ -18,7 +18,7 @@ describe('HarnessRemoteBridge', () => {
   it('uses the logged official proposal and returns Core receipts without a second mutation', async () => {
     const name = '@deepseek-ai/dsh-cua-bundle'
     const card = { cardId: 'msg', action: 'enable_official_plugin', details: { name } }
-    const bundle = { name, official: true, installed: true, rows: [] }
+    const bundle = { name, official: true, optional: true, availability: 'installation', installed: false, rows: [] }
     const endpoint = 'actionCards/act'
     const args = { agentId: 's', cardId: 'msg', verb: 'enable' }
     const receipt = { ok: true as const, value: { status: 'settled', decision: { cardId: 'msg', phase: 'enabled' } } }
@@ -33,6 +33,11 @@ describe('HarnessRemoteBridge', () => {
       return { bridge: new HarnessRemoteBridge(gateway({ dispatch }), vi.fn()), dispatch }
     }
     await runScenarios([
+      { name: 'installed official connector', run: async () => {
+        const connector = { ...bundle, name: '@deepseek-ai/dsh-notion', optional: false, availability: 'profile', installed: true }
+        const { bridge } = fixture({ ...card, details: { name: connector.name } }, [connector])
+        await expect(bridge.call({ endpoint, payload: { args } })).resolves.toEqual(receipt)
+      } },
       ...['enable', 'dismiss'].map(verb => ({ name: verb, run: async () => {
         const { bridge, dispatch } = fixture(card, verb === 'enable' ? [bundle] : [])
         const payload = { args: { ...args, verb } }
@@ -59,7 +64,10 @@ describe('HarnessRemoteBridge', () => {
         { name: 'different kind', proposal: { ...card, action: 'create_personalized_page' } },
         { name: 'cached hint', proposal: card, kind: 'hint' },
         { name: 'absent package', proposal: card, rows: [] },
-        { name: 'uninstalled connector', proposal: card, rows: [{ ...bundle, installed: false }] },
+        { name: 'uninstalled connector', proposal: card, rows: [{ ...bundle, optional: false, availability: 'missing' }] },
+        { name: 'undeclared profile copy', proposal: card, rows: [{ ...bundle, optional: false, availability: 'profile' }] },
+        { name: 'missing files', proposal: card, rows: [{ ...bundle, installed: true, availability: 'missing' }] },
+        { name: 'load error', proposal: card, rows: [{ ...bundle, error: { code: 'load-error' } }] },
         { name: 'third party', proposal: card, rows: [{ ...bundle, official: false }] },
         { name: 'read only', proposal: card, rows: [{ ...bundle, readOnlyReason: 'protected' }] },
         { name: 'contains Remote', proposal: card, rows: [{ ...bundle, rows: [{ moduleName: 'ds-harness-remote' }] }] },

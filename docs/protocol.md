@@ -2350,7 +2350,7 @@ Core still decides whether a service is present and a request is valid.
 
 For an official recommendation send only `{ args: { agentId, cardId, verb } }`.
 The Host verifies the exact proposal in the session projection. `dismiss`
-requires no plugin mutation. `enable` is limited to installed official bundles
+requires no plugin mutation. `enable` is limited to shipped optional or profile-installed official bundles
 under the existing management policy. Install, build approval, page generation
 and arbitrary actions stay local. Return Core's receipt unchanged. After an
 uncertain response read the projection again without replaying the decision.

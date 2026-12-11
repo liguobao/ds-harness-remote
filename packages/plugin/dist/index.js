@@ -131385,8 +131385,12 @@ var HarnessRemoteBridge = class {
     if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
     const row = result.value.find((value) => isRecord32(value) && value[plugin ? "entryId" : "name"] === target3);
     if (!isRecord32(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
-    if (recommendation && (row.official !== true || row.installed !== true)) {
-      throw new RpcError("PERMISSION_DENIED", "Only installed official plugins can be enabled here.");
+    if (recommendation) {
+      const shipped = row.optional === true && row.availability === "installation";
+      const installed = row.installed === true && (row.availability === "profile" || row.availability === "installation");
+      if (row.official !== true || row.error !== void 0 || !shipped && !installed) {
+        throw new RpcError("PERMISSION_DENIED", "Only available official plugins can be enabled here.");
+      }
     }
     if (remoteOwnedBundleRow(row, plugin)) {
       throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be enabled or disabled locally on the Host.");

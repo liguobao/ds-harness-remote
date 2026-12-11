@@ -1055,8 +1055,14 @@ export class HarnessRemoteBridge {
     if (!isRecord(row) || row.readOnlyReason !== undefined) throw new RpcError('PERMISSION_DENIED', 'The Host plugin cannot be changed remotely.')
     // Core may install an absent connector on enable. Installation and
     // approval of build scripts stay on the Host.
-    if (recommendation && (row.official !== true || row.installed !== true)) {
-      throw new RpcError('PERMISSION_DENIED', 'Only installed official plugins can be enabled here.')
+    if (recommendation) {
+      // installed describes the profile dependency, not the optional bundles
+      // shipped with Harness (e.g. Computer use).
+      const shipped = row.optional === true && row.availability === 'installation'
+      const installed = row.installed === true && (row.availability === 'profile' || row.availability === 'installation')
+      if (row.official !== true || row.error !== undefined || (!shipped && !installed)) {
+        throw new RpcError('PERMISSION_DENIED', 'Only available official plugins can be enabled here.')
+      }
     }
     if (remoteOwnedBundleRow(row, plugin)) {
       throw new RpcError('PERMISSION_DENIED', 'The Remote plugin can only be enabled or disabled locally on the Host.')
