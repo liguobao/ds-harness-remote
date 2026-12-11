@@ -24,6 +24,7 @@ const signal = new AbortController().signal
 const states: CodexWorkspaceState[] = []
 function state(): CodexWorkspaceState { const value = new CodexWorkspaceState(); states.push(value); return value }
 afterEach(async () => { await Promise.all(states.splice(0).map(value => value.dispose())) })
+afterEach(() => { vi.unstubAllEnvs() })
 
 /** Pull frames as the Host publishes them, so ordering is observable. */
 class FakeOutput implements AsyncIterable<string> {
@@ -272,6 +273,7 @@ describe('CodeX workspace and terminal bridge', () => {
   })
 
   it('drives a Host subprocess terminal through the PTY adapter', async () => {
+    vi.stubEnv('GIT_CONFIG_COUNT', undefined)
     const root = await mkdtemp(join(tmpdir(), 'dsh-codex-pty-'))
     const spawns: Record<string, unknown>[] = []
     const writes: string[] = []

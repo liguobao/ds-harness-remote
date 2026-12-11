@@ -94,13 +94,33 @@ export async function discoverTerminalShells(provider?: HostSubprocessLike, sign
   return [...shells.values()]
 }
 
+/** Keep complete numbered config; disable only missing entries, without restoring filtered values. */
+function terminalEnv(env: Record<string, string>, filteredKeys = false): Record<string, string> {
+  const inherited = { ...process.env, ...env }
+  const rawCount = inherited.GIT_CONFIG_COUNT
+  if (rawCount === undefined || !/^\+?\d+$/.test(rawCount)) return env
+  const count = Number(rawCount)
+  if (!Number.isSafeInteger(count) || count <= 0) return env
+  // Harness scrubs ambient *KEY* names before explicit env overrides. Pipe
+  // spawning does not scrub. Never copy ambient keys around that policy.
+  const keys = filteredKeys ? env : inherited
+  // Bound iteration by available entries, even with an enormous inherited count.
+  if (count > Object.keys(keys).length) return { ...env, GIT_CONFIG_COUNT: '0' }
+  for (let index = 0; index < count; index++) {
+    if (keys[`GIT_CONFIG_KEY_${index}`] === undefined || inherited[`GIT_CONFIG_VALUE_${index}`] === undefined) {
+      return { ...env, GIT_CONFIG_COUNT: '0' }
+    }
+  }
+  return env
+}
+
 /** Compatibility fallback only: pipes cannot provide PTY resize or job control. */
 export function pipeTerminalSpawner(): RemoteTerminalSpawner {
   return Object.assign(async (spec: RemoteTerminalSpec): Promise<RemoteTerminalProcess> => {
     spec.signal.throwIfAborted()
     const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
       cwd: spec.cwd, stdio: 'pipe', windowsHide: true,
-      env: { ...process.env, ...spec.env, TERM: spec.terminalType },
+      env: { ...process.env, ...terminalEnv(spec.env), TERM: spec.terminalType },
     })
     const output = new PassThrough()
     output.setEncoding('utf8')
@@ -141,7 +161,8 @@ export function subprocessTerminalSpawner(subprocess: HostSubprocessLike): Remot
     spec.signal.addEventListener('abort', abort, { once: true })
     let handle: HostTerminalHandleLike
     try {
-      handle = await subprocess.spawnTerminal({ ...spec, signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
+      handle = await subprocess.spawnTerminal({ ...spec, env: terminalEnv(spec.env, true),
+        signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
     } finally {
       // A completed allocation belongs to the Host, not the request timeout or
       // the physical connection, including on older subprocess providers.
