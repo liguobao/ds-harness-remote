@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStore } from 'zustand/vanilla'
 import type { CodexStream } from '@dsh-remote/client-core'
@@ -60,6 +61,7 @@ vi.mock('../src/services/remote-runtime', () => {
     async clearGoal(threadId: string) {
       await mocks.codexRequest('thread/goal/clear', { threadId, origin: 'user' })
     },
+    interrupt: async (threadId: string, turnId: string) => mocks.codexRequest('turn/interrupt', { threadId, turnId }),
     request: mocks.codexRequest,
     subscribe: mocks.codexSubscribe,
   }
@@ -325,6 +327,70 @@ describe('Codex turn completion recovery (#655)', () => {
 
     store.getState().handleCodexFrames([{ method: 'dsh/goalStatus', params: { goalActive: false } }])
     expect(store.getState().selectedSession?.running).toBe(false)
+  })
+
+  it('stops Goals between turns and before interrupting active turns without replaying mutations', async () => {
+    await runScenarios([
+      { name: 'between turns', activeGoal: true, turn: false, pauseFails: false },
+      { name: 'active Goal turn', activeGoal: true, turn: true, pauseFails: false },
+      { name: 'ordinary turn', activeGoal: false, turn: true, pauseFails: false },
+      { name: 'uncertain pause', activeGoal: true, turn: true, pauseFails: true },
+      { name: 'turn starts during pause', activeGoal: true, turn: false, pauseFails: false, startsTurn: true },
+      { name: 'switch during pause', activeGoal: true, turn: false, pauseFails: false, superseded: true },
+    ].map(scenario => ({ name: scenario.name, run: async () => {
+      mocks.codexRequest.mockReset()
+      const { store, runtime } = createHarness()
+      const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+      expect(await store.getState().connectDevice(device)).toBe(true)
+      const goal = { threadId: 'thread-1', objective: 'Finish checks', status: 'active', tokensUsed: 0 }
+      let paused = false
+      let turn = scenario.turn
+      const superseded = 'superseded' in scenario && scenario.superseded === true
+      const startsTurn = 'startsTurn' in scenario && scenario.startsTurn === true
+      mocks.codexRequest.mockImplementation(async method => {
+        if (method === 'thread/read') return { thread: {
+          id: 'thread-1', cwd: '/repo', status: { type: scenario.turn ? 'active' : 'idle' }, createdAt: 100, updatedAt: 200,
+        } }
+        if (method === 'dsh/sessionHistory') return {
+          ...(turn ? inProgressHistoryPage() : completedHistoryPage()),
+          goalActive: scenario.activeGoal && !paused,
+        }
+        if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+        if (method === 'thread/goal/get') return { goal: scenario.activeGoal ? goal : null }
+        if (method === 'thread/goal/set') {
+          if (scenario.pauseFails) throw Object.assign(new Error('Request timed out'), { code: 'TIMEOUT' })
+          paused = true
+          if (startsTurn) turn = true
+          if (superseded) {
+            runtime.sessionLoadGeneration++
+            store.setState({ selectedSession: undefined })
+          }
+          return { goal: { ...goal, status: 'paused' } }
+        }
+        if (method === 'turn/interrupt') return {}
+        throw Error(method)
+      })
+      const session = codexSessionFixture(scenario.turn, 200_000)
+      store.setState({ sessions: [session] })
+      expect(await store.getState().openSession(session)).toBe(true)
+      await vi.waitFor(() => expect(runtime.activeCodexTimeline?.session.goal).toEqual(scenario.activeGoal ? goal : null))
+      mocks.codexRequest.mockClear()
+      await store.getState().stopSession()
+      const mutations = mocks.codexRequest.mock.calls.filter(([method]) => method !== 'dsh/sessionHistory')
+      expect(mutations.map(([method]) => method)).toEqual(scenario.activeGoal
+        ? scenario.pauseFails || superseded || !turn ? ['thread/goal/set'] : ['thread/goal/set', 'turn/interrupt']
+        : ['turn/interrupt'])
+      if (scenario.activeGoal) expect(mutations[0]?.[1]).toEqual({ threadId: 'thread-1', status: 'paused', origin: 'user' })
+      if (scenario.pauseFails || superseded) {
+        if (scenario.pauseFails) expect(store.getState().error).toBeTruthy()
+        expect(runtime.activeCodexTimeline?.session.goal?.status).toBe('active')
+      } else {
+        expect(store.getState().error).toBeUndefined()
+        if (scenario.activeGoal) expect(runtime.activeCodexTimeline?.session.goal?.status).toBe('paused')
+      }
+      expect(store.getState().selectedSession?.running).toBe(superseded ? undefined : scenario.turn)
+      expect(store.getState().busyAction).toBeUndefined()
+    } })))
   })
 
   it('projects a native Goal on open, renders completion, and routes slash commands as goal RPCs', async () => {

@@ -14,7 +14,6 @@ import {
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { EphemeralAttachmentBridge } from '../src/model-share/ephemeral-store.js'
 import {
   DEFAULT_STORE,
   ModelShareStoreFile,
@@ -771,38 +770,23 @@ describe('image attachment registration', () => {
   })
 })
 
-/** Attachment service stub that records what the provider would read. */
-function attachmentService() {
-  const reads: string[] = []
-  const service = {
-    readImageRequest: async (ref: { attachmentId: string }, _target?: unknown) => {
-      reads.push(ref.attachmentId)
-      throw new Error('Attachment reference is invalid.')
-    },
-  }
-  const bridge = new EphemeralAttachmentBridge()
-  bridge.install(service)
-  return { service, reads, bridge }
-}
-
 describe('host image intake', () => {
   const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
 
   function hostWith(
     allowed = true,
     sharing = { models: ['p::m'] },
-    bridge: EphemeralAttachmentBridge | undefined = attachmentService().bridge,
   ) {
     const llm: LlmLike = {
       supportsRequestAttachments: true,
+      deriveRequestImage: async () => { throw new Error('No provider image read expected.') },
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_p, id) => ({ id }),
       stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, ...sharing } }
-    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed,
-      bridge)
+    return new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => allowed)
   }
 
   it('registers bytes under the stream and echoes the borrower id back', async () => {
@@ -869,15 +853,15 @@ describe('host image intake', () => {
     const shared = { active: 0, retained: 0, stagedBytes: 0 }
     const llm: LlmLike = {
       supportsRequestAttachments: true,
+      deriveRequestImage: async () => { throw new Error('No provider image read expected.') },
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_p, id) => ({ id }),
       stream: async function* () { yield { type: 'finish', reason: { kind: 'stop' } } as StreamChunk },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
-    const bridge = attachmentService().bridge
-    const hostA = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', shared, () => true, bridge)
-    const hostB = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'b', shared, () => true, bridge)
+    const hostA = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', shared, () => true)
+    const hostB = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'b', shared, () => true)
     try {
       // 1. Unopened staged streams count toward the global 32-stream limit.
       for (let i = 0; i < 32; i++) {
@@ -897,7 +881,7 @@ describe('host image intake', () => {
       expect(shared.retained).toBe(0)
       expect(shared.stagedBytes).toBe(0)
 
-      const hostC = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'c', shared, () => true, bridge)
+      const hostC = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'c', shared, () => true)
       const eightMb = Buffer.alloc(8 * 1024 * 1024, 1).toString('base64')
       await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:1', mediaType: 'image/png', data: eightMb })
       await hostC.attach('c', { streamId: 'carry', attachmentId: 'carry:2', mediaType: 'image/png', data: eightMb })
@@ -921,6 +905,7 @@ describe('host image intake', () => {
     const seenRequests: Array<{ messages: unknown[]; attachments?: { readImageRequest: Function; imageHostPath: Function } }> = []
     const llm: LlmLike = {
       supportsRequestAttachments: true,
+      deriveRequestImage: async () => { throw new Error('No provider image read expected.') },
       listProviders: () => [],
       listModels: async () => [],
       resolveModelInfo: async (_p, id) => ({ id }),
@@ -933,8 +918,7 @@ describe('host image intake', () => {
       },
     }
     const policy = { ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } }
-    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => true,
-      attachmentService().bridge)
+    const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a', { active: 0 }, () => true)
     try {
       // Non-canonical base64 rejected.
       await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: '!!!bad\nbase64@@@' }))
@@ -985,9 +969,7 @@ describe('host image intake', () => {
     }
   })
 
-  it('fails closed when the Host has no attachment service to serve images from', async () => {    // Without a mounted attachment service there is no seam for a provider to
-    // resolve a borrowed id through, so the Host must refuse rather than accept
-    // bytes it can never hand over. No service means no bridge.
+  it('fails closed when the Host runtime lacks request-scoped attachments', async () => {
     const llm: LlmLike = {
       listProviders: () => [],
       listModels: async () => [],
@@ -998,106 +980,14 @@ describe('host image intake', () => {
     const host = new ModelShareHost(llm, { read: async () => policy } as never, undefined, 'a')
     await expect(host.attach('a', { streamId: 's1', attachmentId: 's1:img', mediaType: 'image/png', data: png }))
       .rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
-    // A stream that cites an image it never registered is refused even when a
-    // service is present; without one the attach above already failed.
+    // Direct callers cannot bypass the missing runtime capability through open.
     await expect(host.open('a', {
       modelId: 'p::m',
       streamId: 's1',
       messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'sha256:forged' } }] }],
-    })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    })).rejects.toMatchObject({ code: 'UNSUPPORTED_CONTENT' })
   })
 
-  it('serves a registered image to the provider through the attachment service', async () => {
-    // This is the delivery path on the locked DSH runtime: the provider resolves
-    // a reference through the mounted service, so a borrowed id has to answer
-    // from memory there. `options.attachments` is the forward-looking path and
-    // is covered separately.
-    const { service, reads, bridge } = attachmentService()
-    const host = hostWith(true, { models: ['p::m'] }, bridge)
-    await host.attach('a', { streamId: 's1', attachmentId: 'ms-1:sha256:abc', mediaType: 'image/png', data: png })
-    await host.open('a', {
-      modelId: 'p::m',
-      streamId: 's1',
-      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'ms-1:sha256:abc', mediaType: 'image/png', bytes: 8, width: 1, height: 1 } }] }],
-    })
-
-    // Once the stream is published, a provider read resolves it from the registry
-    // and never reaches the durable store.
-    const served = await service.readImageRequest({ attachmentId: 'ms-1:sha256:abc' }, {}) as unknown as {
-      mediaType: string
-      data: Uint8Array
-    }
-    expect(served.mediaType).toBe('image/png')
-    expect(served.data.byteLength).toBe(8)
-    expect(reads).toEqual([])
-
-    // An id this feature never registered still goes to the original method, so
-    // this machine's own images keep working.
-    await expect(service.readImageRequest({ attachmentId: 'sha256:local' }, {})).rejects.toThrow('invalid')
-    expect(reads).toEqual(['sha256:local'])
-
-    // Releasing the stream drops its entry: a cancelled call must not keep
-    // answering providers afterwards.
-    host.closeAll()
-    await expect(service.readImageRequest({ attachmentId: 'ms-1:sha256:abc' }, {})).rejects.toThrow('invalid')
-    expect(reads).toEqual(['sha256:local', 'ms-1:sha256:abc'])
-  })
-  it('does not stack wrappers when the shared bridge is installed repeatedly', async () => {
-    // One bridge lives for the whole plugin lifetime and every lending
-    // connection reuses it. Installing again must keep the same single wrapper,
-    // or each reconnect would add a closure to the singleton that never comes
-    // off.
-    const reads: string[] = []
-    const service = {
-      readImageRequest: async (ref: { attachmentId: string }) => {
-        reads.push(ref.attachmentId)
-        throw new Error('Attachment reference is invalid.')
-      },
-    }
-    const original = service.readImageRequest
-    const bridge = new EphemeralAttachmentBridge()
-    expect(bridge.install(service)).toBe(true)
-    const afterFirst = service.readImageRequest
-    bridge.install(service)
-    bridge.install(service)
-    // Still the one wrapper installed the first time, not a new one per call.
-    expect(service.readImageRequest).toBe(afterFirst)
-    expect(service.readImageRequest).not.toBe(original)
-    // Uninstalling once restores the original, so no layer survives.
-    bridge.dispose()
-    expect(service.readImageRequest).toBe(original)
-    expect(reads).toEqual([])
-  })
-
-  it('serves each stream from its own bridge without clearing another', async () => {
-    // Two connections share the singleton service, each with its own bridge. A
-    // provider read must hit the bridge that registered the id, even while the
-    // other stream is released.
-    const a = attachmentService()
-    const b = attachmentService()
-    const hostA = hostWith(true, { models: ['p::m'] }, a.bridge)
-    const hostB = hostWith(true, { models: ['p::m'] }, b.bridge)
-
-    await hostA.attach('a', { streamId: 'sa', attachmentId: 'ms-a:1', mediaType: 'image/png', data: png })
-    await hostA.open('a', { modelId: 'p::m', streamId: 'sa', messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'ms-a:1', mediaType: 'image/png', bytes: 8, width: 1, height: 1 } }] }] })
-    await hostB.attach('b', { streamId: 'sb', attachmentId: 'ms-b:1', mediaType: 'image/png', data: png })
-    await hostB.open('b', { modelId: 'p::m', streamId: 'sb', messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'ms-b:1', mediaType: 'image/png', bytes: 8, width: 1, height: 1 } }] }] })
-
-    // Releasing stream A must not disturb bridge B.
-    hostA.closeAll()
-    const served = await b.service.readImageRequest({ attachmentId: 'ms-b:1' }, {}) as unknown as { mediaType: string }
-    expect(served.mediaType).toBe('image/png')
-    // And A's id no longer resolves.
-    await expect(a.service.readImageRequest({ attachmentId: 'ms-a:1' }, {})).rejects.toThrow('invalid')
-    hostB.closeAll()
-  })
-
-  it('reports failure when the service has no readable method', () => {
-    // Without a readable method there is no seam, so the Host must refuse images
-    // rather than accept bytes nothing can serve.
-    expect(new EphemeralAttachmentBridge().install(undefined)).toBe(false)
-    expect(new EphemeralAttachmentBridge().install({})).toBe(false)
-  })
 })
 
 describe('lending concurrency', () => {
@@ -2593,14 +2483,14 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
       listModels: async () => [{ id: 'm1', name: 'M1', inputModalities: ['text', 'image'] }],
       resolveModelInfo: async () => ({ id: 'm1', name: 'M1', inputModalities: ['text', 'image'] }),
       supportsRequestAttachments: true,
+      deriveRequestImage: async () => { throw new Error('No provider image read expected.') },
       async *stream(options) {
         seenMessages = options.messages as unknown[]
         await openStreamGate
         yield { type: 'finish', reason: { kind: 'stop' } }
       },
     }
-    const host = new ModelShareHost(hostLlm, store, undefined, 'peer-1', budget, () => true,
-      attachmentService().bridge)
+    const host = new ModelShareHost(hostLlm, store, undefined, 'peer-1', budget, () => true)
     await host.open('peer-1', {
       streamId: 's-offload-keep',
       modelId: 'p::m1',
@@ -2647,8 +2537,7 @@ describe('Unit 3: borrower signal propagation, sync ordering, and error classifi
         releaseSlow = () => resolve({ version: 1, host: { enabled: true, models: ['p::m1'], modelNames: {}, maxConcurrent: 2 }, borrower: { sources: {} } })
       }),
     } as unknown as ModelShareStoreFile
-    const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget, () => true,
-      attachmentService().bridge)
+    const slowHost = new ModelShareHost(hostLlm, slowStore, undefined, 'peer-1', budget, () => true)
     const pendingAttach = slowHost.attach('peer-1', {
       streamId: 's-toctou',
       attachmentId: 's-toctou:img',

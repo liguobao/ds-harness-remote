@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { friendlyError, isApprovalNotFoundError, isQueueItemNotFoundError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
-import { codexThreadId, readCodexHistoryPage } from '../services/codex'
+import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
 import { cursorNativeId } from '../services/cursor'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import type { RemoteSession } from '../types'
@@ -24,6 +24,7 @@ import type { AppState } from './store-state'
 export function createPromptActions(access: SessionAccess): Pick<AppState,
   'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'cancelCompaction' | 'respondApproval' | 'respondQuestion'> {
   const { get, set, runtime } = access
+  let stopOperation = 0
   return {
     async sendMessage(input, images = [], reuseRpcId, files = []) {
       const target = validateSendPreconditions(access, input, images, files)
@@ -158,23 +159,54 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
 
     async stopSession() {
       const session = get().selectedSession
-      if (session === undefined || get().acpReadOnlySessionId === session.sessionId) return
-      set({ busyAction: 'stop-session' })
+      if (session === undefined || get().acpReadOnlySessionId === session.sessionId || get().busyAction === 'stop-session') return
+      const operation = ++stopOperation
+      const connectionGeneration = runtime.connectionGeneration
+      const sessionGeneration = runtime.sessionLoadGeneration
+      const current = () => runtime.connectionGeneration === connectionGeneration
+        && runtime.sessionLoadGeneration === sessionGeneration
+        && get().selectedSession?.sessionId === session.sessionId
+      set({ busyAction: 'stop-session', error: undefined })
       try {
         if (session.backend === 'codex') {
           const threadId = codexThreadId(session)
           const client = runtime.connection.requireCodex()
-          let turnId = runtime.activeCodexTimeline?.session.nativeId === threadId
-            ? runtime.activeCodexTimeline.activeTurnId
-            : undefined
-          if (turnId === undefined) {
+          runtime.flushPendingCodexFrames()
+          const timeline = runtime.activeCodexTimeline?.session.nativeId === threadId
+            ? runtime.activeCodexTimeline : undefined
+          let turnId = timeline?.activeTurnId
+          let goalActive = timeline?.session.goalActive === true || timeline?.session.goal?.status === 'active'
+          if (turnId === undefined && !goalActive) {
             const history = await readCodexHistoryPage(client, threadId, undefined, 1)
+            if (!current()) return
             turnId = history.activeTurnId
-            if (turnId !== undefined && runtime.activeCodexTimeline?.session.nativeId === threadId) {
-              runtime.activeCodexTimeline = withActiveCodexTurn(runtime.activeCodexTimeline, turnId)
-            }
+            goalActive = history.goalActive === true
           }
-          if (turnId === undefined) throw new Error(zhCN.runtime.codexTurnUnavailable)
+          if (goalActive) {
+            // Stop automatic continuation before interrupting its current turn.
+            // Between turns there is no turnId, but pausing the Goal still stops work.
+            const before = runtime.activeCodexTimeline?.session.goal
+            const goal = await client.setGoal(threadId, { status: 'paused' })
+            if (!current()) return
+            runtime.flushPendingCodexFrames()
+            if (runtime.activeCodexTimeline?.session.goal === before) {
+              get().handleCodexFrame(codexGoalFrame(threadId, goal))
+            }
+            // A new turn may have started while the pause request was in flight.
+            // Read Host truth once; never retry the pause or an uncertain interrupt.
+            const history = await readCodexHistoryPage(client, threadId, undefined, 1)
+            if (!current()) return
+            runtime.flushPendingCodexFrames()
+            turnId = history.activeTurnId
+          }
+          if (turnId !== undefined && runtime.isCodexTurnCompleted(threadId, turnId)) turnId = undefined
+          if (turnId === undefined) {
+            if (goalActive) return
+            throw new Error(zhCN.runtime.codexTurnUnavailable)
+          }
+          if (runtime.activeCodexTimeline?.session.nativeId === threadId) {
+            runtime.activeCodexTimeline = withActiveCodexTurn(runtime.activeCodexTimeline, turnId)
+          }
           await client.interrupt(threadId, turnId)
         } else if (isAcpManagedBackend(session.backend)) {
           runtime.flushPendingCursorFrames()
@@ -190,9 +222,9 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
           await runtime.connection.requireProxy().sessionCancel(session.sessionId)
         }
       } catch (error) {
-        set({ error: friendlyError(error) })
+        if (current()) set({ error: friendlyError(error) })
       } finally {
-        set({ busyAction: undefined })
+        if (operation === stopOperation && get().busyAction === 'stop-session') set({ busyAction: undefined })
       }
     },
 

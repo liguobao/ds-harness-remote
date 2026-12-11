@@ -23,7 +23,6 @@ import { SafeLogger } from '../src/logging.js'
 import { BorrowerCoordinator } from '../src/model-share/borrower-coordinator.js'
 import { REMOTE_HOST_PROVIDER_ID } from '../src/model-share/adapter.js'
 import { ModelShareHost, type HostLendingBudget } from '../src/model-share/host.js'
-import { EphemeralAttachmentBridge } from '../src/model-share/ephemeral-store.js'
 import { ModelShareStoreFile } from '../src/model-share/settings-store.js'
 import { RpcRouter } from '../src/rpc-router.js'
 import type { ClientServerApi } from '../src/server-api.js'
@@ -189,12 +188,7 @@ async function createHostEnv(
     supportsRequestAttachments?: boolean
     runStream: (options: GenerateOptions) => AsyncIterable<StreamChunk>
     models: HostModelSpec[]
-    /**
-     * Mounts the attachment service the bridge wraps, so a test can read a
-     * borrowed image through the same path a real provider uses. Without it the
-     * Host refuses images, which is what the fail-closed case asserts.
-     */
-    attachmentService?: { readImageRequest: (ref: { attachmentId: string }, target: unknown, signal?: AbortSignal) => Promise<Record<string, unknown>> }
+
   },
 ) {
   const ctx = new Context()
@@ -243,9 +237,7 @@ async function createHostEnv(
             })
           : undefined,
       })
-      const bridge = new EphemeralAttachmentBridge()
-      if (options.attachmentService !== undefined) bridge.install(options.attachmentService)
-      const mh = new ModelShareHost(llmLike as never, hostStore, noopLogger(), context.peerDeviceId, concurrency, () => true, bridge)
+      const mh = new ModelShareHost(llmLike as never, hostStore, noopLogger(), context.peerDeviceId, concurrency, () => true)
       hosts.add(mh)
       return new RpcRouter(
         128,
@@ -290,8 +282,6 @@ async function createHostEnv(
     hosts,
     concurrency,
     updateModels,
-    /** Same service the bridge wraps, so a test can read through it. */
-    attachmentService: options.attachmentService,
     dispose: async () => {
       await controller.close()
       handle()
@@ -401,30 +391,6 @@ describe('model-share end-to-end integration', () => {
 
       const hostEnv = await createHostEnv(hostDir, {
         supportsRequestAttachments,
-        // The bridge serves borrowed bytes to the provider. `readCalls` counts
-        // how many times a provider asked for the image through it.
-        attachmentService: {
-          readImageRequest: async (ref: { attachmentId: string }) => {
-            readCalls += 1
-            const id = String(ref.attachmentId ?? '')
-            // The provider is handed the citation the borrower registered; the
-            // test only checks that the read reaches this channel and that the
-            // bytes are the ones sent.
-            if (id === '') throw new Error('empty citation')
-            return {
-              attachment: ref,
-              data: pngBytes,
-              mediaType: 'image/png',
-              bytes: pngBytes.byteLength,
-              width: 4,
-              height: 4,
-              depth: 'uchar',
-              space: 'srgb',
-              hasAlpha: false,
-              variantId: `ephemeral:${id}`,
-            }
-          },
-        },
         async *runStream(options: GenerateOptions): AsyncIterable<StreamChunk> {
           const att = (options as unknown as {
             attachments?: {
@@ -440,22 +406,15 @@ describe('model-share end-to-end integration', () => {
             yield { type: 'finish', reason: { kind: 'stop' } }
             return
           }
-          // The runtime projects image blocks away before dispatch, so the
-          // citation is not visible here: the provider is handed the attachment
-          // channel instead and reads the image through it. The borrower
-          // registered it under its stream-qualified id, so a suffix match on the
-          // local content address identifies it.
+          // Resolve only the citation in this request's attachment store.
           const citedId = options.messages
             .flatMap(msg => Array.isArray((msg as unknown as { content?: unknown }).content)
               ? (msg as unknown as { content: readonly { type?: string; attachment?: { attachmentId?: string } }[] }).content
               : [])
             .find(block => block.type === 'image')?.attachment?.attachmentId ?? attachmentId
-          // The bridge on the attachment service is the delivery channel this
-          // runtime uses; `options.attachments` is the forward-looking one. Read
-          // the citation through whichever the runtime provided.
-          const reader = att ?? hostEnv.attachmentService
+          const reader = att
           if (reader === undefined) throw new Error('no attachment channel')
-          const target = { width: 512, height: 512, maxBytes: 1024 * 1024 }
+          const target = { width: 512, height: 512, maxImageBytes: 1024 * 1024, imageTargetBytes: 1024 * 1024 }
           let read: { data: Uint8Array }
           let rejectedForged = false
           read = await reader.readImageRequest({ attachmentId: citedId }, target) as { data: Uint8Array }
@@ -534,12 +493,12 @@ describe('model-share end-to-end integration', () => {
         }
 
         if (!supportsRequestAttachments) {
-          // No request-scoped store on this runtime. Images are still accepted:
-          // the bridge on the attachment service is the delivery channel, so the
-          // call must not fail with a "not supported" refusal the way a Host
-          // without any seam would.
+          const resolved = await borrowerLlm.resolveModelInfo(REMOTE_HOST_PROVIDER_ID, 'lab::m-vis')
+          expect(resolved.inputModalities).toEqual(['text'])
           const result = await collectResult()
-          expect(result.failureMessage ?? '').not.toMatch(/does not support|no attachment service/i)
+          expect(result.failureMessage).toBeUndefined()
+          expect(observedInAdapter).toEqual([])
+          expect(readCalls).toBe(0)
         } else {
           // Send turn with repeated historical image + follow-up question after switching to remote vision model.
           const result = await collectResult([

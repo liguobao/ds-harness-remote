@@ -7,11 +7,10 @@
  * API key, retry policy, reasoning defaults) stays local to this process.
  */
 import { offloadedImageText, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { AttachmentError, type ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { AttachmentError, type ImageAttachmentRef, type ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import { base64ToBytes } from '@dsh-remote/protocol'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
-import { EphemeralAttachmentBridge } from './ephemeral-store.js'
 import {
   chunkRequestSchema,
   closeRequestSchema,
@@ -42,7 +41,7 @@ export interface StagedImage {
 export interface RequestAttachmentStore {
   readImageRequest(
     ref: { attachmentId: string; mediaType?: string; bytes?: number; width?: number; height?: number },
-    target: { width: number; height: number; maxBytes: number; imageTargetBytes?: number },
+    target: ImageRequestTarget,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>>
   imageHostPath(ref: { attachmentId: string }): string | undefined
@@ -69,7 +68,7 @@ export interface LlmLike {
    */
   supportsRequestAttachments?: boolean
   /**
-   * Optional in-memory request-image encoder (`deriveRequestImage`) for
+   * In-memory request-image encoder required for shared images,
    * honoring provider `target` dimension and byte limits without touching disk.
    */
   deriveRequestImage?(
@@ -77,7 +76,7 @@ export interface LlmLike {
       ref: { attachmentId: string; mediaType: string; bytes: number; width: number; height: number; name?: string }
       data: Uint8Array
     },
-    target: { width: number; height: number; maxBytes: number; imageTargetBytes?: number },
+    target: ImageRequestTarget,
     signal?: AbortSignal,
   ): Promise<Record<string, unknown>>
 }
@@ -133,8 +132,6 @@ interface ActiveStream {
   bytes: number
   images: Map<string, StagedImage>
   imagesReleased: boolean
-  /** Drops this stream's bridge entry; set while the provider call runs. */
-  unpublish?: () => void
 }
 
 const ROUTE_SEPARATOR = '::'
@@ -284,16 +281,6 @@ export class ModelShareHost {
     private readonly deviceId: string = '',
     private readonly concurrency: HostLendingBudget = { active: 0 },
     private readonly controlAllowed: () => boolean = () => true,
-    /**
-     * Shared bridge that serves borrowed images to providers.
-     *
-     * One instance for the whole plugin lifetime, not one per connection: the
-     * attachment service is a singleton, so a per-connection wrapper would
-     * stack a new closure on every reconnect and could never be removed without
-     * tearing down the others. `undefined` when this machine has no service to
-     * wrap, in which case images are refused rather than silently dropped.
-     */
-    private readonly attachments?: EphemeralAttachmentBridge,
   ) {}
 
   /** `model.share.attach` — stage one image in memory for a single request. */
@@ -302,12 +289,7 @@ export class ModelShareHost {
     if (this.closed || !this.lendingAllowed()) {
       throw new RpcError('PERMISSION_DENIED', 'This device does not allow remote control, so it accepts no shared attachments.')
     }
-    // Images reach a provider through the attachment-service bridge, so a Host
-    // that could not install it must refuse up front rather than accept bytes it
-    // can never serve.
-    if (this.attachments === undefined) {
-      throw new RpcError('UNSUPPORTED_CONTENT', 'This Host has no attachment service to serve borrowed images from.')
-    }
+    this.requireImageSupport()
     const request = attachRequestSchema.parse(params)
     if (this.attachIntents.has(request.streamId)) {
       throw new RpcError('REQUEST_CONFLICT', 'An image upload is already pending for this stream.')
@@ -427,7 +409,7 @@ export class ModelShareHost {
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(maxTokens === undefined ? {} : { maxTokens }),
         ...(efforts === undefined || efforts.length === 0 ? {} : { reasoningEfforts: efforts }),
-        ...(resolved.inputModalities === undefined ? {} : { inputModalities: [...resolved.inputModalities] }),
+        inputModalities: (resolved.inputModalities ?? ['text']).filter(modality => modality !== 'image' || this.supportsImages()),
       })
       if (parsed.success) models.push(parsed.data)
     }
@@ -507,8 +489,9 @@ export class ModelShareHost {
     try {
       const { retainedAttachmentIds, projectedMessages } = inspectAndProjectImages(request.messages)
       if (retainedAttachmentIds.length > 0) {
+        this.requireImageSupport()
         // Every cited image has to be registered for this stream: the provider
-        // resolves it through the bridge, which fails closed on an unknown id.
+        // resolves it through this request's store, which rejects unknown ids.
         for (const id of retainedAttachmentIds) {
           if (staged?.images.has(id) !== true) {
             throw new RpcError('INVALID_MESSAGE', 'Image attachment is missing or not registered for this stream.')
@@ -572,29 +555,25 @@ export class ModelShareHost {
     }
   }
 
-  /**
-   * Register this stream's images with the attachment bridge.
-   *
-   * The bridge is what actually serves the provider on the locked DSH runtime.
-   * `options.attachments` is still offered when the runtime advertises support,
-   * so a future DSH that reads it gets the request-scoped store directly.
-   *
-   * Returns a disposer that drops only this stream's entries, so a finishing
-   * call never removes a concurrent call's images.
-   */
-  private publishStreamImages(active: ActiveStream): () => void {
-    if (this.attachments === undefined || active.images.size === 0) return () => undefined
-    const images = active.images
-    return this.attachments.register(active.streamId, id => images.get(id))
+  private supportsImages(): boolean {
+    return this.llm.supportsRequestAttachments === true && typeof this.llm.deriveRequestImage === 'function'
+  }
+
+  private requireImageSupport(): void {
+    if (!this.supportsImages()) {
+      throw new RpcError('UNSUPPORTED_CONTENT', 'This Host runtime cannot safely serve shared images in request scope. Use a text-only request or a local image-capable model.')
+    }
   }
 
   private buildRequestAttachments(active: ActiveStream): RequestAttachmentStore | undefined {
-    if (this.llm.supportsRequestAttachments !== true || active.images.size === 0) return undefined
+    if (active.images.size === 0) return undefined
+    this.requireImageSupport()
     const images = active.images
-    const derive = this.llm.deriveRequestImage
+    const derive = this.llm.deriveRequestImage!.bind(this.llm)
     return {
       readImageRequest: async (ref, target, signal) => {
-        signal?.throwIfAborted()
+        const lifetime = signal === undefined ? active.abort.signal : AbortSignal.any([signal, active.abort.signal])
+        lifetime.throwIfAborted()
         const id = String(ref?.attachmentId ?? '')
         const stored = images.get(id)
         if (stored === undefined) {
@@ -607,21 +586,23 @@ export class ModelShareHost {
           width: ref.width !== undefined && ref.width > 0 ? ref.width : 1,
           height: ref.height !== undefined && ref.height > 0 ? ref.height : 1,
         }
-        if (derive !== undefined) {
-          return derive({ ref: normalizedRef, data: stored.data }, target, signal)
+        const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+        if (!positive(target.width) || !positive(target.height) || !positive(target.maxImageBytes) || !positive(target.imageTargetBytes) || target.imageTargetBytes > target.maxImageBytes) {
+          throw new AttachmentError('The provider image target is invalid.', 'ATTACHMENT_PROJECTION_UNSUPPORTED')
         }
-        return {
-          variantId: `ephemeral:${id}`,
-          attachment: ref,
-          data: stored.data,
-          mediaType: stored.mediaType,
-          bytes: stored.bytes,
-          width: normalizedRef.width,
-          height: normalizedRef.height,
-          depth: 'uchar',
-          space: 'srgb',
-          hasAlpha: false,
+        const projected = await derive({ ref: normalizedRef, data: stored.data }, target, lifetime)
+        lifetime.throwIfAborted()
+        if (images.get(id) !== stored) {
+          throw new AttachmentError('The request image has been released.', 'ATTACHMENT_NOT_FOUND')
         }
+        if (!(projected.data instanceof Uint8Array) || projected.data.byteLength === 0
+          || projected.bytes !== projected.data.byteLength
+          || !positive(projected.width) || !positive(projected.height)
+          || projected.width > target.width || projected.height > target.height
+          || projected.data.byteLength > target.maxImageBytes) {
+          throw new AttachmentError('The projected image exceeds the provider request limits.', 'IMAGE_REQUEST_TOO_LARGE')
+        }
+        return projected
       },
       imageHostPath: () => undefined,
     }
@@ -630,10 +611,6 @@ export class ModelShareHost {
   private releaseStreamImages(active: ActiveStream): void {
     if (active.imagesReleased) return
     active.imagesReleased = true
-    // Drop the bridge entry together with the bytes: a released stream must not
-    // stay resolvable, or a cancelled call would keep answering providers.
-    active.unpublish?.()
-    active.unpublish = undefined
     const count = active.images.size
     const bytes = active.bytes
     active.images.clear()
@@ -652,9 +629,6 @@ export class ModelShareHost {
 
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
     try {
-      // Publish this stream's images before the provider call: the adapter reads
-      // them through the attachment service while the request is in flight.
-      active.unpublish = this.publishStreamImages(active)
       const requestAttachments = this.buildRequestAttachments(active)
       const options: Record<string, unknown> = {
         provider,

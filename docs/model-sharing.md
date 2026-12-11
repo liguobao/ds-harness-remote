@@ -137,32 +137,23 @@ B 端 RemoteModelAdapter.stream()
   → 把块里的 attachmentId 换成带 stream 前缀的 id，再发 model.share.open
 ```
 
-借出方不写任何文件：字节存在该 stream 的内存记录里。provider 通过借出端附件服务上的读图包装读到它们——命中本 stream 登记的 id 就从内存返回，其余一律交还原方法——stream 释放时随之丢弃。运行时若提供请求级附件入口，同时经 `options.attachments` 传入 `RequestAttachmentStore`，有该入口时优先使用，见下节。
+借出方只把图片存放在当前请求的内存登记表，通过 `options.attachments` 交给支持请求级附件的运行时；不包装全局 `ctx.attachments`，不写附件库或临时文件。
 
-要点：
-
-- **借出端全程不落盘**：不写入附件库，也不产生临时文件。图片只在该次调用的内存中停留。
-- **id 带 stream 前缀**（`ms-<uuid>:<本地 attachmentId>`）：同一张图在两个并发借用调用里是两个不同条目，互不可见；借出方本机自己的图片 id 不带该前缀，且每条流只允许读取自己登记并归属同设备的图片，无法越权引用其他流、其他设备或借出方本地附件。
-- **只传模型需要的图片**：`offloaded === true` 的块在请求中已被省略，不传其字节，借出端在 `open` 入口会先投影为文本占位，避免传给 provider。
-- **同一调用内只传一次**：同一张图在本轮消息里出现多次时只发送一次。
-- **不跨调用缓存**：借出方在 stream 结束时就释放字节，因此下一轮会重新发送。这是请求级存储的直接结果。
-- **全局与单次双重预算**：单张上限 base64 12 MiB（约 9 MiB 原始），单次调用累计上限 20 MiB 原始字节（两端校验，超限整次调用失败）；借出端全局未开流暂存上限 64 MiB，且 `retained + pending <= 32`，未开流 `attach` 60 秒空闲回收，防止暂存请求绕过预算或无限积累。
-- **图片先于 `open` 到达**：借用端组装请求时先发图片、再 `open`。借出端允许为尚未开启的 stream 暂存并在 `open` 时认领；准备与 `open` 阶段均传递 `AbortSignal`，取消、`open` 失败或连接关闭时立即清空暂存字节。
-- **交付通道**：借出端在自己的附件服务上装一次读图包装，按 stream 登记解析器。provider 解析引用时，命中登记表的 id 从内存返回，未命中的一律交给原方法——因此本机图片与借出方自己的调用行为完全不变。`imageHostPath` 返回 `undefined`，`variantId` 为 `ephemeral:<id>`。没有可包装的附件服务时，`attach` 与带图 `open` 以 `UNSUPPORTED_CONTENT` 拒绝，不静默丢图。
-- **前向兼容**：运行时若声明支持请求级附件（`supportsRequestAttachments`），同时通过 `options.attachments` 传入 `RequestAttachmentStore`（配合可选 `deriveRequestImage` 按路由 `target` 缩放编码）。两种通道并存，有请求级接口时由它优先，不再需要包装。
-- **释放时机**：正常结束、provider 报错、借用方 `close`/取消、空闲超时回收、连接断开，全部走同一个 `release` 出口；该出口同时注销该 stream 的包装条目，释放后其 id 不再可解析。
+- **请求隔离**：每条连接和每个 stream 持有独立图片表。即使不同设备提供完全相同的 `streamId` 和 `attachmentId`，也不能读取或替换其他请求及本机附件。Client 的 UUID 仅用于关联，不承担授权边界。
+- **按 provider 预算编码**：Host 必须提供内存 `deriveRequestImage`，按 provider 的 `target` 缩放/编码。Remote 复核返回字节数、实际数据长度与宽高上限，超限或不一致以 `IMAGE_REQUEST_TOO_LARGE` 拒绝，不原样发送超限图片。
+- **能力如实声明**：只有同时声明 `supportsRequestAttachments: true` 并提供 `deriveRequestImage` 的运行时才接受图片。其余 Host 的共享目录只声明文本输入，直接调用 `attach` 或带图 `open` 返回 `UNSUPPORTED_CONTENT`。
+- **只传模型需要的图片**：`offloaded === true` 的块在 Host 入口变为无本机路径的文本占位；同一调用的重复图片只上传一次，不跨调用缓存。
+- **内存预算**：单张 base64 上限 12 MiB（约 9 MiB 原始），单次累计上限 20 MiB，所有连接暂存合计上限 64 MiB，`retained + pending <= 32`，60 秒空闲回收。取消、失败、断线和正常结束均释放图片；编码尚未完成时取消，迟到结果不能交付。
 
 ### 与 DSH 运行时的关系
 
-锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.4` 的 `GenerateOptions` 没有 `attachments` 字段，`LlmRuntime` 也没有 `supportsRequestAttachments` 标记，provider 仍通过全局 `ctx.get('attachments')` 解析附件——这就是上面那层包装存在的原因。
+锁定版本 `@deepseek-ai/dsh-llm@0.2.3-alpha.4` 没有请求级附件支持，因此本版在该运行时只借出文本输入，不接受跨设备图片。请使用本机支持图片的模型处理图片。
 
-DSH 若在后续版本提供请求级附件入口，包装可以整体移除：
+后续运行时须提供以下接口后才能启用共享图片：
 
-1. `GenerateOptions` 增加可选的请求级 `attachments: RequestAttachmentStore`。
-2. `LlmRuntime` 增加 `supportsRequestAttachments: true`，并把该 store 透传到 provider 可读取的请求上下文（不得回退到全局服务）。
-3. provider adapter 在组装请求时优先从请求级 store 读取图片引用，支持内存中的 `deriveRequestImage`（按目标尺寸缩放/重编码），`imageHostPath` 返回 `undefined`。
-
-在此之前，跨设备图片共享通过包装通道工作，文本模型共享不受影响。
+1. `GenerateOptions.attachments` 接收独立请求的图片存储。
+2. `supportsRequestAttachments: true` 保证 provider 使用该请求存储，不回退到全局附件服务。
+3. `deriveRequestImage` 在内存中解码并按 `target` 缩放/编码；返回实际尺寸和字节数，不写入附件库。
 
 
 - **取消贯穿整个生命周期**：取消可能发生在未连接、读图、上传、`open` 未返回、Host 读策略/等待权限、provider 运行中或读取增量时。借用端在任一阶段取消都会向承载该 stream 的已认证连接发送且只发送一次 `model.share.close`；Host 若尚未启动 provider 则不会启动，已启动则尽快中止，并在 provider 实际退出后才释放并发额度。取消幂等，不会波及其他 stream 或设备。
@@ -236,7 +227,7 @@ packages/plugin/src/model-share/
 
 - **同一 Host 的连接所有权归 `ClientModeRuntime` 的连接池**：模型借用、远程工作区/目录和远程工具按 `hostId` 共享同一物理连接与正在进行的拨号，三方各持引用计数租约，任一业务释放不影响仍在使用的其他业务，避免同设备重拨触发 Host `CONNECTION_REPLACED`。借用使用独立的 `borrow` 租约，因为它在整个模型流期间持有连接，比一次性工具调用长得多；空闲回收与所有关闭决策都以租约是否仍被持有为准，漏判会让借用流在空闲超时后被误关。连接空闲 45 秒且无任何租约时回收。
 - **借用侧的一切生命周期由 `BorrowerCoordinator` 拥有**：provider 注册、每个 Host 的 transport、同步定时器、store watcher，`BorrowerRuntime` 按 Host 单调同步代次提交目录并拒绝关闭后的晚到响应。`close()` 是唯一出口，服务器切换与插件卸载都只调它。
-- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**：通过 `model-share.json` 监听、`hostControl` 回调与 `loader/volatile-update` 实时撤销已失去授权的流，连接关闭时通过 `closeAll()` 钩子清理未开流暂存、pending 打开与活动流并从 `modelShareHosts` 注销。图片经**插件级**共享的附件服务包装交付，不是每条连接一个——附件服务是单例，按连接安装会在每次重连时叠层且无法单独卸载；插件卸载时统一还原。
+- **借出侧的每个 `ModelShareHost` 绑定一条已认证连接**：通过 `model-share.json` 监听、`hostControl` 回调与 `loader/volatile-update` 实时撤销已失去授权的流，连接关闭时通过 `closeAll()` 钩子清理未开流暂存、pending 打开与活动流并从 `modelShareHosts` 注销。图片仅通过当前请求的内存附件存储交付，不修改全局附件服务。
 
 ## 验证
 

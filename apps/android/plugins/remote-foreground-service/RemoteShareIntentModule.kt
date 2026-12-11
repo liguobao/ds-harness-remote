@@ -10,6 +10,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import java.io.File
@@ -60,14 +61,19 @@ class RemoteShareIntentModule(
     }
   }
 
-  /** Drop cached inbound-share copies after cancel or once JS no longer needs them. */
+  /** Release only explicitly cancelled files, never another composer's cache. */
   @ReactMethod
-  fun purgeInboundShareCache(promise: Promise) {
+  fun releaseInboundShareFiles(uris: ReadableArray, promise: Promise) {
+    val requestedUris = (0 until uris.size()).mapNotNull { uris.getString(it) }
     shareExecutor.execute {
       try {
-        val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR)
-        if (cacheDir.isDirectory) {
-          cacheDir.listFiles()?.forEach { file -> file.delete() }
+        val cacheDir = File(reactContext.cacheDir, INBOUND_SHARE_DIR).canonicalFile
+        for (value in requestedUris) {
+          val uri = Uri.parse(value)
+          if (uri.scheme != "file" || !uri.authority.isNullOrEmpty()) continue
+          val path = uri.path ?: continue
+          val file = File(path).canonicalFile
+          if (file.parentFile == cacheDir && file.isFile) file.delete()
         }
         promise.resolve(null)
       } catch (error: Throwable) {

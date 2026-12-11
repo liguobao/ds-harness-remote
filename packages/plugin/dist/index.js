@@ -100798,14 +100798,13 @@ function inspectAndProjectImages(messages) {
   };
 }
 var ModelShareHost = class {
-  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true, attachments) {
+  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
     this.llm = llm;
     this.store = store;
     this.logger = logger2;
     this.deviceId = deviceId;
     this.concurrency = concurrency;
     this.controlAllowed = controlAllowed;
-    this.attachments = attachments;
   }
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
@@ -100824,9 +100823,7 @@ var ModelShareHost = class {
     if (this.closed || !this.lendingAllowed()) {
       throw new RpcError("PERMISSION_DENIED", "This device does not allow remote control, so it accepts no shared attachments.");
     }
-    if (this.attachments === void 0) {
-      throw new RpcError("UNSUPPORTED_CONTENT", "This Host has no attachment service to serve borrowed images from.");
-    }
+    this.requireImageSupport();
     const request2 = attachRequestSchema.parse(params);
     if (this.attachIntents.has(request2.streamId)) {
       throw new RpcError("REQUEST_CONFLICT", "An image upload is already pending for this stream.");
@@ -100934,7 +100931,7 @@ var ModelShareHost = class {
         ...contextWindow === void 0 ? {} : { contextWindow },
         ...maxTokens === void 0 ? {} : { maxTokens },
         ...efforts === void 0 || efforts.length === 0 ? {} : { reasoningEfforts: efforts },
-        ...resolved.inputModalities === void 0 ? {} : { inputModalities: [...resolved.inputModalities] }
+        inputModalities: (resolved.inputModalities ?? ["text"]).filter((modality) => modality !== "image" || this.supportsImages())
       });
       if (parsed.success) models.push(parsed.data);
     };
@@ -101006,6 +101003,7 @@ var ModelShareHost = class {
     try {
       const { retainedAttachmentIds, projectedMessages } = inspectAndProjectImages(request2.messages);
       if (retainedAttachmentIds.length > 0) {
+        this.requireImageSupport();
         for (const id7 of retainedAttachmentIds) {
           if (staged?.images.has(id7) !== true) {
             throw new RpcError("INVALID_MESSAGE", "Image attachment is missing or not registered for this stream.");
@@ -101063,28 +101061,23 @@ var ModelShareHost = class {
       if (reservedPendingSlot) this.concurrency.pending = Math.max(0, (this.concurrency.pending ?? 0) - 1);
     }
   }
-  /**
-   * Register this stream's images with the attachment bridge.
-   *
-   * The bridge is what actually serves the provider on the locked DSH runtime.
-   * `options.attachments` is still offered when the runtime advertises support,
-   * so a future DSH that reads it gets the request-scoped store directly.
-   *
-   * Returns a disposer that drops only this stream's entries, so a finishing
-   * call never removes a concurrent call's images.
-   */
-  publishStreamImages(active2) {
-    if (this.attachments === void 0 || active2.images.size === 0) return () => void 0;
-    const images = active2.images;
-    return this.attachments.register(active2.streamId, (id7) => images.get(id7));
+  supportsImages() {
+    return this.llm.supportsRequestAttachments === true && typeof this.llm.deriveRequestImage === "function";
+  }
+  requireImageSupport() {
+    if (!this.supportsImages()) {
+      throw new RpcError("UNSUPPORTED_CONTENT", "This Host runtime cannot safely serve shared images in request scope. Use a text-only request or a local image-capable model.");
+    }
   }
   buildRequestAttachments(active2) {
-    if (this.llm.supportsRequestAttachments !== true || active2.images.size === 0) return void 0;
+    if (active2.images.size === 0) return void 0;
+    this.requireImageSupport();
     const images = active2.images;
-    const derive = this.llm.deriveRequestImage;
+    const derive = this.llm.deriveRequestImage.bind(this.llm);
     return {
       readImageRequest: async (ref, target3, signal) => {
-        signal?.throwIfAborted();
+        const lifetime2 = signal === void 0 ? active2.abort.signal : AbortSignal.any([signal, active2.abort.signal]);
+        lifetime2.throwIfAborted();
         const id7 = String(ref?.attachmentId ?? "");
         const stored = images.get(id7);
         if (stored === void 0) {
@@ -101097,21 +101090,19 @@ var ModelShareHost = class {
           width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
           height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1
         };
-        if (derive !== void 0) {
-          return derive({ ref: normalizedRef, data: stored.data }, target3, signal);
+        const positive = (value) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+        if (!positive(target3.width) || !positive(target3.height) || !positive(target3.maxImageBytes) || !positive(target3.imageTargetBytes) || target3.imageTargetBytes > target3.maxImageBytes) {
+          throw new AttachmentError("The provider image target is invalid.", "ATTACHMENT_PROJECTION_UNSUPPORTED");
         }
-        return {
-          variantId: `ephemeral:${id7}`,
-          attachment: ref,
-          data: stored.data,
-          mediaType: stored.mediaType,
-          bytes: stored.bytes,
-          width: normalizedRef.width,
-          height: normalizedRef.height,
-          depth: "uchar",
-          space: "srgb",
-          hasAlpha: false
-        };
+        const projected = await derive({ ref: normalizedRef, data: stored.data }, target3, lifetime2);
+        lifetime2.throwIfAborted();
+        if (images.get(id7) !== stored) {
+          throw new AttachmentError("The request image has been released.", "ATTACHMENT_NOT_FOUND");
+        }
+        if (!(projected.data instanceof Uint8Array) || projected.data.byteLength === 0 || projected.bytes !== projected.data.byteLength || !positive(projected.width) || !positive(projected.height) || projected.width > target3.width || projected.height > target3.height || projected.data.byteLength > target3.maxImageBytes) {
+          throw new AttachmentError("The projected image exceeds the provider request limits.", "IMAGE_REQUEST_TOO_LARGE");
+        }
+        return projected;
       },
       imageHostPath: () => void 0
     };
@@ -101119,8 +101110,6 @@ var ModelShareHost = class {
   releaseStreamImages(active2) {
     if (active2.imagesReleased) return;
     active2.imagesReleased = true;
-    active2.unpublish?.();
-    active2.unpublish = void 0;
     const count = active2.images.size;
     const bytes = active2.bytes;
     active2.images.clear();
@@ -101138,7 +101127,6 @@ var ModelShareHost = class {
   }
   async pump(active2, provider, model, request2) {
     try {
-      active2.unpublish = this.publishStreamImages(active2);
       const requestAttachments = this.buildRequestAttachments(active2);
       const options = {
         provider,
@@ -132934,80 +132922,6 @@ async function waitForStartupGrace(startTask, graceMs) {
   }
 }
 
-// packages/plugin/src/model-share/ephemeral-store.ts
-var EphemeralAttachmentBridge = class {
-  /** Per-stream resolvers, keyed by the stream they were registered for. */
-  streams = /* @__PURE__ */ new Map();
-  service;
-  original;
-  installed = false;
-  /**
-   * Register one stream's resolver for as long as that stream lives.
-   *
-   * Returns a disposer that removes exactly this stream's entry: a finishing
-   * call must not drop a concurrent call's images.
-   */
-  register(streamId, resolve13) {
-    this.streams.set(streamId, resolve13);
-    return () => {
-      if (this.streams.get(streamId) === resolve13) this.streams.delete(streamId);
-    };
-  }
-  /**
-   * Patch the service so a registered id resolves from memory.
-   *
-   * Returns whether the wrapper is in place. `false` means this machine has no
-   * readable attachment service, which the Host must treat as "images cannot be
-   * served" — never as success, or `attach` would accept bytes nothing can read.
-   *
-   * Idempotent: a second call keeps the first patch, because the original method
-   * to restore is the one captured before any patching.
-   */
-  install(attachments) {
-    if (this.installed) return true;
-    const original = attachments?.readImageRequest;
-    if (attachments === void 0 || typeof original !== "function") return false;
-    this.installed = true;
-    this.service = attachments;
-    this.original = original;
-    attachments.readImageRequest = (ref, target3, signal) => {
-      signal?.throwIfAborted();
-      const borrowed = this.resolve(String(ref?.attachmentId ?? ""));
-      if (borrowed === void 0) return original.call(attachments, ref, target3, signal);
-      return Promise.resolve({
-        attachment: ref,
-        data: borrowed.data,
-        mediaType: borrowed.mediaType,
-        bytes: borrowed.bytes,
-        width: ref.width !== void 0 && ref.width > 0 ? ref.width : 1,
-        height: ref.height !== void 0 && ref.height > 0 ? ref.height : 1,
-        depth: "uchar",
-        space: "srgb",
-        hasAlpha: false,
-        variantId: `ephemeral:${ref.attachmentId}`
-      });
-    };
-    return true;
-  }
-  /** Undo the patch and drop every stream. Safe to call more than once. */
-  dispose() {
-    if (this.service !== void 0 && this.original !== void 0) {
-      this.service.readImageRequest = this.original;
-    }
-    this.service = void 0;
-    this.original = void 0;
-    this.installed = false;
-    this.streams.clear();
-  }
-  resolve(attachmentId) {
-    for (const entry of this.streams.values()) {
-      const hit = entry(attachmentId);
-      if (hit !== void 0) return hit;
-    }
-    return void 0;
-  }
-};
-
 // packages/plugin/src/plugin-route-dispatcher.ts
 var READ_ONLY_BOT_ENDPOINTS = /* @__PURE__ */ new Set([
   "state",
@@ -134342,8 +134256,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
   let replacement;
   let controlRuntime;
   const lendingConcurrency = { active: 0, retained: 0, pending: 0, stagedBytes: 0 };
-  const attachmentBridge = new EphemeralAttachmentBridge();
-  let attachmentBridgeReady = false;
   let borrowCoordinator;
   let startInitialBorrowCoordinator;
   let stopLendingWatch;
@@ -134451,18 +134363,13 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       const lendingFactory = modelShareEnabled ? (deviceId) => {
         const llm = ctx.get("llm", false);
         if (llm === void 0) return void 0;
-        if (!attachmentBridgeReady) {
-          const service = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
-          attachmentBridgeReady = attachmentBridge.install(service);
-        }
         const host = new ModelShareHost(
           llm,
           activeStore,
           logger2,
           deviceId,
           lendingConcurrency,
-          isHostControlAllowed,
-          attachmentBridgeReady ? attachmentBridge : void 0
+          isHostControlAllowed
         );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
@@ -134730,8 +134637,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         disposeVolatileUpdate?.();
       } catch {
       }
-      attachmentBridge.dispose();
-      attachmentBridgeReady = false;
       await disposeControl?.();
       await replacement?.catch(() => void 0);
       await clientRuntime?.close();

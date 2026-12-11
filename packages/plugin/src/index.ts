@@ -35,7 +35,6 @@ import {
   type LlmRegistryLike,
   type HostLendingPolicy,
 } from './model-share/index.js'
-import { EphemeralAttachmentBridge } from './model-share/ephemeral-store.js'
 import { BorrowerCoordinator } from './model-share/borrower-coordinator.js'
 import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
@@ -338,16 +337,6 @@ async function activate(
   // coordinator bound to the current Client runtime.
   const lendingConcurrency = { active: 0, retained: 0, pending: 0, stagedBytes: 0 }
   /**
-   * Serves borrowed images to providers for every lending connection.
-   *
-   * One instance for the plugin lifetime, like `lendingConcurrency`: the
-   * attachment service is a singleton, so wrapping it per connection would stack
-   * a closure on every reconnect and could not be undone without breaking the
-   * others. Installed lazily on the first connection that finds a service.
-   */
-  const attachmentBridge = new EphemeralAttachmentBridge()
-  let attachmentBridgeReady = false
-  /**
    * Owns the borrow side for exactly one Client runtime: registrations,
    * transports, timer and file watcher. Replaced (and the previous one closed)
    * on a server switch so nothing outlives the runtime that created it.
@@ -483,13 +472,6 @@ async function activate(
         ? (deviceId: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
-            // Install the shared bridge once, on the first connection that can
-            // reach the service. A Host built without it refuses images instead
-            // of accepting bytes nothing could serve.
-            if (!attachmentBridgeReady) {
-              const service = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as never
-              attachmentBridgeReady = attachmentBridge.install(service)
-            }
             const host = new ModelShareHost(
               llm,
               activeStore,
@@ -497,7 +479,6 @@ async function activate(
               deviceId,
               lendingConcurrency,
               isHostControlAllowed,
-              attachmentBridgeReady ? attachmentBridge : undefined,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
@@ -792,10 +773,6 @@ async function activate(
       try { stopLendingWatch?.() } catch { /* best-effort */ }
       stopLendingWatch = undefined
       try { disposeVolatileUpdate?.() } catch { /* best-effort */ }
-      // Restore the attachment service: the wrapper is installed once for the
-      // whole plugin lifetime, so this is the only place it is removed.
-      attachmentBridge.dispose()
-      attachmentBridgeReady = false
       await disposeControl?.()
       await replacement?.catch(() => undefined)
       await clientRuntime?.close()
