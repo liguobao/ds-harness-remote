@@ -2518,6 +2518,24 @@ function stubTerminalSpawner(): RemoteTerminalSpawner {
   })
 }
 
+describe('HarnessRemoteBridge workspace initialization compatibility', () => {
+  const payload = { args: { request: { title: 'legacy naming request' } } }
+
+  it.each(['0.2.3', '1.0.0'])('strips the legacy request for Harness %s', async version => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { workspace: { workspaceId: 'default' } } }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, version)
+    await expect(bridge.call({ endpoint: 'workspace/initializeDefault', payload })).resolves.toMatchObject({ ok: true })
+    expect(dispatch).toHaveBeenLastCalledWith('workspace/initializeDefault', { args: {} }, expect.any(AbortSignal))
+  })
+
+  it('keeps the legacy request for pre-0.2 Harness versions', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { workspace: { workspaceId: 'default' } } }))
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn(), undefined, '0.1.9')
+    await expect(bridge.call({ endpoint: 'workspace/initializeDefault', payload })).resolves.toMatchObject({ ok: true })
+    expect(dispatch).toHaveBeenLastCalledWith('workspace/initializeDefault', payload, expect.any(AbortSignal))
+  })
+})
+
 function gateway(overrides: Partial<LocalTypertGateway> = {}): LocalTypertGateway {
   return {
     invoke: async () => undefined,

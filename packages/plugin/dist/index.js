@@ -64611,37 +64611,100 @@ var SequencedCiphertextReorderBuffer = class {
 };
 
 // packages/protocol/dist/wire-json.js
+var WIRE_UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 function parseWireJson(input4) {
   try {
-    const text = typeof input4 === "string" ? input4 : new TextDecoder("utf-8", { fatal: true }).decode(input4);
+    const text = typeof input4 === "string" ? input4 : WIRE_UTF8_DECODER.decode(input4);
     const value = JSON.parse(text);
-    const objects = [];
-    for (let index = 0; index < text.length; index += 1) {
-      const char = text[index];
-      if (char === "{")
-        objects.push(/* @__PURE__ */ new Set());
-      else if (char === "[")
-        objects.push(void 0);
-      else if (char === "}" || char === "]")
-        objects.pop();
-      else if (char === '"') {
+    const len = text.length;
+    const keyBuf = [];
+    const frameStarts = [];
+    const frameSets = [];
+    let depth = 0;
+    let keyTop = 0;
+    let nextEsc = -2;
+    for (let index = 0; index < len; index += 1) {
+      const code = text.charCodeAt(index);
+      if (code === 123) {
+        frameStarts[depth] = keyTop;
+        frameSets[depth] = void 0;
+        depth += 1;
+      } else if (code === 91) {
+        frameStarts[depth] = -1;
+        frameSets[depth] = void 0;
+        depth += 1;
+      } else if (code === 125 || code === 93) {
+        depth -= 1;
+        const fs4 = frameStarts[depth];
+        if (fs4 >= 0)
+          keyTop = fs4;
+      } else if (code === 34) {
         const start = index;
-        for (index += 1; index < text.length; index += 1) {
-          if (text[index] === "\\")
+        let hasEscape = false;
+        const shortLimit = index + 48 < len ? index + 48 : len;
+        let closed = false;
+        for (index += 1; index < shortLimit; index += 1) {
+          const c = text.charCodeAt(index);
+          if (c === 92) {
+            hasEscape = true;
             index += 1;
-          else if (text[index] === '"')
+          } else if (c === 34) {
+            closed = true;
             break;
+          }
+        }
+        if (!closed) {
+          if (nextEsc === -2)
+            nextEsc = text.indexOf("\\", index);
+          let pos = index;
+          while (true) {
+            const quote = text.indexOf('"', pos);
+            if (nextEsc !== -1 && nextEsc < pos)
+              nextEsc = text.indexOf("\\", pos);
+            if (nextEsc === -1 || nextEsc > quote) {
+              index = quote;
+              break;
+            }
+            hasEscape = true;
+            pos = nextEsc + 2;
+          }
         }
         let next = index + 1;
-        while (next < text.length && /\s/u.test(text[next]))
-          next += 1;
-        if (text[next] !== ":")
-          continue;
-        const keys = objects[objects.length - 1];
-        const key = JSON.parse(text.slice(start, index + 1));
-        if (keys.has(key))
-          throw new Error("Duplicate JSON field.");
-        keys.add(key);
+        if (next < len) {
+          let ws = text.charCodeAt(next);
+          if (ws === 32 || ws === 9 || ws === 10 || ws === 13) {
+            next += 1;
+            while (next < len) {
+              ws = text.charCodeAt(next);
+              if (ws !== 32 && ws !== 9 && ws !== 10 && ws !== 13)
+                break;
+              next += 1;
+            }
+          }
+          if (next < len && ws === 58) {
+            const d = depth - 1;
+            const key = hasEscape ? JSON.parse(text.slice(start, index + 1)) : text.slice(start + 1, index);
+            const fStart = frameStarts[d];
+            let set3 = frameSets[d];
+            if (set3 !== void 0) {
+              if (set3.has(key))
+                throw new Error("Duplicate JSON field.");
+              set3.add(key);
+            } else {
+              for (let k = fStart; k < keyTop; k += 1) {
+                if (keyBuf[k] === key)
+                  throw new Error("Duplicate JSON field.");
+              }
+              keyBuf[keyTop++] = key;
+              if (keyTop - fStart >= 12) {
+                set3 = /* @__PURE__ */ new Set();
+                for (let k = fStart; k < keyTop; k += 1)
+                  set3.add(keyBuf[k]);
+                frameSets[d] = set3;
+              }
+            }
+          }
+        }
       }
     }
     return value;
@@ -65223,57 +65286,111 @@ var BASE64_LOOKUP = (() => {
   }
   return table;
 })();
+var HAS_NODE_BUFFER_BASE64 = typeof Buffer === "function" && typeof Buffer.from === "function" && typeof Buffer.isEncoding === "function" && Buffer.isEncoding("base64");
+var NON_BASE64_CHAR = /[^A-Za-z0-9+/]/;
+var WHITESPACE_RE = /\s/;
+var WHITESPACE_GLOBAL_RE = /\s+/g;
 function bytesToBase64(bytes) {
   const len = bytes.length;
   if (len === 0)
     return "";
-  const out = [];
+  if (HAS_NODE_BUFFER_BASE64) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+  }
+  const chunkParts = [];
+  const chunkLimit = 12288;
   let i = 0;
-  for (; i + 2 < len; i += 3) {
-    const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
-    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + BASE64_ALPHABET[n >>> 6 & 63] + BASE64_ALPHABET[n & 63]);
+  while (i < len) {
+    const end = Math.min(len, i + chunkLimit);
+    let chunk = "";
+    for (; i + 2 < end; i += 3) {
+      const n = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
+      chunk += BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + BASE64_ALPHABET[n >>> 6 & 63] + BASE64_ALPHABET[n & 63];
+    }
+    if (i < len && end === len) {
+      const a = bytes[i];
+      const hasB = i + 1 < len;
+      const b = hasB ? bytes[i + 1] : 0;
+      const n = a << 16 | b << 8;
+      chunk += BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + (hasB ? BASE64_ALPHABET[n >>> 6 & 63] : "=") + "=";
+      i = len;
+    }
+    chunkParts.push(chunk);
   }
-  if (i < len) {
-    const a = bytes[i];
-    const hasB = i + 1 < len;
-    const b = hasB ? bytes[i + 1] : 0;
-    const n = a << 16 | b << 8;
-    out.push(BASE64_ALPHABET[n >>> 18 & 63] + BASE64_ALPHABET[n >>> 12 & 63] + (hasB ? BASE64_ALPHABET[n >>> 6 & 63] : "=") + "=");
-  }
-  return out.join("");
+  return chunkParts.length === 1 ? chunkParts[0] : chunkParts.join("");
 }
 function base64ToBytes(encoded, options = {}) {
   const fail6 = (reason) => options.createError?.(reason) ?? new Error(reason === "invalid" ? "Invalid base64 payload" : "Non-canonical base64 payload");
-  const clean4 = options.stripWhitespace ? encoded.replace(/\s+/g, "") : encoded;
+  const clean4 = options.stripWhitespace && WHITESPACE_RE.test(encoded) ? encoded.replace(WHITESPACE_GLOBAL_RE, "") : encoded;
   if (options.canonical && clean4 !== encoded) {
     throw fail6("non-canonical");
   }
-  if (clean4.length === 0)
+  const len = clean4.length;
+  if (len === 0)
     return new Uint8Array(0);
-  if (clean4.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean4)) {
+  if ((len & 3) !== 0) {
     throw fail6("invalid");
   }
-  const padding = clean4.endsWith("==") ? 2 : clean4.endsWith("=") ? 1 : 0;
-  const outLength = clean4.length / 4 * 3 - padding;
+  const padding = clean4.charCodeAt(len - 1) === 61 ? clean4.charCodeAt(len - 2) === 61 ? 2 : 1 : 0;
+  const bodyLen = len - padding;
+  if (bodyLen < 2) {
+    throw fail6("invalid");
+  }
+  if (options.canonical && padding > 0) {
+    const lastCode = clean4.charCodeAt(bodyLen - 1);
+    const lastVal = lastCode < 256 ? BASE64_LOOKUP[lastCode] : -1;
+    if (lastVal < 0)
+      throw fail6("invalid");
+    if (padding === 1 ? (lastVal & 3) !== 0 : (lastVal & 15) !== 0) {
+      const body = padding === 0 ? clean4 : clean4.slice(0, bodyLen);
+      if (NON_BASE64_CHAR.test(body))
+        throw fail6("invalid");
+      throw fail6("non-canonical");
+    }
+  }
+  if (HAS_NODE_BUFFER_BASE64) {
+    const outLength2 = (len >>> 2) * 3 - padding;
+    if (Buffer.byteLength(clean4, "utf8") !== len || clean4.indexOf("-") !== -1 || clean4.indexOf("_") !== -1) {
+      throw fail6("invalid");
+    }
+    const buf = Buffer.from(clean4, "base64");
+    if (buf.byteLength !== outLength2) {
+      throw fail6("invalid");
+    }
+    return buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength ? new Uint8Array(buf.buffer) : new Uint8Array(buf);
+  }
+  const outLength = (len >>> 2) * 3 - padding;
   const out = new Uint8Array(outLength);
   let offset2 = 0;
-  for (let i = 0; i < clean4.length; i += 4) {
-    const c1 = BASE64_LOOKUP[clean4.charCodeAt(i)];
-    const c2 = BASE64_LOOKUP[clean4.charCodeAt(i + 1)];
-    const c3 = clean4[i + 2] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 2)];
-    const c4 = clean4[i + 3] === "=" ? 0 : BASE64_LOOKUP[clean4.charCodeAt(i + 3)];
-    if (c1 < 0 || c2 < 0 || c3 < 0 || c4 < 0)
+  const fullEnd = padding > 0 ? len - 4 : len;
+  for (let i = 0; i < fullEnd; i += 4) {
+    const code1 = clean4.charCodeAt(i);
+    const code2 = clean4.charCodeAt(i + 1);
+    const code3 = clean4.charCodeAt(i + 2);
+    const code4 = clean4.charCodeAt(i + 3);
+    const c1 = code1 < 256 ? BASE64_LOOKUP[code1] : -1;
+    const c2 = code2 < 256 ? BASE64_LOOKUP[code2] : -1;
+    const c3 = code3 < 256 ? BASE64_LOOKUP[code3] : -1;
+    const c4 = code4 < 256 ? BASE64_LOOKUP[code4] : -1;
+    if ((c1 | c2 | c3 | c4) < 0)
       throw fail6("invalid");
     const triple = c1 << 18 | c2 << 12 | c3 << 6 | c4;
-    if (offset2 < outLength)
-      out[offset2++] = triple >> 16 & 255;
-    if (offset2 < outLength)
-      out[offset2++] = triple >> 8 & 255;
-    if (offset2 < outLength)
-      out[offset2++] = triple & 255;
+    out[offset2++] = triple >>> 16 & 255;
+    out[offset2++] = triple >>> 8 & 255;
+    out[offset2++] = triple & 255;
   }
-  if (options.canonical && bytesToBase64(out) !== encoded) {
-    throw fail6("non-canonical");
+  if (padding > 0) {
+    const code1 = clean4.charCodeAt(fullEnd);
+    const code2 = clean4.charCodeAt(fullEnd + 1);
+    const c1 = code1 < 256 ? BASE64_LOOKUP[code1] : -1;
+    const c2 = code2 < 256 ? BASE64_LOOKUP[code2] : -1;
+    const c3 = padding === 2 ? 0 : clean4.charCodeAt(fullEnd + 2) < 256 ? BASE64_LOOKUP[clean4.charCodeAt(fullEnd + 2)] : -1;
+    if ((c1 | c2 | c3) < 0)
+      throw fail6("invalid");
+    const triple = c1 << 18 | c2 << 12 | c3 << 6;
+    out[offset2++] = triple >>> 16 & 255;
+    if (padding === 1)
+      out[offset2++] = triple >>> 8 & 255;
   }
   return out;
 }
@@ -65600,22 +65717,110 @@ var controlFrameTypeSchema = external_exports.enum(controlFrameTypes);
 var errorCodeSchema = external_exports.enum(errorCodes);
 var uniqueStrings = (values) => new Set(values).size === values.length;
 var uniqueNumbers = (values) => new Set(values).size === values.length;
-var utf8Length = (value) => new TextEncoder().encode(value).byteLength;
+var UTF8_ENCODER = new TextEncoder();
+var HAS_NODE_BUFFER_UTF8 = typeof Buffer === "function" && typeof Buffer.byteLength === "function";
+var BASE64URL_LOOKUP = (() => {
+  const table = new Int8Array(128).fill(-1);
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (let i = 0; i < alphabet.length; i += 1)
+    table[alphabet.charCodeAt(i)] = i;
+  return table;
+})();
+var NON_BASE64URL_RE = /[^A-Za-z0-9_-]/;
+var MESSAGE_TYPE_SET = new Set(messageTypes);
+var utf8Length = (value) => HAS_NODE_BUFFER_UTF8 ? Buffer.byteLength(value, "utf8") : UTF8_ENCODER.encode(value).byteLength;
+function isCanonicalBase64Url(value) {
+  if (typeof value !== "string")
+    return false;
+  const len = value.length;
+  if (len === 0)
+    return false;
+  const remainder = len & 3;
+  if (remainder === 1)
+    return false;
+  if (NON_BASE64URL_RE.test(value))
+    return false;
+  if (remainder === 0)
+    return true;
+  const code = value.charCodeAt(len - 1);
+  const last = code < 128 ? BASE64URL_LOOKUP[code] : -1;
+  if (last < 0)
+    return false;
+  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0;
+}
+function isPlainRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function tryFastParseRelayPayload(input4) {
+  if (!isPlainRecord(input4))
+    return void 0;
+  const { connectionId, targetDeviceId, counter, ciphertext } = input4;
+  if (typeof connectionId !== "string" || connectionId.length === 0)
+    return void 0;
+  if (typeof targetDeviceId !== "string" || targetDeviceId.length === 0)
+    return void 0;
+  if (typeof counter !== "number" || !Number.isSafeInteger(counter) || counter < 0)
+    return void 0;
+  if (!isCanonicalBase64Url(ciphertext))
+    return void 0;
+  return { connectionId, targetDeviceId, counter, ciphertext };
+}
+function tryFastParseControlEnvelope(input4) {
+  if (!isPlainRecord(input4))
+    return void 0;
+  if (input4.v !== PROTOCOL_VERSION)
+    return void 0;
+  if (typeof input4.id !== "string" || input4.id.length === 0)
+    return void 0;
+  if (typeof input4.timestamp !== "number" || !Number.isSafeInteger(input4.timestamp) || input4.timestamp <= 0)
+    return void 0;
+  const type = input4.type;
+  if (type !== "relay" && type !== "ping" && type !== "pong" && type !== "secure.handshake")
+    return void 0;
+  let keyCount = 0;
+  for (const k in input4) {
+    if (Object.hasOwn(input4, k))
+      keyCount += 1;
+  }
+  if (keyCount !== 5)
+    return void 0;
+  if (type === "relay") {
+    const payload = tryFastParseRelayPayload(input4.payload);
+    if (!payload)
+      return void 0;
+    return { v: PROTOCOL_VERSION, id: input4.id, type: "relay", timestamp: input4.timestamp, payload };
+  }
+  if (type === "ping" || type === "pong") {
+    const p2 = input4.payload;
+    if (!isPlainRecord(p2) || typeof p2.nonce !== "string" || p2.nonce.length === 0)
+      return void 0;
+    return { v: PROTOCOL_VERSION, id: input4.id, type, timestamp: input4.timestamp, payload: { nonce: p2.nonce } };
+  }
+  const p = input4.payload;
+  if (!isPlainRecord(p))
+    return void 0;
+  if (typeof p.connectionId !== "string" || p.connectionId.length === 0)
+    return void 0;
+  if (typeof p.targetDeviceId !== "string" || p.targetDeviceId.length === 0)
+    return void 0;
+  if (p.step !== 1 && p.step !== 2)
+    return void 0;
+  if (!isCanonicalBase64Url(p.data))
+    return void 0;
+  return {
+    v: PROTOCOL_VERSION,
+    id: input4.id,
+    type: "secure.handshake",
+    timestamp: input4.timestamp,
+    payload: { connectionId: p.connectionId, targetDeviceId: p.targetDeviceId, step: p.step, data: p.data }
+  };
+}
 var boundedUtf8Schema = (minimum, maximum) => external_exports.string().refine((value) => utf8Length(value) >= minimum && utf8Length(value) <= maximum);
 var deviceIdSchema = external_exports.string().refine((value) => /^[0-9A-HJKMNP-TV-Z]{26}$/iu.test(value) || /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value), "Device ID must be a ULID or UUID.");
 var deviceNameSchema = boundedUtf8Schema(1, MAX_DEVICE_NAME_LENGTH).refine((value) => value.trim().length > 0, "Device name must contain visible text.");
 var devicePlatformSchema = external_exports.string().min(1).max(MAX_DEVICE_PLATFORM_LENGTH).regex(/^[a-z0-9][a-z0-9._-]*$/u);
 var identityKeySchema = external_exports.string().regex(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u);
-var canonicalBase64UrlSchema = external_exports.string().min(1).regex(/^[A-Za-z0-9_-]+$/u).refine((value) => {
-  const remainder = value.length % 4;
-  if (remainder === 1)
-    return false;
-  if (remainder === 0)
-    return true;
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  const last = alphabet.indexOf(value.at(-1));
-  return remainder === 2 ? (last & 15) === 0 : (last & 3) === 0;
-}, "Value must use canonical Base64URL without padding.");
+var canonicalBase64UrlSchema = external_exports.string().refine((value) => isCanonicalBase64Url(value), "Value must use canonical Base64URL without padding.");
 var deviceVersionSchema = boundedUtf8Schema(1, MAX_DEVICE_VERSION_LENGTH);
 var authTokenSchema = boundedUtf8Schema(16, MAX_AUTH_TOKEN_LENGTH);
 var expiresAtSchema = external_exports.number().int().positive().safe();
@@ -65931,9 +66136,21 @@ function createEvent(event2, data2, options = {}) {
   return createMessage("event", { event: event2, data: data2, ...options });
 }
 function parseRemoteMessage(input4) {
+  if (isPlainRecord(input4) && input4.v === PROTOCOL_VERSION && typeof input4.id === "string" && input4.id.length > 0 && typeof input4.type === "string" && MESSAGE_TYPE_SET.has(input4.type) && typeof input4.timestamp === "number" && Number.isSafeInteger(input4.timestamp) && input4.timestamp > 0) {
+    return {
+      v: PROTOCOL_VERSION,
+      id: input4.id,
+      type: input4.type,
+      timestamp: input4.timestamp,
+      payload: input4.payload
+    };
+  }
   return remoteMessageSchema.parse(input4);
 }
 function parseControlFrame(input4) {
+  const fast = tryFastParseControlEnvelope(input4);
+  if (fast !== void 0)
+    return fast;
   const frame = controlFrameSchema.parse(input4);
   const payloadSchema = controlFramePayloadSchemas[frame.type];
   if (payloadSchema) {
@@ -65944,26 +66161,26 @@ function parseControlFrame(input4) {
 function encodeControlFrame(frame, limits = {}) {
   const parsed = parseControlFrame(frame);
   const encoded = JSON.stringify(parsed);
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, parsed.type, limits);
+  assertControlFrameSize(utf8Length(encoded), parsed.type, limits);
   return encoded;
 }
 function decodeControlFrame(data2, limits = {}) {
-  const encoded = typeof data2 === "string" ? new TextEncoder().encode(data2) : data2;
-  if (encoded.byteLength > MAX_RELAY_FRAME_BYTES)
+  const byteLength = typeof data2 === "string" ? utf8Length(data2) : data2.byteLength;
+  if (byteLength > MAX_RELAY_FRAME_BYTES)
     throw new Error("Control frame exceeds the Relay frame limit.");
   const frame = parseControlFrame(parseWireJson(data2));
-  assertControlFrameSize(encoded.byteLength, frame.type, limits);
+  assertControlFrameSize(byteLength, frame.type, limits);
   return frame;
 }
 function encodeRelayDataFrame(frame, limits = {}) {
   const parsed = parseRelayDataFrame(frame);
   const encoded = JSON.stringify(parsed);
-  assertControlFrameSize(new TextEncoder().encode(encoded).byteLength, "relay", limits);
+  assertControlFrameSize(utf8Length(encoded), "relay", limits);
   return encoded;
 }
 function decodeRelayDataFrame(data2, limits = {}) {
-  const encoded = typeof data2 === "string" ? new TextEncoder().encode(data2) : data2;
-  assertControlFrameSize(encoded.byteLength, "relay", limits);
+  const byteLength = typeof data2 === "string" ? utf8Length(data2) : data2.byteLength;
+  assertControlFrameSize(byteLength, "relay", limits);
   try {
     return parseRelayDataFrame(parseWireJson(data2));
   } catch {
@@ -65971,6 +66188,23 @@ function decodeRelayDataFrame(data2, limits = {}) {
   }
 }
 function parseRelayDataFrame(input4) {
+  if (isPlainRecord(input4) && input4.v === PROTOCOL_VERSION && typeof input4.id === "string" && input4.id.length > 0 && typeof input4.type === "string" && input4.type.length > 0 && typeof input4.timestamp === "number" && Number.isSafeInteger(input4.timestamp) && input4.timestamp > 0 && isPlainRecord(input4.payload)) {
+    let keyCount = 0;
+    for (const k in input4) {
+      if (Object.hasOwn(input4, k))
+        keyCount += 1;
+    }
+    if (keyCount === 5) {
+      if (input4.type === "relay") {
+        const payload = tryFastParseRelayPayload(input4.payload);
+        if (payload) {
+          return { v: PROTOCOL_VERSION, id: input4.id, type: "relay", timestamp: input4.timestamp, payload };
+        }
+      } else if (input4.type !== "secure.handshake") {
+        return { v: PROTOCOL_VERSION, id: input4.id, type: input4.type, timestamp: input4.timestamp, payload: input4.payload };
+      }
+    }
+  }
   const frame = relayDataFrameSchema.parse(input4);
   if (frame.type === "relay")
     return { ...frame, payload: relayPayloadSchema.parse(frame.payload) };
@@ -65979,7 +66213,7 @@ function parseRelayDataFrame(input4) {
   return frame;
 }
 function encodeMessage(message) {
-  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? new TextEncoder().encode(JSON.stringify(message));
+  return encodeBinaryUpload(message) ?? encodeBinaryWorkspaceRead(message) ?? UTF8_ENCODER.encode(JSON.stringify(message));
 }
 function decodeMessage(data2) {
   return parseRemoteMessage(decodeBinaryUpload(data2) ?? decodeBinaryWorkspaceRead(data2) ?? parseWireJson(data2));
@@ -66003,20 +66237,31 @@ var SecureMessageCodec = class {
     const messageId = this.nextMessageId;
     this.nextMessageId = messageId === 4294967295 ? 1 : messageId + 1;
     const total = Math.ceil(message.byteLength / SECURE_FRAGMENT_CHUNK_BYTES);
-    const frames = [];
+    const frames = new Array(total);
+    const totalBytes = message.byteLength;
     for (let index = 0; index < total; index += 1) {
       const start = index * SECURE_FRAGMENT_CHUNK_BYTES;
-      const chunk = message.subarray(start, Math.min(message.byteLength, start + SECURE_FRAGMENT_CHUNK_BYTES));
+      const chunk = message.subarray(start, Math.min(totalBytes, start + SECURE_FRAGMENT_CHUNK_BYTES));
       const frame = new Uint8Array(SECURE_FRAGMENT_HEADER_BYTES + chunk.byteLength);
-      frame.set(SECURE_FRAGMENT_MAGIC);
+      frame[0] = 68;
+      frame[1] = 83;
+      frame[2] = 72;
+      frame[3] = 70;
       frame[4] = SECURE_FRAGMENT_VERSION;
-      const view = new DataView(frame.buffer);
-      view.setUint32(5, messageId);
-      view.setUint16(9, index);
-      view.setUint16(11, total);
-      view.setUint32(13, message.byteLength);
+      frame[5] = messageId >>> 24 & 255;
+      frame[6] = messageId >>> 16 & 255;
+      frame[7] = messageId >>> 8 & 255;
+      frame[8] = messageId & 255;
+      frame[9] = index >>> 8 & 255;
+      frame[10] = index & 255;
+      frame[11] = total >>> 8 & 255;
+      frame[12] = total & 255;
+      frame[13] = totalBytes >>> 24 & 255;
+      frame[14] = totalBytes >>> 16 & 255;
+      frame[15] = totalBytes >>> 8 & 255;
+      frame[16] = totalBytes & 255;
       frame.set(chunk, SECURE_FRAGMENT_HEADER_BYTES);
-      frames.push(frame);
+      frames[index] = frame;
     }
     return frames;
   }
@@ -66029,11 +66274,10 @@ var SecureMessageCodec = class {
     if (frame.byteLength < SECURE_FRAGMENT_HEADER_BYTES || frame[4] !== SECURE_FRAGMENT_VERSION) {
       throw new Error("Secure fragment header is invalid.");
     }
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(5);
-    const index = view.getUint16(9);
-    const total = view.getUint16(11);
-    const totalBytes = view.getUint32(13);
+    const messageId = (frame[5] << 24 | frame[6] << 16 | frame[7] << 8 | frame[8]) >>> 0;
+    const index = frame[9] << 8 | frame[10];
+    const total = frame[11] << 8 | frame[12];
+    const totalBytes = (frame[13] << 24 | frame[14] << 16 | frame[15] << 8 | frame[16]) >>> 0;
     if (messageId === 0 || total < 2 || index >= total || totalBytes <= SECURE_FRAGMENT_CHUNK_BYTES || totalBytes > this.messageLimit || total !== Math.ceil(totalBytes / SECURE_FRAGMENT_CHUNK_BYTES)) {
       throw new Error("Secure fragment metadata is invalid.");
     }
@@ -66051,27 +66295,22 @@ var SecureMessageCodec = class {
         reservedBytes += pending.totalBytes;
       if (reservedBytes > MAX_SECURE_REASSEMBLY_BYTES)
         throw new Error("Secure reassembly budget exceeded.");
-      assembly = { total, totalBytes, receivedBytes: 0, chunks: [] };
+      assembly = { total, totalBytes, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(totalBytes) };
       this.assemblies.set(messageId, assembly);
     }
-    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.chunks.length) {
+    if (assembly.total !== total || assembly.totalBytes !== totalBytes || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId);
       throw new Error("Secure fragment sequence is invalid.");
     }
-    assembly.chunks.push(Uint8Array.from(chunk));
+    assembly.buffer.set(chunk, assembly.receivedBytes);
     assembly.receivedBytes += chunk.byteLength;
-    if (assembly.chunks.length < total)
+    assembly.receivedCount += 1;
+    if (assembly.receivedCount < total)
       return void 0;
     this.assemblies.delete(messageId);
     if (assembly.receivedBytes !== totalBytes)
       throw new Error("Secure message length is invalid.");
-    const message = new Uint8Array(totalBytes);
-    let offset2 = 0;
-    for (const part of assembly.chunks) {
-      message.set(part, offset2);
-      offset2 += part.byteLength;
-    }
-    return message;
+    return assembly.buffer;
   }
   reset() {
     this.nextMessageId = 1;
@@ -66080,13 +66319,7 @@ var SecureMessageCodec = class {
   }
 };
 function isSecureFragment(frame) {
-  if (frame.byteLength < SECURE_FRAGMENT_MAGIC.byteLength)
-    return false;
-  for (let index = 0; index < SECURE_FRAGMENT_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== SECURE_FRAGMENT_MAGIC[index])
-      return false;
-  }
-  return true;
+  return frame.byteLength >= 4 && frame[0] === 68 && frame[1] === 83 && frame[2] === 72 && frame[3] === 70;
 }
 function assertControlFrameSize(bytes, type, limits) {
   const configured = type === "relay" ? limits.maxRelayFrameBytes : limits.maxControlFrameBytes;
@@ -69187,6 +69420,336 @@ _RistrettoPoint.BASE = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.
 _RistrettoPoint.ZERO = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.ZERO))();
 _RistrettoPoint.Fp = /* @__PURE__ */ (() => Fp)();
 _RistrettoPoint.Fn = /* @__PURE__ */ (() => Fn)();
+
+// packages/crypto/dist/node-chacha-poly.js
+var CHACHA_POLY_TAG_BYTES = 16;
+var CHACHA_POLY_OPTIONS = { authTagLength: 16 };
+var MAX_NOISE_NONCE = 0xffffffffffffffffn;
+var SCRATCH_IV = new Uint8Array(12);
+var SCRATCH_IV_VIEW = new DataView(SCRATCH_IV.buffer);
+var NODE_CHACHA_VECTOR = {
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  nonce: "AAAAAAEAAAAAACAA",
+  nonceValue: (1n << 53n) + 1n,
+  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
+  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
+  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
+};
+var SELF_TEST_KEY = new Uint8Array(32);
+var SELF_TEST_AD = new Uint8Array([
+  68,
+  83,
+  72,
+  32,
+  110,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  67,
+  104,
+  97,
+  67,
+  104,
+  97,
+  80,
+  111,
+  108,
+  121,
+  32,
+  115,
+  101,
+  108,
+  102,
+  45,
+  116,
+  101,
+  115,
+  116
+]);
+var SELF_TEST_PLAINTEXT = new Uint8Array([
+  78,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  112,
+  114,
+  111,
+  118,
+  105,
+  100,
+  101,
+  114,
+  32,
+  98,
+  121,
+  116,
+  101,
+  32,
+  99,
+  111,
+  109,
+  112,
+  97,
+  116,
+  105,
+  98,
+  105,
+  108,
+  105,
+  116,
+  121
+]);
+var SELF_TEST_EXPECTED = new Uint8Array([
+  86,
+  24,
+  140,
+  181,
+  53,
+  31,
+  174,
+  129,
+  144,
+  27,
+  229,
+  227,
+  191,
+  87,
+  87,
+  109,
+  61,
+  43,
+  245,
+  19,
+  88,
+  28,
+  173,
+  135,
+  11,
+  83,
+  253,
+  255,
+  134,
+  205,
+  26,
+  181,
+  123,
+  11,
+  211,
+  255,
+  168,
+  39,
+  43,
+  69,
+  23,
+  62,
+  234,
+  95,
+  48,
+  1,
+  0,
+  138,
+  23,
+  115
+]);
+function bytesEqual(left, right) {
+  if (left.byteLength !== right.byteLength)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < left.byteLength; i += 1) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+function isNodeCryptoLike(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const candidate = value;
+  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
+}
+function loadDefaultNodeCrypto() {
+  const proc = globalThis.process;
+  if (typeof proc !== "object" || proc === null)
+    return void 0;
+  if (typeof proc.getBuiltinModule !== "function")
+    return void 0;
+  return proc.getBuiltinModule("node:crypto");
+}
+function writeNoiseNonce(nonce, iv, view) {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
+  }
+  iv[0] = 0;
+  iv[1] = 0;
+  iv[2] = 0;
+  iv[3] = 0;
+  view.setBigUint64(4, nonce, true);
+  return iv;
+}
+function encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext) {
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+  out.set(tag, part1.byteLength + part2.byteLength);
+  return out;
+}
+function encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  out.set(part1, 0);
+  let offset2 = part1.byteLength;
+  if (part2.byteLength > 0) {
+    out.set(part2, offset2);
+    offset2 += part2.byteLength;
+  }
+  out.set(tag, offset2);
+}
+function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+}
+function decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  if (part2.byteLength === 0) {
+    return part1.byteOffset === 0 && part1.byteLength === part1.buffer.byteLength ? new Uint8Array(part1.buffer) : new Uint8Array(part1);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength);
+  out.set(part1, 0);
+  out.set(part2, part1.byteLength);
+  return out;
+}
+function decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+}
+function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+}
+function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
+  let rawModule;
+  try {
+    rawModule = loader();
+  } catch {
+    return void 0;
+  }
+  if (!isNodeCryptoLike(rawModule))
+    return void 0;
+  const nodeCrypto = rawModule;
+  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
+  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
+  const encryptInto = (key, nonce, ad, plaintext, out) => encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out);
+  const decryptInto = (key, nonce, ad, ciphertext, out) => decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out);
+  const encryptRawIv = (key, iv, ad, plaintext) => encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+  const decryptRawIv = (key, iv, ad, ciphertext) => decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+  const sha256Fn = typeof nodeCrypto.createHash === "function" ? (data2) => {
+    const digest = nodeCrypto.createHash("sha256").update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256Fn = typeof nodeCrypto.createHmac === "function" ? (key, data2) => {
+    const digest = nodeCrypto.createHmac("sha256", key).update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256ManyFn = typeof nodeCrypto.createHmac === "function" ? (key, parts) => {
+    const hmac3 = nodeCrypto.createHmac("sha256", key);
+    for (let i = 0; i < parts.length; i += 1)
+      hmac3.update(parts[i]);
+    const digest = hmac3.digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  try {
+    const nonce = NODE_CHACHA_VECTOR.nonceValue;
+    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
+    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
+      return void 0;
+    }
+    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
+    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
+      return void 0;
+    }
+    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
+    tampered[tampered.byteLength - 1] ^= 1;
+    let rejected = false;
+    try {
+      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      return void 0;
+    }
+  } catch {
+    return void 0;
+  }
+  return {
+    encrypt,
+    decrypt,
+    encryptInto,
+    decryptInto,
+    encryptRawIv,
+    decryptRawIv,
+    sha256: sha256Fn,
+    hmacSha256: hmacSha256Fn,
+    hmacSha256Many: hmacSha256ManyFn
+  };
+}
+var initialized = false;
+var cachedCiphers;
+function getDefaultNodeChaChaCiphers() {
+  if (!initialized) {
+    initialized = true;
+    cachedCiphers = createNodeChaChaCiphers();
+  }
+  return cachedCiphers;
+}
 
 // node_modules/@lukeburns/clatterjs/dist/constants.js
 var MAX_KEY_LEN = 32;
@@ -73924,271 +74487,47 @@ function noiseIk() {
   ]]);
 }
 
-// packages/crypto/dist/node-chacha-poly.js
-var CHACHA_POLY_TAG_BYTES = 16;
-var MAX_NOISE_NONCE = 0xffffffffffffffffn;
-var NODE_CHACHA_VECTOR = {
-  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  nonce: "AAAAAAEAAAAAACAA",
-  nonceValue: (1n << 53n) + 1n,
-  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
-  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
-  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
-};
-var SELF_TEST_KEY = new Uint8Array(32);
-var SELF_TEST_AD = new Uint8Array([
-  68,
-  83,
-  72,
-  32,
-  110,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  67,
-  104,
-  97,
-  67,
-  104,
-  97,
-  80,
-  111,
-  108,
-  121,
-  32,
-  115,
-  101,
-  108,
-  102,
-  45,
-  116,
-  101,
-  115,
-  116
-]);
-var SELF_TEST_PLAINTEXT = new Uint8Array([
-  78,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  112,
-  114,
-  111,
-  118,
-  105,
-  100,
-  101,
-  114,
-  32,
-  98,
-  121,
-  116,
-  101,
-  32,
-  99,
-  111,
-  109,
-  112,
-  97,
-  116,
-  105,
-  98,
-  105,
-  108,
-  105,
-  116,
-  121
-]);
-var SELF_TEST_EXPECTED = new Uint8Array([
-  86,
-  24,
-  140,
-  181,
-  53,
-  31,
-  174,
-  129,
-  144,
-  27,
-  229,
-  227,
-  191,
-  87,
-  87,
-  109,
-  61,
-  43,
-  245,
-  19,
-  88,
-  28,
-  173,
-  135,
-  11,
-  83,
-  253,
-  255,
-  134,
-  205,
-  26,
-  181,
-  123,
-  11,
-  211,
-  255,
-  168,
-  39,
-  43,
-  69,
-  23,
-  62,
-  234,
-  95,
-  48,
-  1,
-  0,
-  138,
-  23,
-  115
-]);
-function bytesEqual(left, right) {
-  if (left.byteLength !== right.byteLength)
-    return false;
-  let diff = 0;
-  for (let i = 0; i < left.byteLength; i += 1) {
-    diff |= left[i] ^ right[i];
-  }
-  return diff === 0;
-}
-function encodeNoiseNonce(nonce) {
-  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
-    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
-  }
-  const iv = new Uint8Array(12);
-  new DataView(iv.buffer).setBigUint64(4, nonce, true);
-  return iv;
-}
-function isNodeCryptoLike(value) {
-  if (typeof value !== "object" || value === null)
-    return false;
-  const candidate = value;
-  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
-}
-function loadDefaultNodeCrypto() {
-  const proc = globalThis.process;
-  if (typeof proc !== "object" || proc === null)
-    return void 0;
-  if (typeof proc.getBuiltinModule !== "function")
-    return void 0;
-  return proc.getBuiltinModule("node:crypto");
-}
-function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
-  const iv = encodeNoiseNonce(nonce);
-  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    cipher.setAAD(ad);
-  }
-  const part1 = cipher.update(plaintext);
-  const part2 = cipher.final();
-  const tag = cipher.getAuthTag();
-  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
-    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
-  }
-  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  out.set(tag, part1.byteLength + part2.byteLength);
-  return out;
-}
-function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
-  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
-    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
-  }
-  const iv = encodeNoiseNonce(nonce);
-  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
-  const body = ciphertext.subarray(0, tagOffset);
-  const tag = ciphertext.subarray(tagOffset);
-  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    decipher.setAAD(ad);
-  }
-  decipher.setAuthTag(tag);
-  const part1 = decipher.update(body);
-  const part2 = decipher.final();
-  const out = new Uint8Array(part1.byteLength + part2.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  return out;
-}
-function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
-  let rawModule;
-  try {
-    rawModule = loader();
-  } catch {
-    return void 0;
-  }
-  if (!isNodeCryptoLike(rawModule))
-    return void 0;
-  const nodeCrypto = rawModule;
-  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
-  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
-  try {
-    const nonce = NODE_CHACHA_VECTOR.nonceValue;
-    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
-    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
-      return void 0;
-    }
-    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
-    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
-      return void 0;
-    }
-    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
-    tampered[tampered.byteLength - 1] ^= 1;
-    let rejected = false;
-    try {
-      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
-    } catch {
-      rejected = true;
-    }
-    if (!rejected) {
-      return void 0;
-    }
-  } catch {
-    return void 0;
-  }
-  return { encrypt, decrypt };
-}
-var initialized = false;
-var cachedCiphers;
-function getDefaultNodeChaChaCiphers() {
-  if (!initialized) {
-    initialized = true;
-    cachedCiphers = createNodeChaChaCiphers();
-  }
-  return cachedCiphers;
-}
-function defaultNodeChaChaEncryptor() {
-  return getDefaultNodeChaChaCiphers()?.encrypt;
-}
-function defaultNodeChaChaDecryptor() {
-  return getDefaultNodeChaChaCiphers()?.decrypt;
-}
-
 // packages/crypto/dist/noise.js
+var NOISE_ONE = new Uint8Array([1]);
+var NOISE_TWO = new Uint8Array([2]);
+var NOISE_THREE = new Uint8Array([3]);
+var UTF8_ENCODER2 = new TextEncoder();
+var cachedNodeSha256Spec;
+function getDefaultNodeSha256Spec() {
+  if (cachedNodeSha256Spec !== void 0)
+    return cachedNodeSha256Spec;
+  const ciphers = getDefaultNodeChaChaCiphers();
+  if (!ciphers?.sha256 || !ciphers.hmacSha256 || !ciphers.hmacSha256Many) {
+    cachedNodeSha256Spec = sha256H;
+    return sha256H;
+  }
+  const { sha256: nativeSha256, hmacSha256, hmacSha256Many } = ciphers;
+  cachedNodeSha256Spec = {
+    name: sha256H.name,
+    hashLen: sha256H.hashLen,
+    blockLen: sha256H.blockLen,
+    hash: nativeSha256,
+    hmac: hmacSha256,
+    hmacMany: hmacSha256Many,
+    hkdf(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      return [out1, out2];
+    },
+    hkdf3(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      const out3 = hmacSha256Many(tempKey, [out2, NOISE_THREE]);
+      return [out1, out2, out3];
+    },
+    newOutput() {
+      return new Uint8Array(32);
+    }
+  };
+  return cachedNodeSha256Spec;
+}
 var NOISE_IK_PROTOCOL = "Noise_IK_25519_ChaChaPoly_SHA256";
 var NoiseIkSession = class {
   handshake;
@@ -74200,42 +74539,57 @@ var NoiseIkSession = class {
     const localPublic = requireKey(options.localPublicKey, "local public key");
     this.expectedRemoteStatic = requireKey(options.remotePublicKey, "remote public key");
     const initiator = options.role === "initiator";
-    const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
-    const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
+    const defaultCiphers = !options.encryptChaChaPoly || !options.decryptChaChaPoly ? getDefaultNodeChaChaCiphers() : void 0;
+    const customEncrypt = options.encryptChaChaPoly;
+    const customDecrypt = options.decryptChaChaPoly;
+    const useFastNodeEncrypt = customEncrypt === void 0 && defaultCiphers !== void 0;
+    const useFastNodeDecrypt = customDecrypt === void 0 && defaultCiphers !== void 0;
+    const cipherSpec = customEncrypt || customDecrypt || useFastNodeEncrypt || useFastNodeDecrypt ? {
+      ...chachaPoly,
+      ...customEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          const encrypted = customEncrypt(key, nonce, ad, plaintext);
+          if (encrypted === void 0)
+            return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
+          if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(encrypted);
+        }
+      } : useFastNodeEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          defaultCiphers.encryptInto(key, nonce, ad, plaintext, out);
+        }
+      } : {},
+      ...customDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          const decrypted = customDecrypt(key, nonce, ad, ciphertext);
+          if (decrypted === void 0)
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(decrypted);
+        }
+      } : useFastNodeDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          defaultCiphers.decryptInto(key, nonce, ad, ciphertext, out);
+        }
+      } : {}
+    } : chachaPoly;
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {},
-      cipher: encryptChaChaPoly || decryptChaChaPoly ? {
-        ...chachaPoly,
-        ...encryptChaChaPoly ? {
-          encrypt(key, nonce, ad, plaintext, out) {
-            const encrypted = encryptChaChaPoly(key, nonce, ad, plaintext);
-            if (encrypted === void 0)
-              return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
-            if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(encrypted);
-          }
-        } : {},
-        ...decryptChaChaPoly ? {
-          decrypt(key, nonce, ad, ciphertext, out) {
-            if (ciphertext.byteLength < chachaPoly.tagLen) {
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            }
-            const decrypted = decryptChaChaPoly(key, nonce, ad, ciphertext);
-            if (decrypted === void 0)
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(decrypted);
-          }
-        } : {}
-      } : chachaPoly,
-      hash: sha256H,
+      cipher: cipherSpec,
+      hash: getDefaultNodeSha256Spec(),
       rng: options.random ?? randomBytes
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
@@ -74335,7 +74689,7 @@ function createNoisePrologue(connectionId, hostDeviceId, clientDeviceId) {
     if (value.length === 0 || value.includes("\0"))
       throw new TypeError(`${name2} is not safe for a Noise prologue`);
   }
-  return new TextEncoder().encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
+  return UTF8_ENCODER2.encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
 }
 function requireKey(value, label) {
   const key = fromBase64Url(value);
@@ -74353,6 +74707,11 @@ function constantTimeEqual(left, right) {
 }
 
 // packages/crypto/dist/index.js
+var UTF8_ENCODER3 = new TextEncoder();
+var DEFAULT_AAD_STR = "dsh-remote-v1";
+var DEFAULT_AAD_BYTES = UTF8_ENCODER3.encode(DEFAULT_AAD_STR);
+var REMOTE_CHANNEL_BYTES = UTF8_ENCODER3.encode("remote-channel");
+var HEX_UPPER = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
 function generateKeyPair(privateKeyBytes) {
   const privateKey = privateKeyBytes ?? x25519.utils.randomPrivateKey();
   if (privateKey.byteLength !== 32)
@@ -77588,18 +77947,25 @@ var RtcChunkCodec = class {
     const messageId = this.nextMessageId;
     this.nextMessageId = messageId === 4294967295 ? 1 : messageId + 1;
     const total = Math.ceil(data2.byteLength / RTC_CHUNK_PAYLOAD_BYTES);
-    const frames = [];
+    const frames = new Array(total);
     for (let index = 0; index < total; index += 1) {
       const start = index * RTC_CHUNK_PAYLOAD_BYTES;
       const chunk = data2.subarray(start, Math.min(data2.byteLength, start + RTC_CHUNK_PAYLOAD_BYTES));
       const frame = new Uint8Array(RTC_CHUNK_HEADER_BYTES + chunk.byteLength);
-      frame.set(RTC_CHUNK_MAGIC);
-      const view = new DataView(frame.buffer);
-      view.setUint32(4, messageId);
-      view.setUint16(8, index);
-      view.setUint16(10, total);
+      frame[0] = 82;
+      frame[1] = 84;
+      frame[2] = 67;
+      frame[3] = 72;
+      frame[4] = messageId >>> 24 & 255;
+      frame[5] = messageId >>> 16 & 255;
+      frame[6] = messageId >>> 8 & 255;
+      frame[7] = messageId & 255;
+      frame[8] = index >>> 8 & 255;
+      frame[9] = index & 255;
+      frame[10] = total >>> 8 & 255;
+      frame[11] = total & 255;
       frame.set(chunk, RTC_CHUNK_HEADER_BYTES);
-      frames.push(frame);
+      frames[index] = frame;
     }
     return frames;
   }
@@ -77612,10 +77978,9 @@ var RtcChunkCodec = class {
     }
     if (frame.byteLength < RTC_CHUNK_HEADER_BYTES)
       throw new Error("WebRTC transport chunk header is invalid.");
-    const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
-    const messageId = view.getUint32(4);
-    const index = view.getUint16(8);
-    const total = view.getUint16(10);
+    const messageId = (frame[4] << 24 | frame[5] << 16 | frame[6] << 8 | frame[7]) >>> 0;
+    const index = frame[8] << 8 | frame[9];
+    const total = frame[10] << 8 | frame[11];
     if (messageId === 0 || total < 2 || total > RTC_CHUNK_MAX_TOTAL || index >= total) {
       throw new Error("WebRTC transport chunk metadata is invalid.");
     }
@@ -77623,16 +77988,19 @@ var RtcChunkCodec = class {
     if (chunk.byteLength > RTC_CHUNK_PAYLOAD_BYTES || index < total - 1 && chunk.byteLength !== RTC_CHUNK_PAYLOAD_BYTES || index === total - 1 && chunk.byteLength === 0) {
       throw new Error("WebRTC transport chunk length is invalid.");
     }
-    this.pruneStale();
+    const now = Date.now();
+    if (this.assemblies.size > 0)
+      this.pruneStale(now);
     let assembly = this.assemblies.get(messageId);
     if (assembly === void 0) {
       if (index !== 0 || this.assemblies.size >= MAX_IN_FLIGHT_MESSAGES) {
         throw new Error("WebRTC transport chunk sequence is invalid.");
       }
-      assembly = { messageId, total, receivedBytes: 0, chunks: [], updatedAt: Date.now() };
+      const maxBytes2 = Math.min(RTC_CHUNK_MAX_MESSAGE_BYTES, total * RTC_CHUNK_PAYLOAD_BYTES);
+      assembly = { messageId, total, receivedCount: 0, receivedBytes: 0, buffer: new Uint8Array(maxBytes2), updatedAt: now };
       this.assemblies.set(messageId, assembly);
     }
-    if (assembly.total !== total || index !== assembly.chunks.length) {
+    if (assembly.total !== total || index !== assembly.receivedCount) {
       this.assemblies.delete(messageId);
       throw new Error("WebRTC transport chunk sequence is invalid.");
     }
@@ -77641,26 +78009,20 @@ var RtcChunkCodec = class {
       this.assemblies.delete(messageId);
       throw new Error("WebRTC transport message exceeds the reassembly limit.");
     }
-    assembly.chunks.push(Uint8Array.from(chunk));
+    assembly.buffer.set(chunk, assembly.receivedBytes);
     assembly.receivedBytes = receivedBytes;
-    assembly.updatedAt = Date.now();
-    if (assembly.chunks.length < total)
+    assembly.receivedCount += 1;
+    assembly.updatedAt = now;
+    if (assembly.receivedCount < total)
       return void 0;
     this.assemblies.delete(messageId);
-    const message = new Uint8Array(assembly.receivedBytes);
-    let offset2 = 0;
-    for (const part of assembly.chunks) {
-      message.set(part, offset2);
-      offset2 += part.byteLength;
-    }
-    return message;
+    return assembly.receivedBytes === assembly.buffer.byteLength ? assembly.buffer : assembly.buffer.subarray(0, assembly.receivedBytes);
   }
   reset() {
     this.nextMessageId = 1;
     this.assemblies.clear();
   }
-  pruneStale() {
-    const now = Date.now();
+  pruneStale(now) {
     for (const [messageId, assembly] of this.assemblies) {
       if (now - assembly.updatedAt > MAX_ASSEMBLY_AGE_MS)
         this.assemblies.delete(messageId);
@@ -77668,13 +78030,7 @@ var RtcChunkCodec = class {
   }
 };
 function isChunk(frame) {
-  if (frame.byteLength < RTC_CHUNK_MAGIC.byteLength)
-    return false;
-  for (let index = 0; index < RTC_CHUNK_MAGIC.byteLength; index += 1) {
-    if (frame[index] !== RTC_CHUNK_MAGIC[index])
-      return false;
-  }
-  return true;
+  return frame.byteLength >= 4 && frame[0] === 82 && frame[1] === 84 && frame[2] === 67 && frame[3] === 72;
 }
 
 // packages/webrtc/dist/rtc-data-channel.js
@@ -82293,7 +82649,7 @@ var VirtualHistoryResponseTooLargeError = class extends Error {
   retryable = false;
 };
 var utf8Encoder = new TextEncoder();
-function isPlainRecord(value) {
+function isPlainRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isSafeScalar(value) {
@@ -82334,7 +82690,7 @@ function containsErrorFlag(value, depth = 0) {
   if (Array.isArray(value)) {
     return value.some((item) => containsErrorFlag(item, depth + 1));
   }
-  if (!isPlainRecord(value)) return false;
+  if (!isPlainRecord2(value)) return false;
   if (value.isError === true) return true;
   for (const child of Object.values(value)) {
     if (containsErrorFlag(child, depth + 1)) return true;
@@ -82361,7 +82717,7 @@ function stripInlineImagePayloads(value, state2, depth = 0, seen = /* @__PURE__ 
     if (Array.isArray(value)) {
       return value.map((item) => stripInlineImagePayloads(item, state2, depth + 1, seen));
     }
-    if (!isPlainRecord(value)) return value;
+    if (!isPlainRecord2(value)) return value;
     if ((value.type === "image" || value.type === "input_image") && ("data" in value || "url" in value || "image_url" in value)) {
       state2.changed = true;
       const next2 = {};
@@ -82415,7 +82771,7 @@ function compactValueForBudget(value, maxStringBytes, state2, depth = 0, seen = 
       });
       return kept;
     }
-    if (!isPlainRecord(value)) return value;
+    if (!isPlainRecord2(value)) return value;
     const next = {};
     for (const [key, child] of Object.entries(value)) {
       if (key === "__proto__") {
@@ -82446,11 +82802,11 @@ function pickSafeScalarIdentity(source) {
     const child = source[key];
     if (isSafeScalar(child)) setSafeProperty(out, key, child);
   }
-  if (isPlainRecord(source.source)) {
+  if (isPlainRecord2(source.source)) {
     const safeSource = pickSafeScalars(source.source);
     if (Object.keys(safeSource).length > 0) out.source = safeSource;
   }
-  if (isPlainRecord(source.attachment)) {
+  if (isPlainRecord2(source.attachment)) {
     const safeAttachment = pickSafeScalars(source.attachment);
     if (Object.keys(safeAttachment).length > 0) out.attachment = safeAttachment;
   }
@@ -82465,8 +82821,8 @@ function collectAttachmentStubs(value, out, depth = 0) {
     }
     return;
   }
-  if (!isPlainRecord(value)) return;
-  if ((value.type === "image" || value.type === "input_image") && isPlainRecord(value.attachment)) {
+  if (!isPlainRecord2(value)) return;
+  if ((value.type === "image" || value.type === "input_image") && isPlainRecord2(value.attachment)) {
     const safeAttachment = pickSafeScalars(value.attachment);
     if (Object.keys(safeAttachment).length > 0) {
       out.push({
@@ -82486,10 +82842,10 @@ function collectAttachmentStubs(value, out, depth = 0) {
 function buildMinimalTransportableStub(entry, attachmentStubs) {
   const origData = entry.event.data;
   let stubData;
-  if (isPlainRecord(origData)) {
+  if (isPlainRecord2(origData)) {
     const base = pickSafeScalarIdentity(origData);
     const hadError = containsErrorFlag(origData);
-    if (isPlainRecord(origData.message)) {
+    if (isPlainRecord2(origData.message)) {
       const msgBase = pickSafeScalarIdentity(origData.message);
       const message = {
         ...msgBase,
@@ -82545,7 +82901,7 @@ function buildMinimalTransportableStub(entry, attachmentStubs) {
   };
 }
 function withCompactedEventFields(entry, nextData, nextView, markTruncated) {
-  const data2 = markTruncated && isPlainRecord(nextData) ? { ...nextData, truncated: true } : nextData;
+  const data2 = markTruncated && isPlainRecord2(nextData) ? { ...nextData, truncated: true } : nextData;
   return {
     ...entry,
     event: {
@@ -82603,7 +82959,7 @@ function normalizeVirtualHistoryTurnWindow(value) {
   if (value === void 0 || value === null) return void 0;
   const direct = positiveSafeInt(value);
   if (direct !== void 0) return Math.min(direct, VIRTUAL_HISTORY_MAX_MESSAGES);
-  if (!isPlainRecord(value)) return void 0;
+  if (!isPlainRecord2(value)) return void 0;
   const rawMinMessages = positiveSafeInt(value.minMessages);
   const rawMinTurns = positiveSafeInt(value.minTurns);
   const minMessages = rawMinMessages === void 0 ? void 0 : Math.min(rawMinMessages, VIRTUAL_HISTORY_MAX_MESSAGES);
@@ -83248,7 +83604,7 @@ function projectSessionUpstreamFailure(raw, maxBytes2 = MAX_SESSION_UPSTREAM_FAI
     const message = sanitizeDiagnosticString(raw, cap);
     return message !== void 0 ? { message } : void 0;
   }
-  if (!isPlainRecord2(raw)) return void 0;
+  if (!isPlainRecord3(raw)) return void 0;
   const budget = { remaining: Math.max(0, maxBytes2 - 2) };
   const seen = /* @__PURE__ */ new Set();
   const projected = projectRecord(raw, 0, budget, seen);
@@ -83346,7 +83702,7 @@ function projectStringOnly(value, availableBytes) {
 }
 function projectCodexErrorInfo(value, depth, maxBytes2, seen) {
   if (typeof value === "string") return sanitizeDiagnosticString(value, maxBytes2);
-  if (isPlainRecord2(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
+  if (isPlainRecord3(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
     const subBudget = { remaining: Math.max(0, maxBytes2 - 2) };
     return projectRecord(value, depth + 1, subBudget, seen);
   }
@@ -83397,13 +83753,13 @@ function projectChildValue(value, depth, budget, seen) {
       seen.delete(value);
     }
   }
-  if (isPlainRecord2(value)) {
+  if (isPlainRecord3(value)) {
     const subBudget = { remaining: Math.max(0, budget.remaining - 2) };
     return projectRecord(value, depth, subBudget, seen);
   }
   return void 0;
 }
-function isPlainRecord2(value) {
+function isPlainRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -88191,11 +88547,11 @@ var REMOTE_STATE_OMIT_KEYS = /* @__PURE__ */ new Set([
   "telemetryPrompt",
   "releaseNotes"
 ]);
-function isPlainRecord3(value) {
+function isPlainRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function sanitizeBotRequestBody(body) {
-  const payload = isPlainRecord3(body.payload) ? body.payload : void 0;
+  const payload = isPlainRecord4(body.payload) ? body.payload : void 0;
   if (body.endpoint === "approval-answer") {
     const choice = payload?.choice;
     if (choice !== "allow" && choice !== "reject") {
@@ -88207,7 +88563,7 @@ function sanitizeBotRequestBody(body) {
   }
   if (body.endpoint === "set-prefs" && payload !== void 0) {
     const hasCss = Object.hasOwn(payload, "css");
-    const rawAppearance = isPlainRecord3(payload.appearance) ? payload.appearance : void 0;
+    const rawAppearance = isPlainRecord4(payload.appearance) ? payload.appearance : void 0;
     const hasRestrictedAppearance = rawAppearance !== void 0 && Object.keys(rawAppearance).some((key) => COMPUTER_APPEARANCE_KEYS.has(key));
     if (hasCss || hasRestrictedAppearance) {
       const nextPayload = { ...payload };
@@ -88240,16 +88596,16 @@ function sanitizeBotPayloadValue(endpoint, value) {
   for (const key of REMOTE_STATE_OMIT_KEYS) {
     if (Object.hasOwn(value, key)) delete ensureCopy()[key];
   }
-  if (isPlainRecord3(value.phone) && Object.hasOwn(value.phone, "pairing")) {
+  if (isPlainRecord4(value.phone) && Object.hasOwn(value.phone, "pairing")) {
     const nextPhone = { ...value.phone };
     delete nextPhone.pairing;
     ensureCopy().phone = nextPhone;
   }
-  if (isPlainRecord3(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord3(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
+  if (isPlainRecord4(value.work) && Array.isArray(value.work.approvals) && value.work.approvals.some((entry) => isPlainRecord4(entry) && Object.hasOwn(entry, "alwaysAllow"))) {
     ensureCopy().work = {
       ...value.work,
       approvals: value.work.approvals.map((entry) => {
-        if (!isPlainRecord3(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
+        if (!isPlainRecord4(entry) || !Object.hasOwn(entry, "alwaysAllow")) return entry;
         const copy = { ...entry };
         delete copy.alwaysAllow;
         return copy;
@@ -88259,9 +88615,9 @@ function sanitizeBotPayloadValue(endpoint, value) {
   return nextValue ?? value;
 }
 function sanitizeBotResponseJson(endpoint, json2) {
-  if (!isPlainRecord3(json2)) return json2;
+  if (!isPlainRecord4(json2)) return json2;
   if (typeof json2.ok === "boolean") {
-    if (json2.ok !== true || !isPlainRecord3(json2.value)) return json2;
+    if (json2.ok !== true || !isPlainRecord4(json2.value)) return json2;
     const nextValue = sanitizeBotPayloadValue(endpoint, json2.value);
     return nextValue === json2.value ? json2 : { ...json2, value: nextValue };
   }
@@ -131601,11 +131957,11 @@ var HarnessRemoteBridge = class {
   }
 };
 function journalSessionId(payload) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     return void 0;
   }
   const args = payload.args;
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     return void 0;
   }
   const address2 = args.request.address;
@@ -131760,7 +132116,9 @@ function isDshV022OrNewer(version3) {
 function isDshV02OrNewer(version3) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
   if (match === null) return false;
-  return Number(match[1]) === 0 && Number(match[2]) >= 2;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major > 0 || major === 0 && minor >= 2;
 }
 function requiresWorkspaceChangePath(version3) {
   const match = /^(?:dsh-)?v?(\d+)\.(\d+)\.(\d+)(?:-|$)/u.exec(version3?.trim() ?? "");
@@ -131867,20 +132225,20 @@ async function resolveCanonicalWorkspaceTreePath(root2, candidate) {
   await canonicalRelativeInRoot(root2, resolve12(root2, safeRel));
   return safeRel;
 }
-function isPlainRecord4(value) {
+function isPlainRecord5(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);
   return prototype === Object.prototype || prototype === null;
 }
 function parseStrictArgsEnvelope(payload, message) {
-  if (!isPlainRecord4(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord4(payload.args)) {
+  if (!isPlainRecord5(payload) || Reflect.ownKeys(payload).length !== 1 || !Object.hasOwn(payload, "args") || !isPlainRecord5(payload.args)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...payload.args };
 }
 function parseStrictRequestEnvelope(payload, message) {
   const args = parseStrictArgsEnvelope(payload, message);
-  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord4(args.request)) {
+  if (Reflect.ownKeys(args).length !== 1 || !Object.hasOwn(args, "request") || !isPlainRecord5(args.request)) {
     throw new RpcError("INVALID_MESSAGE", message);
   }
   return { ...args.request };
@@ -132981,7 +133339,7 @@ var HostPluginRuntime = class {
   async codexCloseStream(input4) {
     const peer = this.localCodexPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Codex stream is required.");
     return { closed: false, streamId };
   }
@@ -133004,7 +133362,7 @@ var HostPluginRuntime = class {
   async acpCloseStream(input4) {
     const peer = this.localAcpPeer;
     if (peer !== void 0) return peer.closeStream(input4);
-    const streamId = isPlainRecord5(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
+    const streamId = isPlainRecord6(input4) && typeof input4.streamId === "string" ? input4.streamId : void 0;
     if (streamId === void 0) throw new RpcError("INVALID_MESSAGE", "A Cursor stream is required.");
     return { closed: false, streamId };
   }
@@ -133211,7 +133569,7 @@ var HostPluginRuntime = class {
 function shortId4(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
 }
-function isPlainRecord5(value) {
+function isPlainRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 async function waitForStartupGrace(startTask, graceMs) {
