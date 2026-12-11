@@ -66505,6 +66505,7 @@ var HttpStream = class {
   request = null;
   response = null;
   sendCredit = STREAM_WINDOW_BYTES;
+  receiveCredit;
   wakeSender = null;
   /** Request body window granted to the server, widened while it holds the upload back. */
   window;
@@ -66514,6 +66515,7 @@ var HttpStream = class {
     this.context = context;
     this.id = id7;
     this.open = open9;
+    this.receiveCredit = open9.body ? STREAM_WINDOW_BYTES : 0;
     this.window = new GrowingWindow(context.windowBudget);
   }
   start() {
@@ -66544,15 +66546,23 @@ var HttpStream = class {
   receive(frame) {
     switch (frame.type) {
       case FrameType.Data: {
+        if (this.requestEnded) {
+          throw new ProtocolError("unexpected DATA frame after HTTP request end");
+        }
         const request2 = this.request;
         const bytes = frame.payload.byteLength;
         if (bytes === 0) {
           return;
         }
-        request2?.write(frame.payload, () => {
-          if (!this.finished) {
+        if (bytes > this.receiveCredit) {
+          throw new ProtocolError("HTTP request exceeded receive window");
+        }
+        this.receiveCredit -= bytes;
+        request2?.write(frame.payload, (error62) => {
+          if (!error62 && !this.finished) {
             const grant = bytes + this.window.delivered(bytes, request2.writableLength === 0);
             if (grant > 0) {
+              this.receiveCredit += grant;
               this.context.send(FrameType.Window, this.id, encodeWindow(grant));
             }
           }
@@ -66560,6 +66570,12 @@ var HttpStream = class {
         return;
       }
       case FrameType.End:
+        if (frame.payload.byteLength !== 0) {
+          throw new ProtocolError("HTTP END frame must be empty");
+        }
+        if (this.requestEnded) {
+          throw new ProtocolError("duplicate HTTP END frame");
+        }
         this.requestEnded = true;
         this.request?.end();
         return;
@@ -66567,10 +66583,15 @@ var HttpStream = class {
         this.abort();
         this.finish(499);
         return;
-      case FrameType.Window:
-        this.sendCredit += decodeWindow(frame.payload);
+      case FrameType.Window: {
+        const grant = decodeWindow(frame.payload);
+        if (grant > Number.MAX_SAFE_INTEGER - this.sendCredit) {
+          throw new ProtocolError("HTTP send window overflow");
+        }
+        this.sendCredit += grant;
         this.wakeSender?.();
         return;
+      }
       default:
         throw new ProtocolError(`unexpected frame type ${frame.type} for an HTTP stream`);
     }
@@ -66812,13 +66833,15 @@ var Connection = class _Connection {
   windowBudget = new WindowBudget();
   heartbeat;
   pongTimeout;
+  closing = false;
   static open(options, signal) {
     return new Promise((resolve13, reject) => {
       signal?.throwIfAborted();
       const socket = new import_websocket.default(options.tunnel.connectUrl, {
         headers: { authorization: `Bearer ${options.tunnel.token}`, ...PROTOCOL_HEADERS },
         perMessageDeflate: false,
-        handshakeTimeout: 6e3
+        handshakeTimeout: 6e3,
+        maxPayload: FRAME_HEADER_BYTES + MAX_WEBSOCKET_MESSAGE_BYTES
       });
       const abort = () => socket.terminate();
       const removeAbort = () => signal?.removeEventListener("abort", abort);
@@ -66847,6 +66870,9 @@ var Connection = class _Connection {
       resolveClosed = resolve13;
     });
     socket.on("message", (data2, isBinary2) => {
+      if (this.closing || this.socket.readyState !== import_websocket.default.OPEN) {
+        return;
+      }
       clearTimeout(this.pongTimeout);
       if (isBinary2) {
         this.receive(data2);
@@ -66855,12 +66881,10 @@ var Connection = class _Connection {
     socket.on("error", () => {
     });
     socket.on("close", (code, reason) => {
+      this.closing = true;
       clearInterval(this.heartbeat);
       clearTimeout(this.pongTimeout);
-      for (const stream of this.streams.values()) {
-        stream.abort();
-      }
-      this.streams.clear();
+      this.abortStreams();
       resolveClosed({ code, reason: reason.toString() || closeDescription(code) });
     });
     const { intervalMs, timeoutMs } = options.heartbeat ?? {
@@ -66874,10 +66898,20 @@ var Connection = class _Connection {
     }, intervalMs);
   }
   close(code, reason) {
+    this.closing = true;
+    clearInterval(this.heartbeat);
+    clearTimeout(this.pongTimeout);
+    this.abortStreams();
     if (this.socket.readyState === import_websocket.default.OPEN || this.socket.readyState === import_websocket.default.CONNECTING) {
       this.socket.close(code, reason);
       setTimeout(() => this.socket.terminate(), 1e3).unref();
     }
+  }
+  abortStreams() {
+    for (const stream of this.streams.values()) {
+      stream.abort();
+    }
+    this.streams.clear();
   }
   receive(data2) {
     let frame;
@@ -66935,7 +66969,7 @@ var Connection = class _Connection {
     stream.start();
   }
   send(type, stream, payload, flushed) {
-    if (this.socket.readyState === import_websocket.default.OPEN) {
+    if (!this.closing && this.socket.readyState === import_websocket.default.OPEN) {
       this.socket.send(encodeFrame(type, stream, payload), flushed);
     }
   }
