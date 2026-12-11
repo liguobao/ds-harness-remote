@@ -239,6 +239,45 @@ describe('loopback status event stream', () => {
     await expect(fetch(`${base}${STATUS_STREAM_PATH}`)).resolves.toMatchObject({ status: 404 })
   })
 
+  it('keeps the 1 MiB control limit but allows plugin.route uploads above it', async () => {
+    const calls: string[] = []
+    const route = captureRoute()
+    const dispose = registerControlRoute(connectionHandle(), async (endpoint) => {
+      calls.push(endpoint)
+      return { ok: true, value: { accepted: true } }
+    }, route.webServer)
+    const base = await listen((req, res) => { route.handle(req, res) })
+    const large = 'x'.repeat(1024 * 1024 + 1024)
+    const pluginBody = JSON.stringify({
+      type: 'client-request',
+      rpcId: 'rpc-large-plugin',
+      method: 'plugin.route',
+      payload: { data: large },
+    })
+    const controlBody = JSON.stringify({
+      type: 'client-request',
+      rpcId: 'rpc-large-control',
+      method: 'settings.get',
+      payload: { data: large },
+    })
+
+    await expect(fetch(`${base}${CONTROL_RPC_PREFIX}/plugin.route`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: pluginBody,
+    })).resolves.toMatchObject({ status: 200 })
+    expect(calls).toEqual(['plugin.route'])
+
+    await expect(fetch(`${base}${CONTROL_RPC_PREFIX}/settings.get`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: controlBody,
+    })).resolves.toMatchObject({ status: 413 })
+    expect(calls).toEqual(['plugin.route'])
+
+    await dispose()
+  })
+
   it('streams the control runtime status and ends it with the control route', async () => {
     const runtime = new PluginControlRuntime(
       resolveConfig(),

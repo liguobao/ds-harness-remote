@@ -63,6 +63,9 @@ function normalizeCandidate(raw: unknown, targetPlatform: NodeJS.Platform): Norm
     cleaned = `\\\\${cleaned.slice(8)}`
   } else if (/^\\\\[?.]\\[A-Za-z]:(?:\\|$)/u.test(cleaned)) {
     cleaned = cleaned.slice(4)
+  } else if (/^\\\\[?.]\\/u.test(cleaned)) {
+    // Reject Windows NT device namespaces (\\?\GLOBALROOT\..., \\?\Volume{...}, \\.\PhysicalDrive0, etc.).
+    return undefined
   }
 
   if (/^\\+$/u.test(cleaned)) {
@@ -73,6 +76,18 @@ function normalizeCandidate(raw: unknown, targetPlatform: NodeJS.Platform): Norm
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned)
   if (!isDriveQualified && !isUnc) return undefined
 
+  // Reject local loopback / admin share UNC bypasses (e.g. \\localhost\C$\..., \\127.0.0.1\ADMIN$\...).
+  if (isUnc) {
+    const uncMatch = /^\\\\([^\\]+)\\([^\\]+)/u.exec(cleaned)
+    if (uncMatch !== null) {
+      const host = uncMatch[1]!.toLowerCase()
+      const share = uncMatch[2]!.toLowerCase()
+      const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '.'
+      const isAdminShare = /^[a-z]\$$/u.test(share) || share === 'admin$' || share === 'ipc$'
+      if (isLocalHost || isAdminShare) return undefined
+    }
+  }
+
   let normalized = win32.normalize(cleaned)
   const parsedRoot = win32.parse(normalized).root
   const isRoot = normalized === parsedRoot
@@ -80,9 +95,13 @@ function normalizeCandidate(raw: unknown, targetPlatform: NodeJS.Platform): Norm
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, '')
   }
+  // Strip Win32 trailing dots/spaces per path segment in the comparison key so ".dsh." matches ".dsh".
+  const comparisonNormalized = isRoot
+    ? normalized
+    : parsedRoot + normalized.slice(parsedRoot.length).split('\\').map(seg => seg.replace(/[. ]+$/u, '')).join('\\')
   return {
     normalized,
-    key: toComparisonKey(normalized, targetPlatform),
+    key: toComparisonKey(comparisonNormalized, targetPlatform),
     isRoot,
   }
 }
@@ -162,6 +181,65 @@ async function addWithOptionalRealpath(
   }
 }
 
+interface CachedGuardRoots {
+  cacheKey: string
+  expiresAt: number
+  homeExact: Set<string>
+  dshHomeSubtree: Set<string>
+  systemSubtree: Set<string>
+  systemExact: Set<string>
+}
+
+const DEFAULT_GUARD_CACHE_TTL_MS = 30_000
+let defaultGuardRootsCache: CachedGuardRoots | undefined
+
+function computeDefaultGuardCacheKey(targetPlatform: NodeJS.Platform, env: NodeJS.ProcessEnv, osHome: string | undefined): string {
+  return [
+    targetPlatform,
+    osHome ?? '',
+    readEnv(env, 'HOME') ?? '',
+    readEnv(env, 'DSH_HOME') ?? '',
+    ...(targetPlatform === 'win32'
+      ? [
+          readEnv(env, 'USERPROFILE') ?? '',
+          readEnv(env, 'HOMEDRIVE') ?? '',
+          readEnv(env, 'HOMEPATH') ?? '',
+          readEnv(env, 'SystemDrive') ?? '',
+          readEnv(env, 'SystemRoot') ?? '',
+          readEnv(env, 'WINDIR') ?? '',
+          readEnv(env, 'ProgramFiles') ?? '',
+          readEnv(env, 'ProgramW6432') ?? '',
+          readEnv(env, 'ProgramFiles(x86)') ?? '',
+          readEnv(env, 'ProgramData') ?? '',
+          readEnv(env, 'APPDATA') ?? '',
+          readEnv(env, 'LOCALAPPDATA') ?? '',
+        ]
+      : []),
+  ].join('\0')
+}
+
+async function addManyWithOptionalRealpath(
+  target: Set<string>,
+  rawPaths: ReadonlyArray<string | undefined>,
+  targetPlatform: NodeJS.Platform,
+  realpathFn: ((path: string) => Promise<string>) | undefined,
+): Promise<void> {
+  const uniqueNormalized = new Map<string, NormalizedPath>()
+  for (const rawPath of rawPaths) {
+    const parsed = normalizeCandidate(rawPath, targetPlatform)
+    if (parsed === undefined || parsed.isRoot) continue
+    target.add(parsed.key)
+    if (!uniqueNormalized.has(parsed.key)) uniqueNormalized.set(parsed.key, parsed)
+  }
+  if (realpathFn === undefined || uniqueNormalized.size === 0) return
+  const resolvedList = await Promise.all(
+    [...uniqueNormalized.values()].map(parsed => resolveNearestRealpath(parsed.normalized, targetPlatform, realpathFn)),
+  )
+  for (const resolved of resolvedList) {
+    if (resolved !== undefined && !resolved.isRoot) target.add(resolved.key)
+  }
+}
+
 export async function inspectWorkspacePath(
   path: unknown,
   options?: WorkspacePathGuardOptions,
@@ -188,108 +266,99 @@ export async function inspectWorkspacePath(
     osHome = undefined
   }
 
-  const rawHomes = [
-    osHome,
-    readEnv(env, 'HOME'),
-    ...(isWin ? [readEnv(env, 'USERPROFILE'), combineHomeDrivePath(env)] : []),
-  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+  const canUseDefaultCache = options?.env === undefined
+    && options?.homedir === undefined
+    && options?.resolveRealpath === undefined
+  const cacheKey = canUseDefaultCache ? computeDefaultGuardCacheKey(targetPlatform, env, osHome) : ''
+  const nowMs = canUseDefaultCache ? Date.now() : 0
 
-  const homeExact = new Set<string>()
-  for (const home of rawHomes) {
-    await addWithOptionalRealpath(homeExact, home, targetPlatform, realpathFn)
-  }
+  let homeExact: Set<string>
+  let dshHomeSubtree: Set<string>
+  let systemSubtree: Set<string>
+  let systemExact: Set<string>
 
-  const dshHomeSubtree = new Set<string>()
-  const explicitDshHome = readEnv(env, 'DSH_HOME')
-  if (explicitDshHome !== undefined) {
-    await addWithOptionalRealpath(dshHomeSubtree, explicitDshHome, targetPlatform, realpathFn)
-  }
-  for (const home of rawHomes) {
-    const parsedHome = normalizeCandidate(home, targetPlatform)
-    if (parsedHome === undefined || parsedHome.isRoot) continue
-    await addWithOptionalRealpath(
-      dshHomeSubtree,
-      pathApi.join(parsedHome.normalized, '.dsh'),
-      targetPlatform,
-      realpathFn,
-    )
-  }
-
-  const systemSubtree = new Set<string>()
-  const systemExact = new Set<string>()
-  if (!isWin) {
-    for (const dir of ['/home', '/Users']) {
-      await addWithOptionalRealpath(homeExact, dir, targetPlatform, realpathFn)
-    }
-    for (const dir of [
-      '/etc',
-      '/private/etc',
-      '/bin',
-      '/sbin',
-      '/usr',
-      '/lib',
-      '/lib64',
-      '/boot',
-      '/dev',
-      '/proc',
-      '/sys',
-      '/run',
-      '/System',
-      '/Library',
-    ]) {
-      await addExactNormalized(systemSubtree, dir, targetPlatform)
-    }
-    for (const dir of [
-      '/var',
-      '/private',
-      '/private/var',
-      '/opt',
-      '/srv',
-      '/root',
-      '/Volumes',
-      '/mnt',
-      '/media',
-      '/Applications',
-    ]) {
-      await addExactNormalized(systemExact, dir, targetPlatform)
-    }
+  if (canUseDefaultCache
+    && defaultGuardRootsCache !== undefined
+    && defaultGuardRootsCache.cacheKey === cacheKey
+    && nowMs < defaultGuardRootsCache.expiresAt) {
+    ({ homeExact, dshHomeSubtree, systemSubtree, systemExact } = defaultGuardRootsCache)
   } else {
-    const rawSystemDrive = readEnv(env, 'SystemDrive')?.trim()
-    const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : 'C:'
-    await addWithOptionalRealpath(homeExact, `${systemDrive}\\Users`, targetPlatform, realpathFn)
+    const rawHomes = [
+      osHome,
+      readEnv(env, 'HOME'),
+      ...(isWin ? [readEnv(env, 'USERPROFILE'), combineHomeDrivePath(env)] : []),
+    ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
 
-    for (const dir of [
-      `${systemDrive}\\Windows`,
-      readEnv(env, 'SystemRoot'),
-      readEnv(env, 'WINDIR'),
-      `${systemDrive}\\Program Files`,
-      readEnv(env, 'ProgramFiles'),
-      readEnv(env, 'ProgramW6432'),
-      `${systemDrive}\\Program Files (x86)`,
-      readEnv(env, 'ProgramFiles(x86)'),
-      `${systemDrive}\\ProgramData`,
-      readEnv(env, 'ProgramData'),
-    ]) {
-      await addWithOptionalRealpath(systemSubtree, dir, targetPlatform, realpathFn)
-    }
-    for (const dir of [readEnv(env, 'APPDATA'), readEnv(env, 'LOCALAPPDATA')]) {
-      await addWithOptionalRealpath(systemExact, dir, targetPlatform, realpathFn)
-    }
+    homeExact = new Set<string>()
+    dshHomeSubtree = new Set<string>()
+    systemSubtree = new Set<string>()
+    systemExact = new Set<string>()
+
+    const dshHomeCandidates: Array<string | undefined> = [readEnv(env, 'DSH_HOME')]
     for (const home of rawHomes) {
       const parsedHome = normalizeCandidate(home, targetPlatform)
       if (parsedHome === undefined || parsedHome.isRoot) continue
-      await addWithOptionalRealpath(
+      dshHomeCandidates.push(pathApi.join(parsedHome.normalized, '.dsh'))
+    }
+
+    if (!isWin) {
+      await Promise.all([
+        addManyWithOptionalRealpath(homeExact, [...rawHomes, '/home', '/Users'], targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(dshHomeSubtree, dshHomeCandidates, targetPlatform, realpathFn),
+      ])
+      for (const dir of [
+        '/etc', '/private/etc', '/bin', '/sbin', '/usr', '/lib', '/lib64',
+        '/boot', '/dev', '/proc', '/sys', '/run', '/System', '/Library',
+      ]) {
+        await addExactNormalized(systemSubtree, dir, targetPlatform)
+      }
+      for (const dir of [
+        '/var', '/private', '/private/var', '/opt', '/srv', '/root',
+        '/Volumes', '/mnt', '/media', '/Applications',
+      ]) {
+        await addExactNormalized(systemExact, dir, targetPlatform)
+      }
+    } else {
+      const rawSystemDrive = readEnv(env, 'SystemDrive')?.trim()
+      const systemDrive = rawSystemDrive && /^[A-Za-z]:$/u.test(rawSystemDrive) ? rawSystemDrive : 'C:'
+      const winSystemSubtrees = [
+        `${systemDrive}\\Windows`,
+        readEnv(env, 'SystemRoot'),
+        readEnv(env, 'WINDIR'),
+        `${systemDrive}\\Program Files`,
+        readEnv(env, 'ProgramFiles'),
+        readEnv(env, 'ProgramW6432'),
+        `${systemDrive}\\Program Files (x86)`,
+        readEnv(env, 'ProgramFiles(x86)'),
+        `${systemDrive}\\ProgramData`,
+        readEnv(env, 'ProgramData'),
+      ]
+      const winSystemExact: Array<string | undefined> = [readEnv(env, 'APPDATA'), readEnv(env, 'LOCALAPPDATA')]
+      for (const home of rawHomes) {
+        const parsedHome = normalizeCandidate(home, targetPlatform)
+        if (parsedHome === undefined || parsedHome.isRoot) continue
+        winSystemExact.push(
+          win32.join(parsedHome.normalized, 'AppData', 'Roaming'),
+          win32.join(parsedHome.normalized, 'AppData', 'Local'),
+        )
+      }
+      await Promise.all([
+        addManyWithOptionalRealpath(homeExact, [...rawHomes, `${systemDrive}\\Users`], targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(dshHomeSubtree, dshHomeCandidates, targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(systemSubtree, winSystemSubtrees, targetPlatform, realpathFn),
+        addManyWithOptionalRealpath(systemExact, winSystemExact, targetPlatform, realpathFn),
+      ])
+    }
+
+    if (canUseDefaultCache) {
+      defaultGuardRootsCache = {
+        cacheKey,
+        expiresAt: nowMs + DEFAULT_GUARD_CACHE_TTL_MS,
+        homeExact,
+        dshHomeSubtree,
+        systemSubtree,
         systemExact,
-        win32.join(parsedHome.normalized, 'AppData', 'Roaming'),
-        targetPlatform,
-        realpathFn,
-      )
-      await addWithOptionalRealpath(
-        systemExact,
-        win32.join(parsedHome.normalized, 'AppData', 'Local'),
-        targetPlatform,
-        realpathFn,
-      )
+      }
     }
   }
 

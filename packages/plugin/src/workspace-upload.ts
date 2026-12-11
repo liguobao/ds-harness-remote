@@ -1,4 +1,4 @@
-import { BINARY_UPLOAD_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES, base64ToBytes } from '@dsh-remote/protocol'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
@@ -66,11 +66,15 @@ export class WorkspaceUploadHost {
           default: throw failure('METHOD_NOT_FOUND')
         }
       } catch (error) {
-        // Invalid transfer input cannot leave an active partial file indefinitely.
-        const p = scope.safeParse(input && typeof input === 'object'
-          ? { sessionId: (input as Record<string, unknown>).sessionId, uploadId: (input as Record<string, unknown>).uploadId } : input)
-        const upload = p.success ? this.uploads.get(p.data.uploadId) : undefined
-        if (p.success && upload?.sessionId === p.data.sessionId) await this.discard(p.data.uploadId, upload)
+        // Invalid transfer input cannot leave an active partial file indefinitely,
+        // except duplicate open (UPLOAD_ID_IN_USE) must not abort the existing live upload.
+        const isDuplicateOpen = error instanceof RpcError && error.code === 'UPLOAD_ID_IN_USE'
+        if (!isDuplicateOpen) {
+          const p = scope.safeParse(input && typeof input === 'object'
+            ? { sessionId: (input as Record<string, unknown>).sessionId, uploadId: (input as Record<string, unknown>).uploadId } : input)
+          const upload = p.success ? this.uploads.get(p.data.uploadId) : undefined
+          if (p.success && upload?.sessionId === p.data.sessionId) await this.discard(p.data.uploadId, upload)
+        }
         if (error instanceof z.ZodError || error instanceof RpcError) throw error
         throw failure('UPLOAD_FAILED')
       }
@@ -262,13 +266,19 @@ export class WorkspaceUploadHost {
 
 function failure(code: string) { return new RpcError(code, 'The workspace upload could not be completed.') }
 function decodeChunk(value: string | Uint8Array): Buffer {
-  const data = typeof value === 'string'
-    ? Buffer.from(value, 'base64')
-    : Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+  let bytes: Uint8Array
+  if (typeof value === 'string') {
+    try {
+      bytes = base64ToBytes(value, { canonical: true })
+    } catch {
+      throw failure('UPLOAD_INVALID_CHUNK')
+    }
+  } else {
+    bytes = value
+  }
   const limit = typeof value === 'string' ? WORKSPACE_UPLOAD_CHUNK : BINARY_UPLOAD_CHUNK_BYTES
-  if (data.length === 0 || data.length > limit) throw failure('UPLOAD_INVALID_CHUNK')
-  if (typeof value === 'string' && data.toString('base64') !== value) throw failure('UPLOAD_INVALID_CHUNK')
-  return data
+  if (bytes.byteLength === 0 || bytes.byteLength > limit) throw failure('UPLOAD_INVALID_CHUNK')
+  return Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 }
 function validName(name: string): boolean {
   return Buffer.byteLength(name, 'utf8') <= 220 && name !== '.' && name !== '..'

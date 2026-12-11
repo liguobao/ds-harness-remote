@@ -23,9 +23,16 @@ export async function downloadRemoteFile(gateway: RemoteTypertGateway, sessionId
   const before = identity.parse(await call('stat'))
   await mkdir(downloads, { recursive: true })
   const directory = await mkdtemp(join(downloads, 'dsh-remote-'))
-  // Remote names are labels, never local path authority (including Windows names).
-  const name = (path.split(/[\\/]/).at(-1) ?? '').replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0, 120)
-  const localPath = join(directory, !name || name === '.' || name === '..' ? 'download' : name)
+  // Remote names are labels, never local path authority (including Windows reserved device names & trailing dots).
+  const rawName = (path.split(/[\\/]/).at(-1) ?? '')
+    .replace(/[^\p{L}\p{N}._-]/gu, '_')
+    .replace(/[. ]+$/u, '')
+    .slice(0, 120)
+  const isWindowsReserved = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/iu.test(rawName)
+  const safeName = !rawName || rawName === '.' || rawName === '..'
+    ? 'download'
+    : (isWindowsReserved ? `_${rawName}`.slice(0, 120) : rawName)
+  const localPath = join(directory, safeName)
   try {
     const file = await open(localPath, 'wx', 0o600)
     try {
@@ -53,7 +60,7 @@ export async function downloadRemoteFile(gateway: RemoteTypertGateway, sessionId
     assertCurrent()
     return { localPath, bytes: before.bytes, status: 'downloaded' as const }
   } catch (error) {
-    await rm(directory, { recursive: true, force: true })
+    await rm(directory, { recursive: true, force: true }).catch(() => undefined)
     throw error
   }
 }
