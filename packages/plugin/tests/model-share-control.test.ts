@@ -572,3 +572,19 @@ describe('model share peers', () => {
 function normalizeStoreDefault(): ModelShareStore {
   return structuredClone(DEFAULT_STORE)
 }
+
+it('reads connection snapshots only for enabled borrowing sources without resync or discovery', async () => {
+  const modelShareConnection = vi.fn(async (_hostId: string, _includeDetails: boolean) => ({ connected: true, transport: 'Relay' }))
+  const devices = vi.fn()
+  const { handler, store, resync } = await runtime({ client: { modelShareConnection, devices } as unknown as ClientModeRuntime })
+  await store.update(current => ({ ...current, borrower: { sources: {
+    enabled: { enabled: true }, second: { enabled: true }, disabled: { enabled: false },
+  } } }))
+  const result = await handler('modelshare.connections', { hostId: 'enabled' }, signal())
+  expect(result).toEqual({ ok: true, value: {
+    enabled: { connected: true, transport: 'Relay' }, second: { connected: true, transport: 'Relay' },
+  } })
+  expect(modelShareConnection.mock.calls).toEqual([['enabled', true], ['second', false]])
+  expect(devices).not.toHaveBeenCalled()
+  expect(resync).not.toHaveBeenCalled()
+})

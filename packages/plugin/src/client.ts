@@ -109,7 +109,7 @@ window.__ModuleLoader__.load({
         return undefined
       }
     })()
-    const RemotePluginOptions = createRemotePluginOptions(React)
+    const RemotePluginOptions = createRemotePluginOptions(React, portal)
     // Detail-page action beside the official Uninstall/Enable controls. The
     // 0.2.2 bundle page renders the official README before the configuration
     // section, so this jumps straight to the Remote card instead of requiring a

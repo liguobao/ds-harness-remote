@@ -102973,6 +102973,26 @@ var ClientModeRuntime = class {
     this.preview = void 0;
     await preview?.close();
   }
+  /** Observe only the existing borrower lease; never dial or select a workspace. */
+  async modelShareConnection(hostId, includeDetails = false) {
+    const disconnected = { connected: false, transport: "Disconnected" };
+    const remote = this.peerSlots.get(hostId)?.remote;
+    const isCurrent = () => !this.closed && remote !== void 0 && this.peerSlots.get(hostId)?.remote === remote && (this.remoteLeases.get(remote)?.borrow ?? 0) > 0 && isRemoteAlive(remote);
+    if (remote === void 0 || !isCurrent()) return disconnected;
+    const details2 = includeDetails ? await remote.transport.connectionDetails() : void 0;
+    if (!isCurrent()) return disconnected;
+    return {
+      connected: true,
+      transport: remote.client.getStats().mode,
+      ...details2 === void 0 || this.identity === void 0 ? {} : {
+        network: {
+          ...details2,
+          local: { deviceId: this.identity.deviceId, name: this.identity.name, platform: process.platform },
+          remote: { deviceId: remote.target.deviceId, name: remote.target.name, platform: remote.target.platform }
+        }
+      }
+    };
+  }
   async detailedStatus() {
     const connected = this.connected;
     if (connected === void 0 || this.identity === void 0) return this.status();
@@ -124339,6 +124359,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
       if (endpoint === "settings.logs.get") return ok3(await this.getLogs(payload));
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
+      if (endpoint === "modelshare.connections") return ok3(await this.modelShareConnections(payload));
       if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
       if (endpoint === "modelshare.resync") return ok3(await this.modelShareResync());
@@ -125015,6 +125036,18 @@ var PluginControlRuntime = class {
         ...model.name === void 0 ? {} : { name: model.name }
       }))
     })));
+  }
+  async modelShareConnections(payload) {
+    const value = record10(payload);
+    if (value.hostId !== void 0 && (typeof value.hostId !== "string" || value.hostId.length > 256)) {
+      throw new ClientModeError("INVALID_MESSAGE", "Invalid Host device id.");
+    }
+    const binding = this.modelShareBinding();
+    const client = this.client;
+    const policy = await binding.store.read();
+    const entries = await Promise.all(Object.entries(policy.borrower.sources).filter(([, source]) => source.enabled).map(async ([hostId]) => [hostId, await client?.modelShareConnection(hostId, value.hostId === hostId) ?? { connected: false, transport: "Disconnected" }]));
+    if (this.client !== client || this.modelShareBinding().store !== binding.store) return {};
+    return Object.fromEntries(entries);
   }
   async modelShareGet() {
     const { store, llm, describe: describe3 } = this.modelShareBinding();

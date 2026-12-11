@@ -2064,6 +2064,8 @@ If a code was sent, recover the original submission without changing it.`,
     remoteNetworkRelay: "Relay",
     remoteNetworkLan: "LAN",
     remoteNetworkOffline: "Disconnected",
+    remoteNetworkLoading: "Reading\u2026",
+    remoteNetworkUnavailable: "Unavailable",
     clientSignInAgain: "Authorization expired \xB7 Sign in again",
     remoteLinkEncrypted: "End-to-end encrypted",
     connectionRouteTitle: "Connection route",
@@ -2512,6 +2514,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteNetworkRelay: "\u4E2D\u7EE7",
     remoteNetworkLan: "\u5C40\u57DF\u7F51",
     remoteNetworkOffline: "\u5DF2\u65AD\u5F00",
+    remoteNetworkLoading: "\u8BFB\u53D6\u4E2D\u2026",
+    remoteNetworkUnavailable: "\u72B6\u6001\u4E0D\u53EF\u7528",
     clientSignInAgain: "\u6388\u6743\u5DF2\u5931\u6548 \xB7 \u91CD\u65B0\u767B\u5F55",
     remoteLinkEncrypted: "\u7AEF\u5230\u7AEF\u52A0\u5BC6",
     connectionRouteTitle: "\u8FDE\u63A5\u7EBF\u8DEF",
@@ -2960,6 +2964,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteNetworkRelay: "Relay",
     remoteNetworkLan: "LAN",
     remoteNetworkOffline: "\u041E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
+    remoteNetworkLoading: "\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430\u2026",
+    remoteNetworkUnavailable: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
     clientSignInAgain: "\u0421\u0440\u043E\u043A \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0438\u0438 \u0438\u0441\u0442\u0451\u043A \xB7 \u0412\u043E\u0439\u0434\u0438\u0442\u0435 \u0441\u043D\u043E\u0432\u0430",
     remoteLinkEncrypted: "\u0421\u043A\u0432\u043E\u0437\u043D\u043E\u0435 \u0448\u0438\u0444\u0440\u043E\u0432\u0430\u043D\u0438\u0435",
     connectionRouteTitle: "\u041C\u0430\u0440\u0448\u0440\u0443\u0442 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F",
@@ -3408,6 +3414,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteNetworkRelay: "Relay",
     remoteNetworkLan: "LAN",
     remoteNetworkOffline: "\u0412\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043E",
+    remoteNetworkLoading: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0435\u043D\u043D\u044F\u2026",
+    remoteNetworkUnavailable: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u043E",
     clientSignInAgain: "\u0422\u0435\u0440\u043C\u0456\u043D \u0434\u0456\u0457 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u0430\u0446\u0456\u0457 \u043C\u0438\u043D\u0443\u0432 \xB7 \u0423\u0432\u0456\u0439\u0442\u0438 \u0437\u043D\u043E\u0432\u0443",
     remoteLinkEncrypted: "\u041D\u0430\u0441\u043A\u0440\u0456\u0437\u043D\u0435 \u0448\u0438\u0444\u0440\u0443\u0432\u0430\u043D\u043D\u044F",
     connectionRouteTitle: "\u041C\u0430\u0440\u0448\u0440\u0443\u0442 \u0437\u02BC\u0454\u0434\u043D\u0430\u043D\u043D\u044F",
@@ -3604,6 +3612,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/connection-details.ts
+  init_page_globals();
+
   // packages/plugin/src/client/presentation.ts
   init_page_globals();
   var defaultPreferredTransports = ["lan", "p2p", "turn", "relay"];
@@ -3770,6 +3781,81 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return account.replace(/^device:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i, "dsh-device:$1");
   }
 
+  // packages/plugin/src/client/connection-details.ts
+  function renderConnectionDetails(React, status, t) {
+    let transport = status.network?.webRtc?.mode ?? status.transport ?? "Disconnected", routeVia = t(transport === "P2P" ? "connectionRouteP2p" : transport === "TURN" ? "connectionRouteTurn" : transport === "Relay" ? "connectionRouteRelay" : "connectionRouteLan"), routeViaDetail = t(transport === "P2P" ? "connectionRouteP2pDetail" : transport === "TURN" ? "connectionRouteTurnDetail" : transport === "Relay" ? "connectionRouteRelayDetail" : "connectionRouteLanDetail"), network = status.network, webRtc = network?.webRtc, controlStateLabel = network?.controlChannelState === "connecting" ? t("controlStateConnecting") : network?.controlChannelState === "open" ? t("controlStateOpen") : network?.controlChannelState === "closing" ? t("controlStateClosing") : t("controlStateClosed"), detailValue = (value) => value === void 0 || value === "" ? t("notProvided") : String(value), candidateLabel = (value) => value === "host" ? t("candidateHost") : value === "srflx" ? t("candidateSrflx") : value === "prflx" ? t("candidatePrflx") : value === "relay" ? t("candidateRelay") : detailValue(value), fact = (label, value, mono = !1) => React.createElement(
+      "div",
+      null,
+      React.createElement("dt", null, label),
+      React.createElement("dd", { className: mono ? "isMono" : void 0, title: mono ? value : void 0 }, value)
+    );
+    return React.createElement(
+      "div",
+      { className: "dshRemoteRouteContent" },
+      React.createElement(
+        "ol",
+        null,
+        React.createElement(
+          "li",
+          null,
+          React.createElement("small", null, t("connectionRouteFrom")),
+          React.createElement("strong", null, network?.local.name ?? t("connectionRouteCurrentDevice")),
+          network === void 0 ? null : React.createElement("span", null, `${network.local.platform} \xB7 ${shortDeviceId(network.local.deviceId)}`)
+        ),
+        React.createElement(
+          "li",
+          null,
+          React.createElement("small", null, t("connectionRouteVia")),
+          React.createElement("strong", null, routeVia),
+          React.createElement("span", null, routeViaDetail)
+        ),
+        React.createElement(
+          "li",
+          null,
+          React.createElement("small", null, t("connectionRouteTo")),
+          React.createElement("strong", null, network?.remote.name ?? status.target?.name ?? t("host")),
+          React.createElement("span", null, network === void 0 ? t("connectionRouteHost") : `${network.remote.platform} \xB7 ${shortDeviceId(network.remote.deviceId)}`)
+        )
+      ),
+      network === void 0 ? null : React.createElement(
+        "section",
+        { className: "dshRemoteRouteSection" },
+        React.createElement("h3", null, t("connectionDetailsConnection")),
+        React.createElement(
+          "dl",
+          null,
+          fact(t("connectionId"), detailValue(network.connectionId), !0),
+          fact(t("connectedAt"), network.connectedAt === void 0 ? t("notProvided") : formatLocalTime(network.connectedAt)),
+          fact(t("preferredTransports"), network.preferredTransports.map((value) => transportLabel(value, t)).join(" \u2192 ")),
+          fact(t("controlChannel"), `WebSocket \xB7 ${controlStateLabel}`),
+          fact(t("controlAddress"), network.controlChannelUrl, !0)
+        )
+      ),
+      webRtc === void 0 ? null : React.createElement(
+        "section",
+        { className: "dshRemoteRouteSection" },
+        React.createElement("h3", null, t("connectionDetailsWebRtc")),
+        React.createElement(
+          "dl",
+          null,
+          fact(t("peerState"), `${webRtc.connectionState} \xB7 ICE ${webRtc.iceConnectionState}`),
+          fact(t("dataChannel"), detailValue(webRtc.dataChannelState)),
+          fact(t("localCandidate"), candidateLabel(webRtc.localCandidateType)),
+          fact(t("remoteCandidate"), candidateLabel(webRtc.remoteCandidateType)),
+          fact(t("localAddress"), detailValue(webRtc.localAddress), !0),
+          fact(t("remoteAddress"), detailValue(webRtc.remoteAddress), !0),
+          fact(t("networkProtocol"), detailValue(webRtc.protocol?.toUpperCase())),
+          fact(t("relayProtocol"), detailValue(webRtc.relayProtocol?.toUpperCase())),
+          fact(t("roundTripTime"), webRtc.currentRoundTripTimeMs === void 0 ? t("notProvided") : `${webRtc.currentRoundTripTimeMs.toLocaleString()} ms`),
+          fact(t("availableBitrate"), webRtc.availableOutgoingBitrate === void 0 ? t("notProvided") : formatBitrate(webRtc.availableOutgoingBitrate)),
+          fact(t("bytesSent"), webRtc.bytesSent === void 0 ? t("notProvided") : formatByteSize(webRtc.bytesSent)),
+          fact(t("bytesReceived"), webRtc.bytesReceived === void 0 ? t("notProvided") : formatByteSize(webRtc.bytesReceived))
+        )
+      ),
+      React.createElement("p", null, t("connectionRouteEncrypted"))
+    );
+  }
+
   // packages/plugin/src/client/header.ts
   function createRemoteSessionHeaderAction(React, portal) {
     let ServerNotice = createServerNotice(React);
@@ -3838,12 +3924,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } finally {
           setBusy(!1);
         }
-      }, transport = status.network?.webRtc?.mode ?? status.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = status.connected === !0 && transport !== "Disconnected", routeVia = t(transport === "P2P" ? "connectionRouteP2p" : transport === "TURN" ? "connectionRouteTurn" : transport === "Relay" ? "connectionRouteRelay" : "connectionRouteLan"), routeViaDetail = t(transport === "P2P" ? "connectionRouteP2pDetail" : transport === "TURN" ? "connectionRouteTurnDetail" : transport === "Relay" ? "connectionRouteRelayDetail" : "connectionRouteLanDetail"), network = status.network, webRtc = network?.webRtc, controlStateLabel = network?.controlChannelState === "connecting" ? t("controlStateConnecting") : network?.controlChannelState === "open" ? t("controlStateOpen") : network?.controlChannelState === "closing" ? t("controlStateClosing") : t("controlStateClosed"), detailValue = (value) => value === void 0 || value === "" ? t("notProvided") : String(value), candidateLabel = (value) => value === "host" ? t("candidateHost") : value === "srflx" ? t("candidateSrflx") : value === "prflx" ? t("candidatePrflx") : value === "relay" ? t("candidateRelay") : detailValue(value), fact = (label, value, mono = !1) => React.createElement(
-        "div",
-        null,
-        React.createElement("dt", null, label),
-        React.createElement("dd", { className: mono ? "isMono" : void 0, title: mono ? value : void 0 }, value)
-      );
+      }, transport = status.network?.webRtc?.mode ?? status.transport ?? "Disconnected", networkLabel = t(transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : transport === "LAN" ? "remoteNetworkLan" : "remoteNetworkOffline"), networkOnline = status.connected === !0 && transport !== "Disconnected", network = status.network;
       return React.createElement(
         "div",
         { className: `dshRemoteSessionHeader${props.inline ? " dshRemoteHeaderSeat" : ""}`, role: "status" },
@@ -3907,67 +3988,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               });
             }
           }),
-          React.createElement(
-            "ol",
-            null,
-            React.createElement(
-              "li",
-              null,
-              React.createElement("small", null, t("connectionRouteFrom")),
-              React.createElement("strong", null, network?.local.name ?? t("connectionRouteCurrentDevice")),
-              network === void 0 ? null : React.createElement("span", null, `${network.local.platform} \xB7 ${shortDeviceId(network.local.deviceId)}`)
-            ),
-            React.createElement(
-              "li",
-              null,
-              React.createElement("small", null, t("connectionRouteVia")),
-              React.createElement("strong", null, routeVia),
-              React.createElement("span", null, routeViaDetail)
-            ),
-            React.createElement(
-              "li",
-              null,
-              React.createElement("small", null, t("connectionRouteTo")),
-              React.createElement("strong", null, network?.remote.name ?? status.target?.name ?? t("host")),
-              React.createElement("span", null, network === void 0 ? t("connectionRouteHost") : `${network.remote.platform} \xB7 ${shortDeviceId(network.remote.deviceId)}`)
-            )
-          ),
-          network === void 0 ? null : React.createElement(
-            "section",
-            { className: "dshRemoteRouteSection" },
-            React.createElement("h3", null, t("connectionDetailsConnection")),
-            React.createElement(
-              "dl",
-              null,
-              fact(t("connectionId"), detailValue(network.connectionId), !0),
-              fact(t("connectedAt"), network.connectedAt === void 0 ? t("notProvided") : formatLocalTime(network.connectedAt)),
-              fact(t("preferredTransports"), network.preferredTransports.map((value) => transportLabel(value, t)).join(" \u2192 ")),
-              fact(t("controlChannel"), `WebSocket \xB7 ${controlStateLabel}`),
-              fact(t("controlAddress"), network.controlChannelUrl, !0)
-            )
-          ),
-          webRtc === void 0 ? null : React.createElement(
-            "section",
-            { className: "dshRemoteRouteSection" },
-            React.createElement("h3", null, t("connectionDetailsWebRtc")),
-            React.createElement(
-              "dl",
-              null,
-              fact(t("peerState"), `${webRtc.connectionState} \xB7 ICE ${webRtc.iceConnectionState}`),
-              fact(t("dataChannel"), detailValue(webRtc.dataChannelState)),
-              fact(t("localCandidate"), candidateLabel(webRtc.localCandidateType)),
-              fact(t("remoteCandidate"), candidateLabel(webRtc.remoteCandidateType)),
-              fact(t("localAddress"), detailValue(webRtc.localAddress), !0),
-              fact(t("remoteAddress"), detailValue(webRtc.remoteAddress), !0),
-              fact(t("networkProtocol"), detailValue(webRtc.protocol?.toUpperCase())),
-              fact(t("relayProtocol"), detailValue(webRtc.relayProtocol?.toUpperCase())),
-              fact(t("roundTripTime"), webRtc.currentRoundTripTimeMs === void 0 ? t("notProvided") : `${webRtc.currentRoundTripTimeMs.toLocaleString()} ms`),
-              fact(t("availableBitrate"), webRtc.availableOutgoingBitrate === void 0 ? t("notProvided") : formatBitrate(webRtc.availableOutgoingBitrate)),
-              fact(t("bytesSent"), webRtc.bytesSent === void 0 ? t("notProvided") : formatByteSize(webRtc.bytesSent)),
-              fact(t("bytesReceived"), webRtc.bytesReceived === void 0 ? t("notProvided") : formatByteSize(webRtc.bytesReceived))
-            )
-          ),
-          React.createElement("p", null, t("connectionRouteEncrypted"))
+          renderConnectionDetails(React, status, t)
         )))
       );
     }
@@ -4518,9 +4539,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       strokeLinejoin: "round"
     }));
   }
-  function createModelSharingSection(React) {
+  function createModelSharingSection(React, portal) {
     return function(props) {
-      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
+      let { control, t, available = !0 } = props, [view, setView] = React.useState(void 0), [draftRows, setDraftRows] = React.useState([]), nextDraftId = React.useRef(0), [borrowingOpen, setBorrowingOpen] = React.useState(!1), [detailHostId, setDetailHostId] = React.useState(void 0), [connections, setConnections] = React.useState({}), detailPanel = React.useRef(null), detailTrigger = React.useRef(null), [networkError, setNetworkError] = React.useState(void 0), [busy, setBusy] = React.useState(!1), [error, setError] = React.useState(void 0), [concurrencyDraft, setConcurrencyDraft] = React.useState(void 0), [nameDrafts, setNameDrafts] = React.useState({}), viewRef = React.useRef(void 0), queueRef = React.useRef(Promise.resolve()), applyView = (next) => {
         viewRef.current = next, setView(next), setConcurrencyDraft(void 0), setNameDrafts({});
       }, load = React.useCallback(async () => {
         setError(void 0);
@@ -4532,7 +4553,34 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, [control, t]);
       React.useEffect(() => {
         load();
-      }, [load]);
+      }, [load]), React.useEffect(() => {
+        if (detailHostId === void 0) return;
+        let trigger = detailTrigger.current;
+        detailPanel.current?.querySelector("button")?.focus();
+        let onKey = (event) => {
+          event.key === "Escape" && (event.preventDefault(), setDetailHostId(void 0)), event.key === "Tab" && (event.preventDefault(), detailPanel.current?.querySelector("button")?.focus());
+        };
+        return pageDocument.addEventListener("keydown", onKey), () => {
+          pageDocument.removeEventListener("keydown", onKey), trigger?.focus();
+        };
+      }, [detailHostId]), React.useEffect(() => {
+        if (!borrowingOpen || !available) return;
+        let stopped = !1, timer, poll = async () => {
+          if (!pageDocument.hidden)
+            try {
+              let next = await control("modelshare.connections", { hostId: detailHostId });
+              stopped || (setConnections(next), setNetworkError(void 0));
+            } catch (reason) {
+              stopped || (setConnections({}), setNetworkError(messageOf(reason, t)));
+            }
+          stopped || (timer = setTimeout(() => {
+            poll();
+          }, 5e3));
+        };
+        return poll(), () => {
+          stopped = !0, clearTimeout(timer);
+        };
+      }, [available, borrowingOpen, control, detailHostId, t, view?.store]);
       let enqueue = React.useCallback((mutate, onSaved) => {
         let current = viewRef.current;
         if (current === void 0 || !current.writable || !available) return;
@@ -4754,12 +4802,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         "div",
         { className: "dshRemoteAcpList" },
         ...view.peers.map((device) => {
-          let source = borrower.sources[device.deviceId], status = borrowStatus(device.deviceId, source), models = source?.enabled === !0 ? view.borrowerDiagnostics.sources.find((entry) => entry.hostId === device.deviceId)?.models ?? [] : [];
+          let source = borrower.sources[device.deviceId], status = borrowStatus(device.deviceId, source), connection = connections[device.deviceId], transport = connection?.connected === !0 ? connection.network?.webRtc?.mode ?? connection.transport : void 0, networkLabel = t(connection === void 0 ? networkError === void 0 ? "remoteNetworkLoading" : "remoteNetworkUnavailable" : transport === "LAN" ? "remoteNetworkLan" : transport === "P2P" ? "remoteNetworkP2p" : transport === "TURN" ? "remoteNetworkTurn" : transport === "Relay" ? "remoteNetworkRelay" : "remoteNetworkOffline"), detailsOpen = detailHostId === device.deviceId, models = source?.enabled === !0 ? view.borrowerDiagnostics.sources.find((entry) => entry.hostId === device.deviceId)?.models ?? [] : [];
           return React.createElement(
             "div",
             {
               key: `borrow-${device.deviceId}`,
-              className: "dshRemoteAcpRow"
+              className: "dshRemoteAcpRow dshRemoteBorrowRow"
             },
             React.createElement(
               "div",
@@ -4767,7 +4815,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement(
                 "div",
                 { className: "dshRemoteAcpRowInfo" },
-                React.createElement("strong", { className: "dshRemoteAcpName" }, label(device)),
+                React.createElement("strong", { className: "dshRemoteAcpName", title: label(device) }, label(device)),
+                source?.enabled !== !0 ? null : React.createElement("button", {
+                  type: "button",
+                  className: "dshRemoteAcpActionBtn dshRemoteBorrowNetwork",
+                  "aria-label": `${t("connectionRouteTitle")} \xB7 ${device.name} \xB7 ${networkLabel}`,
+                  "aria-haspopup": "dialog",
+                  "aria-expanded": detailsOpen,
+                  onClick: (event) => {
+                    detailTrigger.current = event.currentTarget, setDetailHostId(device.deviceId);
+                  }
+                }, networkLabel),
                 models.length > 0 ? React.createElement("ul", {
                   className: "dshRemoteModelShareLabels",
                   "aria-label": t("modelShareModels")
@@ -4811,10 +4869,36 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           );
         }),
         view.peers.length === 0 ? React.createElement("p", { className: "dshRemoteAcpDiag" }, t("modelShareNoSources")) : null
+      ), detailDevice = view.peers.find((device) => device.deviceId === detailHostId), detailConnection = detailHostId === void 0 ? void 0 : connections[detailHostId], detailEnabled = detailHostId !== void 0 && borrower.sources[detailHostId]?.enabled === !0, connectionDialog = detailDevice === void 0 ? null : renderBodyPortal(
+        portal,
+        React.createElement("div", {
+          className: "dshRemoteRouteBackdrop",
+          role: "presentation",
+          onMouseDown: (event) => {
+            event.target === event.currentTarget && setDetailHostId(void 0);
+          }
+        }, React.createElement(
+          "section",
+          {
+            className: "dshRemoteRoutePanel",
+            ref: detailPanel,
+            role: "dialog",
+            "aria-modal": !0,
+            "aria-label": `${t("connectionRouteTitle")} \xB7 ${detailDevice.name}`
+          },
+          React.createElement(
+            "header",
+            null,
+            React.createElement("strong", null, `${t("connectionRouteTitle")} \xB7 ${detailDevice.name}`),
+            React.createElement("button", { type: "button", "aria-label": t("close"), onClick: () => setDetailHostId(void 0) }, "\xD7")
+          ),
+          networkError !== void 0 ? React.createElement("p", { className: "dshRemoteError", role: "alert" }, networkError) : !detailEnabled || detailConnection?.connected !== !0 ? React.createElement("p", null, t(detailEnabled && detailConnection === void 0 ? "remoteNetworkLoading" : "remoteNetworkOffline")) : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t)
+        ))
       );
       return React.createElement(
         "div",
         { className: "dshRemoteModelShareSections" },
+        connectionDialog,
         React.createElement(
           "details",
           { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting" },
@@ -4838,7 +4922,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         ),
         React.createElement(
           "details",
-          { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting" },
+          {
+            className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting dshRemoteModelShareSetting",
+            onToggle: (event) => setBorrowingOpen(event.currentTarget.open)
+          },
           React.createElement(
             "summary",
             null,
@@ -4876,8 +4963,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     hermes: { name: "Hermes", implementation: "Hermes Agent (hermes acp)" },
     kimi: { name: "Kimi", implementation: "Kimi Code CLI (kimi acp)" }
   }, BUILTIN_ACP_SCAN_ONLY = /* @__PURE__ */ new Set(["cursor", "antigravity", "hermes"]);
-  function createRemotePluginOptions(React) {
-    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React);
+  function createRemotePluginOptions(React, portal) {
+    let ServerNotice = createServerNotice(React), HostPairingPanel = createHostPairingPanel(React), ModelSharingSection = createModelSharingSection(React, portal);
     function RemotePluginOptions(props) {
       let { t } = props, subscribeStatus = typeof props.statusFeed?.subscribe == "function" ? props.statusFeed.subscribe : () => () => {
       }, getStatusSnapshot = typeof props.statusFeed?.getSnapshot == "function" ? props.statusFeed.getSnapshot : () => {
@@ -6177,7 +6264,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       // window drag region. Without an explicit opt-out every press starts a window drag and
       // never reaches these buttons; the shell's own caption controls (sidebar toggle, new
       // session, the caption menus) opt out of that region the same way.
-      '.dshRemoteSessionHeader{position:fixed;z-index:25;-webkit-app-region:no-drag;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 360px);height:28px;display:inline-flex;align-items:center;gap:7px;color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}.dshRemoteSessionHeader>svg{width:15px;height:15px;flex:0 0 auto}.dshRemoteSessionTarget{min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis}.dshRemoteNetwork{flex:0 0 auto;border:0;background:transparent;color:inherit;font:inherit;padding:3px 2px;display:inline-flex;align-items:center;gap:5px;cursor:pointer}.dshRemoteNetwork:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteNetwork:disabled{cursor:default}.dshRemoteNetwork>i{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}.dshRemoteNetwork.isOnline>i{background:var(--dsw-alias-state-success-primary)}.dshRemoteNetwork.isOffline{color:var(--dsw-alias-state-error-primary)}.dshRemoteNetwork.isOffline>i{background:currentColor}.dshRemoteEncrypted{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}.dshRemoteHeaderExitLink{flex:0 0 auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 2px;font:inherit;text-decoration:none;cursor:pointer}.dshRemoteHeaderExitLink:hover{text-decoration:underline;color:var(--dsw-alias-label-primary)}.dshRemoteHeaderExitLink:disabled{opacity:.45;cursor:default;text-decoration:none}.dshRemoteNetwork:focus-visible,.dshRemoteHeaderExitLink:focus-visible,.dshRemoteRoutePanel>header button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteRouteBackdrop{position:fixed;inset:0;z-index:26;-webkit-app-region:no-drag}.dshRemoteRoutePanel{box-sizing:border-box;position:absolute;top:48px;right:28px;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 72px);overflow:auto;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:16px;white-space:normal}.dshRemoteRoutePanel>header{position:sticky;top:-16px;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:-16px -16px 0;padding:16px;background:var(--dsw-alias-bg-layer-1)}.dshRemoteRoutePanel>header strong{font-size:14px}.dshRemoteRoutePanel>header button{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteRoutePanel>header button:hover{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteRoutePanel ol{display:flex;align-items:stretch;margin:12px 0 0;padding:0 0 16px;border-bottom:1px solid var(--dsw-alias-border-l2);list-style:none}.dshRemoteRoutePanel li{position:relative;min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;padding-right:20px}.dshRemoteRoutePanel li:not(:last-child)::after{content:"\u2192";position:absolute;right:7px;top:21px;color:var(--dsw-alias-label-tertiary)}.dshRemoteRoutePanel li small{color:var(--dsw-alias-label-tertiary)}.dshRemoteRoutePanel li strong,.dshRemoteRoutePanel li span{overflow:hidden;text-overflow:ellipsis}.dshRemoteRoutePanel li strong{font-size:13px}.dshRemoteRoutePanel li span{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteRouteSection{padding-top:16px}.dshRemoteRouteSection h3{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}.dshRemoteRouteSection dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0}.dshRemoteRouteSection dl>div{min-width:0;display:grid;grid-template-columns:minmax(104px,auto) minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:1.45}.dshRemoteRouteSection dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteSection dd{min-width:0;margin:0;text-align:right;overflow-wrap:anywhere}.dshRemoteRouteSection dd.isMono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}.dshRemoteRoutePanel>p{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}@media(max-width:620px){.dshRemoteSessionHeader{top:8px;max-width:calc(100vw - 112px)}.dshRemoteSessionHeader>svg{display:none}.dshRemoteSessionTarget{max-width:130px}.dshRemoteEncrypted{display:none}.dshRemoteRoutePanel{top:42px;right:12px;max-height:calc(100vh - 56px)}.dshRemoteRoutePanel ol{flex-direction:column;gap:18px}.dshRemoteRoutePanel li:not(:last-child)::after{content:"\u2193";top:auto;right:auto;bottom:-16px;left:3px}.dshRemoteRouteSection dl{grid-template-columns:1fr}.dshRemoteRouteSection dl>div{grid-template-columns:1fr;gap:2px}.dshRemoteRouteSection dd{text-align:left}}',
+      '.dshRemoteSessionHeader{position:fixed;z-index:25;-webkit-app-region:no-drag;top:12px;left:50%;transform:translateX(-50%);max-width:calc(100vw - 360px);height:28px;display:inline-flex;align-items:center;gap:7px;color:var(--dsw-alias-label-secondary);font-size:12px;white-space:nowrap}.dshRemoteSessionHeader>svg{width:15px;height:15px;flex:0 0 auto}.dshRemoteSessionTarget{min-width:0;max-width:260px;overflow:hidden;text-overflow:ellipsis}.dshRemoteNetwork{flex:0 0 auto;border:0;background:transparent;color:inherit;font:inherit;padding:3px 2px;display:inline-flex;align-items:center;gap:5px;cursor:pointer}.dshRemoteNetwork:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteNetwork:disabled{cursor:default}.dshRemoteNetwork>i{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-label-tertiary)}.dshRemoteNetwork.isOnline>i{background:var(--dsw-alias-state-success-primary)}.dshRemoteNetwork.isOffline{color:var(--dsw-alias-state-error-primary)}.dshRemoteNetwork.isOffline>i{background:currentColor}.dshRemoteEncrypted{flex:0 0 auto;color:var(--dsw-alias-label-tertiary)}.dshRemoteHeaderExitLink{flex:0 0 auto;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:3px 2px;font:inherit;text-decoration:none;cursor:pointer}.dshRemoteHeaderExitLink:hover{text-decoration:underline;color:var(--dsw-alias-label-primary)}.dshRemoteHeaderExitLink:disabled{opacity:.45;cursor:default;text-decoration:none}.dshRemoteNetwork:focus-visible,.dshRemoteHeaderExitLink:focus-visible,.dshRemoteRoutePanel>header button:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteRouteBackdrop{position:fixed;inset:0;z-index:26;-webkit-app-region:no-drag}.dshRemoteRoutePanel{box-sizing:border-box;position:absolute;top:48px;right:28px;width:min(680px,calc(100vw - 32px));max-height:calc(100vh - 72px);overflow:auto;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:16px;white-space:normal}.dshRemoteRoutePanel>header{position:sticky;top:-16px;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:-16px -16px 0;padding:16px;background:var(--dsw-alias-bg-layer-1)}.dshRemoteRoutePanel>header strong{font-size:14px}.dshRemoteRoutePanel>header button{width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteRoutePanel>header button:hover{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteRouteContent ol{display:flex;align-items:stretch;margin:12px 0 0;padding:0 0 16px;border-bottom:1px solid var(--dsw-alias-border-l2);list-style:none}.dshRemoteRouteContent li{position:relative;min-width:0;flex:1;display:flex;flex-direction:column;gap:4px;padding-right:20px}.dshRemoteRouteContent li:not(:last-child)::after{content:"\u2192";position:absolute;right:7px;top:21px;color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteContent li small{color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteContent li strong,.dshRemoteRouteContent li span{overflow:hidden;text-overflow:ellipsis}.dshRemoteRouteContent li strong{font-size:13px}.dshRemoteRouteContent li span{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteRouteSection{padding-top:16px}.dshRemoteRouteSection h3{margin:0 0 10px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}.dshRemoteRouteSection dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px;margin:0}.dshRemoteRouteSection dl>div{min-width:0;display:grid;grid-template-columns:minmax(104px,auto) minmax(0,1fr);gap:10px;padding:7px 0;border-bottom:1px solid var(--dsw-alias-border-l2);font-size:12px;line-height:1.45}.dshRemoteRouteSection dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteRouteSection dd{min-width:0;margin:0;text-align:right;overflow-wrap:anywhere}.dshRemoteRouteSection dd.isMono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}.dshRemoteRoutePanel>p,.dshRemoteRouteContent>p{margin:16px 0 0;padding-top:12px;border-top:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5}@media(max-width:620px){.dshRemoteSessionHeader{top:8px;max-width:calc(100vw - 112px)}.dshRemoteSessionHeader>svg{display:none}.dshRemoteSessionTarget{max-width:130px}.dshRemoteEncrypted{display:none}.dshRemoteRoutePanel{top:42px;right:12px;max-height:calc(100vh - 56px)}.dshRemoteRouteContent ol{flex-direction:column;gap:18px}.dshRemoteRouteContent li:not(:last-child)::after{content:"\u2193";top:auto;right:auto;bottom:-16px;left:3px}.dshRemoteRouteSection dl{grid-template-columns:1fr}.dshRemoteRouteSection dl>div{grid-template-columns:1fr;gap:2px}.dshRemoteRouteSection dd{text-align:left}}',
+      ".dshRemoteBorrowNetwork{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:28px}.dshRemoteBorrowNetwork:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}",
       ".dshRemoteSessionHeader{left:auto;right:148px;transform:none;max-width:calc(100vw - 420px)}@media(max-width:760px){.dshRemoteSessionHeader{left:auto;right:104px;transform:none;max-width:calc(100vw - 124px)}}",
       ".dshRemoteSessionHeader.dshRemoteHeaderSeat{position:static;inset:auto;transform:none;max-width:min(40vw,360px);min-width:0;flex:0 1 auto}.dshRemoteHeaderSeat .dshRemoteSessionTarget{max-width:140px}.dshRemoteHeaderSeat .dshRemoteNetwork{min-width:0;overflow:hidden;text-overflow:ellipsis}@container(max-width:760px){.dshRemoteHeaderSeat .dshRemoteSessionTarget{display:none}}@container(max-width:480px){.dshRemoteHeaderSeat>svg{display:none}.dshRemoteSessionHeader.dshRemoteHeaderSeat{gap:4px}}",
       ".dshRemoteHostReferencePanel{position:fixed;z-index:2147483000;top:56px;right:20px;bottom:auto;width:min(380px,calc(100vw - 40px));box-sizing:border-box;padding:16px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;box-shadow:0 12px 36px var(--dsw-alias-shadow-l2);}.dshRemoteHostReferencePanel header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.dshRemoteHostReferencePanel header button{border:0;background:transparent;color:inherit;font-size:20px;cursor:pointer}.dshRemoteHostReferencePanel dl{margin:0}.dshRemoteHostReferencePanel dl>div{display:grid;grid-template-columns:80px minmax(0,1fr);gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteHostReferencePanel dt{color:var(--dsw-alias-label-tertiary)}.dshRemoteHostReferencePanel dd{margin:0;overflow-wrap:anywhere}.dshRemoteHostReferencePanel .isMono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}",
@@ -6243,6 +6331,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteModelShareSetting .dshRemoteAcpRowInfo>.dshRemoteAcpName { max-width: 100%; }
     .dshRemoteModelShareSetting .dshRemoteAcpRowActions { gap: 10px; }
+    .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo {
+      display: grid;
+      grid-template-columns: 160px 76px minmax(0, 1fr);
+      gap: 12px;
+    }
+    .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; }
+    .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; justify-self: start; }
+    .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
+
     .dshRemoteModelShareSetting>summary:focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
@@ -6373,6 +6470,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteModelShareRow input::placeholder { color: var(--dsw-alias-label-tertiary); }
     .dshRemoteModelShareRow .dshRemoteAcpRemoveBtn { width: 38px; padding: 0; font-size: 18px; }
     @media(max-width: 560px) {
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowMain { grid-template-columns: minmax(0, 1fr) 64px auto; gap: 8px; }
+      .dshRemoteModelShareSetting .dshRemoteBorrowRow .dshRemoteAcpRowInfo { display: contents; }
+      .dshRemoteBorrowRow .dshRemoteAcpName { grid-column: 1; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteBorrowNetwork { grid-column: 2; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteAcpRowActions { grid-column: 3; grid-row: 1; }
+      .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 1 / -1; grid-row: 2; }
+
       .dshRemoteModelShareSetting>summary.dshRemoteModelShareHeading { grid-template-columns: minmax(0, 1fr) auto; }
       .dshRemoteModelShareHeading>.dshRemoteAcpSummaryMeta { grid-column: 2; grid-row: 1; }
       .dshRemoteModelShareControls { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 8px; }
@@ -8786,7 +8890,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } catch {
           return;
         }
-      })(), RemotePluginOptions = createRemotePluginOptions(React);
+      })(), RemotePluginOptions = createRemotePluginOptions(React, portal);
       function RemotePluginSettingsAction(props) {
         if (pluginSubjectPackageName(props.subject) !== "ds-harness-remote") return null;
         let label = props.t("openPluginSettings");

@@ -21,6 +21,7 @@ import {
 } from './presentation.js'
 import type {
   ClientReact,
+  PortalRenderer,
   LoginMethod,
   OAuthProvider,
   OAuthQrPollResult,
@@ -56,12 +57,12 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
 
 const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
 
-export function createRemotePluginOptions(React: ClientReact) {
+export function createRemotePluginOptions(React: ClientReact, portal?: PortalRenderer) {
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   // section component, built once per options factory.
   // 独立配置区块，沿用 ACP 卡片的视觉样式。
-  const ModelSharingSection = createModelSharingSection(React)
+  const ModelSharingSection = createModelSharingSection(React, portal)
   function RemotePluginOptions(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
     statusFeed: StatusFeed<RemoteStatus>

@@ -644,6 +644,31 @@ export class ClientModeRuntime {
     await preview?.close()
   }
 
+  /** Observe only the existing borrower lease; never dial or select a workspace. */
+  async modelShareConnection(hostId: string, includeDetails = false) {
+    const disconnected = { connected: false, transport: 'Disconnected' as const }
+    const remote = this.peerSlots.get(hostId)?.remote
+    const isCurrent = (): boolean => !this.closed && remote !== undefined
+      && this.peerSlots.get(hostId)?.remote === remote
+      && (this.remoteLeases.get(remote)?.borrow ?? 0) > 0
+      && isRemoteAlive(remote)
+    if (remote === undefined || !isCurrent()) return disconnected
+    const details = includeDetails ? await remote.transport.connectionDetails() : undefined
+    // Stats may resolve after a disconnect, replacement, or borrower withdrawal.
+    if (!isCurrent()) return disconnected
+    return {
+      connected: true,
+      transport: remote.client.getStats().mode,
+      ...(details === undefined || this.identity === undefined ? {} : {
+        network: {
+          ...details,
+          local: { deviceId: this.identity.deviceId, name: this.identity.name, platform: process.platform },
+          remote: { deviceId: remote.target.deviceId, name: remote.target.name, platform: remote.target.platform },
+        },
+      }),
+    }
+  }
+
   private async detailedStatus(): Promise<Record<string, unknown>> {
     const connected = this.connected
     if (connected === undefined || this.identity === undefined) return this.status()
