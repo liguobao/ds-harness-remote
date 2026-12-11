@@ -403,7 +403,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
 
     // Borrowing: one row per known peer — a switch, and a refresh button so a
     // stale catalog no longer requires toggling the Host off and on again.
-    const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList' },
+    const borrowingRows = React.createElement('div', { className: 'dshRemoteAcpList dshRemoteBorrowList' },
       ...view.peers.map(device => {
         const source = borrower.sources[device.deviceId]
         const status = borrowStatus(device.deviceId, source)
@@ -414,7 +414,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
           : transport === 'LAN' ? t('remoteNetworkLan')
           : transport === 'P2P' ? t('remoteNetworkP2p')
             : transport === 'TURN' ? t('remoteNetworkTurn')
-              : transport === 'Relay' ? t('remoteNetworkRelay') : t('remoteNetworkOffline')
+              : transport === 'Relay' ? t('remoteNetworkRelay') : t('modelShareNetworkIdle')
         const detailsOpen = detailHostId === device.deviceId
         const models = source?.enabled === true
           ? view.borrowerDiagnostics.sources.find(entry => entry.hostId === device.deviceId)?.models ?? []
@@ -426,11 +426,14 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
               React.createElement('strong', { className: 'dshRemoteAcpName', title: device.name }, device.name),
-              React.createElement('span', { className: 'dshRemoteBorrowPresence' },
+              React.createElement('span', {
+                className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : device.known ? ' isOffline' : ''}`,
+              }, device.online || device.known ? React.createElement('i', { 'aria-hidden': true }) : null,
                 device.online ? t('modelShareOnline') : device.known ? t('modelShareOffline') : ''),
               source?.enabled !== true ? null : React.createElement('button', {
                 type: 'button',
-                className: 'dshRemoteAcpActionBtn dshRemoteBorrowNetwork',
+                className: 'dshRemoteBorrowNetwork',
+                title: connection?.connected === true ? t('connectionRouteTitle') : t('modelShareNetworkIdleHint'),
                 'aria-label': `${t('connectionRouteTitle')} · ${device.name} · ${networkLabel}`,
                 'aria-haspopup': 'dialog',
                 'aria-expanded': detailsOpen,
@@ -438,7 +441,9 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                   detailTrigger.current = event.currentTarget as HTMLElement
                   setDetailHostId(device.deviceId)
                 },
-              }, networkLabel),
+              }, React.createElement('span', null, networkLabel),
+                React.createElement('svg', { width: 12, height: 12, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true },
+                  React.createElement('path', { d: 'm9 5 7 7-7 7' }))),
               models.length > 0
                 ? React.createElement('ul', {
                   className: 'dshRemoteModelShareLabels',
@@ -513,7 +518,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
       networkError !== undefined
         ? React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, networkError)
         : !detailEnabled || detailConnection?.connected !== true
-          ? React.createElement('p', null, detailEnabled && detailConnection === undefined ? t('remoteNetworkLoading') : t('remoteNetworkOffline'))
+          ? React.createElement('p', null, detailEnabled && detailConnection === undefined ? t('remoteNetworkLoading') : t('modelShareNetworkIdleHint'))
           : renderConnectionDetails(React, { ...detailConnection, target: { deviceId: detailDevice.deviceId, name: detailDevice.name } }, t))))
 
     return React.createElement('div', { className: 'dshRemoteModelShareSections' },
