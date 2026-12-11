@@ -1170,7 +1170,7 @@ export class HostServerConnection {
       if (tunnel.transport !== 'relay' && (rtc !== undefined || (tunnel.rtcOfferCount ?? 0) > 0)) {
         this.logger.warn('client selected relay during webrtc negotiation', {
           connectionId: shortId(tunnel.connectionId),
-          rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+          rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
           ...webrtcSummaryLogFields(rtc === undefined ? undefined : rtcDiagnostics(rtc)),
         })
       }
@@ -1315,7 +1315,7 @@ export class HostServerConnection {
     this.logger.warn('webrtc negotiation failed; falling back to relay', {
       connectionId: shortId(tunnel.connectionId),
       reasonCode: rtcFailureCode(error),
-      rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+      rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
       ...webrtcSummaryLogFields(diagnostics),
     })
     if (diagnostics !== undefined) {
@@ -2013,7 +2013,8 @@ function rtcFailureCode(error: Error): string {
     ? code : 'RTC_FAILED'
 }
 function safeRtcState(state: string): string {
-  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed)$/.test(state) ? state : 'unknown'
+  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed|gathering|complete)$/.test(state)
+    ? state : 'unknown'
 }
 function candidateTypeCounts(types: RtcConnectionDiagnostics['localCandidates']['byType']): Record<string, number> {
   const counts: Record<string, number> = {}
@@ -2030,9 +2031,12 @@ function webrtcSummaryLogFields(diagnostics: RtcConnectionDiagnostics | undefine
     rtcConnectionState: safeRtcState(diagnostics.connectionState),
     rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
     rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
-    rtcCandidatePairCount: diagnostics.candidatePairs.total,
-    rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
-    rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType),
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...(diagnostics.candidatePairsCollected ? {
+      rtcCandidatePairCount: diagnostics.candidatePairs.total,
+      rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
+      rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType),
+    } : {}),
     rtcLocalCandidateTypes: candidateTypeCounts(diagnostics.localCandidates.byType),
     rtcRemoteCandidateTypes: candidateTypeCounts(diagnostics.remoteCandidates.byType),
     ...(selected === undefined ? {} : {
@@ -2043,6 +2047,28 @@ function webrtcSummaryLogFields(diagnostics: RtcConnectionDiagnostics | undefine
           ? selected.remoteCandidateType : 'unknown',
       },
     }),
+  }
+}
+function safeRtcSelectedPath(path: NonNullable<RtcConnectionDiagnostics['selectedPath']>): Record<string, unknown> {
+  const safeType = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:host|srflx|prflx|relay)$/.test(value) ? value : undefined
+  const safeScope = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:private|public|loopback|link-local|cgnat|reserved|unknown)$/.test(value) ? value : undefined
+  const safeProtocol = (value: string | undefined): string | undefined =>
+    value !== undefined && /^(?:udp|tcp|tls)$/.test(value.toLowerCase()) ? value.toLowerCase() : undefined
+  const safeNumber = (value: number | undefined): number | undefined =>
+    value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined
+  return {
+    ...(path.transport === 'lan' || path.transport === 'p2p' || path.transport === 'turn' ? { transport: path.transport } : {}),
+    ...(path.mode === 'LAN' || path.mode === 'P2P' || path.mode === 'TURN' ? { mode: path.mode } : {}),
+    ...(safeType(path.localCandidateType) === undefined ? {} : { localCandidateType: safeType(path.localCandidateType) }),
+    ...(safeType(path.remoteCandidateType) === undefined ? {} : { remoteCandidateType: safeType(path.remoteCandidateType) }),
+    ...(safeScope(path.localAddressScope) === undefined ? {} : { localAddressScope: safeScope(path.localAddressScope) }),
+    ...(safeScope(path.remoteAddressScope) === undefined ? {} : { remoteAddressScope: safeScope(path.remoteAddressScope) }),
+    ...(safeProtocol(path.protocol) === undefined ? {} : { protocol: safeProtocol(path.protocol) }),
+    ...(safeProtocol(path.relayProtocol) === undefined ? {} : { relayProtocol: safeProtocol(path.relayProtocol) }),
+    ...(safeNumber(path.currentRoundTripTimeMs) === undefined ? {} : { currentRoundTripTimeMs: safeNumber(path.currentRoundTripTimeMs) }),
+    ...(safeNumber(path.availableOutgoingBitrate) === undefined ? {} : { availableOutgoingBitrate: safeNumber(path.availableOutgoingBitrate) }),
   }
 }
 function webrtcDiagnosticsLogFields(diagnostics: RtcConnectionDiagnostics | undefined): Record<string, unknown> {
@@ -2056,9 +2082,8 @@ function webrtcDiagnosticsLogFields(diagnostics: RtcConnectionDiagnostics | unde
     rtcCandidatePairs: diagnostics.candidatePairs,
     rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
     rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...(diagnostics.selectedPath === undefined ? {} : {
-      rtcSelectedCandidateTypes: webrtcSummaryLogFields(diagnostics).rtcSelectedCandidateTypes,
-    }),
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...(diagnostics.selectedPath === undefined ? {} : { rtcSelectedPath: safeRtcSelectedPath(diagnostics.selectedPath) }),
   }
 }
 function rtcDiagnostics(rtc: RtcDataChannelTransport): RtcConnectionDiagnostics | undefined {

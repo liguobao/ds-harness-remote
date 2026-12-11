@@ -15,7 +15,7 @@ import { ServerCredentialStore } from '../src/server-credentials.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import type { RtcDataChannelTransport, RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
 
 class FakeWebSocket {
   readyState = 0
@@ -2551,7 +2551,7 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
     createAnswer: async () => ({ type: 'answer' as const, sdp: 'v=0\r\nanswer' }),
     setLocalDescription: async () => undefined,
     addIceCandidate: async () => undefined,
-    getStats: async () => stats,
+    getStats: vi.fn(async () => stats),
     close: vi.fn(),
   }
   const server = new HostServerConnection(
@@ -2607,6 +2607,20 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
       sdp: 'v=0\r\noffer',
     }))
     await flush()
+    const rtc = (server as unknown as { tunnels: Map<string, { rtc?: RtcDataChannelTransport }> })
+      .tunnels.get('conn-rtc-fallback')?.rtc
+    expect(rtc).toBeDefined()
+    const originalDiagnostics = rtc!.diagnostics.bind(rtc)
+    vi.spyOn(rtc!, 'diagnostics').mockImplementation(() => ({
+      ...originalDiagnostics(),
+      selectedPath: {
+        transport: 'turn', mode: 'TURN', relayUrl: 'turn:private.example?credential=hidden',
+        localCandidateType: 'srflx', remoteCandidateType: 'relay',
+        localAddressScope: 'public', remoteAddressScope: 'public',
+        protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+        availableOutgoingBitrate: 1000,
+      },
+    }))
     // Handshake step 1 arrives while still negotiating; must stay buffered until relay.ready.
     control.receive(createControlFrame('secure.handshake', {
       connectionId: 'conn-rtc-fallback',
@@ -2623,12 +2637,14 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
       transport: 'relay',
     }))
     if (selector === 'host') {
+      pc.iceGatheringState = 'complete'
       pc.iceConnectionState = 'failed'
       pc.oniceconnectionstatechange?.()
       await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
       expect(accepted).toBeUndefined()
       selectRelay()
     } else {
+      pc.iceGatheringState = 'gathering'
       selectRelay()
       await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
       pc.iceConnectionState = 'failed'
@@ -2642,17 +2658,32 @@ it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when th
       || message === 'client selected relay during webrtc negotiation')
     expect(summaries).toHaveLength(1)
     expect(summaries[0]?.[1]).toMatchObject({
-      rtcOfferCount: 1,
+      rtcOfferCountThisTunnel: 1,
       rtcIceConnectionState: selector === 'host' ? 'failed' : 'new',
-      rtcCandidatePairCount: selector === 'host' ? 1 : 0,
+      rtcIceGatheringState: selector === 'host' ? 'complete' : 'gathering',
+      rtcCandidateStatsCollected: selector === 'host',
     })
+    expect(pc.getStats).toHaveBeenCalledTimes(selector === 'host' ? 1 : 0)
     if (selector === 'host') {
       expect(summaries[0]?.[1]).toMatchObject({
+        rtcCandidatePairCount: 1,
         rtcCandidatePairLocalTypes: { srflx: 1 },
         rtcCandidatePairRemoteTypes: { relay: 1 },
       })
+      const debugFields = vi.mocked(log.debug).mock.calls.find(([message]) =>
+        message === 'webrtc negotiation failure diagnostics')?.[1]
+      expect(debugFields).toMatchObject({
+        rtcSelectedPath: {
+          transport: 'turn', mode: 'TURN', localCandidateType: 'srflx', remoteCandidateType: 'relay',
+          protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+          availableOutgoingBitrate: 1000,
+        },
+      })
+      expect(JSON.stringify(debugFields)).not.toMatch(/private\.example|credential=hidden/)
+    } else {
+      expect(summaries[0]?.[1]).not.toHaveProperty('rtcCandidatePairCount')
     }
-    expect(JSON.stringify(summaries)).not.toMatch(/203\.0\.113\.10|198\.51\.100\.20|fallback-ticket|access-token-value/)
+    expect(JSON.stringify(summaries)).not.toMatch(/203\.0\.113\.10|198\.51\.100\.20|fallback-ticket|access-token-value|private\.example/)
 
     const ds = dataSockets[0]!
     ds.open()

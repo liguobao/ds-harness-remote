@@ -77716,6 +77716,7 @@ var RtcDataChannelTransport = class {
   localCandidateTelemetry = emptyCandidateTelemetry();
   remoteCandidateTelemetry = emptyCandidateTelemetry();
   candidatePairTelemetry = emptyCandidatePairTelemetry();
+  candidatePairsCollected = false;
   filteredLocalCandidateTelemetry = emptyCandidateTelemetry();
   filteredCandidatePairTelemetry = emptyCandidateTelemetry();
   lastBufferedAmount = 0;
@@ -77827,6 +77828,7 @@ var RtcDataChannelTransport = class {
       connectionState: this.pc.connectionState,
       iceConnectionState: this.pc.iceConnectionState,
       iceGatheringState: this.pc.iceGatheringState,
+      candidatePairsCollected: this.candidatePairsCollected,
       localCandidates: cloneCandidateTelemetry(this.localCandidateTelemetry),
       remoteCandidates: cloneCandidateTelemetry(this.remoteCandidateTelemetry),
       candidatePairs: cloneCandidatePairTelemetry(this.candidatePairTelemetry),
@@ -78160,6 +78162,7 @@ var RtcDataChannelTransport = class {
     if (this.closed)
       return {};
     this.candidatePairTelemetry = inspectCandidatePairs(stats);
+    this.candidatePairsCollected = true;
     return inspectSelectedPath(stats, onGlobalIpv6Pair);
   }
   handlePeerDiagnostic(event2) {
@@ -128813,7 +128816,7 @@ var HostServerConnection = class {
       if (tunnel.transport !== "relay" && (rtc !== void 0 || (tunnel.rtcOfferCount ?? 0) > 0)) {
         this.logger.warn("client selected relay during webrtc negotiation", {
           connectionId: shortId3(tunnel.connectionId),
-          rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+          rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
           ...webrtcSummaryLogFields(rtc === void 0 ? void 0 : rtcDiagnostics(rtc))
         });
       }
@@ -128937,7 +128940,7 @@ var HostServerConnection = class {
     this.logger.warn("webrtc negotiation failed; falling back to relay", {
       connectionId: shortId3(tunnel.connectionId),
       reasonCode: rtcFailureCode(error62),
-      rtcOfferCount: tunnel.rtcOfferCount ?? 0,
+      rtcOfferCountThisTunnel: tunnel.rtcOfferCount ?? 0,
       ...webrtcSummaryLogFields(diagnostics)
     });
     if (diagnostics !== void 0) {
@@ -129556,7 +129559,7 @@ function rtcFailureCode(error62) {
   return typeof code === "string" && /^RTC_(?:FAILED|CLOSED|ABORTED|INVALID_STATE|CONNECT_TIMEOUT|SEND_TIMEOUT)$/.test(code) ? code : "RTC_FAILED";
 }
 function safeRtcState(state2) {
-  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed)$/.test(state2) ? state2 : "unknown";
+  return /^(?:new|connecting|connected|disconnected|failed|closed|checking|completed|gathering|complete)$/.test(state2) ? state2 : "unknown";
 }
 function candidateTypeCounts(types22) {
   const counts = {};
@@ -129573,9 +129576,12 @@ function webrtcSummaryLogFields(diagnostics) {
     rtcConnectionState: safeRtcState(diagnostics.connectionState),
     rtcIceConnectionState: safeRtcState(diagnostics.iceConnectionState),
     rtcIceGatheringState: safeRtcState(diagnostics.iceGatheringState),
-    rtcCandidatePairCount: diagnostics.candidatePairs.total,
-    rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
-    rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType),
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...diagnostics.candidatePairsCollected ? {
+      rtcCandidatePairCount: diagnostics.candidatePairs.total,
+      rtcCandidatePairLocalTypes: candidateTypeCounts(diagnostics.candidatePairs.byLocalType),
+      rtcCandidatePairRemoteTypes: candidateTypeCounts(diagnostics.candidatePairs.byRemoteType)
+    } : {},
     rtcLocalCandidateTypes: candidateTypeCounts(diagnostics.localCandidates.byType),
     rtcRemoteCandidateTypes: candidateTypeCounts(diagnostics.remoteCandidates.byType),
     ...selected === void 0 ? {} : {
@@ -129584,6 +129590,24 @@ function webrtcSummaryLogFields(diagnostics) {
         remote: selected.remoteCandidateType && /^(?:host|srflx|prflx|relay)$/.test(selected.remoteCandidateType) ? selected.remoteCandidateType : "unknown"
       }
     }
+  };
+}
+function safeRtcSelectedPath(path) {
+  const safeType = (value) => value !== void 0 && /^(?:host|srflx|prflx|relay)$/.test(value) ? value : void 0;
+  const safeScope = (value) => value !== void 0 && /^(?:private|public|loopback|link-local|cgnat|reserved|unknown)$/.test(value) ? value : void 0;
+  const safeProtocol = (value) => value !== void 0 && /^(?:udp|tcp|tls)$/.test(value.toLowerCase()) ? value.toLowerCase() : void 0;
+  const safeNumber = (value) => value !== void 0 && Number.isFinite(value) && value >= 0 ? value : void 0;
+  return {
+    ...path.transport === "lan" || path.transport === "p2p" || path.transport === "turn" ? { transport: path.transport } : {},
+    ...path.mode === "LAN" || path.mode === "P2P" || path.mode === "TURN" ? { mode: path.mode } : {},
+    ...safeType(path.localCandidateType) === void 0 ? {} : { localCandidateType: safeType(path.localCandidateType) },
+    ...safeType(path.remoteCandidateType) === void 0 ? {} : { remoteCandidateType: safeType(path.remoteCandidateType) },
+    ...safeScope(path.localAddressScope) === void 0 ? {} : { localAddressScope: safeScope(path.localAddressScope) },
+    ...safeScope(path.remoteAddressScope) === void 0 ? {} : { remoteAddressScope: safeScope(path.remoteAddressScope) },
+    ...safeProtocol(path.protocol) === void 0 ? {} : { protocol: safeProtocol(path.protocol) },
+    ...safeProtocol(path.relayProtocol) === void 0 ? {} : { relayProtocol: safeProtocol(path.relayProtocol) },
+    ...safeNumber(path.currentRoundTripTimeMs) === void 0 ? {} : { currentRoundTripTimeMs: safeNumber(path.currentRoundTripTimeMs) },
+    ...safeNumber(path.availableOutgoingBitrate) === void 0 ? {} : { availableOutgoingBitrate: safeNumber(path.availableOutgoingBitrate) }
   };
 }
 function webrtcDiagnosticsLogFields2(diagnostics) {
@@ -129597,9 +129621,8 @@ function webrtcDiagnosticsLogFields2(diagnostics) {
     rtcCandidatePairs: diagnostics.candidatePairs,
     rtcFilteredLocalCandidates: diagnostics.filteredLocalCandidates,
     rtcFilteredCandidatePairs: diagnostics.filteredCandidatePairs,
-    ...diagnostics.selectedPath === void 0 ? {} : {
-      rtcSelectedCandidateTypes: webrtcSummaryLogFields(diagnostics).rtcSelectedCandidateTypes
-    }
+    rtcCandidateStatsCollected: diagnostics.candidatePairsCollected,
+    ...diagnostics.selectedPath === void 0 ? {} : { rtcSelectedPath: safeRtcSelectedPath(diagnostics.selectedPath) }
   };
 }
 function rtcDiagnostics(rtc) {

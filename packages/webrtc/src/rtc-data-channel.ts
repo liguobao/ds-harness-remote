@@ -96,6 +96,7 @@ export interface RtcConnectionDiagnostics {
   connectionState: string
   iceConnectionState: string
   iceGatheringState: string
+  candidatePairsCollected: boolean
   localCandidates: RtcCandidateTelemetry
   remoteCandidates: RtcCandidateTelemetry
   candidatePairs: RtcCandidatePairTelemetry
@@ -189,6 +190,7 @@ export class RtcDataChannelTransport {
   private readonly localCandidateTelemetry = emptyCandidateTelemetry()
   private readonly remoteCandidateTelemetry = emptyCandidateTelemetry()
   private candidatePairTelemetry = emptyCandidatePairTelemetry()
+  private candidatePairsCollected = false
   private readonly filteredLocalCandidateTelemetry = emptyCandidateTelemetry()
   private readonly filteredCandidatePairTelemetry = emptyCandidateTelemetry()
   private lastBufferedAmount = 0
@@ -303,6 +305,7 @@ export class RtcDataChannelTransport {
       connectionState: this.pc.connectionState,
       iceConnectionState: this.pc.iceConnectionState,
       iceGatheringState: this.pc.iceGatheringState,
+      candidatePairsCollected: this.candidatePairsCollected,
       localCandidates: cloneCandidateTelemetry(this.localCandidateTelemetry),
       remoteCandidates: cloneCandidateTelemetry(this.remoteCandidateTelemetry),
       candidatePairs: cloneCandidatePairTelemetry(this.candidatePairTelemetry),
@@ -642,6 +645,7 @@ export class RtcDataChannelTransport {
     })]
     if (this.closed) return {}
     this.candidatePairTelemetry = inspectCandidatePairs(stats)
+    this.candidatePairsCollected = true
     return inspectSelectedPath(stats, onGlobalIpv6Pair)
   }
 
