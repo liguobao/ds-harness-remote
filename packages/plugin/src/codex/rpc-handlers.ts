@@ -286,6 +286,7 @@ async function handleThreadRead(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   // authorizeThread already produced a bounded summary, but make the requested
   // read again so includeTurns has its official semantics.
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : undefined
@@ -310,6 +311,7 @@ async function handleThreadGoal(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   const result = await ctx.callUpstream(method, params)
   assertCurrent()
   if (isRecord(result)) {
@@ -334,6 +336,7 @@ async function handleThreadUnsubscribe(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   ctx.getPeer(connectionId)?.removeThreadSubscriptions(threadId)
   await ctx.releaseThread(threadId)
   if (!ctx.hasSubscriber(threadId)) ctx.frameBuffer.deleteThread(threadId)
@@ -363,6 +366,7 @@ async function changeThreadPermission(
   let result: unknown
   try {
     // Loaded threads can reject resume or ignore its configuration overrides.
+    assertCanMutate()
     await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
     assertCanMutate()
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
@@ -412,6 +416,7 @@ async function handleThreadResume(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   if (params.permissionPreset !== undefined) {
     const owner = ctx.approvalsAndTurns.getTurnOwner(threadId)
     if (owner !== undefined && owner.connectionId !== connectionId) {
@@ -462,13 +467,20 @@ async function handleThreadFork(
   const attached = ctx.hasPeer(connectionId)
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   const permission = codexPermission(params)
-  const result = await ctx.callUpstream('thread/fork', {
-    ...permission.params,
-    ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
-    ...codexThreadPermissionParams(permission),
-    excludeTurns: true,
-  })
+  let result: unknown
+  try {
+    result = await ctx.callUpstream('thread/fork', {
+      ...permission.params,
+      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true,
+    })
+  } catch (error) {
+    assertCurrent()
+    throw error
+  }
   const createdId = extractThread(result)?.id
   if (typeof createdId === 'string') ctx.rememberThread(connectionId, createdId, attached)
   assertCurrent()
@@ -491,7 +503,14 @@ async function handleThreadSimpleMutation(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
-  const result = await ctx.callUpstream(method, codexPermission(params).params)
+  assertCurrent()
+  let result: unknown
+  try {
+    result = await ctx.callUpstream(method, codexPermission(params).params)
+  } catch (error) {
+    assertCurrent()
+    throw error
+  }
   assertCurrent()
   if (method === 'thread/unarchive') {
     await ctx.workspaceAuthority.assertResultThreadAllowed(result)
@@ -511,6 +530,7 @@ async function handleTurnStart(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
     const currentOwner = ctx.approvalsAndTurns.getTurnOwner(threadId)
     const peerDeviceId = ctx.getPeerDeviceId(connectionId)
@@ -525,11 +545,17 @@ async function handleTurnStart(
     const permission = codexPermission(params)
     await raceTurnStarting(ctx.turnDiff, `codex:${threadId}`)
     assertCurrent()
-    const result = await ctx.callUpstream('turn/start', {
-      ...permission.params,
-      ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
-      ...codexTurnPermissionParams(permission, allowedThread.cwd),
-    })
+    let result: unknown
+    try {
+      result = await ctx.callUpstream('turn/start', {
+        ...permission.params,
+        ...(allowedThread.cwd === undefined ? {} : { cwd: allowedThread.cwd }),
+        ...codexTurnPermissionParams(permission, allowedThread.cwd),
+      })
+    } catch (error) {
+      assertCurrent()
+      throw error
+    }
     finishStart(true)
     assertCurrent()
     const startedTurnId = extractTurnId(result)
@@ -559,6 +585,7 @@ async function handleTurnSteer(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   const claim = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, 'turn/steer')
   try {
     const result = await ctx.callUpstream('turn/steer', codexPermission(params).params)
@@ -568,6 +595,7 @@ async function handleTurnSteer(
     if (claim.claimed) {
       ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, false)
     }
+    assertCurrent()
     throw mapAppServerError(error)
   }
 }
@@ -581,6 +609,7 @@ async function handleTurnInterrupt(
 ): Promise<unknown> {
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
+  assertCurrent()
   const claim = ctx.approvalsAndTurns.claimTurn(
     threadId,
     connectionId,
@@ -596,6 +625,7 @@ async function handleTurnInterrupt(
     if (claim.claimed) {
       ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim.claimedOwner, claim.previous, false)
     }
+    assertCurrent()
     throw mapAppServerError(error)
   }
 }

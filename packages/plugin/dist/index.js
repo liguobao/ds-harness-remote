@@ -113115,6 +113115,7 @@ async function handleThreadStart(ctx, connectionId, params, assertCurrent, diagn
 async function handleThreadRead(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : void 0;
   const result = await ctx.callUpstream("thread/read", params);
   assertCurrent();
@@ -113129,6 +113130,7 @@ async function handleThreadRead(ctx, connectionId, params, assertCurrent, diagno
 async function handleThreadGoal(method, ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   const result = await ctx.callUpstream(method, params);
   assertCurrent();
   if (isRecord16(result)) {
@@ -113146,6 +113148,7 @@ async function handleThreadGoal(method, ctx, connectionId, params, assertCurrent
 async function handleThreadUnsubscribe(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   ctx.getPeer(connectionId)?.removeThreadSubscriptions(threadId);
   await ctx.releaseThread(threadId);
   if (!ctx.hasSubscriber(threadId)) ctx.frameBuffer.deleteThread(threadId);
@@ -113166,6 +113169,7 @@ async function changeThreadPermission(ctx, connectionId, threadId, params, allow
   };
   let result;
   try {
+    assertCanMutate();
     await ctx.callUpstream("thread/settings/update", { threadId, ...settings });
     assertCanMutate();
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
@@ -113203,6 +113207,7 @@ async function changeThreadPermission(ctx, connectionId, threadId, params, allow
 async function handleThreadResume(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   if (params.permissionPreset !== void 0) {
     const owner = ctx.approvalsAndTurns.getTurnOwner(threadId);
     if (owner !== void 0 && owner.connectionId !== connectionId) {
@@ -113242,13 +113247,20 @@ async function handleThreadFork(ctx, connectionId, params, assertCurrent, diagno
   const attached = ctx.hasPeer(connectionId);
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   const permission = codexPermission(params);
-  const result = await ctx.callUpstream("thread/fork", {
-    ...permission.params,
-    ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
-    ...codexThreadPermissionParams(permission),
-    excludeTurns: true
-  });
+  let result;
+  try {
+    result = await ctx.callUpstream("thread/fork", {
+      ...permission.params,
+      ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true
+    });
+  } catch (error62) {
+    assertCurrent();
+    throw error62;
+  }
   const createdId = extractThread(result)?.id;
   if (typeof createdId === "string") ctx.rememberThread(connectionId, createdId, attached);
   assertCurrent();
@@ -113263,7 +113275,14 @@ async function handleThreadFork(ctx, connectionId, params, assertCurrent, diagno
 async function handleThreadSimpleMutation(method, ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
-  const result = await ctx.callUpstream(method, codexPermission(params).params);
+  assertCurrent();
+  let result;
+  try {
+    result = await ctx.callUpstream(method, codexPermission(params).params);
+  } catch (error62) {
+    assertCurrent();
+    throw error62;
+  }
   assertCurrent();
   if (method === "thread/unarchive") {
     await ctx.workspaceAuthority.assertResultThreadAllowed(result);
@@ -113274,6 +113293,7 @@ async function handleThreadSimpleMutation(method, ctx, connectionId, params, ass
 async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   const allowedThread = await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   if (ctx.approvalsAndTurns.hasPendingApprovalForThread(threadId)) {
     const currentOwner = ctx.approvalsAndTurns.getTurnOwner(threadId);
     const peerDeviceId = ctx.getPeerDeviceId(connectionId);
@@ -113288,11 +113308,17 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     const permission = codexPermission(params);
     await raceTurnStarting(ctx.turnDiff, `codex:${threadId}`);
     assertCurrent();
-    const result = await ctx.callUpstream("turn/start", {
-      ...permission.params,
-      ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
-      ...codexTurnPermissionParams(permission, allowedThread.cwd)
-    });
+    let result;
+    try {
+      result = await ctx.callUpstream("turn/start", {
+        ...permission.params,
+        ...allowedThread.cwd === void 0 ? {} : { cwd: allowedThread.cwd },
+        ...codexTurnPermissionParams(permission, allowedThread.cwd)
+      });
+    } catch (error62) {
+      assertCurrent();
+      throw error62;
+    }
     finishStart(true);
     assertCurrent();
     const startedTurnId = extractTurnId(result);
@@ -113315,6 +113341,7 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
 async function handleTurnSteer(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   const claim2 = ctx.approvalsAndTurns.claimTurn(threadId, connectionId, "turn/steer");
   try {
     const result = await ctx.callUpstream("turn/steer", codexPermission(params).params);
@@ -113324,12 +113351,14 @@ async function handleTurnSteer(ctx, connectionId, params, assertCurrent, diagnos
     if (claim2.claimed) {
       ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim2.claimedOwner, claim2.previous, false);
     }
+    assertCurrent();
     throw mapAppServerError(error62);
   }
 }
 async function handleTurnInterrupt(ctx, connectionId, params, assertCurrent, diagnosticScope) {
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
+  assertCurrent();
   const claim2 = ctx.approvalsAndTurns.claimTurn(
     threadId,
     connectionId,
@@ -113345,6 +113374,7 @@ async function handleTurnInterrupt(ctx, connectionId, params, assertCurrent, dia
     if (claim2.claimed) {
       ctx.approvalsAndTurns.rollbackTurnClaim(threadId, claim2.claimedOwner, claim2.previous, false);
     }
+    assertCurrent();
     throw mapAppServerError(error62);
   }
 }

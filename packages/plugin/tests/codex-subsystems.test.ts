@@ -7,9 +7,13 @@ import { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
 import { CODEX_THREAD_UNMATERIALIZED, type CodexAppServerLike } from '../src/codex/app-server.js'
 import { CodexApprovalTurnCoordinator } from '../src/codex/approval-turn-coordinator.js'
+import { CodexRemoteDomain } from '../src/codex/domain.js'
 import { CodexFrameBuffer } from '../src/codex/frame-buffer.js'
 import { CodexHistoryReader } from '../src/codex/history-reader.js'
+import type { AllowedCodexAppMethod } from '../src/codex/method-policy.js'
 import type { CodexPeerBridge } from '../src/codex/peer-bridge.js'
+import { dispatchCodexRpcCall, type CodexRpcContext } from '../src/codex/rpc-handlers.js'
+import { CodexThreadLifecycle } from '../src/codex/thread-lifecycle.js'
 import { CodexWorkspaceAuthorityService } from '../src/codex/workspace-authority.js'
 
 const tempDirs: string[] = []
@@ -351,5 +355,236 @@ describe('CodexHistoryReader', () => {
       .rejects.toMatchObject({ code: 'CODEX_REQUEST_TIMEOUT' })
     // Must not fall back to summary or legacy on timeout.
     expect(timeoutCall).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('dispatchCodexRpcCall connection lifecycle', () => {
+  function createRpcHarness(options?: {
+    disconnectAfterAuthChecks?: number
+    upstreamErrorCode?: 'CODEX_UPSTREAM_ERROR' | 'CODEX_REQUEST_TIMEOUT'
+  }) {
+    const root = makeTempDir('codex-rpc-lifecycle-')
+    let connected = true
+    let authChecks = 0
+    const upstreamCalls: Array<{ method: string; params: unknown }> = []
+
+    const callUpstream = vi.fn(async (method: string, params: unknown) => {
+      upstreamCalls.push({ method, params })
+      if (options?.upstreamErrorCode !== undefined) {
+        connected = false
+        throw new RpcError(options.upstreamErrorCode, 'upstream failed')
+      }
+      return { ok: true }
+    })
+
+    const workspaceAuthority = {
+      readKnownThread: vi.fn(async (threadId: string) => ({
+        thread: { id: threadId, cwd: root },
+        cwd: root,
+      })),
+      requireCodexWorkspacePath: vi.fn(async () => {
+        connected = false
+        return root
+      }),
+      assertResultThreadAllowed: vi.fn(async () => undefined),
+      readWorkspaceAuthority: vi.fn(async () => ({ projectIds: new Set(['proj-1']), roots: [root] })),
+      requireNewCodexProjectPath: vi.fn(async () => root),
+      listCodexDirectory: vi.fn(),
+      reset: vi.fn(),
+    } as unknown as CodexWorkspaceAuthorityService
+
+    const approvalsAndTurns = new CodexApprovalTurnCoordinator({
+      detachedApprovalGraceMs: 60_000,
+      turnSilenceTimeoutMs: 60_000,
+      detachedApprovalBudget: new DetachedApprovalBudget(),
+      logger: createLogger(),
+      isClosed: () => false,
+      getAppServer: () => undefined,
+      requireAppServer: () => { throw new Error('unused') },
+      isAvailable: () => true,
+      hasPeer: () => connected,
+      getPeer: () => undefined,
+      getPeerDeviceId: id => `dev-${id}`,
+      isThreadActive: () => false,
+      retryThreadLifecycle: async () => undefined,
+      attentionSessionInfo: threadId => ({ backend: 'codex', mode: 'agent', sessionId: `codex:${threadId}` }),
+      publishToThread: async () => undefined,
+    })
+
+    const threadLifecycle = new CodexThreadLifecycle(
+      () => false,
+      async () => ({ status: 'unsubscribed' }),
+      () => undefined,
+      () => undefined,
+    )
+
+    const assertCurrent = () => {
+      authChecks += 1
+      if (!connected) {
+        throw new RpcError('CODEX_CONNECTION_CLOSED', 'The Codex connection is closed.')
+      }
+      if (options?.disconnectAfterAuthChecks !== undefined && authChecks >= options.disconnectAfterAuthChecks) {
+        connected = false
+      }
+    }
+
+    const ctx: CodexRpcContext = {
+      hasPeer: () => connected,
+      getPeer: () => undefined,
+      getPeerDeviceId: id => `dev-${id}`,
+      hasSubscriber: () => false,
+      callUpstream,
+      workspaceAuthority,
+      historyReader: {} as CodexHistoryReader,
+      frameBuffer: new CodexFrameBuffer(createLogger()),
+      approvalsAndTurns,
+      threadLifecycle,
+      rememberThread: vi.fn(),
+      rememberThreadMeta: vi.fn(),
+      rememberPermission: vi.fn(),
+      getPermissionPreset: () => undefined,
+      publishPermission: vi.fn(async () => undefined),
+      getThreadGoalActive: () => undefined,
+      readThreadGoal: vi.fn(async () => ({ active: false, goalActive: false })),
+      releaseThread: vi.fn(async () => undefined),
+      attentionSessionInfo: threadId => ({ backend: 'codex', mode: 'agent', sessionId: `codex:${threadId}` }),
+    }
+
+    return {
+      root,
+      ctx,
+      upstreamCalls,
+      approvalsAndTurns,
+      assertCurrent,
+    }
+  }
+
+  it('rejects thread write RPCs and never submits upstream writes when connection closes right after authorizeThread', async () => {
+    const writeCalls: Array<{ method: AllowedCodexAppMethod; params: Record<string, unknown> }> = [
+      { method: 'turn/start', params: { threadId: 'thr-1', input: [{ type: 'text', text: 'hello' }] } },
+      { method: 'turn/steer', params: { threadId: 'thr-1', input: [{ type: 'text', text: 'steer' }], expectedTurnId: 'turn-1' } },
+      { method: 'turn/interrupt', params: { threadId: 'thr-1', turnId: 'turn-1' } },
+      { method: 'thread/name/set', params: { threadId: 'thr-1', name: 'Renamed' } },
+      { method: 'thread/archive', params: { threadId: 'thr-1' } },
+      { method: 'thread/unarchive', params: { threadId: 'thr-1' } },
+      { method: 'thread/goal/set', params: { threadId: 'thr-1', objective: 'Ship fix', origin: 'user' } },
+      { method: 'thread/goal/clear', params: { threadId: 'thr-1', origin: 'user' } },
+      { method: 'thread/fork', params: { threadId: 'thr-1' } },
+      { method: 'thread/resume', params: { threadId: 'thr-1' } },
+      { method: 'thread/resume', params: { threadId: 'thr-1', permissionPreset: 'danger-full-access' } },
+    ]
+
+    for (const call of writeCalls) {
+      // Check #1 is dispatchCodexRpcCall entry; check #2 is inside authorizeThread.
+      // Disconnecting right after check #2 simulates a disconnect in the microtask
+      // window between authorizeThread resolving and the write handler resuming.
+      const harness = createRpcHarness({ disconnectAfterAuthChecks: 2 })
+      await expect(
+        dispatchCodexRpcCall(harness.ctx, 'conn-1', call, harness.assertCurrent, { authorized: false }),
+      ).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
+      expect(harness.upstreamCalls, `${call.method} must not submit upstream after disconnect`).toEqual([])
+      expect(harness.approvalsAndTurns.hasTurnOwner('thr-1'), `${call.method} must not retain turn ownership`).toBe(false)
+    }
+  })
+
+  it('rejects thread/start when connection closes during workspace path authorization', async () => {
+    const harness = createRpcHarness()
+    await expect(
+      dispatchCodexRpcCall(
+        harness.ctx,
+        'conn-1',
+        { method: 'thread/start', params: { cwd: harness.root } },
+        harness.assertCurrent,
+        { authorized: false },
+      ),
+    ).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
+    expect(harness.upstreamCalls).toEqual([])
+  })
+
+  it('rolls back turn claims and reports CODEX_CONNECTION_CLOSED when connection drops during failing upstream write', async () => {
+    const failingWriteCalls: Array<{ method: AllowedCodexAppMethod; params: Record<string, unknown> }> = [
+      { method: 'turn/start', params: { threadId: 'thr-1', input: [{ type: 'text', text: 'hello' }] } },
+      { method: 'turn/steer', params: { threadId: 'thr-1', input: [{ type: 'text', text: 'steer' }], expectedTurnId: 'turn-1' } },
+      { method: 'turn/interrupt', params: { threadId: 'thr-1', turnId: 'turn-1' } },
+      { method: 'thread/name/set', params: { threadId: 'thr-1', name: 'Renamed' } },
+      { method: 'thread/fork', params: { threadId: 'thr-1' } },
+    ]
+
+    for (const call of failingWriteCalls) {
+      const harness = createRpcHarness({ upstreamErrorCode: 'CODEX_UPSTREAM_ERROR' })
+      await expect(
+        dispatchCodexRpcCall(harness.ctx, 'conn-1', call, harness.assertCurrent, { authorized: false }),
+      ).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
+      expect(harness.approvalsAndTurns.hasTurnOwner('thr-1')).toBe(false)
+    }
+  })
+
+  it('does not retain an active thread when turn/start times out after disconnect', async () => {
+    const harness = createRpcHarness({ upstreamErrorCode: 'CODEX_REQUEST_TIMEOUT' })
+    const params = { threadId: 'thr-1', input: [{ type: 'text', text: 'hello' }] }
+    await expect(
+      dispatchCodexRpcCall(harness.ctx, 'conn-1', { method: 'turn/start', params }, harness.assertCurrent, { authorized: false }),
+    ).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
+    expect(harness.ctx.threadLifecycle.isActive(params.threadId)).toBe(false)
+    expect(harness.approvalsAndTurns.hasTurnOwner(params.threadId)).toBe(false)
+  })
+
+  it('rejects end-to-end CodexRemoteDomain thread writes when the peer disconnects during authorization', async () => {
+    const root = makeTempDir('codex-domain-disconnect-')
+    let releaseRead!: () => void
+    const readInFlight = new Promise<void>(resolve => {
+      releaseRead = resolve
+    })
+    let resumeRead!: () => void
+    const upstreamWrites: string[] = []
+
+    const fakeAppServer: CodexAppServerLike = {
+      start: async () => undefined,
+      close: async () => undefined,
+      isReady: () => true,
+      call: async (method: string) => {
+        if (method === 'account/read') {
+          return { account: { type: 'chatgpt' }, requiresOpenaiAuth: false }
+        }
+        if (method === 'project/list') {
+          return { data: [{ id: 'proj-1', name: 'Repo', roots: [{ path: root }] }], nextCursor: null }
+        }
+        if (method === 'thread/read') {
+          releaseRead()
+          await new Promise<void>(resolve => { resumeRead = resolve })
+          return { thread: { id: 'thr-1', cwd: root } }
+        }
+        upstreamWrites.push(method)
+        return { ok: true }
+      },
+      respond: async () => undefined,
+      respondError: async () => undefined,
+      onInbound: () => () => undefined,
+      onUnavailable: () => () => undefined,
+    }
+
+    const domain = new CodexRemoteDomain(
+      { enabled: true, binary: 'codex' },
+      createLogger(),
+      () => fakeAppServer,
+    )
+    await domain.start()
+    try {
+      const peer = domain.createPeer(
+        { connectionId: 'conn-1', peerDeviceId: 'dev-1', peerName: 'Test Peer' } as never,
+        async () => undefined,
+      )!
+      const writePromise = peer.call({
+        method: 'turn/start',
+        params: { threadId: 'thr-1', input: [{ type: 'text', text: 'do not submit' }] },
+      })
+      await readInFlight
+      await domain.detachPeer('conn-1')
+      resumeRead()
+      await expect(writePromise).rejects.toMatchObject({ code: 'CODEX_CONNECTION_CLOSED' })
+      expect(upstreamWrites).toEqual([])
+    } finally {
+      await domain.close()
+    }
   })
 })
