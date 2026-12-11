@@ -872,7 +872,7 @@ export const zh: Record<keyof typeof en, string> = {
   modelSharing: '模型共享',
   modelSharingHint: '与其他设备共享本机模型。',
   modelShareBorrowing: '远端模型',
-  modelShareBorrowingHint: '直接使用远端主机已配置并共享的模型供应商与模型，无需在本机重复配置。',
+  modelShareBorrowingHint: '直接使用远端主机共享的模型接口，无需在本机重复配置。',
   modelShareEnableLending: '启用',
   modelShareSharedModels: '共享模型',
   modelShareAddModel: '添加模型',
