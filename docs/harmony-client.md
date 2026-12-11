@@ -47,7 +47,7 @@ git restore build-profile.json5
 
 产物位于 `entry/build/default/outputs/default/`，未签名包不能安装到真机。`*.hap`、构建目录和本机配置均不入库。
 
-在仓库根运行 Node 侧检查：
+在仓库根运行 Node 侧契约检查（CI `quality` 自动执行）：
 
 ```sh
 pnpm exec vitest run apps/harmony/tests
@@ -55,11 +55,17 @@ node apps/harmony/scripts/check-i18n.mjs
 node apps/harmony/scripts/bump-version.mjs --check
 ```
 
-Node 测试用 shim 替代鸿蒙 Kit，验证共享 Noise 金标向量及安全存储失败路径；它不验证 ArkTS 编译、系统 Kit、ArkWeb 或设备生命周期。原生构建和设备侧测试必须用 SDK 独立执行。
+HarmonyOS 验证分为三层，各自覆盖不同边界：
 
-真机烟测要求已签名安装、已登录且曾连接目标 Host：
+1. **Node 侧契约检查**（`apps/harmony/tests`、`check-i18n.mjs`、`bump-version.mjs --check`）：用 shim 替代鸿蒙 Kit，验证共享 Noise 金标向量、传输升级状态机及安全存储失败路径；它**不**验证 ArkTS 编译、系统 Kit、ArkWeb 或设备生命周期。
+2. **SDK 编译检查**（`.github/workflows/harmony-hap.yml`）：在自托管 HarmonyOS SDK runner 上编译 release HAP、debug sideload HAP 以及 `entry@ohosTest` 目标（覆盖 `Crypto.test.ets` 与 `SecureStore.test.ets`），仅证明编译与打包通过，**不等同于**真机执行结果。
+3. **真机测试**（原生 `ohosTest` 与真机烟测）：必须在带 Debug 签名的真机上通过 `hdc` 执行：
 
 ```sh
+# 运行设备侧原生安全与加密 ohosTest（entry_test: Crypto.test.ets / SecureStore.test.ets）
+apps/harmony/scripts/run-ohos-test.sh <hdc-device-id>
+
+# 真机端到端连接与崩溃烟测（要求已签名安装、已登录且曾连接目标 Host）
 apps/harmony/scripts/smoke.sh <hdc-device-id>
 ```
 
@@ -79,7 +85,7 @@ hdc -t <hdc-device-id> install -r entry/build/default/outputs/default/*.hap
 
 `build-sideload.sh` 固定使用 `buildMode=debug`，构建结束后恢复仓库中的 `build-profile.json5`。
 
-手动运行 `HarmonyOS HAP` 或通过 `v*` 标签发布时，CI 都会把未签名 HAP 上传到 `harmony-hap` artifact，其中 `release/` 和 `debug/` 分别存放对应构建。标签发布也会将两种包附加到 GitHub Release，文件名分别为 `dsh-remote-harmony-<tag>-unsigned.hap` 和 `dsh-remote-harmony-<tag>-debug-unsigned.hap`。
+手动运行 `HarmonyOS HAP` 或通过 `v*` 标签发布时，CI 都会把未签名 HAP 上传到 `harmony-hap` artifact，其中 `release/` 和 `debug/` 分别存放发布包和调试包，`ohosTest/` 存放 SDK 编译检查生成的测试包。标签发布也会将两种包附加到 GitHub Release，文件名分别为 `dsh-remote-harmony-<tag>-unsigned.hap` 和 `dsh-remote-harmony-<tag>-debug-unsigned.hap`。
 
 GitHub 上的未签名 HAP 用于构建验证及开发调试。真机侧载时，使用 DevEco SDK 为 debug HAP 签名，所用调试证书、私钥与 Debug Profile 须配套，Profile 须匹配包名并包含目标设备的 UDID。签名后运行 `hdc -t <hdc-device-id> install -r <signed-hap>`。没有原包名对应应用的签名权限时，可 fork 源码，改用自己注册的包名后构建和签名。
 

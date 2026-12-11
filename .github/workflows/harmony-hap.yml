@@ -16,8 +16,31 @@ jobs:
     with:
       required: true
 
-  hap:
+  terminal-renderer:
     needs: check-runner-hours
+    name: Build the shared terminal renderer
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+      - run: |
+          pnpm --filter @dsh-remote/app-core install --frozen-lockfile
+          node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmony-terminal-renderer
+          path: apps/harmony/entry/src/main/resources/rawfile/terminal.html
+          if-no-files-found: error
+
+  hap:
+    needs: terminal-renderer
     name: Build HAP with HarmonyOS SDK
     runs-on: [self-hosted, harmonyos]
     timeout-minutes: 30
@@ -42,12 +65,11 @@ jobs:
           hvigorw --version
           node --version
 
-      - uses: pnpm/action-setup@v6
-
-      - name: Build the shared terminal renderer
-        run: |
-          pnpm --dir ../.. --filter @dsh-remote/app-core install --frozen-lockfile
-          node ../../packages/app-core/scripts/build-terminal.mjs entry/src/main/resources/rawfile/terminal.html
+      - name: Download the shared terminal renderer
+        uses: actions/download-artifact@v4
+        with:
+          name: harmony-terminal-renderer
+          path: apps/harmony/entry/src/main/resources/rawfile
 
       - name: Install HarmonyOS dependencies
         run: ohpm install --all
@@ -67,6 +89,16 @@ jobs:
             cp "${haps[0]}" "build/ci/$mode/"
           done
 
+      - name: Build ohosTest HAP (SDK compile check only)
+        run: |
+          outputs=entry/build/default/outputs/ohosTest
+          rm -rf "$outputs" build/ci/ohosTest
+          hvigorw --no-daemon assembleHap --mode module -p module=entry@ohosTest -p product=default -p buildMode=test
+          haps=("$outputs"/*-unsigned.hap)
+          test "${#haps[@]}" -eq 1 && test -f "${haps[0]}" || exit 1
+          mkdir -p build/ci/ohosTest
+          cp "${haps[0]}" build/ci/ohosTest/
+
       - name: Upload HAP artifact
         uses: actions/upload-artifact@v4
         with:
@@ -74,7 +106,16 @@ jobs:
           path: |
             apps/harmony/build/ci/release/*-unsigned.hap
             apps/harmony/build/ci/debug/*-unsigned.hap
+            apps/harmony/build/ci/ohosTest/*.hap
           if-no-files-found: error
+
+      - name: Summarize HarmonyOS SDK checks
+        run: |
+          {
+            echo '### HarmonyOS SDK checks'
+            echo 'Compiled and packaged the release, debug, and entry@ohosTest HAPs.'
+            echo 'Run apps/harmony/scripts/run-ohos-test.sh on a signed device to execute the tests.'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Stage unsigned HAPs for release
         if: github.event_name == 'push'
