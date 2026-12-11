@@ -509,7 +509,7 @@ export const zh: Record<keyof typeof en, string> = {
   debugLogsFileFallback: '仅内存模式（{error}）',
   debugLogsCount: '{count} 条',
   terminalRemote: '远程终端',
-  terminalRemoteHint: '允许受信任的 Remote 设备以此 Host 用户身份运行交互式 Shell。',
+  terminalRemoteHint: '允许受信任的 Remote 设备运行本机 Shell。',
   terminalRemoteUnavailable: '远程终端不可用。请在 Host 的 Remote 设置中开启「远程终端」，开关会立即生效。',
   terminalSaved: '远程终端设置已保存，立即生效。',
   sidebarEntry: '侧栏入口样式',
