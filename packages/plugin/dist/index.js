@@ -115916,7 +115916,7 @@ var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 
 // packages/plugin/src/remote-terminal-provider.ts
-import { spawn as spawn4 } from "node:child_process";
+import { execFile as execFile3, spawn as spawn4 } from "node:child_process";
 import { access as access3 } from "node:fs/promises";
 import { constants as constants5 } from "node:fs";
 import { userInfo } from "node:os";
@@ -115985,32 +115985,101 @@ function terminalEnv(env, filteredKeys = false) {
   }
   return env;
 }
-function pipeTerminalSpawner() {
+function destroyChildStreams(child) {
+  child.stdin.destroy();
+  child.stdout.destroy();
+  child.stderr.destroy();
+}
+function terminatePosixTree(child, force) {
+  const signal = force ? "SIGKILL" : "SIGTERM";
+  const pid = child.pid;
+  if (pid !== void 0) {
+    try {
+      process.kill(-pid, signal);
+    } catch (error62) {
+      if (error62.code !== "ESRCH") {
+        try {
+          child.kill(signal);
+        } catch {
+        }
+      }
+    }
+  } else {
+    try {
+      child.kill(signal);
+    } catch {
+    }
+  }
+  if (force) destroyChildStreams(child);
+}
+function pipeTerminalSpawner(hooks) {
+  const platform3 = hooks?.platform ?? process.platform;
+  const runSpawn = hooks?.spawn ?? spawn4;
+  const runExecFile = hooks?.execFile ?? execFile3;
   return Object.assign(async (spec) => {
     spec.signal.throwIfAborted();
-    const child = spawn4(spec.argv[0], spec.argv.slice(1), {
+    const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
       cwd: spec.cwd,
       stdio: "pipe",
       windowsHide: true,
+      detached: platform3 !== "win32",
       env: { ...process.env, ...terminalEnv(spec.env), TERM: spec.terminalType }
     });
+    const ignoreStreamError = () => void 0;
+    child.stdin.on("error", ignoreStreamError);
+    child.stdout.on("error", ignoreStreamError);
+    child.stderr.on("error", ignoreStreamError);
     const output2 = new PassThrough();
     output2.setEncoding("utf8");
     child.stdout.pipe(output2, { end: false });
     child.stderr.pipe(output2, { end: false });
+    let closed = false;
     const completed = new Promise((resolve13, reject) => {
       child.once("error", (error62) => {
+        closed = true;
         output2.destroy();
         reject(error62);
       });
       child.once("close", (exitCode) => {
+        closed = true;
         output2.end();
         resolve13({ exitCode });
       });
     });
     void completed.catch(() => void 0);
+    let windowsKill;
+    const killWindowsTree = () => {
+      const pid = child.pid;
+      if (pid === void 0) {
+        try {
+          child.kill();
+        } catch {
+        }
+        return Promise.resolve();
+      }
+      if (windowsKill) return windowsKill;
+      windowsKill = (async () => {
+        const failed = await new Promise((resolve13) => {
+          runExecFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: 5e3 }, (error62) => {
+            resolve13(Boolean(error62));
+          });
+        });
+        if (failed && !closed) {
+          try {
+            child.kill();
+          } catch {
+          }
+        }
+      })();
+      return windowsKill;
+    };
     const abort = () => {
-      child.kill();
+      if (closed) return;
+      if (platform3 === "win32") {
+        if (child.pid !== void 0) void killWindowsTree();
+      } else {
+        terminatePosixTree(child, false);
+      }
     };
     spec.signal.addEventListener("abort", abort, { once: true });
     try {
@@ -116020,7 +116089,14 @@ function pipeTerminalSpawner() {
       });
       spec.signal.throwIfAborted();
     } catch (error62) {
-      child.kill();
+      if (!closed) {
+        if (platform3 === "win32") {
+          await killWindowsTree();
+          if (!closed) destroyChildStreams(child);
+        } else {
+          terminatePosixTree(child, true);
+        }
+      }
       throw error62;
     } finally {
       spec.signal.removeEventListener("abort", abort);
@@ -116028,17 +116104,39 @@ function pipeTerminalSpawner() {
     return {
       output: output2,
       write: (data2) => {
-        child.stdin.write(data2);
+        if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed || child.stdin.writableEnded) return;
+        child.stdin.write(data2, ignoreStreamError);
       },
       resize: () => void 0,
       terminate: async () => {
-        child.kill();
+        if (closed) {
+          await completed.catch(() => void 0);
+          return;
+        }
+        if (platform3 === "win32") {
+          await killWindowsTree();
+          if (closed) {
+            await completed.catch(() => void 0);
+            return;
+          }
+          const timer3 = setTimeout(() => {
+            if (!closed) destroyChildStreams(child);
+          }, 1e3);
+          timer3.unref();
+          try {
+            await completed.catch(() => void 0);
+          } finally {
+            clearTimeout(timer3);
+          }
+          return;
+        }
+        terminatePosixTree(child, false);
         const timer2 = setTimeout(() => {
-          child.kill("SIGKILL");
+          if (!closed) terminatePosixTree(child, true);
         }, 1e3);
         timer2.unref();
         try {
-          await completed;
+          await completed.catch(() => void 0);
         } finally {
           clearTimeout(timer2);
         }
@@ -116379,8 +116477,10 @@ var OwnedTerminal = class {
         this.state = "failed";
         this.error = "The terminal process or output stream failed.";
       } else this.state = "exited";
+      this.invalidate();
       this.emit({ type: "state", info: this.info() });
       for (const follower of this.followers) follower.finish();
+      this.monitor();
     });
   }
   snapshot() {
@@ -116445,7 +116545,7 @@ var OwnedTerminal = class {
     return screenJsonBytes + Buffer.byteLength(JSON.stringify(info)) + SNAPSHOT_FRAME_OVERHEAD;
   }
   monitor() {
-    if (this.timer || this.disposed || !this.closing && !this.process?.inspectActivity) return;
+    if (this.timer || this.disposed || !this.closing && this.state === "running" && !this.process?.inspectActivity) return;
     this.timer = setTimeout(() => {
       this.timer = void 0;
       void this.observe().finally(() => this.monitor());
@@ -116461,6 +116561,16 @@ var OwnedTerminal = class {
       this.invalidate();
       return;
     }
+    if (this.state !== "running") {
+      const now = performance.now();
+      if (this.idle?.revision !== -1 || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: -1, observedAt: now };
+      else {
+        this.idle.observedAt = now;
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
+      }
+      return;
+    }
+    if (!this.process?.inspectActivity) return;
     const epoch = this.activityEpoch;
     try {
       const activity = await this.process.inspectActivity();
@@ -116473,7 +116583,7 @@ var OwnedTerminal = class {
       if (this.idle?.revision !== activity.revision || now - this.idle.observedAt > POLL_MS * 2) this.idle = { since: now, revision: activity.revision, observedAt: now };
       else {
         this.idle.observedAt = now;
-        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close();
+        if (now - this.idle.since >= IDLE_TIMEOUT_MS) await this.close().catch(() => void 0);
       }
     } catch {
       this.idle = void 0;
@@ -116590,6 +116700,7 @@ var RemoteTerminalController = class {
         terminal.controllerId = void 0;
         terminal.emit({ type: "state", info: terminal.info() });
       }
+      terminal.monitor();
     });
     this.subscriptions.add(follower);
     signal.addEventListener("abort", abort, { once: true });
@@ -118010,9 +118121,9 @@ var PiAcpClient = class extends IsolatedAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/antigravity/models.ts
-import { execFile as execFile3 } from "node:child_process";
+import { execFile as execFile4 } from "node:child_process";
 import { promisify as promisify4 } from "node:util";
-var exec2 = promisify4(execFile3);
+var exec2 = promisify4(execFile4);
 function cachedAgyModels(load) {
   let catalog;
   let pending;
@@ -120547,9 +120658,9 @@ async function querySqliteJson(dbPath, sql, params = []) {
   } catch {
   }
   try {
-    const { execFile: execFile6 } = await import("node:child_process");
+    const { execFile: execFile7 } = await import("node:child_process");
     const { promisify: promisify8 } = await import("node:util");
-    const execFileAsync3 = promisify8(execFile6);
+    const execFileAsync3 = promisify8(execFile7);
     let formattedSql = sql;
     for (const p of params) {
       const val = typeof p === "number" ? String(p) : `'${String(p).replace(/'/g, "''")}'`;
@@ -124241,13 +124352,13 @@ function raceCatalogWithAbort(promise2, signal) {
 }
 
 // packages/plugin/src/acp/backend-installer.ts
-import { execFile as execFile4, execFileSync as execFileSync2 } from "node:child_process";
+import { execFile as execFile5, execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync3, constants as constants7, accessSync as accessSync2, statSync as statSync3 } from "node:fs";
 import { access as access5, stat as stat10 } from "node:fs/promises";
 import { homedir as homedir7 } from "node:os";
 import { dirname as dirname9, join as join18, posix as posix4, win32 as win325 } from "node:path";
 import { promisify as promisify5 } from "node:util";
-var execFileAsync2 = promisify5(execFile4);
+var execFileAsync2 = promisify5(execFile5);
 var BUILTIN_ACP_SPECS = Object.freeze({
   codex: Object.freeze({
     id: "codex",
@@ -128345,11 +128456,11 @@ function createNodeWebSocket(url2) {
 }
 
 // packages/plugin/src/ipv6-on-link.ts
-import { execFile as execFile5 } from "node:child_process";
+import { execFile as execFile6 } from "node:child_process";
 import { isIP as isIP4 } from "node:net";
 import { networkInterfaces as networkInterfaces5 } from "node:os";
 import { promisify as promisify7 } from "node:util";
-var run = promisify7(execFile5);
+var run = promisify7(execFile6);
 var reachableNeighborStates = /* @__PURE__ */ new Set(["REACHABLE", "STALE", "DELAY", "PROBE"]);
 async function isIpv6OnLink(local, remote) {
   if (process.platform !== "linux" || isIP4(local) !== 6 || isIP4(remote) !== 6) return false;
@@ -131004,6 +131115,9 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "directoryPicker/createDirectory",
   "desktopFiles/applications",
   "desktopFiles/canOpen",
+  "deviceHub/list",
+  "deviceHub/presence",
+  "deviceHub/requestLogout",
   "dsBot/call",
   "dsBot/feed",
   "fileReferences/list",
@@ -131071,6 +131185,7 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "settings/update",
   "skills/list",
   "subagents/interruptByParent",
+  "subagents/interruptByUser",
   "subagents/list",
   "subagents/prompt",
   "userQuestions/answer",
@@ -131218,6 +131333,7 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
     if (params.endpoint === "speech/follow") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this speech endpoint.");
+    if (params.endpoint === "deviceHub/presence") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this device endpoint.");
     if (params.endpoint === "dsBot/feed") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this DS Bot feed endpoint.");
     let validatedDsBotBody;
     if (params.endpoint === "dsBot/call") {
@@ -131610,6 +131726,9 @@ var HarnessRemoteBridge = class {
     }
     if (params.endpoint === "dsBot/call") {
       throw new RpcError("METHOD_NOT_ALLOWED", "This DS Bot endpoint is not a stream.");
+    }
+    if (params.endpoint.startsWith("deviceHub/") && params.endpoint !== "deviceHub/presence") {
+      throw new RpcError("METHOD_NOT_ALLOWED", "This device endpoint is not a stream.");
     }
     if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload);
     if (this.streams.has(params.streamId)) throw new RpcError("REQUEST_CONFLICT", "The Harness Remote stream is already open.");
