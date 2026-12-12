@@ -94135,23 +94135,32 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname as dirname4, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
+var externalNativeDisabled = false;
+function isExternalNativeRtcDisabled() {
+  return externalNativeDisabled;
+}
+function disableExternalNativeRtc() {
+  externalNativeDisabled = true;
+  cachedExternalFactory = void 0;
+}
 var cachedExternalFactory;
 var cachedExternalFactoryResolved = false;
 var cachedNodeBinary;
 var cachedNodeBinaryResolved = false;
 async function loadExternalNativeRtcFactory() {
+  if (externalNativeDisabled) return void 0;
   if (cachedExternalFactory !== void 0) return cachedExternalFactory;
   if (cachedExternalFactoryResolved) return void 0;
   cachedExternalFactoryResolved = true;
   const nodeBinary = resolveExternalNodeBinaryForRtc();
   if (nodeBinary === void 0) return void 0;
-  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary);
+  cachedExternalFactory = buildExternalNativeRtcFactory(nodeBinary, void 0, { onUnexpectedCrash: disableExternalNativeRtc });
   return cachedExternalFactory;
 }
-function buildExternalNativeRtcFactory(nodeBinary, requireFrom = resolveNativeRtcRequireFrom()) {
+function buildExternalNativeRtcFactory(nodeBinary, requireFrom = resolveNativeRtcRequireFrom(), options = {}) {
   return {
     create(configuration) {
-      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration);
+      return new ExternalNativePeerConnection(nodeBinary, requireFrom, configuration, options.onUnexpectedCrash);
     }
   };
 }
@@ -94265,9 +94274,10 @@ function isExecutableFile(candidate) {
   }
 }
 var ExternalNativePeerConnection = class {
-  constructor(nodeBinary, requireFrom, configuration) {
+  constructor(nodeBinary, requireFrom, configuration, onUnexpectedCrash) {
     this.nodeBinary = nodeBinary;
     this.requireFrom = requireFrom;
+    this.onUnexpectedCrash = onUnexpectedCrash;
     this.child = spawn(this.nodeBinary, ["--input-type=module", "--eval", HELPER_SOURCE], {
       cwd: dirname4(this.requireFrom),
       env: { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
@@ -94277,9 +94287,12 @@ var ExternalNativePeerConnection = class {
     this.child.stdout.setEncoding("utf8");
     this.child.stdout.on("data", (chunk) => this.handleStdout(String(chunk)));
     this.child.stderr.on("data", () => void 0);
-    this.child.on("exit", () => this.handleExit());
-    this.child.on("error", (error62) => this.handleExit(error62));
-    this.child.stdin.on("error", (error62) => this.handleExit(error62));
+    this.child.on("exit", (code, signal) => this.handleExit({ code, signal, reportCrash: true }));
+    this.child.on("error", (error62) => this.handleExit({ error: error62, reportCrash: true }));
+    this.child.stdin.on("error", (error62) => this.handleExit({
+      error: new Error(`native rtc helper stdin is closed: ${error62.message}`),
+      reportCrash: false
+    }));
     this.ready = this.request("init", { iceServers: configuration.iceServers ?? [], iceTransportPolicy: configuration.iceTransportPolicy }).then(() => void 0);
     void this.ready.catch(() => void 0);
   }
@@ -94299,6 +94312,10 @@ var ExternalNativePeerConnection = class {
   nextChannelId = 1;
   stdout = "";
   closed = false;
+  closeInvoked = false;
+  closeRequestedByCaller = false;
+  failedNotified = false;
+  crashReported = false;
   ready;
   createDataChannel(label, options) {
     const channelId = this.nextChannelId++;
@@ -94332,9 +94349,12 @@ var ExternalNativePeerConnection = class {
     return this.request("getStats", {});
   }
   close() {
-    if (this.closed) return;
+    if (this.closeInvoked) return;
+    this.closeInvoked = true;
+    const alreadyClosed = this.closed;
+    if (!alreadyClosed) this.closeRequestedByCaller = true;
     this.closed = true;
-    this.notify("close", {});
+    if (!alreadyClosed) this.notify("close", {});
     const timer2 = setTimeout(() => {
       if (this.child.exitCode === null && this.child.signalCode === null) this.child.kill();
     }, 1e3);
@@ -94365,7 +94385,7 @@ var ExternalNativePeerConnection = class {
       this.child.stdin.write(`${JSON.stringify(message)}
 `);
     } catch {
-      this.handleExit(new Error("native rtc helper stdin is closed"));
+      this.handleExit({ error: new Error("native rtc helper stdin is closed") });
     }
   }
   handleStdout(chunk) {
@@ -94379,7 +94399,7 @@ var ExternalNativePeerConnection = class {
       try {
         this.handleMessage(JSON.parse(line));
       } catch {
-        this.handleExit(new Error("native rtc helper sent invalid JSON"));
+        this.handleExit({ error: new Error("native rtc helper sent invalid JSON") });
       }
     }
   }
@@ -94434,14 +94454,20 @@ var ExternalNativePeerConnection = class {
     this.channels.set(channelId, channel);
     return channel;
   }
-  handleExit(error62) {
-    const unexpected = !this.closed;
+  handleExit(options = {}) {
+    const { error: error62, code = null, signal = null, reportCrash = false } = options;
+    const unexpected = !this.closeRequestedByCaller;
     this.closed = true;
-    const reason = error62 ?? new Error("native rtc helper exited");
+    if (reportCrash && unexpected && !this.crashReported && (signal !== null || code !== null && code !== 0 || error62 !== void 0)) {
+      this.crashReported = true;
+      this.onUnexpectedCrash?.({ code, signal, error: error62 });
+    }
+    const reason = error62 ?? (signal !== null ? new Error(`native rtc helper crashed with signal ${signal}`) : code !== null && code !== 0 ? new Error(`native rtc helper exited with code ${code}`) : new Error("native rtc helper exited"));
     for (const pending of this.pending.values()) pending.reject(reason);
     this.pending.clear();
     for (const channel of this.channels.values()) channel.updateState("closed", 0);
-    if (unexpected) {
+    if (unexpected && !this.failedNotified) {
+      this.failedNotified = true;
       this.connectionState = "failed";
       this.iceConnectionState = "failed";
       this.signalingState = "closed";
@@ -94667,7 +94693,10 @@ async function handle(command) {
     }
     throw new Error('unknown method ' + method)
   } catch (error) {
-    respond(id, false, undefined, error)
+    if (id !== undefined) respond(id, false, undefined, error)
+    else if (typeof payload?.channelId === 'number') {
+      send({ event: 'channel-error', channelId: payload.channelId })
+    }
   }
 }
 
@@ -94689,8 +94718,9 @@ var cachedWerift;
 var cachedNativeFactory;
 async function loadNodeRtcFactory(options = {}) {
   const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase();
-  const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : backend === "native-inprocess" && !isElectronRuntime2() ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
-  const factory = nativeFactory ?? await loadWeriftFactory(options);
+  const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
+  const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
+  const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
 function shouldUseWeriftForLinuxLibc(platform3, glibcVersion) {
@@ -94816,6 +94846,205 @@ function buildNativeRtcFactory(RTCPeerConnection3) {
     }
   };
 }
+function wrapNativeRuntimeFallbackFactory(nativeFactory, options = {}, loadFallbackFactory = () => loadWeriftFactory(options)) {
+  let resolved;
+  let pending;
+  const warmFallback = () => {
+    pending ??= loadFallbackFactory().then((factory) => {
+      resolved = factory;
+      return factory;
+    });
+    return pending;
+  };
+  return {
+    create(configuration) {
+      if (!isExternalNativeRtcDisabled()) return nativeFactory.create(configuration);
+      if (resolved !== void 0) return resolved.create(configuration);
+      return new DeferredFallbackPeerConnection(warmFallback().then((factory) => factory?.create(configuration)));
+    }
+  };
+}
+var MAX_DEFERRED_SEND_QUEUE_BYTES = 4 * 1024 * 1024;
+function dataByteLength(data2) {
+  return typeof data2 === "string" ? Buffer.byteLength(data2) : data2.byteLength;
+}
+var DeferredFallbackDataChannel = class {
+  constructor(label, ordered) {
+    this.label = label;
+    this.ordered = ordered;
+  }
+  readyState = "connecting";
+  binaryType = "arraybuffer";
+  onopen = null;
+  onmessage = null;
+  onclose = null;
+  onerror = null;
+  onbufferedamountlow = null;
+  real;
+  closed = false;
+  queuedSends = [];
+  queuedBytes = 0;
+  get bufferedAmount() {
+    return this.real?.bufferedAmount ?? this.queuedBytes;
+  }
+  attach(channel) {
+    if (this.closed || this.readyState === "closed") {
+      channel.close();
+      this.queuedSends = [];
+      this.queuedBytes = 0;
+      return;
+    }
+    this.real = channel;
+    channel.binaryType = this.binaryType;
+    channel.onopen = () => {
+      this.readyState = channel.readyState;
+      this.onopen?.();
+    };
+    channel.onmessage = (event2) => {
+      this.onmessage?.(event2);
+    };
+    channel.onclose = () => {
+      this.readyState = channel.readyState;
+      this.onclose?.();
+    };
+    channel.onerror = () => {
+      this.onerror?.();
+    };
+    channel.onbufferedamountlow = () => {
+      this.onbufferedamountlow?.();
+    };
+    const pending = this.queuedSends.splice(0);
+    this.queuedBytes = 0;
+    for (const data2 of pending) channel.send(data2);
+  }
+  fail() {
+    if (this.readyState === "closed") return;
+    this.readyState = "closed";
+    this.queuedSends = [];
+    this.queuedBytes = 0;
+    this.onerror?.();
+    this.onclose?.();
+  }
+  send(data2) {
+    if (this.closed || this.readyState === "closed") return;
+    if (this.real !== void 0) {
+      this.real.send(data2);
+      return;
+    }
+    const bytes = dataByteLength(data2);
+    if (this.queuedSends.length >= 4096 || this.queuedBytes + bytes > MAX_DEFERRED_SEND_QUEUE_BYTES) {
+      throw new Error(`deferred fallback data channel send queue exceeded its frame or byte limit`);
+    }
+    this.queuedSends.push(data2);
+    this.queuedBytes += bytes;
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.readyState = "closed";
+    this.queuedSends = [];
+    this.queuedBytes = 0;
+    this.real?.close();
+  }
+};
+var DeferredFallbackPeerConnection = class {
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  onicegatheringstatechange = null;
+  onicecandidate = null;
+  ondatachannel = null;
+  real;
+  closed = false;
+  failed = false;
+  channels = [];
+  ready;
+  constructor(realPromise) {
+    this.ready = realPromise.then((real) => {
+      if (real === void 0) {
+        if (!this.closed) this.markFailed();
+        throw new Error("werift fallback backend is unavailable");
+      }
+      if (this.closed) {
+        real.close();
+        return real;
+      }
+      this.real = real;
+      real.onconnectionstatechange = () => this.onconnectionstatechange?.();
+      real.oniceconnectionstatechange = () => this.oniceconnectionstatechange?.();
+      real.onicegatheringstatechange = () => this.onicegatheringstatechange?.();
+      real.onicecandidate = (event2) => this.onicecandidate?.(event2);
+      real.ondatachannel = (event2) => this.ondatachannel?.(event2);
+      for (const entry of this.channels) {
+        entry.wrapper.attach(real.createDataChannel(entry.label, entry.options));
+      }
+      return real;
+    }).catch((error62) => {
+      if (!this.closed) this.markFailed();
+      throw error62;
+    });
+    void this.ready.catch(() => void 0);
+  }
+  get connectionState() {
+    return this.failed ? "failed" : this.closed ? "closed" : this.real?.connectionState ?? "new";
+  }
+  get iceConnectionState() {
+    return this.failed ? "failed" : this.closed ? "closed" : this.real?.iceConnectionState ?? "new";
+  }
+  get iceGatheringState() {
+    return this.real?.iceGatheringState ?? "new";
+  }
+  get signalingState() {
+    return this.closed ? "closed" : this.real?.signalingState ?? "stable";
+  }
+  createDataChannel(label, options) {
+    if (this.real !== void 0) return this.real.createDataChannel(label, options);
+    const wrapper = new DeferredFallbackDataChannel(label, options?.ordered ?? true);
+    if (this.closed) {
+      wrapper.close();
+      return wrapper;
+    }
+    if (this.failed) {
+      wrapper.fail();
+      return wrapper;
+    }
+    this.channels.push({ label, options, wrapper });
+    return wrapper;
+  }
+  async createOffer() {
+    return (await this.ready).createOffer();
+  }
+  async createAnswer() {
+    return (await this.ready).createAnswer();
+  }
+  async setLocalDescription(description) {
+    await (await this.ready).setLocalDescription(description);
+  }
+  async setRemoteDescription(description) {
+    await (await this.ready).setRemoteDescription(description);
+  }
+  async addIceCandidate(candidate) {
+    await (await this.ready).addIceCandidate(candidate);
+  }
+  async getStats() {
+    return (await this.ready).getStats();
+  }
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    for (const entry of this.channels) entry.wrapper.close();
+    this.real?.close();
+  }
+  markFailed() {
+    if (this.failed) return;
+    this.failed = true;
+    const real = this.real;
+    this.real = void 0;
+    for (const entry of this.channels) entry.wrapper.fail();
+    real?.close();
+    this.onconnectionstatechange?.();
+    this.oniceconnectionstatechange?.();
+  }
+};
 function buildWeriftFactory(werift, options = {}) {
   return {
     create(configuration) {
@@ -129269,6 +129498,9 @@ var HostServerConnection = class {
     rtc.onClose(() => {
       void this.handleRtcFailed(tunnel, rtc, new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
     });
+    rtc.onError((error62) => {
+      void this.handleRtcFailed(tunnel, rtc, error62);
+    });
     void rtc.connect().then(() => {
       this.handleRtcOpened(tunnel, rtc.selectedTransport() ?? "p2p");
     }).catch((error62) => {
@@ -131004,6 +131236,9 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "directoryPicker/createDirectory",
   "desktopFiles/applications",
   "desktopFiles/canOpen",
+  "deviceHub/list",
+  "deviceHub/presence",
+  "deviceHub/requestLogout",
   "dsBot/call",
   "dsBot/feed",
   "fileReferences/list",
@@ -131071,6 +131306,7 @@ var HARNESS_REMOTE_ALLOWLIST = [
   "settings/update",
   "skills/list",
   "subagents/interruptByParent",
+  "subagents/interruptByUser",
   "subagents/list",
   "subagents/prompt",
   "userQuestions/answer",
@@ -131218,6 +131454,7 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
     if (params.endpoint === "speech/follow") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this speech endpoint.");
+    if (params.endpoint === "deviceHub/presence") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this device endpoint.");
     if (params.endpoint === "dsBot/feed") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this DS Bot feed endpoint.");
     let validatedDsBotBody;
     if (params.endpoint === "dsBot/call") {
@@ -131610,6 +131847,9 @@ var HarnessRemoteBridge = class {
     }
     if (params.endpoint === "dsBot/call") {
       throw new RpcError("METHOD_NOT_ALLOWED", "This DS Bot endpoint is not a stream.");
+    }
+    if (params.endpoint.startsWith("deviceHub/") && params.endpoint !== "deviceHub/presence") {
+      throw new RpcError("METHOD_NOT_ALLOWED", "This device endpoint is not a stream.");
     }
     if (TERMINAL_STREAMS.has(params.endpoint)) this.terminal.check(params.endpoint, params.payload);
     if (this.streams.has(params.streamId)) throw new RpcError("REQUEST_CONFLICT", "The Harness Remote stream is already open.");
