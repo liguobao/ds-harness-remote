@@ -43,12 +43,12 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 - Web、パソコン、モバイル端末からローカルの Harness にアクセスできます。DSH を中心に、Codex、Cursor、Antigravity にも対応しています。
 - DeepSeek Harness Desktop に対応し、インストール後すぐにネイティブ UI を利用できます。独自のデスクトップ会話 UI は追加しません。
 - ワークスペースの作成、モデルの設定、会話モデルの切り替えを、ローカルと同じ流れで行えます。
-- **[デバイス間のモデル共有](model-sharing.md)**：エンドツーエンドで暗号化された接続を通じて、リモートホストが共有するモデルを利用できます。Agent と会話は手元の端末に残ります。一度共有すれば、どこからでも使えます。
+- **[デバイス間のモデル共有](model-sharing.md)**：エンドツーエンドで暗号化された接続を通じて、リモートホストが共有するモデルを利用できます。Agent は手元の端末で動作し、会話もその端末に残ります。一度共有すれば、どこでも使えます。
 - Harness Host に公開待ち受けポートやパブリック IP は不要です。インターネット接続があれば、双方向のエンドツーエンド暗号化チャネルでどこからでも接続できます。
 - P2P 接続を優先し、世界各地の TURN 中継ノードを利用できます。必要に応じて複数の Server Relay にフォールバックします。
 - ネイティブの Harness サイドバーから、ワークスペースのファイル、読み取り専用プレビュー、リモートターミナル、許可されたローカル開発サービスのプレビューにアクセスできます。
-- Remote Tool のコンテキスト注入により、Host とワークスペースの検出、Harness セッションの作成・管理、履歴の読み取り、実行待機、中断要求、許可されたファイルの転送が可能です。[詳細](remote-tools.md)。
-- DeepSeek Harness に加え、ACP 連携を通じて Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent などのネイティブワークスペースを利用でき、リモートファイル閲覧やターミナルにも対応します。
+- Harness は必要に応じて [Remote Tools](remote-tools.md) を読み込みます。Agent はホストやワークスペースの検索、Harness セッションの作成・管理、履歴の確認、実行完了の待機、中断の要求、許可されたファイルの転送を行えます。
+- Codex には App Server 経由で、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent などには ACP 経由で接続できます。各ツールのネイティブワークスペースで、リモートからファイルを閲覧したりターミナルを使ったりできます。
 - Android、iOS、Web、ネイティブ DSH 向けのクライアントを提供しています。
 - 複数のクライアントから同じ Harness Host に同時接続でき、RPC 呼び出しとストリームは接続ごとに分離されます。
 
@@ -85,9 +85,9 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 
 ### ネイティブ Android クライアント
 
-複数のワークスペースで同時に接続して会話を続けられます。[Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot) を利用した **Bot モード**も搭載しています。
-
 [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) から最新の APK をダウンロードし、同じアカウントでログインすると Host が表示されます。
+
+複数のワークスペースで同時に接続して会話を続けられます。[Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot) を利用した **Bot モード**も搭載しています。
 
 ## DSH Go — DeepSeek Harness をポケットに。スマートフォンで実行し、パソコンもリモート操作。
 
@@ -102,7 +102,7 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 ## クイックスタート
 
 1. DeepSeek Harness のサイドバーから **Remote** を開きます。
-2. 知乎、GitHub、Google のいずれかでログインします。
+2. 知乎、GitHub、Google、QQ などからログイン方法を選びます。
 3. 別のデバイスの DeepSeek Harness に同じプラグインをインストールし、手順 1〜2 と同じ方法でログインします。Remote Web、iOS、Android、DSH Go のクライアントなら、プラグインのインストールなしですぐに利用できます。
 4. オンラインの Host を選び、既存のワークスペースを選択するか、リモートのディレクトリを参照して開きます。
 
@@ -190,9 +190,6 @@ Host から Server に接続します。LAN アップロードやローカルの
 Remote は `LAN -> P2P -> TURN -> Relay` の順で通信経路を選びます。
 
 WebRTC が利用できない場合や接続できない場合は、暗号化された WebSocket Relay にフォールバックします。
-
-musl 以外のプラットフォームでは、DSH のプラグインホットアップデート時にホストプロセス内でネイティブアドオンが再読み込みされるのを防ぐため、Host はデフォルトで独立した Node サブプロセス上でネイティブ WebRTC を実行します（利用できない場合は werift にフォールバック）。Linux musl では werift を使います。
-Host の環境変数に `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定するとすべての環境で werift を使い、Electron 以外の Host で `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` を設定するとプロセス内でのネイティブ読み込みを明示的に有効化できます（ホットアップデート環境では非推奨）。
 
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 

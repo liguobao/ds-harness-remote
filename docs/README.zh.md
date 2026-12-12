@@ -43,14 +43,14 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 - 从另一台设备（Web、PC、移动端）远程到本地Harness实例：DSH 优先，CodeX、Cursor、Antigravity 一样可用。
 - 已支持 DeepSeek Harness 桌面版，安装即可使用。原生界面，不另外维护一套桌面会话 UI。
 - 支持新建工作区、模型配置、对话模型切换，远端如本地一样丝滑。
-- **[跨设备模型共享](model-sharing.md)**：通过端到端加密连接，使用远程主机共享的模型，Agent 和对话留在本地。一次共享，随处可用。
+- **[跨设备模型共享](model-sharing.md)**：通过端到端加密连接，使用远程主机共享的模型，Agent 和对话都在本地。一次共享，处处可用。
 - Harness 主机无需开放公网监听端口，无需公网IP，可以从任意可上网的地方，通过双向端到端加密链路安全连接。
 - 优先使用P2P网络，全球多TURN节点中转，极端情况下使用多Server Relay兜底，一切畅通无阻。
 - 通过 Harness 原生侧栏提供工作区文件、只读预览、远程终端和已授权本机开发服务预览。
-- Remote Tool 上下文注入，支持 发现主机与工作区、创建和管理 Harness 会话、读取历史、等待执行、请求中断及传输获准文件。[详情](remote-tools.md)
-- 除了支持DeepSeek Harness，同时通过ACP协议支持 Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent等工具的原生工作区，远程文件浏览、终端均可使用。
+- Remote Tool 按需注入，支持 发现主机与工作区、创建和管理 Harness 会话、读取历史、等待执行、请求中断及传输获准文件。[详情](remote-tools.md)
+- 通过ACP协议支持 Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent等工具的原生工作区，远程文件浏览、终端均可使用。
 - Android、iOS、Web、原生DSH 都有对应客户端，全平台可用。
-- 多个客户端可以同时连接同一个 Harness Host，RPC 与数据流按连接隔离。
+- 支持多个客户端可以同时连接同一个 Harness Host，RPC 与数据流按连接隔离。
 
 ## 支持的客户端
 
@@ -86,13 +86,13 @@ DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更
 
 ### 原生Android 客户端
 
-支持同时使用多工作区连接对话，同时创造性加入了 「Bot 模式」（ Power by [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot)）
-
 从 [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) 下载最新 APK，登录同一账号即可看到主机。
+
+支持同时使用多工作区连接对话，同时创造性加入了 「Bot 模式」（ Power by [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot)）
 
 ## DSH Go - DeepSeek Harness 装进口袋：手机本机运行，也能遥控你的电脑。
 
-[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go)：已内置 ds-harness-remote 协议，既可以在手机本机运行 DeepSeek Harness，也可以远程连接电脑。
+[ccch1mneyyy/dsh-go](https://github.com/ccch1mneyyy/dsh-go)：内置 ds-harness-remote 协议，既可以在手机本机运行 DeepSeek Harness，也可以远程连接电脑。
 
 在手机端DSH Go安装 ds-harness-remote 插件后，电脑端、Web端一样可以远程到手机上的DSH，丝滑使用Mobile Use.
 
@@ -104,7 +104,7 @@ DSH 0.2.2 起，npm 安装支持在插件页检查版本和一键更新；热更
 ## 快速开始
 
 1. 从 DeepSeek Harness 侧边栏打开 **Remote** 入口。
-2. 按需选择登录方式：「知乎」、「Github」、[Google ] 授权登录均已支持
+2. 按需选择登录方式：「知乎」、「Github」、「Google」、「QQ」等等。
 3. 在另一台设备上使用 DeepSeek Harness安装同样插件，根据1、2完成同样方式的登录。也可以按需使用Remote Web、iOS、Android、DSH Go等客户端，即开即用，无需安装任何插件。
 4. 选择在线 Host，再选择已有 Workspace 或浏览远端目录后打开。
 
@@ -194,9 +194,6 @@ Host 主动连接 Server。LAN 上传和本地 DSH Web 访问可在符合条件�
 Remote 按 `LAN -> P2P -> TURN -> Relay` 协商路径；
 
 WebRTC 不可用或连接失败时，会降级到加密的 WebSocket Relay。
-
-在非 musl 平台上，Host 默认在独立 Node 子进程中运行原生 WebRTC（不可用时回退至 werift），以避免 DSH 原地热更新插件时在宿主进程内二次加载原生模块；Linux musl 上使用 werift。
-在 Host 环境中设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 可在所有平台强制使用 werift；在非 Electron 宿主中设置 `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` 可显式启用进程内原生加载（热更新场景不推荐）。
 
 所有路径都承载同一份 Noise 密文，并保持相同的 Host/Client 身份边界。
 
