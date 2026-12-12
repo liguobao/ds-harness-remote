@@ -1,56 +1,37 @@
 # ds-harness-remote-p2p
 
-Send binary messages directly between two peers over WebRTC.
+通过 WebRTC 在两台设备之间直接收发数据。
 
 ```sh
 npm install ds-harness-remote-p2p
 ```
 
-## Try it in a browser
+## 指定自己的 Host
 
-Run this module in a browser project that supports npm imports. Both peers run on the same page, without a server.
-
-在同一页面模拟两端，无需服务器。运行后控制台会输出 `hello`。
+把 `host` 换成你的信令服务器地址，例如 `wss://p2p.example.com:8443`。只填协议、域名和可选端口，代码会自动拼上路径。
 
 ```js
-import { browserRtcFactory, RtcDataChannelTransport } from 'ds-harness-remote-p2p'
-
-const factory = browserRtcFactory()
-const a = new RtcDataChannelTransport({
-  role: 'initiator', factory,
-  onSignal: signal => b.handleSignal(signal),
-})
-const b = new RtcDataChannelTransport({
-  role: 'responder', factory,
-  onSignal: signal => a.handleSignal(signal),
-})
-
-try {
-  const received = new Promise(resolve => b.onMessage(resolve))
-  await Promise.all([b.connect(), a.connect()])
-  await a.send(new TextEncoder().encode('hello'))
-  console.log(new TextDecoder().decode(await received)) // hello
-} finally {
-  await Promise.all([a.close(), b.close()])
-}
+const host = 'wss://signal.example.com'
+const ws = new WebSocket(`${host}/ws/v1/p2p`)
 ```
 
-## Use a self-hosted signaling server · 指定自建 Host
+使用[自建 Server](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md#可选的独立-p2p-信令)时，开启 `DSH_SERVER_P2P_ENABLED=1`，并确保网页来源与 `DSH_SERVER_PUBLIC_URL` 一致。
 
-Set `DSH_SERVER_P2P_ENABLED=1` on the [self-hosted server](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.md#optional-standalone-p2p-signaling). Set `host` below and run the example on both devices with the same room ID.
+`host` 用来创建 WebSocket。`iceServers` 直接使用服务端下发的 STUN 配置。
 
-1. 在[自建服务端](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md#可选的独立-p2p-信令)设置 `DSH_SERVER_P2P_ENABLED=1`，确保网页来源与 `DSH_SERVER_PUBLIC_URL` 一致。
-2. 把 `host` 换成自己的地址，两台设备运行同一段代码。
-3. 在第一台设备复制弹窗里的房间号并确认，60 秒内在第二台设备粘贴并确认。两边都会收到 `hello`。
+<details>
+<summary>展开完整示例，两台设备互发 hello</summary>
+
+在支持 npm 导入的前端项目中使用下面的代码，用两台设备打开页面。第一端复制弹窗里的房间号并确认，第二端在 60 秒内粘贴同一个房间号并确认。
 
 ```js
 import { browserRtcFactory, RtcDataChannelTransport } from 'ds-harness-remote-p2p'
 
 const host = 'wss://signal.example.com'
-const invite = crypto.getRandomValues(new Uint8Array(32))
-const id = btoa(String.fromCharCode(...invite)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-const roomId = prompt('Copy this room ID or paste one from your peer', id)
-if (!roomId) throw new Error('Room ID required')
+const bytes = crypto.getRandomValues(new Uint8Array(32))
+const id = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+const roomId = prompt('复制房间号给对方，或粘贴对方的房间号', id)
+if (!roomId) throw new Error('请填写房间号')
 
 const ws = new WebSocket(`${host}/ws/v1/p2p`)
 const sendSignal = message => {
@@ -59,9 +40,6 @@ const sendSignal = message => {
 
 let peer
 ws.onopen = () => sendSignal({ type: 'join', roomId })
-ws.onclose = ({ code }) => {
-  if (code !== 1000) console.warn('Signaling closed', code)
-}
 ws.onmessage = async ({ data }) => {
   const message = JSON.parse(data)
   if (message.type === 'waiting') return
@@ -73,8 +51,8 @@ ws.onmessage = async ({ data }) => {
     factory: browserRtcFactory(),
     onSignal: sendSignal,
   })
-  peer.onMessage(bytes => {
-    if (new TextDecoder().decode(bytes) === 'hello') console.log('hello')
+  peer.onMessage(data => {
+    if (new TextDecoder().decode(data) === 'hello') console.log('hello')
   })
   await peer.connect()
   sendSignal({ type: 'ready' })
@@ -82,6 +60,8 @@ ws.onmessage = async ({ data }) => {
 }
 ```
 
-The signaling socket closes once both peers are ready. Use `peer.send()` for data and `await peer.close()` when done.
+双方就绪后，信令会自动断开。用 `peer.send()` 继续发送数据，结束时调用 `await peer.close()`。
 
-双方就绪后信令会自动断开，数据继续直传。此接口只提供 STUN，无 TURN 或中继兜底。房间号只用于匹配，发送私密数据前请先验证对端身份。
+</details>
+
+信令服务只提供 STUN，没有 TURN 或中继兜底。房间号只用于匹配，发送私密数据前请先验证对端身份。
