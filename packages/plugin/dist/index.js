@@ -81927,16 +81927,108 @@ var MAX_CACHED_RECORDS_PER_SESSION = 200;
 var MAX_ACP_CACHED_EVENTS_PER_SESSION = 1e4;
 var MAX_UNARY_PAGES_PER_SESSION = 8;
 var MAX_INVALIDATION_KEYS = 256;
+var MAX_CLONE_DEPTH = 64;
+var FALLBACK_SENTINEL = Symbol("cloneFallback");
 function isRecord5(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function cloneStructured(value) {
-  if (value === void 0 || value === null || typeof value !== "object") return value;
+function cloneStructuredFallback(value) {
   try {
     return structuredClone(value);
   } catch {
     return JSON.parse(JSON.stringify(value));
   }
+}
+function cloneFast(value, depth, ancestors) {
+  if (depth >= MAX_CLONE_DEPTH) return FALLBACK_SENTINEL;
+  if (ancestors !== void 0 && ancestors.has(value)) return FALLBACK_SENTINEL;
+  const proto = Object.getPrototypeOf(value);
+  if (Array.isArray(value)) {
+    if (proto !== Array.prototype) return FALLBACK_SENTINEL;
+    const len = value.length;
+    const out2 = new Array(len);
+    let nextAncestors2 = ancestors;
+    let added2 = false;
+    for (let i = 0; i < len; i += 1) {
+      const item = value[i];
+      if (item === void 0) {
+        if (i in value) out2[i] = void 0;
+        continue;
+      }
+      if (item === null || typeof item !== "object") {
+        if (typeof item === "function" || typeof item === "symbol") {
+          if (added2) nextAncestors2.delete(value);
+          return FALLBACK_SENTINEL;
+        }
+        out2[i] = item;
+        continue;
+      }
+      if (!added2) {
+        if (nextAncestors2 === void 0) nextAncestors2 = /* @__PURE__ */ new Set();
+        nextAncestors2.add(value);
+        added2 = true;
+      }
+      const clonedItem = cloneFast(item, depth + 1, nextAncestors2);
+      if (clonedItem === FALLBACK_SENTINEL) {
+        nextAncestors2.delete(value);
+        return FALLBACK_SENTINEL;
+      }
+      out2[i] = clonedItem;
+    }
+    if (added2) nextAncestors2.delete(value);
+    return out2;
+  }
+  if (proto !== Object.prototype && proto !== null) {
+    return FALLBACK_SENTINEL;
+  }
+  const record13 = value;
+  const keys = Object.keys(record13);
+  const out = proto === null ? /* @__PURE__ */ Object.create(null) : {};
+  let nextAncestors = ancestors;
+  let added = false;
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i];
+    const prop = record13[key];
+    let clonedProp;
+    if (prop === null || typeof prop !== "object") {
+      if (typeof prop === "function" || typeof prop === "symbol") {
+        if (added) nextAncestors.delete(value);
+        return FALLBACK_SENTINEL;
+      }
+      clonedProp = prop;
+    } else {
+      if (!added) {
+        if (nextAncestors === void 0) nextAncestors = /* @__PURE__ */ new Set();
+        nextAncestors.add(value);
+        added = true;
+      }
+      clonedProp = cloneFast(prop, depth + 1, nextAncestors);
+      if (clonedProp === FALLBACK_SENTINEL) {
+        nextAncestors.delete(value);
+        return FALLBACK_SENTINEL;
+      }
+    }
+    if (key === "__proto__") {
+      Object.defineProperty(out, key, {
+        value: clonedProp,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    } else {
+      out[key] = clonedProp;
+    }
+  }
+  if (added) nextAncestors.delete(value);
+  return out;
+}
+function cloneStructured(value) {
+  if (value === void 0 || value === null || typeof value !== "object") return value;
+  const cloned = cloneFast(value, 0, void 0);
+  if (cloned === FALLBACK_SENTINEL) {
+    return cloneStructuredFallback(value);
+  }
+  return cloned;
 }
 function touchLru(map2, key, value, maxEntries) {
   map2.delete(key);
@@ -82040,11 +82132,13 @@ var RemoteSessionHistoryCache = class {
     const id7 = sessionId.length > 0 ? sessionId : isRecord5(frame.header) && typeof frame.header.id === "string" ? frame.header.id : "";
     if (id7.length === 0) return;
     const existing = this.sessions.get(id7) ?? { unary: /* @__PURE__ */ new Map() };
-    const cloned = cloneStructured(frame);
-    if (Array.isArray(cloned.records) && cloned.records.length > MAX_CACHED_RECORDS_PER_SESSION) {
-      cloned.records = cloned.records.slice(cloned.records.length - MAX_CACHED_RECORDS_PER_SESSION);
-      cloned.hasMore = true;
-    }
+    const rawRecords = frame.records;
+    const sourceFrame = Array.isArray(rawRecords) && rawRecords.length > MAX_CACHED_RECORDS_PER_SESSION ? {
+      ...frame,
+      records: rawRecords.slice(rawRecords.length - MAX_CACHED_RECORDS_PER_SESSION),
+      hasMore: true
+    } : frame;
+    const cloned = cloneStructured(sourceFrame);
     this.invalidateUnary(id7, existing);
     existing.client = client;
     existing.snapshot = cloned;
@@ -82054,9 +82148,17 @@ var RemoteSessionHistoryCache = class {
     const entry = this.sessions.get(sessionId);
     if (entry === void 0 || entry.client !== client || entry.snapshot === void 0 || !Array.isArray(entry.snapshot.records)) return;
     const bySeq = /* @__PURE__ */ new Map();
-    for (const item of [...backfilled, ...entry.snapshot.records]) {
+    for (let i = 0; i < backfilled.length; i += 1) {
+      const item = backfilled[i];
       if (isRecord5(item) && isRecord5(item.event) && typeof item.event.seq === "number") {
         bySeq.set(item.event.seq, cloneStructured(item));
+      }
+    }
+    const existingRecords = entry.snapshot.records;
+    for (let i = 0; i < existingRecords.length; i += 1) {
+      const item = existingRecords[i];
+      if (isRecord5(item) && isRecord5(item.event) && typeof item.event.seq === "number") {
+        bySeq.set(item.event.seq, item);
       }
     }
     const sortedEntries = [...bySeq.entries()].sort((a, b) => a[0] - b[0]);
@@ -82137,13 +82239,14 @@ var RemoteSessionHistoryCache = class {
   }
   setUnary(client, sessionId, key, value, readEpoch) {
     if (readEpoch !== void 0 && !this.isReadEpochValid(sessionId, readEpoch)) return;
+    const cloned = cloneStructured(value);
     const existing = this.sessions.get(sessionId);
     const entry = existing ?? { unary: /* @__PURE__ */ new Map() };
     if (entry.client !== void 0 && entry.client !== client) {
       entry.unary.clear();
     }
     entry.client = client;
-    touchLru(entry.unary, key, { client, value: cloneStructured(value) }, MAX_UNARY_PAGES_PER_SESSION);
+    touchLru(entry.unary, key, { client, value: cloned }, MAX_UNARY_PAGES_PER_SESSION);
     touchLru(this.sessions, sessionId, entry, MAX_CACHED_SESSIONS);
   }
   getFallbackUnary(sessionId, endpoint, key, payload) {
@@ -82315,6 +82418,7 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
   }
   setPage(threadId, generation, page, value, knownUpdatedAt, readEpoch) {
     if (readEpoch !== void 0 && !this.isReadEpochValid(threadId, readEpoch)) return;
+    const cloned = cloneStructured(value);
     const existing = this.threads.get(threadId);
     const entry = existing ?? { stale: false, pages: /* @__PURE__ */ new Map() };
     if (entry.stale) {
@@ -82325,7 +82429,6 @@ var CodexSessionHistoryCache = class _CodexSessionHistoryCache {
     if (knownUpdatedAt !== void 0) {
       entry.updatedAt = knownUpdatedAt;
     }
-    const cloned = cloneStructured(value);
     const key = _CodexSessionHistoryCache.pageKey(generation, page);
     touchLru(entry.pages, key, cloned, MAX_UNARY_PAGES_PER_SESSION);
     if (page.beforeSeq === void 0 && page.throughSeq === void 0) {
@@ -82434,13 +82537,13 @@ var AcpSessionHistoryCache = class {
     return cloneStructured(entry.history);
   }
   set(sessionId, value) {
-    const cloned = cloneStructured(value);
-    let capTruncated = false;
-    if (cloned.events.length > MAX_ACP_CACHED_EVENTS_PER_SESSION) {
-      cloned.events = cloned.events.slice(cloned.events.length - MAX_ACP_CACHED_EVENTS_PER_SESSION);
-      cloned.truncated = true;
-      capTruncated = true;
-    }
+    const capTruncated = value.events.length > MAX_ACP_CACHED_EVENTS_PER_SESSION;
+    const source = capTruncated ? {
+      ...value,
+      events: value.events.slice(value.events.length - MAX_ACP_CACHED_EVENTS_PER_SESSION),
+      truncated: true
+    } : value;
+    const cloned = cloneStructured(source);
     const version3 = ++this.nextVersion;
     touchLru(this.sessions, sessionId, { history: cloned, version: version3, capTruncated }, MAX_CACHED_SESSIONS);
     return version3;
