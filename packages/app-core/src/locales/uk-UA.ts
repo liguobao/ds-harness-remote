@@ -1092,7 +1092,7 @@ const ukUA = {
     imagePreviewDimensionsTooLarge: 'Сторона зображення перевищує 8192 пікс.',
     imagePreviewPixelsTooLarge: 'Зображення перевищує 16 Мп',
     imagePreviewTooLarge: 'Зображення перевищує ліміт розміру або роздільності',
-    imagePreviewUnsupported: 'Непідтримуваний формат (лише PNG, JPEG, GIF, WebP)',
+    imagePreviewUnsupported: 'Непідтримуваний формат',
     imagePreviewInvalid: 'Дані зображення недійсні або пошкоджені',
     imagePreviewChanged: 'Зображення змінилося під час читання · Торкніться для повтору',
     imagePreviewTimeout: 'Час читання вийшов · Торкніться для повтору',

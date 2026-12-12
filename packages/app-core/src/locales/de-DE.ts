@@ -1071,7 +1071,7 @@ const deDE = {
     imagePreviewDimensionsTooLarge: "Bild überschreitet 8192 px Kantenlänge",
     imagePreviewPixelsTooLarge: "Bild überschreitet das Limit von 16 Mio. Pixeln",
     imagePreviewTooLarge: "Bild überschreitet Größen- oder Auflösungslimit",
-    imagePreviewUnsupported: "Nicht unterstütztes Bildformat (nur PNG, JPEG, GIF, WebP)",
+    imagePreviewUnsupported: "Nicht unterstütztes Bildformat",
     imagePreviewInvalid: "Bilddaten sind ungültig oder beschädigt",
     imagePreviewChanged: "Bild beim Laden geändert · Tippen für erneuten Versuch",
     imagePreviewTimeout: "Zeitüberschreitung beim Laden · Tippen für erneuten Versuch",

@@ -1071,7 +1071,7 @@ const esES = {
     imagePreviewDimensionsTooLarge: "La imagen supera el límite de 8192 px por lado",
     imagePreviewPixelsTooLarge: "La imagen supera el límite de 16 Mpx",
     imagePreviewTooLarge: "La imagen supera el límite de tamaño o resolución",
-    imagePreviewUnsupported: "Formato no compatible (solo PNG, JPEG, GIF, WebP)",
+    imagePreviewUnsupported: "Formato no compatible",
     imagePreviewInvalid: "Los datos de la imagen no son válidos o están dañados",
     imagePreviewChanged: "La imagen cambió al cargar · Toca para reintentar",
     imagePreviewTimeout: "Tiempo agotado al cargar la imagen · Toca para reintentar",

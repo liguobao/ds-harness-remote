@@ -1081,7 +1081,7 @@ const enUS = {
     imagePreviewDimensionsTooLarge: 'Image exceeds 8192 px dimension limit',
     imagePreviewPixelsTooLarge: 'Image exceeds 16M pixel limit',
     imagePreviewTooLarge: 'Image exceeds preview size or resolution limit',
-    imagePreviewUnsupported: 'Unsupported image format (PNG, JPEG, GIF, WebP only)',
+    imagePreviewUnsupported: 'Unsupported image format',
     imagePreviewInvalid: 'Image data is invalid or corrupted',
     imagePreviewChanged: 'Image changed while loading · Tap to retry',
     imagePreviewTimeout: 'Timed out loading image · Tap to retry',

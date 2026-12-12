@@ -1,6 +1,6 @@
 import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
 import { connectionLog } from './connection-log'
-import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
+import { IMAGE_EXTENSION_TYPES, imagePreviewMetadata, matchesPreviewMime, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import type { SessionTools, WorkspaceFileStat } from './session-tools'
 import { decodeUtf8Bytes } from './utf8'
 
@@ -27,14 +27,6 @@ export interface WorkspacePreview {
   data: string
   mimeType: string
   missingFonts: string[]
-}
-
-const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
 }
 
 /** Types the Host converts through officeKit / officeToPdf; nothing else is sent for conversion. */
@@ -279,9 +271,9 @@ function imagePreviewType(path: string, bytes: Uint8Array): string {
   const extension = extensionOf(path)
   if (extension === undefined) return metadata.mimeType
   const expected = IMAGE_EXTENSION_TYPES[extension]
-  if (expected === undefined) throw unsupported('Only PNG, JPEG, GIF, and WebP images can be previewed.')
-  if (expected !== metadata.mimeType) throw unsupported('The image content does not match its file extension.')
-  return metadata.mimeType
+  if (expected === undefined) throw unsupported('Unsupported image extension.')
+  if (!matchesPreviewMime(metadata.mimeType, expected)) throw unsupported('The image content does not match its file extension.')
+  return expected
 }
 
 function pdfPreviewType(path: string, bytes: Uint8Array): string {
@@ -424,11 +416,7 @@ export async function loadWorkspaceDownload(
 
 const SAFE_OPEN_MIME_TYPES: Readonly<Record<string, string>> = {
   pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
+  ...IMAGE_EXTENSION_TYPES,
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel',

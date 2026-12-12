@@ -1089,7 +1089,7 @@ const ruRU = {
     imagePreviewDimensionsTooLarge: 'Размер стороны превышает 8192 пикс.',
     imagePreviewPixelsTooLarge: 'Изображение превышает 16 Мп',
     imagePreviewTooLarge: 'Изображение превышает лимит размера или разрешения',
-    imagePreviewUnsupported: 'Неподдерживаемый формат (только PNG, JPEG, GIF, WebP)',
+    imagePreviewUnsupported: 'Неподдерживаемый формат',
     imagePreviewInvalid: 'Данные изображения недействительны или повреждены',
     imagePreviewChanged: 'Изображение изменилось при чтении · Нажмите для повтора',
     imagePreviewTimeout: 'Время загрузки истекло · Нажмите для повтора',

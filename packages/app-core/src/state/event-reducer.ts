@@ -1,11 +1,11 @@
+import { PREVIEW_IMAGE_MIMES } from '../services/image-preview-metadata'
 import type { HistoryEntry, ApprovalOutcome, ChatFile, ChatItem, ChatMessage, MuxStreamFrame, NativeSessionEvent, ToolActivity, ToolDisplayDetail } from '../types'
 import { parseMessageFileAttachmentBlock } from '../screens/chat/submitted-files'
 
 type UnknownRecord = Record<string, unknown>
 
 const MAX_TOOL_DETAIL_CHARS = 64_000
-const IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
-const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u
+const DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif|heic|heif));base64,([A-Za-z0-9+/]+={0,2})$/u
 const VISIBLE_MESSAGE_CHAR_RE = /[^\s\u00AD\u034F\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/u
 
 /** Fold a native history event window into ordered chat items. */
@@ -864,7 +864,7 @@ function imageDataUri(block: UnknownRecord): string | undefined {
   if (parsed !== undefined) return parsed
   const data = stringValue(block.data)
   const mediaType = stringValue(block.mediaType) ?? stringValue(block.mimeType)
-  if (data === undefined || mediaType === undefined || !IMAGE_MEDIA_TYPES.has(mediaType) || !isCanonicalBase64(data)) {
+  if (data === undefined || mediaType === undefined || !PREVIEW_IMAGE_MIMES.has(mediaType) || !isCanonicalBase64(data)) {
     return undefined
   }
   return `data:${mediaType};base64,${data}`
@@ -875,7 +875,7 @@ function parseDataImageUrl(value: string): string | undefined {
   if (match === null) return undefined
   const mediaType = match[1]!
   const data = match[2]!
-  if (!IMAGE_MEDIA_TYPES.has(mediaType) || !isCanonicalBase64(data)) return undefined
+  if (!PREVIEW_IMAGE_MIMES.has(mediaType) || !isCanonicalBase64(data)) return undefined
   return `data:${mediaType};base64,${data}`
 }
 

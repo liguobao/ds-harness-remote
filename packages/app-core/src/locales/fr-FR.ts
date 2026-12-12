@@ -1071,7 +1071,7 @@ const frFR = {
     imagePreviewDimensionsTooLarge: "L’image dépasse la limite de 8192 px",
     imagePreviewPixelsTooLarge: "L’image dépasse la limite de 16 Mpx",
     imagePreviewTooLarge: "L’image dépasse la limite de taille ou résolution",
-    imagePreviewUnsupported: "Format non pris en charge (PNG, JPEG, GIF, WebP)",
+    imagePreviewUnsupported: "Format non pris en charge",
     imagePreviewInvalid: "Données d’image invalides ou corrompues",
     imagePreviewChanged: "L’image a changé pendant le chargement · Toucher pour réessayer",
     imagePreviewTimeout: "Délai dépassé · Toucher pour réessayer",

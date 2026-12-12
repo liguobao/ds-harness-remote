@@ -1,5 +1,5 @@
 import type { ChatImage } from '../types'
-import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
+import { imagePreviewMetadata, matchesPreviewMime, PREVIEW_IMAGE_MIMES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import { MAX_PREVIEW_BYTES } from './workspace-file-preview'
 
 export type ChatImageLoader = (image: ChatImage, signal: AbortSignal) => Promise<string>
@@ -106,7 +106,6 @@ export function markdownImageSource(source: string, file?: string): string | und
   return base.map(segment => encodeURIComponent(segment).replace(/%3A/giu, ':')).join('/')
 }
 
-const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const CHAT_ATTACHMENT_MAX_PIXELS = 40_000_000
 const MAX_BASE64_PAYLOAD_LENGTH = Math.ceil(MAX_PREVIEW_BYTES / 3) * 4
 
@@ -127,13 +126,13 @@ export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_M
   const headerMatch = /^data:([^;,]+);base64$/u.exec(header)
   if (!headerMatch) {
     const mimeOnly = /^data:([^;,]+)/u.exec(header)
-    if (mimeOnly && mimeOnly[1]!.startsWith('image/') && !SUPPORTED_IMAGE_MIMES.has(mimeOnly[1]!)) {
+    if (mimeOnly && mimeOnly[1]!.startsWith('image/') && !PREVIEW_IMAGE_MIMES.has(mimeOnly[1]!)) {
       throw invalidImage('unsupported')
     }
     throw invalidImage('invalid')
   }
   const declaredMime = headerMatch[1]!
-  if (!SUPPORTED_IMAGE_MIMES.has(declaredMime)) throw invalidImage('unsupported')
+  if (!PREVIEW_IMAGE_MIMES.has(declaredMime)) throw invalidImage('unsupported')
   const payload = uri.slice(comma + 1)
   if (payload.length > MAX_BASE64_PAYLOAD_LENGTH) {
     throw invalidImage('bytes-too-large', { maxBytes: MAX_PREVIEW_BYTES })
@@ -167,7 +166,7 @@ export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_M
     }
     throw invalidImage('invalid')
   }
-  if (metadata.mimeType !== declaredMime) throw invalidImage('invalid')
+  if (!matchesPreviewMime(metadata.mimeType, declaredMime)) throw invalidImage('invalid')
   return uri
 }
 

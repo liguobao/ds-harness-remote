@@ -1079,7 +1079,7 @@ const zhTW = {
     imagePreviewDimensionsTooLarge: '圖片邊長超過 8192 像素限制',
     imagePreviewPixelsTooLarge: '圖片超過 1600 萬像素限制',
     imagePreviewTooLarge: '圖片超過預覽大小或解析度限制',
-    imagePreviewUnsupported: '不支援的圖片格式（僅支援 PNG、JPEG、GIF、WebP）',
+    imagePreviewUnsupported: '不支援的圖片格式',
     imagePreviewInvalid: '圖片資料無效或已損毀',
     imagePreviewChanged: '圖片讀取期間發生變化 · 點按重試',
     imagePreviewTimeout: '讀取圖片逾時 · 點按重試',

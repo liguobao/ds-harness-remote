@@ -1071,7 +1071,7 @@ const jaJP = {
     imagePreviewDimensionsTooLarge: "画像の辺の長さが 8192 px の上限を超えています",
     imagePreviewPixelsTooLarge: "画像が 1600 万ピクセルの上限を超えています",
     imagePreviewTooLarge: "画像がプレビューのサイズまたは解像度の上限を超えています",
-    imagePreviewUnsupported: "非対応の画像形式です（PNG / JPEG / GIF / WebP のみ）",
+    imagePreviewUnsupported: "非対応の画像形式です",
     imagePreviewInvalid: "画像データが無効または破損しています",
     imagePreviewChanged: "読み込み中に画像が変更されました · タップして再試行",
     imagePreviewTimeout: "画像の読み込みがタイムアウトしました · タップして再試行",

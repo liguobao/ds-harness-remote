@@ -1079,7 +1079,7 @@ const zhCN = {
     imagePreviewDimensionsTooLarge: '图片边长超过 8192 像素限制',
     imagePreviewPixelsTooLarge: '图片超过 1600 万像素限制',
     imagePreviewTooLarge: '图片超过预览大小或分辨率限制',
-    imagePreviewUnsupported: '不支持的图片格式（仅支持 PNG、JPEG、GIF、WebP）',
+    imagePreviewUnsupported: '不支持的图片格式',
     imagePreviewInvalid: '图片数据无效或已损坏',
     imagePreviewChanged: '图片读取期间发生变化 · 点按重试',
     imagePreviewTimeout: '读取图片超时 · 点按重试',
