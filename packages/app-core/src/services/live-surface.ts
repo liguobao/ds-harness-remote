@@ -62,6 +62,7 @@ export interface LiveSurfaceSnapshot {
   /** Optional filter for legacy fallback hosts (e.g. watched-session gating). */
   localRunningItem?: () => AttentionItem | undefined
   taskDetail?: (item: AttentionItem) => { statusText: string; startedAtMs: number; isWaitingInput: boolean } | undefined
+  conversationTitle?: (item: AttentionItem) => string | undefined
   shouldNotifyItem?: (item: AttentionItem) => boolean
 }
 
@@ -414,7 +415,10 @@ export function createLiveSurfaceController(
       const extraCount = Math.max(0, activeItems.length - 1)
       const isWaitingInput = topActive.status === 'waiting_approval' || topActive.status === 'waiting_question'
       const badge = attentionItemBadge(topActive)
-      const title = normalizeAttentionTitle(topActive)
+      const conversationTitle = snapshot.conversationTitle?.(topActive)
+      const title = normalizeAttentionTitle(conversationTitle === undefined
+        ? topActive
+        : { ...topActive, sessionTitle: conversationTitle })
       const statusText = `${resolveAttentionBackendIdentity(topActive).label} · ${phase}`
       const summary = topActive.summary ?? ''
       const updatedAtMs = topActive.updatedAt > 0 ? topActive.updatedAt : 0
