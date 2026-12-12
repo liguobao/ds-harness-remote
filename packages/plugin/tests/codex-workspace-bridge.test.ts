@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, open, realpath, symlink, writeFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { createWorkspaceFixture } from './workspace-fixture.js'
 import {
   CodexWorkspaceBridge,
@@ -786,6 +787,167 @@ describe('workspaceFiles/list Dirent fast-path, bounded lstat, error priority, a
     } finally {
       await rm(root, { recursive: true, force: true })
       await rm(external, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('CodeX WorkspaceBridge external read path guard', () => {
+  it('blocks protected DSH_HOME, ~/.dsh, symlinked, and system paths while allowing ordinary external, workspace, and /tmp reads', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-codex-guard-root-'))
+    const fixture = await createWorkspaceFixture('.dsh-codex-guard-')
+    const dshHome = join(fixture, 'dsh-home')
+    const dshCanary = join(dshHome, 'canary.txt')
+    const dshMissing = join(dshHome, 'missing-key.pem')
+    const dshLink = join(fixture, 'dsh-link')
+    const ordinaryDir = join(fixture, 'ordinary')
+    const ordinaryFile = join(ordinaryDir, 'notes.txt')
+    const workspaceFile = join(root, 'inside.txt')
+    const tmpFile = join(tmpdir(), `dsh-codex-guard-tmp-${process.pid}-${Date.now()}.txt`)
+    const dotDshMissing = join(homedir(), '.dsh', `codex-guard-nonexistent-${process.pid}.key`)
+    const systemPath = process.platform === 'win32'
+      ? 'C:\\Windows\\System32\\drivers\\etc\\hosts'
+      : '/etc/hosts'
+
+    await mkdir(dshHome, { recursive: true })
+    await mkdir(ordinaryDir, { recursive: true })
+    await writeFile(dshCanary, 'dsh-secret-canary')
+    await writeFile(ordinaryFile, 'ordinary-external-text')
+    await writeFile(workspaceFile, 'in-workspace-text')
+    if (process.platform !== 'win32') {
+      await writeFile(tmpFile, 'tmp-external-text')
+    }
+    await symlink(dshHome, dshLink, process.platform === 'win32' ? 'junction' : 'dir')
+
+    vi.stubEnv('DSH_HOME', dshHome)
+    const bridge = new CodexWorkspaceBridge(async () => root, () => true, undefined, undefined, thread => thread === 'thread-1')
+    const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
+    const makePayload = (endpoint: typeof endpoints[number], path: string) => ({
+      args: {
+        workspaceFileScopeId: 'codex:thread-1',
+        path,
+        ...(endpoint === 'workspaceFiles/read' ? { range: { offset: 1, limit: 10 } } : {}),
+        ...(endpoint === 'workspaceFiles/readBytes' ? { range: { offset: 0, length: 64 } } : {}),
+      },
+    })
+
+    try {
+      await runScenarios([
+        ...([
+          { label: 'DSH_HOME canary file', path: dshCanary, reason: 'dsh-home' },
+          { label: 'DSH_HOME missing file', path: dshMissing, reason: 'dsh-home' },
+          { label: 'symlink/junction to DSH_HOME', path: join(dshLink, 'canary.txt'), reason: 'dsh-home' },
+          { label: '~/.dsh protected path', path: dotDshMissing, reason: 'dsh-home' },
+          { label: 'disallowed system path', path: systemPath, reason: 'system' },
+        ] as const).flatMap(({ label, path, reason }) =>
+          endpoints.map(endpoint => ({
+            name: `rejects ${endpoint} for ${label}`,
+            run: async () => {
+              await expect(bridge.call(endpoint, makePayload(endpoint, path), signal)).rejects.toMatchObject({
+                code: 'CODEX_WORKSPACE_PATH_DENIED',
+                details: { reason },
+              })
+            },
+          })),
+        ),
+        ...endpoints.map(endpoint => ({
+          name: `allows ${endpoint} for ordinary external file`,
+          run: async () => {
+            const res = await bridge.call(endpoint, makePayload(endpoint, ordinaryFile), signal)
+            expect(res).toMatchObject({ ok: true })
+          },
+        })),
+        ...endpoints.map(endpoint => ({
+          name: `allows ${endpoint} for in-workspace file`,
+          run: async () => {
+            const res = await bridge.call(endpoint, makePayload(endpoint, 'inside.txt'), signal)
+            expect(res).toMatchObject({ ok: true })
+          },
+        })),
+        ...(process.platform !== 'win32'
+          ? endpoints.map(endpoint => ({
+              name: `allows ${endpoint} for /tmp file via tmpFileRoot`,
+              run: async () => {
+                const res = await bridge.call(endpoint, makePayload(endpoint, tmpFile), signal)
+                expect(res).toMatchObject({ ok: true })
+              },
+            }))
+          : []),
+      ])
+
+      // Verify post-canonicalization guard catches a target inside DSH_HOME even if safePath resolves there from an ordinary lexical path.
+      const canonicalCanary = await realpath(dshCanary)
+      vi.spyOn(bridge as unknown as { safePath: () => Promise<string> }, 'safePath').mockResolvedValueOnce(canonicalCanary)
+      await expect(bridge.call('workspaceFiles/read', makePayload('workspaceFiles/read', ordinaryFile), signal)).rejects.toMatchObject({
+        code: 'CODEX_WORKSPACE_PATH_DENIED',
+        details: { reason: 'dsh-home' },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+      await bridge.closeAll()
+      await rm(root, { recursive: true, force: true })
+      if (process.platform !== 'win32') {
+        await rm(tmpFile, { force: true })
+      }
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('blocks DSH_HOME under /tmp via tmpFileRoot regardless of canReadOutside while allowing ordinary /tmp files', async () => {
+    const root = await createWorkspaceFixture('.dsh-codex-tmp-root-')
+    const tmpBase = await mkdtemp(join('/tmp', 'dsh-codex-tmp-guard-'))
+    const dshHome = join(tmpBase, 'dsh-home')
+    const dshCanary = join(dshHome, 'identity.json')
+    const dshMissing = join(dshHome, 'missing-key.pem')
+    const ordinaryTmpFile = join(tmpBase, 'ordinary.txt')
+
+    await mkdir(dshHome, { recursive: true })
+    await writeFile(dshCanary, '{"privateKey":"secret"}')
+    await writeFile(ordinaryTmpFile, 'ordinary-tmp-preview')
+
+    vi.stubEnv('DSH_HOME', dshHome)
+    let allowOutside = false
+    const bridge = new CodexWorkspaceBridge(async () => root, () => true, undefined, undefined, () => allowOutside)
+    const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
+    const makePayload = (endpoint: typeof endpoints[number], path: string) => ({
+      args: {
+        workspaceFileScopeId: 'codex:thread-1',
+        path,
+        ...(endpoint === 'workspaceFiles/read' ? { range: { offset: 1, limit: 10 } } : {}),
+        ...(endpoint === 'workspaceFiles/readBytes' ? { range: { offset: 0, length: 64 } } : {}),
+      },
+    })
+
+    try {
+      await runScenarios(
+        ([false, true] as const).flatMap(canReadOutside => [
+          ...([
+            { label: 'existing file in /tmp DSH_HOME', path: dshCanary },
+            { label: 'missing file in /tmp DSH_HOME', path: dshMissing },
+          ] as const).flatMap(({ label, path }) =>
+            endpoints.map(endpoint => ({
+              name: `canReadOutside=${String(canReadOutside)} rejects ${endpoint} for ${label}`,
+              run: async () => {
+                allowOutside = canReadOutside
+                await expect(bridge.call(endpoint, makePayload(endpoint, path), signal)).rejects.toMatchObject({
+                  code: 'CODEX_WORKSPACE_PATH_DENIED',
+                  details: { reason: 'dsh-home' },
+                })
+              },
+            })),
+          ),
+          ...endpoints.map(endpoint => ({
+            name: `canReadOutside=${String(canReadOutside)} allows ${endpoint} for ordinary /tmp file`,
+            run: async () => {
+              allowOutside = canReadOutside
+              const res = await bridge.call(endpoint, makePayload(endpoint, ordinaryTmpFile), signal)
+              expect(res).toMatchObject({ ok: true })
+            },
+          })),
+        ]),
+      )
+    } finally {
+      vi.unstubAllEnvs()
+      await bridge.closeAll()
+      await rm(tmpBase, { recursive: true, force: true })
     }
   })
 })
