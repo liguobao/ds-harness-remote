@@ -1,0 +1,67 @@
+name: Publish P2P to npm
+
+on:
+  push:
+    tags: ['p2p-v*']
+    branches: ['**']
+    paths:
+      - .github/workflows/publish-p2p.yml
+      - packages/p2p/**
+      - scripts/verify-packed-p2p.mjs
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+      - name: Check package and release tag
+        working-directory: packages/p2p
+        run: |
+          test "$(node -p "require('./package.json').name")" = ds-harness-remote-p2p
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            test "$GITHUB_REF_NAME" = "p2p-v$(node -p "require('./package.json').version")"
+          fi
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm --dir packages/p2p check
+      - run: pnpm --dir packages/p2p test
+      - run: node scripts/verify-packed-p2p.mjs
+        env:
+          P2P_PACK_DESTINATION: packages/p2p
+      - name: Preview verified tarball
+        working-directory: packages/p2p
+        run: npm publish ./*.tgz --access public --dry-run
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: p2p
+          path: packages/p2p/*.tgz
+          if-no-files-found: error
+
+  publish:
+    needs: verify
+    if: github.repository == 'liguobao/ds-harness-remote' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.22.3
+          package-manager-cache: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: p2p
+          path: packages/p2p
+      - working-directory: packages/p2p
+        run: npm publish ./*.tgz --access public --ignore-scripts

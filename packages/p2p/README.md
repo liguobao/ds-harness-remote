@@ -1,8 +1,12 @@
-# @ds-harness-remote/p2p
+# ds-harness-remote-p2p
 
 Create an ordered binary WebRTC DataChannel with your own signaling service.
 The ESM package includes TypeScript declarations and has no runtime dependencies.
 It handles SDP negotiation, trickle ICE, message fragmentation and path diagnostics.
+
+```sh
+npm install ds-harness-remote-p2p
+```
 
 ## Try a local build
 
@@ -27,7 +31,7 @@ This browser example uses two local peer connections so you can test without
 a signaling server. Run it as an ES module with a bundler that resolves npm imports.
 
 ```js
-import { browserRtcFactory, RtcDataChannelTransport } from '@ds-harness-remote/p2p'
+import { browserRtcFactory, RtcDataChannelTransport } from 'ds-harness-remote-p2p'
 
 const factory = browserRtcFactory()
 const sender = new RtcDataChannelTransport({

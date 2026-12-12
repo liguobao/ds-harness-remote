@@ -1,7 +1,7 @@
 // Exercise both the declaration graph and the ESM entry outside the workspace.
 import assert from 'node:assert/strict'
 import { execFileSync, execSync } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,22 +28,22 @@ try {
   assert.ok(tarball, 'npm pack did not produce a tarball')
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({
     private: true,
-    dependencies: { '@ds-harness-remote/p2p': `file:${tarball}` },
+    dependencies: { 'ds-harness-remote-p2p': `file:${tarball}` },
   }))
   execSync('npm install --offline --ignore-scripts --no-audit --no-fund --omit=dev', options)
 
-  const installed = join(cwd, 'node_modules', '@ds-harness-remote/p2p')
+  const installed = join(cwd, 'node_modules', 'ds-harness-remote-p2p')
   assert.deepEqual(readdirSync(installed).sort(), ['LICENSE', 'README.md', 'dist', 'package.json'])
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
-  assert.equal(manifest.name, '@ds-harness-remote/p2p')
+  assert.equal(manifest.name, 'ds-harness-remote-p2p')
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
-    assert.deepEqual(manifest[field] ?? {}, {}, `@ds-harness-remote/p2p must have no ${field}`)
+    assert.deepEqual(manifest[field] ?? {}, {}, `ds-harness-remote-p2p must have no ${field}`)
   }
 
   writeFileSync(join(cwd, 'consumer.mts'), `
 import {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
-} from '@ds-harness-remote/p2p'
+} from 'ds-harness-remote-p2p'
 
 export function createPeer(onSignal: (signal: RtcSignal) => void) {
   return new RtcDataChannelTransport({ role: 'initiator', factory: browserRtcFactory(), onSignal })
@@ -59,7 +59,10 @@ if (frames.length !== 2 || messages.length !== 1 || received.length !== original
 `)
   execFileSync(process.execPath, [tsc, '--strict', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts'], options)
   execFileSync(process.execPath, ['consumer.mjs'], options)
-  console.log('@ds-harness-remote/p2p passed offline install, strict TypeScript and ESM round-trip checks.')
+  if (process.env.P2P_PACK_DESTINATION) {
+    copyFileSync(join(cwd, tarball), join(process.env.P2P_PACK_DESTINATION, tarball))
+  }
+  console.log('ds-harness-remote-p2p passed offline install, strict TypeScript and ESM round-trip checks.')
 } finally {
   rmSync(cwd, { recursive: true, force: true })
 }

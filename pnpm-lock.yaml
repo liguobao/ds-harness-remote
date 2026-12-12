@@ -856,12 +856,12 @@ importers:
 
   packages/webrtc:
     dependencies:
-      '@ds-harness-remote/p2p':
-        specifier: workspace:*
-        version: link:../p2p
       '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
+      ds-harness-remote-p2p:
+        specifier: workspace:*
+        version: link:../p2p
     devDependencies:
       typescript:
         specifier: ^5.7.3

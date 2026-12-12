@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const staging = mkdtempSync(join(tmpdir(), 'dsh-packed-webrtc-'))
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const forbiddenPackageImportPattern =
-  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*|^\s*(?:import|export)\s+)['"](?:@(?:ds-harness-remote|dsh-remote)\/|werift(?:\/|['"]))/m
+  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*|^\s*(?:import|export)\s+)['"](?:@(?:ds-harness-remote|dsh-remote)\/|(?:ds-harness-remote-p2p|werift)(?:\/|['"]))/m
 function collectJsFiles(directory) {
   const results = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -107,7 +107,7 @@ try {
     const plugin = join(modules, 'ds-harness-remote')
     const manifest = JSON.parse(readFileSync(join(plugin, 'package.json'), 'utf8'))
     assert.equal(manifest.dependencies?.werift, undefined)
-    assert.equal(manifest.dependencies?.['@ds-harness-remote/p2p'], undefined)
+    assert.equal(manifest.dependencies?.['ds-harness-remote-p2p'], undefined)
     const clientExport = manifest.exports?.['./client']
     assert.equal(typeof clientExport, 'string', `${label}: package exports['./client'] must be a string`)
     assert.ok(existsSync(join(plugin, clientExport)), `${label}: missing packed client bundle ${clientExport}`)

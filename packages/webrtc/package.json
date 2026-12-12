@@ -16,7 +16,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ds-harness-remote/p2p": "workspace:*",
+    "ds-harness-remote-p2p": "workspace:*",
     "@ds-harness-remote/protocol": "workspace:*"
   },
   "devDependencies": {
