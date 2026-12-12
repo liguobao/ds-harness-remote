@@ -254,10 +254,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         // route's downgrade memory. Other routes keep theirs.
         const clearedDowngrades = (() => {
           const current = get().relayDowngrades
-          if (current === undefined || !(routeSignature in current)) return undefined
+          // No entry for this route: leave the record exactly as it is. Returning
+          // undefined here would erase every other route's memory along with it.
+          if (current === undefined || !(routeSignature in current)) return current
           const next = { ...current }
           delete next[routeSignature]
-          return next
+          return Object.keys(next).length > 0 ? next : undefined
         })()
         set({
           hostDescriptor,
