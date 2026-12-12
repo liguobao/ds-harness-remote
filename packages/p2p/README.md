@@ -3,9 +3,9 @@
 Node.js 和浏览器用同一段代码直连。两端提供相同的信令地址和密钥，谁先连接都可以。
 
 ```js
-import { connect } from 'ds-harness-remote-p2p'
+import dsHarnessRemote from 'ds-harness-remote-p2p'
 
-const peer = await connect({ host, key, onText: console.log })
+const peer = await dsHarnessRemote.connect({ host, key, onText: console.log })
 await peer.send('你好')
 ```
 
@@ -19,18 +19,18 @@ npm install ds-harness-remote-p2p
 npm install ds-harness-remote-p2p @roamhq/wrtc
 ```
 
-如果已发布的包尚未导出 `connect`，先在装好依赖的仓库根目录运行 `npm pack ./packages/p2p`，再用生成的压缩包路径替换上面的 SDK 包名。
+如果已发布的包尚未提供默认导出，先在装好依赖的仓库根目录运行 `npm pack ./packages/p2p`，再用生成的压缩包路径替换上面的 SDK 包名。
 
 ## 把两端连起来
 
 1. 将 `host` 设为信令地址，例如 `wss://signal.example.com`。[自建 Server](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md#可选的独立-p2p-信令) 需开启 `DSH_SERVER_P2P_ENABLED=1`，网页来源须与 `DSH_SERVER_PUBLIC_URL` 一致。
-2. 在一端用 `import { generateKey } from 'ds-harness-remote-p2p'` 引入生成器，调用一次 `generateKey()`，通过可信渠道把结果交给另一端。每对设备单独生成，不要写进源码或日志。
+2. 在一端调用一次 `dsHarnessRemote.generateKey()`，通过可信渠道把结果交给另一端。每对设备单独生成，不要写进源码或日志。
 3. 在 HTTPS 或 localhost 页面和独立 Node.js 进程中运行上面的代码。Node.js 启动命令为 `ELECTRON_RUN_AS_NODE=1 node peer.mjs`。默认配对等待时间为 60 秒，可用 `timeoutMs` 调整，或用 `signal` 取消。
 
 `onText` 按 UTF-8 解码每条消息。传二进制时改用 `onMessage` 接收原始字节。
 
 ```js
-const peer = await connect({ host, key, onMessage: bytes => consume(bytes) })
+const peer = await dsHarnessRemote.connect({ host, key, onMessage: bytes => consume(bytes) })
 await peer.send(new Uint8Array([1, 2, 3]))
 ```
 

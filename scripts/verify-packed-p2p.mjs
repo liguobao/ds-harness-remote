@@ -41,7 +41,7 @@ try {
   }
 
   writeFileSync(join(cwd, 'consumer.mts'), `
-import {
+import dsHarnessRemote, {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
   connect, generateKey, type Peer,
 } from 'ds-harness-remote-p2p'
@@ -51,12 +51,15 @@ export function openPeer(host: string, key: string, onMessage: (bytes: Uint8Arra
 }
 
 export async function greet(host: string, key: string) {
-  const peer = await connect({ host, key, onText: console.log })
+  const peer = await dsHarnessRemote.connect({ host, key, onText: console.log })
   await peer.send('hello')
   await peer.close()
 }
 
-const key = generateKey()
+if (dsHarnessRemote.connect !== connect || dsHarnessRemote.generateKey !== generateKey) {
+  throw new Error('Default and named SDK exports must use the same backend')
+}
+const key = dsHarnessRemote.generateKey()
 if (key.length !== 43) throw new Error('Invalid shared key size')
 const cancelled = await connect({
   host: 'wss://signal.example.com', key, signal: AbortSignal.abort(),
