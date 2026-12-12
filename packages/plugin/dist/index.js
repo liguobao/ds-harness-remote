@@ -105380,7 +105380,7 @@ function canSignalChild(child) {
   if (child instanceof ChildProcess && (typeof child.pid !== "number" || child.pid <= 0)) {
     return false;
   }
-  return child.exitCode == null && child.signalCode == null && !child.killed;
+  return child.exitCode == null && child.signalCode == null;
 }
 function isWindowsExecutablePath(filePath) {
   const ext = win322.extname(filePath.trim()).toLowerCase();
