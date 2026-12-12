@@ -65,6 +65,8 @@
 	<string>DSH Remote connects to trusted Harness hosts on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>DSH Remote does not capture or transmit audio. Microphone access is declared because the WebRTC peer-to-peer framework links the system microphone APIs.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Allow DSH Remote to save images you select to your photo library.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Allow DSH Remote to select images that you choose to send in a conversation.</string>
 	<key>NSSupportsLiveActivities</key>
