@@ -77327,16 +77327,112 @@ var DirectPreferredRace = class {
 };
 
 // packages/webrtc/dist/websocket-backpressure.js
-async function waitForRelayCapacity(socket) {
-  const started = Date.now();
-  while ((socket.bufferedAmount ?? 0) > 512 * 1024) {
-    if (socket.readyState !== 1 || Date.now() - started > 1e4)
+var DEFAULT_RELAY_HIGH_WATER_BYTES = 512 * 1024;
+var DEFAULT_RELAY_STALL_TIMEOUT_MS = 15e3;
+var DEFAULT_RELAY_MAX_WAIT_MS = 3e4;
+var DEFAULT_RELAY_POLL_INTERVAL_MS = 10;
+var DEFAULT_RELAY_BURST_BYTES = 384 * 1024;
+var DEFAULT_RELAY_BYTES_PER_SECOND = 1024 * 1024;
+async function waitForRelayCapacity(socket, options = {}) {
+  if (socket.readyState !== 1)
+    throw new Error("Relay transport closed");
+  const highWaterBytes = options.highWaterBytes ?? DEFAULT_RELAY_HIGH_WATER_BYTES;
+  const stallTimeoutMs = options.stallTimeoutMs ?? DEFAULT_RELAY_STALL_TIMEOUT_MS;
+  const maxWaitMs = options.maxWaitMs ?? DEFAULT_RELAY_MAX_WAIT_MS;
+  const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_RELAY_POLL_INTERVAL_MS;
+  const now = options.now ?? Date.now;
+  const sleep3 = options.sleep ?? ((ms) => new Promise((resolve13) => setTimeout(resolve13, ms)));
+  const started = now();
+  let lastProgressAt = started;
+  let lowestBuffered = socket.bufferedAmount ?? 0;
+  while ((socket.bufferedAmount ?? 0) > highWaterBytes) {
+    if (socket.readyState !== 1)
+      throw new Error("Relay transport closed");
+    const currentBuffered = socket.bufferedAmount ?? 0;
+    const currentNow = now();
+    if (currentBuffered < lowestBuffered) {
+      lowestBuffered = currentBuffered;
+      lastProgressAt = currentNow;
+    }
+    if (currentNow - lastProgressAt > stallTimeoutMs || currentNow - started > maxWaitMs) {
       throw new Error("Relay consumer is too slow or disconnected");
-    await new Promise((resolve13) => setTimeout(resolve13, 10));
+    }
+    await sleep3(pollIntervalMs);
   }
   if (socket.readyState !== 1)
     throw new Error("Relay transport closed");
 }
+var RelaySendPacer = class {
+  burstBytes;
+  bytesPerSecond;
+  now;
+  customSleep;
+  tokens;
+  lastRefillAt;
+  closed = false;
+  waiters = /* @__PURE__ */ new Set();
+  constructor(options = {}) {
+    this.burstBytes = options.burstBytes ?? DEFAULT_RELAY_BURST_BYTES;
+    this.bytesPerSecond = options.bytesPerSecond ?? DEFAULT_RELAY_BYTES_PER_SECOND;
+    this.now = options.now ?? (() => performance.now());
+    this.customSleep = options.sleep;
+    this.tokens = this.burstBytes;
+    this.lastRefillAt = this.now();
+  }
+  close() {
+    if (this.closed)
+      return;
+    this.closed = true;
+    const pending = [...this.waiters];
+    this.waiters.clear();
+    for (const wake of pending)
+      wake();
+  }
+  async consume(bytes, isAlive) {
+    const assertAlive = () => {
+      if (this.closed || isAlive !== void 0 && !isAlive()) {
+        throw new Error("Relay transport closed");
+      }
+    };
+    assertAlive();
+    const cost = Math.max(0, bytes);
+    if (cost === 0)
+      return;
+    const refill = () => {
+      const current = this.now();
+      const elapsedMs = Math.max(0, current - this.lastRefillAt);
+      this.lastRefillAt = current;
+      this.tokens = Math.min(this.burstBytes, this.tokens + elapsedMs * this.bytesPerSecond / 1e3);
+    };
+    refill();
+    const target3 = Math.min(cost, this.burstBytes);
+    while (this.tokens < target3) {
+      const deficit = target3 - this.tokens;
+      const waitMs = Math.max(1, Math.ceil(deficit / this.bytesPerSecond * 1e3));
+      if (this.customSleep !== void 0) {
+        await this.customSleep(waitMs);
+      } else {
+        await new Promise((resolve13) => {
+          let settled = false;
+          const finish = () => {
+            if (settled)
+              return;
+            settled = true;
+            clearTimeout(timer2);
+            this.waiters.delete(finish);
+            resolve13();
+          };
+          const timer2 = setTimeout(finish, waitMs);
+          timer2.unref?.();
+          this.waiters.add(finish);
+        });
+      }
+      assertAlive();
+      refill();
+    }
+    this.tokens -= cost;
+  }
+};
 async function* paceRelayFragments(frames, isRelay) {
   const bytesPerMs = 1024 * 1024 / 1e3;
   for (let index = 0; index < frames.length; index += 1) {
@@ -79631,26 +79727,97 @@ function throwIfAborted(signal) {
 }
 
 // packages/webrtc/dist/serial-send.js
+var DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
+var DEFAULT_MAX_COUNT = 256;
+var DEFAULT_MAX_CONSECUTIVE_HIGH = 8;
 var SerialSend = class {
-  limit;
-  tail = Promise.resolve();
+  maxBytes;
+  maxCount;
+  maxConsecutiveHigh;
+  highQueue = [];
+  normalQueue = [];
   bytes = 0;
   count = 0;
-  constructor(limit = () => 8 * 1024 * 1024) {
-    this.limit = limit;
+  active = false;
+  drainScheduled = false;
+  consecutiveHigh = 0;
+  constructor(config2 = {}) {
+    const options = typeof config2 === "function" ? {} : config2;
+    this.maxBytes = typeof config2 === "function" ? config2 : () => options.maxBytes ?? DEFAULT_MAX_BYTES;
+    this.maxCount = options.maxCount ?? DEFAULT_MAX_COUNT;
+    this.maxConsecutiveHigh = options.maxConsecutiveHigh ?? DEFAULT_MAX_CONSECUTIVE_HIGH;
   }
-  async run(bytes, send) {
-    if (this.bytes + bytes > this.limit() || this.count >= 256)
+  async run(bytes, send, priority = "normal") {
+    const safeBytes = Math.max(0, bytes);
+    if (this.bytes + safeBytes > this.maxBytes() || this.count >= this.maxCount) {
       throw new Error("Encrypted send queue exceeds its limit");
-    this.bytes += bytes;
+    }
+    this.bytes += safeBytes;
     this.count += 1;
-    const task = this.tail.then(send);
-    this.tail = task.catch(() => void 0);
+    return await new Promise((resolve13, reject) => {
+      const item = { bytes: safeBytes, send, resolve: resolve13, reject };
+      if (priority === "high")
+        this.highQueue.push(item);
+      else
+        this.normalQueue.push(item);
+      this.scheduleDrain();
+    });
+  }
+  scheduleDrain() {
+    if (this.active || this.drainScheduled)
+      return;
+    if (this.highQueue.length === 0 && this.normalQueue.length === 0)
+      return;
+    this.drainScheduled = true;
+    void Promise.resolve().then(() => {
+      this.drainScheduled = false;
+      void this.drain();
+    });
+  }
+  nextItem() {
+    if (this.highQueue.length > 0 && this.normalQueue.length === 0) {
+      this.consecutiveHigh = 0;
+      return this.highQueue.shift();
+    }
+    if (this.highQueue.length > 0 && this.normalQueue.length > 0) {
+      if (this.consecutiveHigh < this.maxConsecutiveHigh) {
+        this.consecutiveHigh += 1;
+        return this.highQueue.shift();
+      }
+      this.consecutiveHigh = 0;
+      return this.normalQueue.shift();
+    }
+    if (this.normalQueue.length > 0) {
+      this.consecutiveHigh = 0;
+      return this.normalQueue.shift();
+    }
+    return void 0;
+  }
+  async drain() {
+    if (this.active)
+      return;
+    this.active = true;
     try {
-      await task;
+      for (; ; ) {
+        const item = this.nextItem();
+        if (item === void 0)
+          break;
+        try {
+          await item.send();
+          this.bytes -= item.bytes;
+          this.count -= 1;
+          item.resolve();
+        } catch (error62) {
+          this.bytes -= item.bytes;
+          this.count -= 1;
+          item.reject(error62);
+        }
+      }
     } finally {
-      this.bytes -= bytes;
-      this.count -= 1;
+      this.active = false;
+      if (this.highQueue.length > 0 || this.normalQueue.length > 0) {
+        this.scheduleDrain();
+      }
     }
   }
 };
@@ -129395,6 +129562,7 @@ var HostServerConnection = class {
         });
       }
       tunnel.abortDataSocketOpen?.();
+      tunnel.relayPacer?.close();
       const dataSocket = tunnel.dataSocket;
       tunnel.dataSocket = void 0;
       tunnel.dataReady = false;
@@ -129840,6 +130008,7 @@ var HostServerConnection = class {
   retireDataSocket(tunnel, socket) {
     if (socket === void 0) return;
     tunnel.channel?.releaseDrainingLeg(socket);
+    if (tunnel.transport !== "relay") tunnel.relayPacer?.close();
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = void 0;
       tunnel.dataReady = false;
@@ -129878,30 +130047,35 @@ var HostServerConnection = class {
     const counter = Number(tunnel.noise.sendingCounter() - 1n);
     if (!Number.isSafeInteger(counter) || counter < 0) throw new ControlConnectionError("FRAME_TOO_LARGE", "Noise transport counter overflowed.");
     const socket = tunnel.dataSocket ?? this.socket;
-    if (socket === void 0) throw new Error("Relay transport closed");
-    await waitForRelayCapacity(socket);
-    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
-      throw new Error("Relay tunnel closed");
-    }
-    if (tunnel.dataSocket !== void 0) {
-      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
-        throw new Error("Relay data transport is not ready");
-      }
-      socket.send(encodeRelayDataFrame(createRelayDataFrame("relay", {
-        connectionId: tunnel.connectionId,
-        targetDeviceId: tunnel.peer.deviceId,
-        counter,
-        ciphertext: toBase64Url(ciphertext)
-      }), this.controlFrameLimits));
-      return;
-    }
-    if (this.socket !== socket) throw new Error("Relay transport replaced");
-    this.sendControl("relay", {
+    if (socket === void 0 || socket.readyState !== 1) throw new Error("Relay transport closed");
+    const relayPayload = {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       counter,
       ciphertext: toBase64Url(ciphertext)
-    });
+    };
+    const usingDataSocket = tunnel.dataSocket !== void 0;
+    const wireFrame = usingDataSocket ? encodeRelayDataFrame(createRelayDataFrame("relay", relayPayload), this.controlFrameLimits) : encodeControlFrame(createControlFrame("relay", relayPayload), this.controlFrameLimits);
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer();
+    await pacer.consume(
+      Buffer.byteLength(wireFrame, "utf8"),
+      () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== void 0 && socket.readyState === 1
+    );
+    await waitForRelayCapacity(socket);
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === void 0) {
+      throw new Error("Relay tunnel closed");
+    }
+    if (usingDataSocket) {
+      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
+        throw new Error("Relay data transport is not ready");
+      }
+      socket.send(wireFrame);
+      return;
+    }
+    if (this.socket !== socket || tunnel.dataSocket !== void 0 || socket.readyState !== 1) {
+      throw new Error("Relay transport replaced");
+    }
+    socket.send(wireFrame);
   }
   async openDataSocket(tunnel) {
     if (this.tunnels.get(tunnel.connectionId) !== tunnel) throw new Error("Relay tunnel closed");
@@ -130022,6 +130196,7 @@ var HostServerConnection = class {
     await Promise.all(tunnels.map(async (tunnel) => {
       tunnel.lease?.stop();
       tunnel.abortDataSocketOpen?.();
+      tunnel.relayPacer?.close();
       if (tunnel.rtc !== void 0) await tunnel.rtc.close();
       const dataSocket = tunnel.dataSocket;
       tunnel.dataSocket = void 0;
@@ -130039,6 +130214,7 @@ var HostServerConnection = class {
     this.tunnels.delete(connectionId);
     tunnel.lease?.stop();
     tunnel.abortDataSocketOpen?.();
+    tunnel.relayPacer?.close();
     try {
       await tunnel.rtc?.close();
       for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => void 0);
@@ -130090,6 +130266,7 @@ var TERMINAL_AUTH_ERRORS = /* @__PURE__ */ new Set([
   "DEVICE_REVOKED",
   "TOKEN_EXPIRED"
 ]);
+var LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024;
 var ServerNoiseChannel = class {
   constructor(tunnel, transmit, onClose, mode2, createTransportUpgradeHost, reorderOptions) {
     this.tunnel = tunnel;
@@ -130224,13 +130401,12 @@ var ServerNoiseChannel = class {
   async send(message) {
     if (this.closed) throw new Error("secure channel is closed");
     const encoded = encodeMessage(message);
+    const priority = this.mode === "Relay" && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
     await this.sends.run(encoded.byteLength, async () => {
       try {
+        if (this.closed) throw new Error("secure channel is closed");
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error("Control lease expired");
-        if (this.closed) throw new Error("Secure channel closed");
-        const frames = this.outgoing.encode(encoded);
-        const paced = encoded.byteLength > MAX_SECURE_MESSAGE_BYTES ? paceRelayFragments(frames, () => this.mode === "Relay") : frames;
-        for await (const plaintext of paced) {
+        for (const plaintext of this.outgoing.encode(encoded)) {
           if (this.closed) throw new Error("Secure channel closed");
           const ciphertext = this.tunnel.noise.encrypt(plaintext);
           const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n);
@@ -130244,7 +130420,7 @@ var ServerNoiseChannel = class {
         await this.close().catch(() => void 0);
         throw error62;
       }
-    });
+    }, priority);
   }
   onMessage(handler) {
     this.handlers.add(handler);

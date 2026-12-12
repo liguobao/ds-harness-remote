@@ -1,4 +1,4 @@
-import { paceRelayFragments, waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
+import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
 import {
   NoiseIkSession,
   createNoisePrologue,
@@ -19,7 +19,6 @@ import {
   type AttentionDigest,
   type ConnectionLeaseAck,
   SecureMessageCodec,
-  MAX_SECURE_MESSAGE_BYTES,
   acceptNegotiatedCapabilities,
   createControlFrame,
   createRelayDataFrame,
@@ -103,6 +102,7 @@ interface PendingTunnel {
   dataReady?: boolean
   dataSocketOpening?: Promise<void>
   abortDataSocketOpen?: () => void
+  relayPacer?: RelaySendPacer
 }
 
 const DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS = 12_000
@@ -884,6 +884,7 @@ export class HostServerConnection {
         })
       }
       tunnel.abortDataSocketOpen?.()
+      tunnel.relayPacer?.close()
       const dataSocket = tunnel.dataSocket
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1380,6 +1381,7 @@ export class HostServerConnection {
   private retireDataSocket(tunnel: PendingTunnel, socket: WebSocketLike | undefined): void {
     if (socket === undefined) return
     tunnel.channel?.releaseDrainingLeg(socket)
+    if (tunnel.transport !== 'relay') tunnel.relayPacer?.close()
     if (tunnel.dataSocket === socket) {
       tunnel.dataSocket = undefined
       tunnel.dataReady = false
@@ -1420,30 +1422,37 @@ export class HostServerConnection {
     const counter = Number(tunnel.noise.sendingCounter() - 1n)
     if (!Number.isSafeInteger(counter) || counter < 0) throw new ControlConnectionError('FRAME_TOO_LARGE', 'Noise transport counter overflowed.')
     const socket = tunnel.dataSocket ?? this.socket
-    if (socket === undefined) throw new Error('Relay transport closed')
-    await waitForRelayCapacity(socket)
-    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
-      throw new Error('Relay tunnel closed')
-    }
-    if (tunnel.dataSocket !== undefined) {
-      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
-        throw new Error('Relay data transport is not ready')
-      }
-      socket.send(encodeRelayDataFrame(createRelayDataFrame('relay', {
-        connectionId: tunnel.connectionId,
-        targetDeviceId: tunnel.peer.deviceId,
-        counter,
-        ciphertext: toBase64Url(ciphertext),
-      }), this.controlFrameLimits))
-      return
-    }
-    if (this.socket !== socket) throw new Error('Relay transport replaced')
-    this.sendControl('relay', {
+    if (socket === undefined || socket.readyState !== 1) throw new Error('Relay transport closed')
+    const relayPayload = {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       counter,
       ciphertext: toBase64Url(ciphertext),
-    } satisfies RelayPayload)
+    }
+    const usingDataSocket = tunnel.dataSocket !== undefined
+    const wireFrame = usingDataSocket
+      ? encodeRelayDataFrame(createRelayDataFrame('relay', relayPayload), this.controlFrameLimits)
+      : encodeControlFrame(createControlFrame('relay', relayPayload), this.controlFrameLimits)
+    const pacer = tunnel.relayPacer ??= new RelaySendPacer()
+    await pacer.consume(
+      Buffer.byteLength(wireFrame, 'utf8'),
+      () => this.tunnels.get(tunnel.connectionId) === tunnel && tunnel.channel !== undefined && socket.readyState === 1,
+    )
+    await waitForRelayCapacity(socket)
+    if (this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.channel === undefined) {
+      throw new Error('Relay tunnel closed')
+    }
+    if (usingDataSocket) {
+      if (tunnel.dataSocket !== socket || tunnel.dataSocket.readyState !== 1 || !tunnel.dataReady) {
+        throw new Error('Relay data transport is not ready')
+      }
+      socket.send(wireFrame)
+      return
+    }
+    if (this.socket !== socket || tunnel.dataSocket !== undefined || socket.readyState !== 1) {
+      throw new Error('Relay transport replaced')
+    }
+    socket.send(wireFrame)
   }
 
   private async openDataSocket(tunnel: PendingTunnel): Promise<void> {
@@ -1572,6 +1581,7 @@ export class HostServerConnection {
     await Promise.all(tunnels.map(async tunnel => {
       tunnel.lease?.stop()
       tunnel.abortDataSocketOpen?.()
+      tunnel.relayPacer?.close()
       if (tunnel.rtc !== undefined) await tunnel.rtc.close()
       const dataSocket = tunnel.dataSocket
       tunnel.dataSocket = undefined
@@ -1594,6 +1604,7 @@ export class HostServerConnection {
     this.tunnels.delete(connectionId)
     tunnel.lease?.stop()
     tunnel.abortDataSocketOpen?.()
+    tunnel.relayPacer?.close()
     try {
       await tunnel.rtc?.close()
       for (const stale of tunnel.drainingRtcs ?? []) await stale.close().catch(() => undefined)
@@ -1656,6 +1667,8 @@ interface DrainingLeg {
   readonly timer: ReturnType<typeof setTimeout>
   readonly dispose: () => void
 }
+
+const LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES = 32 * 1024
 
 export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   get memberRelayUpload(): boolean { return (this.tunnel.memberUploadExpiresAt ?? 0) > Date.now() }
@@ -1822,15 +1835,14 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   async send(message: RemoteMessage): Promise<void> {
     if (this.closed) throw new Error('secure channel is closed')
     const encoded = encodeMessage(message)
+    const priority = this.mode === 'Relay' && (message.type !== 'rpc.response' || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES)
+      ? 'high'
+      : 'normal'
     await this.sends.run(encoded.byteLength, async () => {
       try {
+        if (this.closed) throw new Error('secure channel is closed')
         if (this.tunnel.lease && !this.tunnel.lease.valid()) throw new Error('Control lease expired')
-        if (this.closed) throw new Error('Secure channel closed')
-        const frames = this.outgoing.encode(encoded)
-        const paced = encoded.byteLength > MAX_SECURE_MESSAGE_BYTES
-          ? paceRelayFragments(frames, () => this.mode === 'Relay')
-          : frames
-        for await (const plaintext of paced) {
+        for (const plaintext of this.outgoing.encode(encoded)) {
           if (this.closed) throw new Error('Secure channel closed')
           const ciphertext = this.tunnel.noise.encrypt(plaintext)
           const frameCounter = Number(this.tunnel.noise.sendingCounter() - 1n)
@@ -1844,7 +1856,7 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
         await this.close().catch(() => undefined)
         throw error
       }
-    })
+    }, priority)
   }
 
   onMessage(handler: (message: RemoteMessage) => void): () => void {

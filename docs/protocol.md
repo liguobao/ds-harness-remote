@@ -609,7 +609,7 @@ channel 内按 messageId 重组，默认最多接受 4 MiB 的完整消息和 8 
 收到确认后将该连接的收发上限提高到 16 MiB。旧 Host 返回 `METHOD_NOT_FOUND` 或
 `FEATURE_NOT_SUPPORTED` 时继续使用 4 MiB。协商对 LAN、P2P、TURN 和 Relay 一致，重连
 重新协商。分片格式和 48 KiB 负载不变，接收端按声明长度将并行重组总预算限制在 32 MiB。
-Relay 上超过 4 MiB 的完整消息按约 1 MiB/s 平滑发送，同时执行既有 socket 背压检查。
+Relay 上 Host 按连接对编码后的帧限速，突发额度 384 KiB，持续约 1 MiB/s。排队的小响应（不超过 32 KiB）和事件优先于大响应，有大响应等待时最多连续发送 8 条高优先级消息。单条消息的分片不交错。Client 对超过 4 MiB 的完整消息按约 1 MiB/s 平滑发送。
 
 ACP `workspaceFiles/*` 只读调用收到 `RESPONSE_TOO_LARGE` 时可通过 ACP transfer 路径
 重试一次。终端写入等有副作用的调用保留原错误。
@@ -1423,7 +1423,7 @@ Client 不能接管本地创建或其它设备的终端。list 仅返回本设�
 Host 访问设置禁止由 Remote `settings/update|replace|mutate` 修改（命名空间
 `ds-harness-remote`、`dsh-remote`，包括 legacy ApiProxy）；只能通过 Host 本地设置入口修改。
 加密发送串行化，队列最多 8 MiB / 256 消息；Relay 等待 WebSocket 缓冲回落至 512 KiB，
-最多等待 10 秒，失败关闭通道。Client stream 队列最多 4 MiB / 256 帧，超限终止流并要求恢复。
+缓冲量连续 15 秒没有降到新低或总等待超过 30 秒时关闭通道。Client stream 队列最多 4 MiB / 256 帧，超限终止流并要求恢复。
 这些上限不保证终端每一行输出都可保留；恢复使用上游有界屏幕快照。
 
 ### Restricted loopback preview
