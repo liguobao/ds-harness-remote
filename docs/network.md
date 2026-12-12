@@ -261,7 +261,7 @@ Server、Host、Client 都声明相应能力且双端确认授权租约后，健
 
 - 统一传输接口：`packages/webrtc/src/transport.ts`
 - Client 自适应选路：`packages/webrtc/src/adaptive-transport.ts`
-- 通用 WebRTC DataChannel、分片和选路诊断：[ds-harness-remote-p2p](../packages/p2p/README.md)。独立应用可用 `connectP2P({ host, sharedKey })` 自动匹配并验证双方持有同一密钥。双方的随机数、角色、会话标识及完整的 SDP offer 和 answer 一起参与 HMAC-SHA256 校验。底层 `RtcDataChannelTransport` 仍支持应用自行接入信令和认证。
+- 通用 WebRTC DataChannel、分片和选路诊断：[ds-harness-remote-p2p](../packages/p2p/README.md)。独立应用可用 `connect({ host, key })` 自动匹配并验证双方持有同一密钥。双方的随机数、角色、会话标识及完整的 SDP offer 和 answer 一起参与 HMAC-SHA256 校验。底层 `RtcDataChannelTransport` 仍支持应用自行接入信令和认证。
 - DSH 适配层：`packages/webrtc/src/rtc.ts` 保留 `dsh` 通道名和原有 RTCH 分片格式，DSH 两端仍经 Noise 认证和加密。
 - Host signaling 与连接管理：`packages/plugin/src/server-connection.ts`
 - Client 连接编排：`packages/plugin/src/client-runtime.ts`

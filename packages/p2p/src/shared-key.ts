@@ -5,12 +5,12 @@ function encode(bytes: Uint8Array): string {
 }
 
 /** Generate a fresh 256-bit secret to share with one peer over a trusted channel. */
-export function generateSharedKey(): string {
+export function generateKey(): string {
   return encode(crypto.getRandomValues(new Uint8Array(32)))
 }
 
 export async function pairingKey(secret: string | Uint8Array): Promise<{ key: CryptoKey; roomId: string }> {
-  const invalid = new Error('Expected a 32-byte shared key from generateSharedKey().')
+  const invalid = new Error('Expected a 32-byte shared key from generateKey().')
   let bytes: Uint8Array<ArrayBuffer>
   if (typeof secret === 'string') {
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(secret)) throw invalid

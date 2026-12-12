@@ -1,3 +1,4 @@
+import { asPeer } from '../src/connect-p2p.js'
 import { runScenarios } from '../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import type {
@@ -829,4 +830,34 @@ describe('browser/native RTC policy', () => {
       vi.unstubAllGlobals()
     }
   })
+})
+
+it('sends UTF-8 and raw bytes over the same peer without changing the binary framing', async () => {
+  const pc = new FakePeerConnection()
+  const transport = new RtcDataChannelTransport({
+    role: 'initiator', factory: factoryFor(pc), iceServers: [], onSignal() {},
+  })
+  const opening = transport.connect()
+  const channel = pc.channels[0]!
+  channel.open()
+  await opening
+  const peer = asPeer(transport)
+  const text = vi.fn()
+  const bytes = vi.fn()
+  const remove = peer.onText(text)
+  peer.onMessage(bytes)
+  try {
+    await peer.send('你好 🌐')
+    channel.receive(channel.sent[0]!)
+    expect(text).toHaveBeenCalledWith('你好 🌐')
+    expect(bytes).toHaveBeenCalledWith(new TextEncoder().encode('你好 🌐'))
+    remove()
+    const binary = new Uint8Array([255, 0, 128])
+    await peer.send(binary)
+    channel.receive(channel.sent[1]!)
+    expect(text).toHaveBeenCalledOnce()
+    expect(bytes).toHaveBeenLastCalledWith(binary)
+  } finally {
+    await peer.close()
+  }
 })

@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../scripts/test-scenarios.mjs'
-import { connectP2P, generateSharedKey, type RtcPeerConnection } from '../src/index.js'
+import { connect, generateKey, type RtcPeerConnection } from '../src/index.js'
 
 const host = 'wss://signal.example.com'
 const sockets: FakeWebSocket[] = []
@@ -43,12 +43,12 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-async function join(sharedKey: string | Uint8Array, address = host) {
+async function join(key: string | Uint8Array, address = host) {
   const index = sockets.length
   const controller = new AbortController()
   const create = vi.fn(() => { throw new Error('Unexpected RTC negotiation') })
-  const pending = connectP2P({
-    host: address, sharedKey, signal: controller.signal, timeoutMs: 1000, factory: { create },
+  const pending = connect({
+    host: address, key, signal: controller.signal, timeoutMs: 1000, factory: { create },
   })
   await vi.waitFor(() => expect(sockets[index]?.sent).toHaveLength(1), { interval: 1 })
   const ws = sockets[index]!
@@ -57,15 +57,15 @@ async function join(sharedKey: string | Uint8Array, address = host) {
   return { ws, controller, create, pending }
 }
 
-describe('connectP2P signaling', () => {
+describe('connect signaling', () => {
   it('joins only the derived room, with the same room for text and binary keys', async () => {
-    const key = generateSharedKey()
+    const key = generateKey()
     expect(key).toMatch(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/)
     const bytes = Uint8Array.from(Buffer.from(key, 'base64url'))
     const roomId = createHmac('sha256', bytes).update('rtc-channel-core/room/v1').digest('base64url')
     const a = await join(key)
     const b = await join(bytes, 'ws://127.0.0.1:8080')
-    const c = await join(generateSharedKey())
+    const c = await join(generateKey())
     for (const { ws, controller, pending } of [a, b, c]) {
       controller.abort()
       await expect(pending).rejects.toThrow()
@@ -78,21 +78,21 @@ describe('connectP2P signaling', () => {
   })
 
   it('rejects invalid or cancelled requests before opening a socket', async () => {
-    const key = generateSharedKey()
+    const key = generateKey()
     const cases = {
-      plaintext: { host: 'ws://signal.example.com', sharedKey: key },
-      credentials: { host: `wss://user:${key}@signal.example.com`, sharedKey: key },
-      query: { host: `${host}?key=${key}`, sharedKey: key },
-      padded: { host, sharedKey: key + '=' },
-      noncanonical: { host, sharedKey: key.slice(0, -1) + 'B' },
-      short: { host, sharedKey: new Uint8Array(31) },
-      timeout: { host, sharedKey: key, timeoutMs: 0 },
-      cancelled: { host, sharedKey: key, signal: AbortSignal.abort() },
+      plaintext: { host: 'ws://signal.example.com', key },
+      credentials: { host: `wss://user:${key}@signal.example.com`, key },
+      query: { host: `${host}?key=${key}`, key },
+      padded: { host, key: key + '=' },
+      noncanonical: { host, key: key.slice(0, -1) + 'B' },
+      short: { host, key: new Uint8Array(31) },
+      timeout: { host, key, timeoutMs: 0 },
+      cancelled: { host, key, signal: AbortSignal.abort() },
     }
     await runScenarios(Object.entries(cases).map(([name, options]) => ({
       name,
       async run() {
-        const result = await connectP2P(options).catch((error: unknown) => error)
+        const result = await connect(options).catch((error: unknown) => error)
         expect(result).toBeInstanceOf(Error)
         expect(String(result)).not.toContain(key)
         expect(sockets).toHaveLength(0)
@@ -102,8 +102,8 @@ describe('connectP2P signaling', () => {
 
   it('uses one deadline across matching and WebRTC, then closes both transports', async () => {
     const close = vi.fn()
-    const pending = connectP2P({
-      host, sharedKey: generateSharedKey(), timeoutMs: 30_000,
+    const pending = connect({
+      host, key: generateKey(), timeoutMs: 30_000,
       // A responder waiting for an offer never invokes any SDP methods.
       factory: { create: () => ({ close } as unknown as RtcPeerConnection) },
     })
@@ -134,7 +134,7 @@ describe('connectP2P signaling', () => {
     await runScenarios(Object.entries(cases).map(([name, interrupt]) => ({
       name,
       async run() {
-        const { ws, create, pending } = await join(generateSharedKey())
+        const { ws, create, pending } = await join(generateKey())
         const rejected = expect(pending).rejects.toThrow()
         await interrupt(ws)
         await rejected

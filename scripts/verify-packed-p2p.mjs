@@ -43,19 +43,25 @@ try {
   writeFileSync(join(cwd, 'consumer.mts'), `
 import {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
-  connectP2P, generateSharedKey, type P2PPeer,
+  connect, generateKey, type Peer,
 } from 'ds-harness-remote-p2p'
 
-export function connect(host: string, sharedKey: string, onMessage: (bytes: Uint8Array) => void): Promise<P2PPeer> {
-  return connectP2P({ host, sharedKey, onMessage })
+export function openPeer(host: string, key: string, onMessage: (bytes: Uint8Array) => void): Promise<Peer> {
+  return connect({ host, key, onMessage })
 }
 
-const sharedKey = generateSharedKey()
-if (sharedKey.length !== 43) throw new Error('Invalid shared key size')
-const cancelled = await connectP2P({
-  host: 'wss://signal.example.com', sharedKey, signal: AbortSignal.abort(),
+export async function greet(host: string, key: string) {
+  const peer = await connect({ host, key, onText: console.log })
+  await peer.send('hello')
+  await peer.close()
+}
+
+const key = generateKey()
+if (key.length !== 43) throw new Error('Invalid shared key size')
+const cancelled = await connect({
+  host: 'wss://signal.example.com', key, signal: AbortSignal.abort(),
 }).catch((error: unknown) => error)
-if (!(cancelled instanceof Error)) throw new Error('Expected pairing to be cancelled')
+if (!(cancelled instanceof Error) || !('code' in cancelled) || cancelled.code !== 'RTC_ABORTED') throw new Error('Expected pairing to be cancelled')
 
 export function createPeer(onSignal: (signal: RtcSignal) => void) {
   return new RtcDataChannelTransport({ role: 'initiator', factory: browserRtcFactory(), onSignal })
@@ -71,6 +77,20 @@ if (frames.length !== 2 || messages.length !== 1 || received.length !== original
 `)
   execFileSync(process.execPath, [tsc, '--strict', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts'], options)
   execFileSync(process.execPath, ['consumer.mjs'], options)
+  // Verify the actual conditional export without loading native code or contacting a server.
+  writeFileSync(join(cwd, 'node-guard.mjs'), `
+import assert from 'node:assert/strict'
+import { connect, generateKey } from 'ds-harness-remote-p2p'
+globalThis.WebSocket = class { constructor() { assert.fail('Unexpected signaling') } }
+globalThis.RTCPeerConnection = undefined
+const options = { host: 'wss://signal.example.com', key: generateKey() }
+delete process.env.ELECTRON_RUN_AS_NODE
+await assert.rejects(connect(options), { code: 'RTC_UNAVAILABLE' })
+process.env.ELECTRON_RUN_AS_NODE = '1'
+Object.defineProperty(process.versions, 'electron', { value: 'test' })
+await assert.rejects(connect(options), { code: 'RTC_UNAVAILABLE' })
+`)
+  execFileSync(process.execPath, ['node-guard.mjs'], options)
   if (process.env.P2P_PACK_DESTINATION) {
     copyFileSync(join(cwd, tarball), join(process.env.P2P_PACK_DESTINATION, tarball))
   }

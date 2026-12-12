@@ -2,12 +2,14 @@ import { browserRtcFactory, type RtcIceServer, type RtcPeerConnectionFactory } f
 import { RtcConnectError, RtcDataChannelTransport, type RtcSignal } from './rtc-data-channel.js'
 import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 
-export interface ConnectP2POptions {
+export interface ConnectOptions {
   /** Signaling origin, e.g. wss://signal.example.com. */
   host: string
-  /** A fresh generateSharedKey() value or 32 random bytes, shared out of band. */
-  sharedKey: string | Uint8Array
+  /** A fresh generateKey() value or 32 random bytes, shared out of band. */
+  key: string | Uint8Array
   /** Register before either side can send application data. */
+  onText?: (text: string) => void
+  /** Raw bytes, including UTF-8 bytes sent by send(string). */
   onMessage?: (data: Uint8Array) => void
   /** Cancels pairing, including the wait for the other device. */
   signal?: AbortSignal
@@ -16,8 +18,25 @@ export interface ConnectP2POptions {
   factory?: RtcPeerConnectionFactory
 }
 
-export type P2PPeer = Pick<RtcDataChannelTransport,
-  'send' | 'onMessage' | 'close' | 'onClose' | 'onError' | 'getStats' | 'connectionDetails'>
+export type Peer = Pick<RtcDataChannelTransport,
+  'onMessage' | 'close' | 'onClose' | 'onError' | 'getStats' | 'connectionDetails'> & {
+  send(data: string | Uint8Array): Promise<void>
+  onText(handler: (text: string) => void): () => void
+}
+
+export function asPeer(transport: RtcDataChannelTransport): Peer {
+  const decoder = new TextDecoder()
+  return {
+    send: data => transport.send(typeof data === 'string' ? new TextEncoder().encode(data) : data),
+    onText: handler => transport.onMessage(bytes => handler(decoder.decode(bytes))),
+    onMessage: handler => transport.onMessage(handler),
+    onClose: handler => transport.onClose(handler),
+    onError: handler => transport.onError(handler),
+    close: () => transport.close(),
+    getStats: () => transport.getStats(),
+    connectionDetails: () => transport.connectionDetails(),
+  }
+}
 
 function signalingUrl(host: string): string {
   const invalid = new TypeError('Expected a secure signaling host, e.g. wss://signal.example.com.')
@@ -62,15 +81,15 @@ function checkSignal(session: Negotiation, frame: RtcSignal, outgoing: boolean):
 }
 
 /** Match two key holders and authenticate their direct WebRTC channel before use. */
-export async function connectP2P(options: ConnectP2POptions): Promise<P2PPeer> {
-  const { host, signal, timeoutMs = 60_000, factory, onMessage } = options
+export async function connect(options: ConnectOptions): Promise<Peer> {
+  const { host, signal, timeoutMs = 60_000, factory, onMessage, onText } = options
   const url = signalingUrl(host)
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
     throw new RangeError('Invalid P2P connection timeout.')
   }
   const aborted = () => new RtcConnectError('RTC_ABORTED', 'P2P connection aborted.')
   if (signal?.aborted) throw aborted()
-  const { key, roomId } = await pairingKey(options.sharedKey)
+  const { key, roomId } = await pairingKey(options.key)
   if (signal?.aborted) throw aborted()
 
   return new Promise((resolve, reject) => {
@@ -80,7 +99,7 @@ export async function connectP2P(options: ConnectP2POptions): Promise<P2PPeer> {
     let peer: RtcDataChannelTransport | undefined
     let session: Negotiation | undefined
     let waiting = false
-    let ready = false
+    let ready: Peer | undefined
     let settled = false
     let iceCount = 0
     const timer = setTimeout(() => fail(new RtcConnectError('P2P_TIMEOUT', 'P2P connection timed out.')), timeoutMs)
@@ -142,8 +161,9 @@ export async function connectP2P(options: ConnectP2POptions): Promise<P2PPeer> {
       )
       void authenticate(transport, key, session, auth.signal).then(() => {
         if (settled) return
-        if (onMessage) transport.onMessage(onMessage)
-        ready = true
+        ready = asPeer(transport)
+        if (onMessage) ready.onMessage(onMessage)
+        if (onText) ready.onText(onText)
         send({ type: 'ready' })
       }).catch(fail)
     }
@@ -171,7 +191,7 @@ export async function connectP2P(options: ConnectP2POptions): Promise<P2PPeer> {
         return
       }
       cleanup()
-      resolve(peer)
+      resolve(ready)
     }
   })
 }
