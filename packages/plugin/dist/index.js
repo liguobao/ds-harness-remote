@@ -117559,10 +117559,17 @@ var WorkspaceBridge = class {
     const directory = endpoint === "workspaceFiles/list";
     const temp = directory ? void 0 : await tmpFileRoot(path, root2);
     const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute10(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
+    const external = outside || temp !== void 0;
+    if (external) {
+      await this.assertAllowedExternalPath(temp?.path ?? path, signal);
+    }
     const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
     signal.throwIfAborted();
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
+    }
+    if (external) {
+      await this.assertAllowedExternalPath(target3, signal);
     }
     try {
       if (endpoint === "workspaceFiles/list") {
@@ -117664,6 +117671,15 @@ var WorkspaceBridge = class {
       }
     })();
     return queue;
+  }
+  async assertAllowedExternalPath(candidate, signal) {
+    const result = await inspectWorkspacePath(candidate);
+    signal.throwIfAborted();
+    if (!result.allowed) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
+        reason: result.reason ?? "protected-path"
+      });
+    }
   }
   scopeError(code, message, details2) {
     return new RpcError(`${this.scope.domain}_${code}`, message.replaceAll("CodeX", this.scope.domain === "CODEX" ? "CodeX" : this.scope.domain), details2);
