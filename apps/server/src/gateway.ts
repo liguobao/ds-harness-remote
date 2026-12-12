@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { Server } from 'node:http'
+import type { P2pSignaling } from './p2p.js'
 import { WebSocket, WebSocketServer } from 'ws'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
@@ -23,6 +24,7 @@ import { Logger, type LogLevel } from './logger.js'
 import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
 
 export interface GatewayOptions extends GatewayTimingOptions {
+  p2p?: P2pSignaling
   maxFramesPerSec?: number
   logLevel?: LogLevel
   logger?: Logger
@@ -175,6 +177,10 @@ export class Gateway {
       const harmonyOrigin = portlessOrigin !== undefined && requestOrigin === portlessOrigin
         && req.headers['x-dsh-native-origin'] === origin
       const originRejected = Boolean(requestOrigin) && requestOrigin !== origin && !harmonyOrigin
+      if (options.p2p && req.url === '/ws/v1/p2p' && !originRejected) {
+        options.p2p.upgrade(req, socket, head)
+        return
+      }
       if (pathRejected || originRejected || this.wss.clients.size >= 256) {
         this.logger.warn('ws_upgrade_rejected', {
           // Parsed pathname only: the raw URL may carry credentials in its query.

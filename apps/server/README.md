@@ -92,6 +92,7 @@ Open <http://localhost:8080>. Set the same Server URL on your Host and Client, t
 | `DSH_SERVER_PORT` | Default `8080` |
 | `DSH_SERVER_DATA_FILE` | Default `data/state.json`, relative to the working directory |
 | `DSH_SERVER_TRUSTED_PROXY_IPS` | Comma-separated trusted reverse-proxy peer IPs; empty (default) disables forwarded-IP handling |
+| `DSH_SERVER_P2P_ENABLED` | Standalone signaling, default `0`. Only `1` enables `/ws/v1/p2p`. |
 | `DSH_SERVER_STUN_URLS` | Comma-separated STUN URLs handed to Host/Client; empty (default) keeps host candidates only |
 | `DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS` | WebRTC fallback timeout hint advertised in `hello.ack`, in milliseconds (integer 1–2147483647). Unset or empty uses 3000 for direct-only WebRTC and 12000 otherwise. Clients apply their own timeout rules. |
 | `DSH_SERVER_TURN_URLS` | Comma-separated TURN URLs; requires `DSH_SERVER_TURN_SECRET` or `DSH_SERVER_TURN_USERNAME` + `DSH_SERVER_TURN_PASSWORD` |
@@ -102,6 +103,14 @@ Open <http://localhost:8080>. Set the same Server URL on your Host and Client, t
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | Optional zero-plaintext blind attention webhook URL; empty (default) disables it. Allows only `https:` or loopback `http://127.0.0.1` / `http://localhost` / `http://[::1]`, rejects embedded credentials, and never follows redirects |
 
 For public access, use an HTTPS reverse proxy and set `DSH_SERVER_PUBLIC_URL` to your domain. The proxy must support WebSocket Upgrade at `/ws/v1/connect` with an idle timeout above 75 seconds.
+
+## Optional standalone P2P signaling
+
+This endpoint is off by default. To offer rendezvous to two external clients, set `DSH_SERVER_P2P_ENABLED=1` in `.env` and forward WebSocket upgrades for `/ws/v1/p2p`. The switch leaves `/ws/v1/connect` and DSH WebRTC, TURN and Relay unchanged. The standalone endpoint shares only `DSH_SERVER_STUN_URLS`. An empty list allows host candidates only. Browser origins must match `DSH_SERVER_PUBLIC_URL`.
+
+The endpoint requires no DSH login. Each peer sends `{"type":"join","roomId":"…","deviceId":"…"}` within five seconds. Use the unpadded base64url encoding of 32 random bytes agreed by both peers or derived locally from a shared key. Supply a persistent random installation UUID as `deviceId`, or omit it for a new identity on every join. The first peer receives `waiting`. Both receive `matched` with their role, session ID and STUN configuration, exchange `offer`, `answer` and `ice`, and send `ready` to end signaling. Rooms last at most 60 seconds. Matching does not authenticate peers. Authenticate each other before sending application data and keep shared keys off the wire.
+
+The existing data volume stores one hashed device observation per join in `<DSH_SERVER_DATA_FILE>.p2p-devices.jsonl` and one summary per closed signaling session in `<DSH_SERVER_DATA_FILE>.p2p-connections.jsonl`. Both files use the same session ID and omit raw device IDs, room IDs, IP addresses, SDP and ICE. They grow until rotated. An abrupt shutdown can leave a session without its final record.
 
 ## WebRTC and TURN
 
