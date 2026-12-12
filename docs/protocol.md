@@ -782,6 +782,13 @@ unary 调用随对端连接关闭一并取消）；超过 2 MiB 的请求（如�
 客户端自动切换至 `harness.remote.transfer.*` 分片传输（受有界传输上限约束，且客户端分片传输
 总预算额外留出分片上传余量）。
 
+Harness Remote 固定白名单允许 DSH 0.3 设备目录的 `deviceHub/list`、`deviceHub/requestLogout`
+unary 调用与 `deviceHub/presence` stream 订阅；不开放 `deviceHub/*` 的其他方法，且严格区分 unary
+与 stream（通过 `harness.remote.call` 调用 `deviceHub/presence` 或通过 `harness.remote.stream.open`
+打开其他 `deviceHub/*` 端点均以 `METHOD_NOT_ALLOWED` 拒绝）。所有者校验、能否让某台设备退出由 Host
+的设备目录判断，结果原样返回。DSH 0.3 以 `subagents/interruptByUser`（参数 `childSessionId`）取代
+`subagents/interruptByParent`，两者都在白名单内，旧 Host 继续使用旧名。
+
 Harness Remote 固定白名单允许 DS Bot 插件的 `dsBot/call` unary 调用与 `dsBot/feed` stream 订阅；
 不开放 `dsBot/*` 命名空间的其他方法，且严格区分 unary 与 stream（通过 `harness.remote.call`
 调用 `dsBot/feed` 或通过 `harness.remote.stream.open` 打开 `dsBot/call` 均以 `METHOD_NOT_ALLOWED`

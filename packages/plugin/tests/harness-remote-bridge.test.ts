@@ -307,6 +307,40 @@ describe('HarnessRemoteBridge', () => {
     } }))))
   })
 
+  it('forwards the DSH 0.3 device and subagent endpoints with strict call-vs-stream separation', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { accepted: true } }))
+    const open = vi.fn(async () => (async function* () { yield { recognition: 'recognized' } })())
+    const publish = vi.fn(async () => undefined)
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), publish)
+    for (const [endpoint, args] of [
+      ['subagents/interruptByUser', { childSessionId: 'child-1' }],
+      ['deviceHub/list', {}],
+      ['deviceHub/requestLogout', { deviceId: 'device-1' }],
+    ] as const) {
+      const payload = { args }
+      await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
+      expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
+      if (endpoint.startsWith('deviceHub/')) {
+        await expect(bridge.openStream({ streamId: `unary-${endpoint}`, endpoint, payload }))
+          .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      }
+    }
+    expect(open).not.toHaveBeenCalled()
+
+    const payload = { args: {} }
+    await expect(bridge.openStream({ streamId: 'presence-1', endpoint: 'deviceHub/presence', payload }))
+      .resolves.toEqual({ opened: true, streamId: 'presence-1' })
+    expect(open).toHaveBeenCalledWith('deviceHub/presence', payload, expect.any(AbortSignal))
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', {
+      streamId: 'presence-1',
+      reason: 'completed',
+    }))
+    dispatch.mockClear()
+    await expect(bridge.call({ endpoint: 'deviceHub/presence', payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(bridge.call({ endpoint: 'deviceHub/arbitrary', payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
+  })
+
   it('forwards only approved speech calls and streams with strict call-vs-stream separation', async () => {
     const unaryEndpoints = [
       'speech/catalog',
