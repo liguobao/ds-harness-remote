@@ -5,7 +5,7 @@ import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 export interface ConnectOptions {
   /** Override the public signaling server at wss://share.r2049.cn/ws/v1/p2p. */
   host?: string
-  /** A fresh generatePairKey() value or 32 random bytes, shared out of band. */
+  /** 32 cryptographically random bytes, raw or unpadded Base64URL. Supply your own or use generatePairKey(). */
   pairKey: string | Uint8Array
   /** Register before either side can send application data. */
   onText?: (text: string) => void

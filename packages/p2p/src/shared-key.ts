@@ -39,7 +39,7 @@ export function generatePairKey(): string {
 }
 
 export async function pairingKey(secret: string | Uint8Array): Promise<{ key: CryptoKey; roomId: string }> {
-  const invalid = new Error('Expected pairKey to be 32 bytes or a Base64URL string from generatePairKey().')
+  const invalid = new Error('Expected pairKey to be 32 bytes, either as a Uint8Array or an unpadded Base64URL string.')
   let bytes: Uint8Array<ArrayBuffer>
   if (typeof secret === 'string') {
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(secret)) throw invalid

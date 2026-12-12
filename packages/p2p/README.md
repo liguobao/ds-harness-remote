@@ -8,7 +8,7 @@
 
 ## 安装
 
-> 本文使用默认导出 `dsHarnessRemote`。运行示例前，请确认安装的版本提供 `generatePairKey()`。测试源码分支时，在已安装依赖的仓库根目录运行 `npm pack ./packages/p2p`，再用生成的 `.tgz` 文件路径替换下方命令中的 SDK 包名。
+> 本文使用默认导出 `dsHarnessRemote`。测试源码分支时，在已安装依赖的仓库根目录运行 `npm pack ./packages/p2p`，再用生成的 `.tgz` 文件路径替换下方命令中的 SDK 包名。
 
 SDK 使用 ESM，内置 TypeScript 声明。浏览器示例适用于支持 npm 导入的前端项目，页面需通过 HTTPS 或 localhost 加载。
 
@@ -27,7 +27,7 @@ npm install ds-harness-remote-p2p @roamhq/wrtc
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
 
-const pairKey = dsHarnessRemote.generatePairKey()
+const pairKey = dsHarnessRemote.generatePairKey() // 也可以由应用自行生成
 const [a, b] = await Promise.all([
   dsHarnessRemote.connect({ pairKey }),
   dsHarnessRemote.connect({ pairKey }),
@@ -50,9 +50,15 @@ ELECTRON_RUN_AS_NODE=1 node hello.mjs
 
 ## 连接两台设备
 
-`pairKey` 是一对设备共用的密钥，无需向信令服务器申请。由一端调用一次 `dsHarnessRemote.generatePairKey()`，或由应用提供 32 字节的安全随机数。SDK 验证双方持有同一把密钥，应用负责密钥的可信分发和设备授权。
+**`pairKey` 可以由应用自行生成，也可以由已有的密钥管理服务提供。** SDK 提供的 `dsHarnessRemote.generatePairKey()` 是可选的。浏览器和 Node.js 都可以用 Web Crypto 生成 32 字节的安全随机密钥。
 
-连接多台设备时，每对设备使用独立密钥，分别调用 `connect()`。不要把密钥写进源码、URL 或日志。
+```js
+const pairKey = crypto.getRandomValues(new Uint8Array(32))
+```
+
+每对设备只需生成一把密钥。两端使用同一把密钥，可以直接传入 `Uint8Array`，也可以将它编码为无填充的 Base64URL 字符串（43 个字符）。
+
+应用负责设备授权和密钥的可信分发，SDK 验证双方持有同一把密钥。连接多台设备时，每对设备使用独立密钥。不要把密钥写进源码、URL 或日志。
 
 ### Node.js 等待连接
 
@@ -114,7 +120,7 @@ export async function connectDevice(pairKey) {
 
 ### `dsHarnessRemote.generatePairKey(): string`
 
-生成 32 字节随机密钥，返回 43 个字符的无填充 Base64URL 字符串。
+可选的密钥生成方法。生成 32 字节随机密钥，返回 43 个字符的无填充 Base64URL 字符串。已有密钥时，直接调用 `connect({ pairKey })`。
 
 ### `dsHarnessRemote.connect(options: ConnectOptions): Promise<Peer>`
 
@@ -122,7 +128,7 @@ export async function connectDevice(pairKey) {
 
 | 参数 | 类型 | 行为 |
 | --- | --- | --- |
-| `pairKey` | `string` 或 `Uint8Array` | 上述 Base64URL 字符串或 32 字节原始密钥。拒绝明显弱值 |
+| `pairKey` | `string` 或 `Uint8Array` | 由应用或 SDK 生成的 32 字节随机密钥，支持原始字节或无填充 Base64URL 编码。拒绝明显弱值 |
 | `host` | `string` | 默认使用共享服务。接受 WSS 或 HTTPS 地址，路径留空或使用 `/ws/v1/p2p`，不带查询参数。仅回环地址支持明文 WS |
 | `onText` | `(text: string) => void` | 按 UTF-8 解码每条消息 |
 | `onMessage` | `(bytes: Uint8Array) => void` | 接收每条消息的原始字节，包括文本 |
