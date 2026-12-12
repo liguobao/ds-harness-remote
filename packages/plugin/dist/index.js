@@ -105955,10 +105955,8 @@ import { randomUUID as randomUUID15 } from "node:crypto";
 
 // packages/plugin/src/attention-tracker.ts
 import { randomBytes as randomBytes12 } from "node:crypto";
-var DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 6e4;
-var MAX_ATTENTION_TOKENS = 128;
-var DEFAULT_DIGEST_DEBOUNCE_MS = 1500;
-var NORMAL_TURN_COMPLETED_MIN_MS = 15e3;
+
+// packages/plugin/src/attention-tracker/helpers.ts
 var DEFAULT_OBSERVER_BACKOFF_MS = [2e3, 5e3, 1e4, 3e4, 6e4];
 var TERMINAL_OBSERVER_ERROR_CODES = /* @__PURE__ */ new Set([
   "gateway/interactions-forbidden",
@@ -105967,6 +105965,815 @@ var TERMINAL_OBSERVER_ERROR_CODES = /* @__PURE__ */ new Set([
 ]);
 var MAX_SESSION_METADATA_ENTRIES = 512;
 var MAX_TRACKED_TITLES = 2048;
+var BOT_INBOX_APPROVAL_KINDS = /* @__PURE__ */ new Set(["secret", "connector", "mail", "computer", "handoff", "learning"]);
+var BOT_INBOX_QUESTION_KINDS = /* @__PURE__ */ new Set(["view", "goal", "blocked", "model", "paused", "room-paused"]);
+function setBoundedLru(map2, key, value, maxEntries) {
+  map2.delete(key);
+  map2.set(key, value);
+  while (map2.size > maxEntries) {
+    const oldest = map2.keys().next().value;
+    if (oldest === void 0) break;
+    map2.delete(oldest);
+  }
+}
+function addBoundedLru(set3, value, maxEntries) {
+  if (set3.has(value)) {
+    set3.delete(value);
+    set3.add(value);
+    return false;
+  }
+  set3.add(value);
+  while (set3.size > maxEntries) {
+    const oldest = set3.values().next().value;
+    if (oldest === void 0) break;
+    set3.delete(oldest);
+  }
+  return true;
+}
+var CancellableBackoff = class {
+  timer;
+  wake;
+  wait(delayMs, isClosed) {
+    if (isClosed()) return Promise.resolve();
+    return new Promise((resolve13) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        if (this.timer !== void 0) {
+          clearTimeout(this.timer);
+          this.timer = void 0;
+        }
+        if (this.wake === done) {
+          this.wake = void 0;
+        }
+        resolve13();
+      };
+      this.wake = done;
+      this.timer = setTimeout(done, Math.max(0, delayMs));
+      this.timer.unref?.();
+    });
+  }
+  cancel() {
+    if (this.timer !== void 0) {
+      clearTimeout(this.timer);
+      this.timer = void 0;
+    }
+    const wake = this.wake;
+    this.wake = void 0;
+    wake?.();
+  }
+};
+function sessionItemId(backend, sessionId, acpAdapter) {
+  return acpAdapter === void 0 ? truncateId(`${backend}:session:${sessionId}`, 256) : truncateId(`${backend}:${acpAdapter}:session:${sessionId}`, 256);
+}
+function codexApprovalItemId(requestHandle) {
+  return truncateId(`codex:approval:${requestHandle}`, 256);
+}
+function acpApprovalItemId(backend, requestHandle) {
+  return truncateId(`acp:${backend}:approval:${requestHandle}`, 256);
+}
+function harnessApprovalItemId(eventId) {
+  return truncateId(`harness:approval:${eventId}`, 256);
+}
+function harnessQuestionItemId(eventId) {
+  return truncateId(`harness:question:${eventId}`, 256);
+}
+function harnessProjectedQuestionItemId(sessionId, callId) {
+  return truncateId(`harness:question:${sessionId}:${callId}`, 256);
+}
+function botApprovalItemId(approvalId) {
+  return truncateId(`ds-bot:approval:${approvalId}`, 256);
+}
+function botQuestionItemId(sessionId, questionId) {
+  return truncateId(`ds-bot:question:${sessionId}:${questionId}`, 256);
+}
+function botInboxItemId(kind, itemId) {
+  return truncateId(`ds-bot:inbox:${kind}:${itemId}`, 256);
+}
+function truncateText(value, maxChars) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized.length <= maxChars ? normalized : normalized.slice(0, maxChars);
+}
+function truncateId(value, maxChars) {
+  return value.length <= maxChars ? value : value.slice(0, maxChars);
+}
+function itemsEquivalent(left, right) {
+  return left.id === right.id && left.backend === right.backend && left.acpAdapter === right.acpAdapter && left.mode === right.mode && left.workspaceId === right.workspaceId && left.workspaceLabel === right.workspaceLabel && left.sessionId === right.sessionId && left.sessionTitle === right.sessionTitle && left.status === right.status && left.summary === right.summary && left.detachedExpiresAt === right.detachedExpiresAt;
+}
+function isBotWorkActive(value) {
+  if (value === true) return true;
+  if (typeof value === "number") return value > 0;
+  if (typeof value === "string") return value.trim().length > 0 && value !== "idle";
+  if (Array.isArray(value)) return value.length > 0;
+  if (isRecord15(value)) {
+    if (value.active === false || value.running === false || value.status === "idle") return false;
+    return Object.keys(value).length > 0;
+  }
+  return false;
+}
+function extractHarnessQuestionSummary(request2) {
+  if (Array.isArray(request2.questions)) {
+    for (const entry of request2.questions) {
+      const text = extractQuestionEntryText(entry);
+      if (text !== void 0) return text;
+    }
+  }
+  return firstNonEmptyString(request2.question, request2.prompt, request2.title);
+}
+function extractQuestionEntryText(entry) {
+  if (isRecord15(entry)) {
+    return firstNonEmptyString(entry.question, entry.header, entry.prompt, entry.title);
+  }
+  if (typeof entry === "string" && entry.trim().length > 0) {
+    return entry.trim();
+  }
+  return void 0;
+}
+function firstNonEmptyString(...values) {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  }
+  return void 0;
+}
+function sameStringSet(left, right) {
+  if (left.size !== right.size) return false;
+  for (const item of left) {
+    if (!right.has(item)) return false;
+  }
+  return true;
+}
+function controlStateSignature(value) {
+  if (value === void 0) return "u";
+  if (value === null) return "n";
+  if (typeof value === "string") return `s:${value}`;
+  if (typeof value === "number" || typeof value === "boolean") return `p:${String(value)}`;
+  try {
+    const serialized = JSON.stringify(value);
+    if (typeof serialized === "string") {
+      return serialized.length <= 256 ? `j:${serialized}` : `h:${serialized.length}:${serialized.slice(0, 128)}`;
+    }
+  } catch {
+  }
+  return "o";
+}
+function isRecord15(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function unwrapDsBotEnvelope(value) {
+  if (!isRecord15(value)) return void 0;
+  if (typeof value.ok === "boolean") return value;
+  return { ok: true, value };
+}
+
+// packages/plugin/src/attention-tracker/ds-bot-feed-observer.ts
+var DsBotFeedObserver = class {
+  constructor(host) {
+    this.host = host;
+  }
+  started = false;
+  controller;
+  iterator;
+  task;
+  backoff = new CancellableBackoff();
+  stateSyncTimer;
+  stateSyncInFlight = false;
+  stateSyncPendingFull = false;
+  stateSyncPendingLive = false;
+  stateRevision;
+  stateLiveKey;
+  isStarted() {
+    return this.started;
+  }
+  start(observerGateway) {
+    if (this.host.isClosed() || this.started) return;
+    this.started = true;
+    this.host.onTaskStarted();
+    this.task = this.runDsBotObserver(observerGateway).finally(() => {
+      if (this.task !== void 0) this.task = void 0;
+      this.host.onTaskFinished(observerGateway);
+    });
+  }
+  cancelTimersAndWakes() {
+    this.backoff.cancel();
+    if (this.stateSyncTimer !== void 0) {
+      clearTimeout(this.stateSyncTimer);
+      this.stateSyncTimer = void 0;
+    }
+  }
+  detachLifecycle() {
+    const lifecycle = {
+      controller: this.controller,
+      iterator: this.iterator,
+      task: this.task
+    };
+    this.controller = void 0;
+    this.iterator = void 0;
+    this.task = void 0;
+    return lifecycle;
+  }
+  clearState() {
+    this.stateRevision = void 0;
+    this.stateLiveKey = void 0;
+    this.stateSyncInFlight = false;
+    this.stateSyncPendingFull = false;
+    this.stateSyncPendingLive = false;
+  }
+  async runDsBotObserver(gateway) {
+    let attempt = 0;
+    while (!this.host.isClosed()) {
+      const outcome = await this.runDsBotObserverAttempt(gateway, attempt);
+      attempt = outcome.attempt;
+      if (this.host.isClosed() || outcome.terminal) break;
+      const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 6e4;
+      attempt += 1;
+      await this.backoff.wait(delayMs, this.host.isClosed);
+    }
+  }
+  async runDsBotObserverAttempt(gateway, initialAttempt) {
+    const controller = new AbortController();
+    this.controller = controller;
+    let iterator;
+    let attempt = initialAttempt;
+    let terminal = false;
+    try {
+      const helloReady = await this.probeDsBotHello(gateway, controller, attempt);
+      if (!helloReady || this.host.isClosed() || controller.signal.aborted) {
+        return { terminal: !helloReady, attempt };
+      }
+      const stream = await gateway.open("dsBot/feed", { args: {} }, controller.signal);
+      if (this.host.isClosed() || controller.signal.aborted) {
+        return { terminal: false, attempt };
+      }
+      iterator = stream[Symbol.asyncIterator]();
+      this.iterator = iterator;
+      this.scheduleBotStateSync(gateway, true);
+      attempt = await this.consumeDsBotFeedStream(gateway, controller, iterator, attempt);
+    } catch (error62) {
+      if (!this.host.isClosed() && !controller.signal.aborted) {
+        const failure4 = gateway.failure(error62);
+        this.host.logger?.debug("ds-bot attention feed observer degraded", {
+          code: failure4.code,
+          attempt
+        });
+        terminal = this.isTerminalDsBotError(failure4.code, attempt);
+      }
+    } finally {
+      if (this.iterator === iterator) this.iterator = void 0;
+      if (this.controller === controller) this.controller = void 0;
+      controller.abort();
+      await iterator?.return?.().catch(() => void 0);
+    }
+    return { terminal, attempt };
+  }
+  async probeDsBotHello(gateway, controller, attempt) {
+    const helloRpc = await gateway.dispatch("dsBot/call", {
+      args: { endpoint: "hello", payload: { api: [1] } }
+    }, controller.signal);
+    if (this.host.isClosed() || controller.signal.aborted) return true;
+    if (!isRecord15(helloRpc) || helloRpc.ok !== true) {
+      const code = extractRpcErrorCode(helloRpc);
+      if (code === void 0 || this.isTerminalDsBotError(code, attempt)) {
+        return false;
+      }
+      throw Object.assign(new Error("dsBot/call hello failed"), { code });
+    }
+    const helloEnvelope = unwrapDsBotEnvelope(helloRpc.value);
+    return isRecord15(helloEnvelope) && helloEnvelope.ok === true && isRecord15(helloEnvelope.value);
+  }
+  async consumeDsBotFeedStream(gateway, controller, iterator, initialAttempt) {
+    let attempt = initialAttempt;
+    while (!this.host.isClosed() && !controller.signal.aborted) {
+      const next = await iterator.next();
+      if (next.done || this.host.isClosed() || controller.signal.aborted) break;
+      attempt = 0;
+      this.handleDsBotFeedFrame(gateway, next.value);
+    }
+    return attempt;
+  }
+  isTerminalDsBotError(code, attempt) {
+    if (code === "gateway/invocation-unavailable" || code === "gateway/service-unavailable") {
+      return attempt >= this.host.observerBackoffMs.length;
+    }
+    return TERMINAL_OBSERVER_ERROR_CODES.has(code);
+  }
+  handleDsBotFeedFrame(gateway, frame) {
+    if (!isRecord15(frame) || typeof frame.event !== "string") return;
+    const { event: event2, data: data2 } = frame;
+    if (event2 === "hello" || event2 === "state" || event2 === "revision") {
+      this.scheduleBotStateSync(gateway, true);
+      return;
+    }
+    if (event2 === "live") {
+      this.scheduleBotStateSync(gateway, false);
+      return;
+    }
+    if (event2 === "notice" && isRecord15(data2)) {
+      this.host.observeBotResponse(
+        "api/bot",
+        { endpoint: "notices", payload: {} },
+        { status: 200, json: { ok: true, value: { notices: [data2] } } }
+      );
+    }
+  }
+  scheduleBotStateSync(gateway, forceFull) {
+    if (this.host.isClosed()) return;
+    if (forceFull) this.stateSyncPendingFull = true;
+    else this.stateSyncPendingLive = true;
+    if (this.stateSyncTimer !== void 0) return;
+    this.stateSyncTimer = setTimeout(() => {
+      this.stateSyncTimer = void 0;
+      void this.syncBotStateFromRpc(gateway);
+    }, 150);
+    this.stateSyncTimer.unref?.();
+  }
+  buildBotStateSyncPayload() {
+    const wantFull = this.stateSyncPendingFull || this.stateRevision === void 0 || this.stateLiveKey === void 0;
+    this.stateSyncPendingFull = false;
+    this.stateSyncPendingLive = false;
+    return wantFull ? { avatars: "ref" } : { since: this.stateRevision, live: this.stateLiveKey, avatars: "ref" };
+  }
+  applyBotStateRpcResult(payload, rpcResult) {
+    if (this.host.isClosed() || !isRecord15(rpcResult) || rpcResult.ok !== true) return;
+    const envelope = unwrapDsBotEnvelope(rpcResult.value);
+    if (!isRecord15(envelope) || envelope.ok !== true || !isRecord15(envelope.value)) return;
+    if (typeof envelope.value.revision === "number") this.stateRevision = envelope.value.revision;
+    if (typeof envelope.value.liveKey === "string") this.stateLiveKey = envelope.value.liveKey;
+    this.host.observeBotResponse(
+      "api/bot",
+      { endpoint: "state", payload },
+      { status: 200, json: envelope }
+    );
+  }
+  async syncBotStateFromRpc(gateway) {
+    if (this.host.isClosed() || this.stateSyncInFlight) return;
+    this.stateSyncInFlight = true;
+    const payload = this.buildBotStateSyncPayload();
+    try {
+      const rpcResult = await gateway.dispatch("dsBot/call", {
+        args: { endpoint: "state", payload }
+      }, this.controller?.signal ?? AbortSignal.timeout(15e3));
+      this.applyBotStateRpcResult(payload, rpcResult);
+    } catch {
+    } finally {
+      this.stateSyncInFlight = false;
+      if (!this.host.isClosed() && (this.stateSyncPendingFull || this.stateSyncPendingLive)) {
+        this.scheduleBotStateSync(gateway, this.stateSyncPendingFull);
+      }
+    }
+  }
+};
+function extractRpcErrorCode(rpcResult) {
+  if (!isRecord15(rpcResult) || !isRecord15(rpcResult.error)) return void 0;
+  return typeof rpcResult.error.code === "string" ? rpcResult.error.code : void 0;
+}
+
+// packages/plugin/src/attention-tracker/ds-bot-reconciler.ts
+var SECRET_OR_MAIL_ENDPOINTS = /* @__PURE__ */ new Set([
+  "secret-set",
+  "secret-allow",
+  "secret-cancel",
+  "mail-send-answer"
+]);
+var FAILED_NOTICE_KINDS = /* @__PURE__ */ new Set(["blocked", "error", "failed", "turn_failed"]);
+var COMPLETED_NOTICE_KINDS = /* @__PURE__ */ new Set(["done", "completed", "turn_completed"]);
+var DsBotReconciler = class {
+  constructor(host) {
+    this.host = host;
+  }
+  botNamesById = /* @__PURE__ */ new Map();
+  roomNamesById = /* @__PURE__ */ new Map();
+  titleBySessionId = /* @__PURE__ */ new Map();
+  taskOwnerBySessionId = /* @__PURE__ */ new Map();
+  botWorkspaceId;
+  /** Observe live DS-Bot PluginRouteBridge / RPC responses without idle polling. */
+  observeBotResponse(route, body, result) {
+    if (this.host.isClosed() || route !== "api/bot" || result.status !== 200) return;
+    if (!isRecord15(result.json) || result.json.ok !== true) return;
+    const payload = isRecord15(body.payload) ? body.payload : void 0;
+    this.dispatchBotEndpoint(body.endpoint, payload, result.json.value);
+  }
+  /** True when the given session belongs to a DS-Bot bot/room/task. */
+  isBotOwnedSession(sessionId) {
+    if (sessionId.length === 0) return false;
+    if (this.taskOwnerBySessionId.has(sessionId)) return true;
+    for (const entry of this.botNamesById.values()) {
+      if (entry.sessionId === sessionId) return true;
+    }
+    for (const entry of this.roomNamesById.values()) {
+      if (entry.sessionId === sessionId) return true;
+    }
+    return false;
+  }
+  clear() {
+    this.botNamesById.clear();
+    this.roomNamesById.clear();
+    this.titleBySessionId.clear();
+    this.taskOwnerBySessionId.clear();
+    this.botWorkspaceId = void 0;
+  }
+  dispatchBotEndpoint(endpoint, payload, value) {
+    if (endpoint === "approval-answer") {
+      this.resolveApprovalAnswer(payload);
+      return;
+    }
+    if (endpoint === "answer-question" || endpoint === "dismiss-question") {
+      this.resolveQuestionAnswer(payload);
+      return;
+    }
+    if (endpoint === "view-reply" || endpoint === "dismiss-view") {
+      this.resolveViewAnswer(payload);
+      return;
+    }
+    if (endpoint === "computer-app-answer") {
+      this.resolveComputerAppAnswer(payload);
+      return;
+    }
+    if (endpoint === "learning-answer") {
+      this.resolveLearningAnswer(payload);
+      return;
+    }
+    if (SECRET_OR_MAIL_ENDPOINTS.has(endpoint)) {
+      this.resolveSecretOrMailAnswer(endpoint, payload);
+      return;
+    }
+    if (endpoint === "state" && isRecord15(value)) {
+      this.observeBotState(value);
+      return;
+    }
+    if (endpoint === "notices") {
+      this.observeBotNotices(value);
+    }
+  }
+  resolveSessionIdFromPayload(payload) {
+    if (payload === void 0) return void 0;
+    if (typeof payload.sessionId === "string") return payload.sessionId;
+    if (typeof payload.botId === "string") return this.botNamesById.get(payload.botId)?.sessionId;
+    return void 0;
+  }
+  resolveInboxBySession(prefix, sessionId) {
+    for (const item of [...this.host.getItems().values()]) {
+      if (item.id.startsWith(prefix) && item.sessionId === sessionId) {
+        this.host.onInteractionResolved(item.id);
+      }
+    }
+  }
+  resolveApprovalAnswer(payload) {
+    const approvalId = payload !== void 0 && typeof payload.id === "string" ? payload.id : void 0;
+    if (approvalId !== void 0) this.host.onInteractionResolved(botApprovalItemId(approvalId));
+  }
+  resolveQuestionAnswer(payload) {
+    const sessionId = this.resolveSessionIdFromPayload(payload);
+    const questionId = payload !== void 0 && typeof payload.questionId === "string" ? payload.questionId : void 0;
+    if (sessionId !== void 0 && questionId !== void 0) {
+      this.host.onInteractionResolved(botQuestionItemId(sessionId, questionId));
+      return;
+    }
+    if (sessionId !== void 0) {
+      const prefix = `ds-bot:question:${sessionId}:`;
+      for (const id7 of [...this.host.getItems().keys()]) {
+        if (id7.startsWith(prefix)) this.host.onInteractionResolved(id7);
+      }
+    }
+  }
+  resolveViewAnswer(payload) {
+    const viewId = payload !== void 0 && typeof payload.viewId === "string" ? payload.viewId : void 0;
+    const sessionId = payload !== void 0 && typeof payload.sessionId === "string" ? payload.sessionId : void 0;
+    if (viewId !== void 0) {
+      this.host.onInteractionResolved(botInboxItemId("view", viewId));
+    } else if (sessionId !== void 0) {
+      this.resolveInboxBySession("ds-bot:inbox:view:", sessionId);
+    }
+  }
+  resolveComputerAppAnswer(payload) {
+    const askId = payload !== void 0 ? firstNonEmptyString(payload.askId, payload.id) : void 0;
+    if (askId !== void 0) {
+      this.host.onInteractionResolved(botInboxItemId("computer", askId));
+    }
+  }
+  resolveLearningAnswer(payload) {
+    const proposalId = payload !== void 0 ? firstNonEmptyString(payload.id) : void 0;
+    const sessionId = this.resolveSessionIdFromPayload(payload);
+    if (proposalId !== void 0) {
+      this.host.onInteractionResolved(botInboxItemId("learning", proposalId));
+    } else if (sessionId !== void 0) {
+      this.resolveInboxBySession("ds-bot:inbox:learning:", sessionId);
+    }
+  }
+  resolveSecretOrMailAnswer(endpoint, payload) {
+    const kind = endpoint === "mail-send-answer" ? "mail" : "secret";
+    const requestId2 = payload !== void 0 ? firstNonEmptyString(payload.id, payload.requestId) : void 0;
+    const sessionId = this.resolveSessionIdFromPayload(payload);
+    if (requestId2 !== void 0) {
+      this.host.onInteractionResolved(botInboxItemId(kind, requestId2));
+    } else if (sessionId !== void 0) {
+      this.resolveInboxBySession(`ds-bot:inbox:${kind}:`, sessionId);
+    }
+  }
+  observeBotState(state2) {
+    if (typeof state2.workspaceId === "string" && state2.workspaceId.length > 0) {
+      this.botWorkspaceId = state2.workspaceId;
+    }
+    const workspaceId = this.botWorkspaceId;
+    this.reconcileBotCatalog(state2, workspaceId);
+    const work = isRecord15(state2.work) ? state2.work : void 0;
+    const rawApprovals = Array.isArray(work?.approvals) ? work.approvals : Array.isArray(state2.approvals) ? state2.approvals : void 0;
+    if (rawApprovals !== void 0) {
+      this.reconcileBotApprovals(rawApprovals, workspaceId);
+    }
+    if (isRecord15(state2.questions)) {
+      this.reconcileBotQuestions(state2.questions, workspaceId);
+    }
+    if (isRecord15(state2.inbox) && Array.isArray(state2.inbox.items)) {
+      this.reconcileBotInbox(state2.inbox.items, workspaceId);
+    }
+    if (work !== void 0 && (isRecord15(work.bots) || isRecord15(work.rooms))) {
+      this.reconcileBotActiveWork(work, workspaceId);
+    }
+    this.pruneSuppressedHarnessItems();
+  }
+  resolveBotTarget(entry, fallbackIds, fallbackTitle) {
+    const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
+    const taskOwner = typeof entry.sessionId === "string" ? this.taskOwnerBySessionId.get(entry.sessionId) : void 0;
+    const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
+    const lastFallback = fallbackIds[fallbackIds.length - 1];
+    const sessionId = room?.sessionId ?? taskOwner?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(...fallbackIds) ?? (typeof lastFallback === "string" ? lastFallback : "");
+    const sessionTitle = room?.name ?? taskOwner?.name ?? bot?.name ?? fallbackTitle ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
+    return { sessionId, sessionTitle };
+  }
+  resolveStalePrefixItems(prefix, activeIds) {
+    for (const id7 of [...this.host.getItems().keys()]) {
+      if (id7.startsWith(prefix) && !activeIds.has(id7)) {
+        this.host.onInteractionResolved(id7);
+      }
+    }
+  }
+  registerBotTasks(botId, sessionId, name2, tasks) {
+    if (!Array.isArray(tasks)) return;
+    for (const task of tasks) {
+      if (isRecord15(task) && typeof task.sessionId === "string" && task.sessionId.length > 0) {
+        this.taskOwnerBySessionId.set(task.sessionId, { botId, sessionId, name: name2 });
+      }
+    }
+  }
+  reconcileBotCatalog(state2, workspaceId) {
+    if (Array.isArray(state2.bots)) {
+      this.reconcileBotsCatalog(state2.bots, workspaceId);
+    }
+    if (Array.isArray(state2.rooms)) {
+      this.reconcileRoomsCatalog(state2.rooms, workspaceId);
+    }
+  }
+  reconcileBotsCatalog(bots, workspaceId) {
+    this.botNamesById.clear();
+    this.taskOwnerBySessionId.clear();
+    for (const entry of bots) {
+      if (!isRecord15(entry) || typeof entry.id !== "string" || typeof entry.sessionId !== "string") continue;
+      const name2 = firstNonEmptyString(entry.name) ?? entry.id;
+      this.botNamesById.set(entry.id, { name: name2, sessionId: entry.sessionId });
+      this.rememberTitle(entry.sessionId, name2);
+      this.registerBotTasks(entry.id, entry.sessionId, name2, entry.tasks);
+      this.rememberBotMeta(entry.sessionId, name2, workspaceId);
+    }
+  }
+  reconcileRoomsCatalog(rooms, workspaceId) {
+    this.roomNamesById.clear();
+    for (const entry of rooms) {
+      if (!isRecord15(entry) || typeof entry.id !== "string") continue;
+      const sessionId = typeof entry.sessionId === "string" && entry.sessionId.length > 0 ? entry.sessionId : entry.id;
+      const name2 = firstNonEmptyString(entry.name) ?? entry.id;
+      this.roomNamesById.set(entry.id, { name: name2, sessionId });
+      this.rememberTitle(sessionId, name2);
+      this.rememberBotMeta(sessionId, name2, workspaceId);
+    }
+  }
+  rememberBotMeta(sessionId, sessionTitle, workspaceId) {
+    this.host.rememberMeta(sessionItemId("ds-bot", sessionId), {
+      backend: "ds-bot",
+      mode: "bot",
+      sessionId,
+      sessionTitle,
+      ...workspaceId === void 0 ? {} : { workspaceId }
+    });
+  }
+  reconcileBotApprovals(rawApprovals, workspaceId) {
+    const activeApprovalIds = /* @__PURE__ */ new Set();
+    for (const approval of rawApprovals) {
+      if (!isRecord15(approval) || typeof approval.id !== "string" || approval.id.length === 0) continue;
+      if (approval.answerable === false) continue;
+      if (isRecord15(approval.review) && approval.review.status === "reviewing") continue;
+      const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id]);
+      const itemId = botApprovalItemId(approval.id);
+      activeApprovalIds.add(itemId);
+      const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
+      const reason = typeof approval.reason === "string" ? approval.reason.trim() : "";
+      const summary3 = [tool, reason].filter(Boolean).join(": ") || void 0;
+      this.host.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle,
+        status: "waiting_approval",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:approval:", activeApprovalIds);
+  }
+  reconcileBotQuestions(questions, workspaceId) {
+    const activeQuestionIds = /* @__PURE__ */ new Set();
+    for (const [sessionId, rawQuestion] of Object.entries(questions)) {
+      if (!isRecord15(rawQuestion) || typeof rawQuestion.id !== "string" || rawQuestion.id.length === 0) continue;
+      const itemId = botQuestionItemId(sessionId, rawQuestion.id);
+      activeQuestionIds.add(itemId);
+      const summary3 = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text);
+      this.host.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
+        status: "waiting_question",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:question:", activeQuestionIds);
+  }
+  reconcileBotInbox(items, workspaceId) {
+    const activeInboxIds = /* @__PURE__ */ new Set();
+    for (const entry of items) {
+      if (!isRecord15(entry) || typeof entry.kind !== "string") continue;
+      const kind = entry.kind;
+      const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind);
+      const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind);
+      if (!isInboxApproval && !isInboxQuestion) continue;
+      const rawFromId = typeof entry.id === "string" && entry.id.startsWith(`${kind}:`) ? entry.id.slice(kind.length + 1) : entry.id;
+      const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId);
+      if (rawItemId === void 0) continue;
+      const { sessionId, sessionTitle } = this.resolveBotTarget(
+        entry,
+        [entry.sessionId, entry.roomId, entry.botId, rawItemId],
+        firstNonEmptyString(entry.title, entry.name)
+      );
+      const summary3 = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title);
+      const itemId = botInboxItemId(kind, rawItemId);
+      activeInboxIds.add(itemId);
+      this.host.onInteractionPending({
+        id: itemId,
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle,
+        status: isInboxApproval ? "waiting_approval" : "waiting_question",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    this.resolveStalePrefixItems("ds-bot:inbox:", activeInboxIds);
+  }
+  collectActiveBotWork(entries, lookup, workspaceId, activeSessionIds) {
+    if (!isRecord15(entries)) return;
+    for (const [id7, workEntry] of Object.entries(entries)) {
+      if (!isBotWorkActive(workEntry)) continue;
+      const target3 = lookup.get(id7);
+      const sessionId = target3?.sessionId ?? id7;
+      activeSessionIds.add(sessionId);
+      this.host.onSessionRunning({
+        backend: "ds-bot",
+        mode: "bot",
+        ...workspaceId === void 0 ? {} : { workspaceId },
+        sessionId,
+        sessionTitle: target3?.name ?? this.titleBySessionId.get(sessionId) ?? id7
+      });
+    }
+  }
+  reconcileBotActiveWork(work, workspaceId) {
+    const activeSessionIds = /* @__PURE__ */ new Set();
+    this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds);
+    this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds);
+    for (const item of [...this.host.getItems().values()]) {
+      if (item.backend === "ds-bot" && item.status === "running" && !activeSessionIds.has(item.sessionId)) {
+        this.host.onSessionCompleted({
+          backend: "ds-bot",
+          mode: "bot",
+          ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
+          sessionId: item.sessionId,
+          sessionTitle: item.sessionTitle
+        });
+      }
+    }
+  }
+  /**
+   * Removes harness items for bot-owned sessions after the bot ownership map is
+   * (re)built, covering the cold-start window where a harness event arrived
+   * before the bot state was known. Running items are always dropped because the
+   * ds-bot channel is the authoritative reporter; unread completion items are
+   * only dropped when a ds-bot item for the same session already exists, so a
+   * unique completion notice is never silently swallowed.
+   */
+  pruneSuppressedHarnessItems() {
+    const items = this.host.getItems();
+    const dsBotSessionIds = /* @__PURE__ */ new Set();
+    for (const item of items.values()) {
+      if (item.backend === "ds-bot") dsBotSessionIds.add(item.sessionId);
+    }
+    for (const item of [...items.values()]) {
+      if (item.backend !== "harness") continue;
+      if (!this.isBotOwnedSession(item.sessionId)) continue;
+      const unread = item.status === "completed_unread" || item.status === "failed_unread";
+      if (item.status === "running" || unread && dsBotSessionIds.has(item.sessionId)) {
+        this.host.removeItem(item.id);
+      }
+    }
+  }
+  observeBotNotices(value) {
+    for (const entry of extractNoticeEntries(value)) {
+      if (isRecord15(entry)) {
+        this.handleBotNoticeEntry(entry);
+      }
+    }
+    this.pruneSuppressedHarnessItems();
+  }
+  resolveNoticeContext(entry) {
+    const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
+    const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
+    const sessionId = room?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(entry.sessionId, entry.botId, entry.roomId, entry.id);
+    if (sessionId === void 0) return void 0;
+    const title = firstNonEmptyString(entry.title, entry.name, entry.botName, entry.roomName) ?? room?.name ?? bot?.name ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
+    const summary3 = firstNonEmptyString(entry.summary, entry.message, entry.reason, entry.text);
+    const kind = typeof entry.kind === "string" ? entry.kind : typeof entry.type === "string" ? entry.type : "";
+    return { sessionId, title, summary: summary3, kind };
+  }
+  handleBotNoticeEntry(entry) {
+    const context = this.resolveNoticeContext(entry);
+    if (context === void 0) return;
+    const { sessionId, title, summary: summary3, kind } = context;
+    if (kind === "approval" || kind === "waiting_approval") {
+      this.handleApprovalNotice(entry, sessionId, title, summary3);
+    } else if (kind === "question" || kind === "waiting_question") {
+      this.handleQuestionNotice(entry, sessionId, title, summary3);
+    } else if (FAILED_NOTICE_KINDS.has(kind)) {
+      this.host.onSessionCompleted({
+        backend: "ds-bot",
+        mode: "bot",
+        sessionId,
+        sessionTitle: title,
+        failed: true,
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    } else if (COMPLETED_NOTICE_KINDS.has(kind)) {
+      this.host.onSessionCompleted({
+        backend: "ds-bot",
+        mode: "bot",
+        sessionId,
+        sessionTitle: title,
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+  }
+  handleApprovalNotice(entry, sessionId, title, summary3) {
+    const explicitId = firstNonEmptyString(entry.approvalId, entry.id);
+    const hasExistingApproval = [...this.host.getItems().values()].some((i) => i.id.startsWith("ds-bot:approval:") && i.sessionId === sessionId);
+    if (explicitId === void 0 && hasExistingApproval) return;
+    this.host.onInteractionPending({
+      id: botApprovalItemId(explicitId ?? sessionId),
+      backend: "ds-bot",
+      mode: "bot",
+      sessionId,
+      sessionTitle: title,
+      status: "waiting_approval",
+      ...summary3 === void 0 ? {} : { summary: summary3 }
+    });
+  }
+  handleQuestionNotice(entry, sessionId, title, summary3) {
+    const explicitId = firstNonEmptyString(entry.questionId, entry.id);
+    const hasExistingQuestion = [...this.host.getItems().values()].some((i) => i.id.startsWith(`ds-bot:question:${sessionId}:`));
+    if (explicitId === void 0 && hasExistingQuestion) return;
+    this.host.onInteractionPending({
+      id: botQuestionItemId(sessionId, explicitId ?? "notice"),
+      backend: "ds-bot",
+      mode: "bot",
+      sessionId,
+      sessionTitle: title,
+      status: "waiting_question",
+      ...summary3 === void 0 ? {} : { summary: summary3 }
+    });
+  }
+  rememberTitle(sessionId, title) {
+    setBoundedLru(this.titleBySessionId, sessionId, title, MAX_TRACKED_TITLES);
+  }
+};
+function extractNoticeEntries(value) {
+  if (Array.isArray(value)) return value;
+  if (!isRecord15(value)) return [];
+  if (Array.isArray(value.notices)) return value.notices;
+  if (Array.isArray(value.items)) return value.items;
+  return [];
+}
+
+// packages/plugin/src/attention-tracker/harness-observer.ts
 var SESSION_CATALOG_PROJECTION_KEYS = /* @__PURE__ */ new Set([
   "title",
   "sessionTitle",
@@ -105980,6 +106787,550 @@ var SESSION_CATALOG_PROJECTION_KEYS = /* @__PURE__ */ new Set([
   "permissions",
   "agentTeam"
 ]);
+var HarnessObserver = class {
+  constructor(host) {
+    this.host = host;
+  }
+  started = false;
+  controller;
+  iterator;
+  task;
+  backoff = new CancellableBackoff();
+  hasControlBaseline = false;
+  activeHarnessEventStreams = 0;
+  harnessTurnFailed = /* @__PURE__ */ new Set();
+  projectedHarnessQuestionIds = /* @__PURE__ */ new Map();
+  harnessQuestionProjectionSeqs = /* @__PURE__ */ new Map();
+  harnessQuestionEventToItemId = /* @__PURE__ */ new Map();
+  observedControlSessionIds = /* @__PURE__ */ new Set();
+  observedControlSessionStates = /* @__PURE__ */ new Map();
+  isStarted() {
+    return this.started;
+  }
+  start(observerGateway) {
+    if (this.host.isClosed() || this.started) return;
+    this.started = true;
+    this.host.onTaskStarted();
+    this.task = this.runHarnessObserver(observerGateway).finally(() => {
+      if (this.task !== void 0) this.task = void 0;
+      this.host.onTaskFinished(observerGateway);
+    });
+  }
+  cancelTimersAndWakes() {
+    this.backoff.cancel();
+  }
+  detachLifecycle() {
+    const lifecycle = {
+      controller: this.controller,
+      iterator: this.iterator,
+      task: this.task
+    };
+    this.controller = void 0;
+    this.iterator = void 0;
+    this.task = void 0;
+    return lifecycle;
+  }
+  clearState() {
+    this.harnessTurnFailed.clear();
+    this.projectedHarnessQuestionIds.clear();
+    this.harnessQuestionProjectionSeqs.clear();
+    this.harnessQuestionEventToItemId.clear();
+    this.observedControlSessionIds.clear();
+    this.observedControlSessionStates.clear();
+    this.hasControlBaseline = false;
+    this.activeHarnessEventStreams = 0;
+  }
+  clearHarnessTurnFailed(sessionId) {
+    this.harnessTurnFailed.delete(sessionId);
+  }
+  clearHarnessSessionState(sessionId) {
+    this.harnessTurnFailed.delete(sessionId);
+    this.projectedHarnessQuestionIds.delete(sessionId);
+    this.harnessQuestionProjectionSeqs.delete(sessionId);
+  }
+  unmapResolvedInteraction(itemId) {
+    for (const [eventId, mappedId] of this.harnessQuestionEventToItemId) {
+      if (mappedId === itemId) this.harnessQuestionEventToItemId.delete(eventId);
+    }
+  }
+  /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
+  observeHarnessEventFrame(frame) {
+    if (this.host.isClosed()) return;
+    this.handleHarnessEventFrame(frame);
+  }
+  /**
+   * Observe a settled `$events/result` RPC forwarded by an authenticated client bridge.
+   * The official Gateway removes the answering client from `deliveries` before
+   * sending `cancel` frames, so a sole answering client never receives `cancel`
+   * back on its own `$events` stream.
+   */
+  observeHarnessEventResult(eventId, outcomeKind) {
+    if (this.host.isClosed() || eventId.length === 0) return;
+    const settles = outcomeKind === void 0 || outcomeKind === "result" || outcomeKind === "rejected" || outcomeKind === "next" && this.activeHarnessEventStreams <= 1;
+    if (!settles) return;
+    this.resolveHarnessEventId(eventId);
+  }
+  /** Track active forwarded `$events` streams across all authenticated bridges. */
+  onHarnessEventStreamOpened() {
+    if (this.host.isClosed()) return;
+    this.activeHarnessEventStreams += 1;
+  }
+  /**
+   * When the last forwarded `$events` stream closes, purge `$events`-sourced
+   * transient waterfall items and `running` projections so they cannot linger as
+   * zombies if resolved while zero clients are attached. Still-pending waterfalls
+   * are re-delivered by the Gateway with the same `eventId` on reconnect, while
+   * durable `session/control` projected `userQuestions` remain tracked.
+   */
+  onHarnessEventStreamClosed() {
+    if (this.host.isClosed()) return;
+    this.activeHarnessEventStreams = Math.max(0, this.activeHarnessEventStreams - 1);
+    if (this.activeHarnessEventStreams > 0) return;
+    this.harnessQuestionEventToItemId.clear();
+    this.harnessTurnFailed.clear();
+    this.host.deleteHarnessTurnStarted();
+    const staleIds = [];
+    for (const item of this.host.getItems().values()) {
+      if (item.backend !== "harness") continue;
+      if (item.status === "waiting_approval" || item.status === "running") {
+        staleIds.push(item.id);
+      } else if (item.status === "waiting_question" && !this.isProjectedHarnessQuestion(item.id)) {
+        staleIds.push(item.id);
+      }
+    }
+    for (const id7 of staleIds) {
+      this.host.removeItem(id7);
+    }
+  }
+  // ── Passive read-only `session/control` observer ──────────────────────────
+  async runHarnessObserver(gateway) {
+    let attempt = 0;
+    while (!this.host.isClosed()) {
+      const outcome = await this.runHarnessObserverAttempt(gateway, attempt);
+      attempt = outcome.attempt;
+      if (this.host.isClosed() || outcome.terminal) break;
+      const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 6e4;
+      attempt += 1;
+      await this.backoff.wait(delayMs, this.host.isClosed);
+    }
+  }
+  async runHarnessObserverAttempt(gateway, initialAttempt) {
+    const controller = new AbortController();
+    this.controller = controller;
+    let iterator;
+    let attempt = initialAttempt;
+    let terminal = false;
+    try {
+      const stream = await gateway.open("session/control", { args: {} }, controller.signal);
+      if (this.host.isClosed() || controller.signal.aborted) {
+        return { terminal: false, attempt };
+      }
+      iterator = stream[Symbol.asyncIterator]();
+      this.iterator = iterator;
+      attempt = await this.consumeHarnessControlStream(controller, iterator, attempt);
+    } catch (error62) {
+      if (!this.host.isClosed() && !controller.signal.aborted) {
+        const failure4 = gateway.failure(error62);
+        this.host.logger?.debug("harness attention observer degraded", {
+          code: failure4.code,
+          attempt
+        });
+        terminal = this.isTerminalHarnessError(failure4.code, attempt);
+      }
+    } finally {
+      if (this.iterator === iterator) this.iterator = void 0;
+      if (this.controller === controller) this.controller = void 0;
+      controller.abort();
+      await iterator?.return?.().catch(() => void 0);
+    }
+    return { terminal, attempt };
+  }
+  async consumeHarnessControlStream(controller, iterator, initialAttempt) {
+    let attempt = initialAttempt;
+    while (!this.host.isClosed() && !controller.signal.aborted) {
+      const next = await iterator.next();
+      if (next.done || this.host.isClosed() || controller.signal.aborted) break;
+      if (isRecord15(next.value) && (next.value.type === "baseline" || next.value.type === "projection")) {
+        attempt = 0;
+      }
+      this.handleHarnessControlFrame(next.value);
+    }
+    return attempt;
+  }
+  isTerminalHarnessError(code, attempt) {
+    if (TERMINAL_OBSERVER_ERROR_CODES.has(code)) return true;
+    return code === "gateway/service-unavailable" && attempt >= this.host.observerBackoffMs.length;
+  }
+  handleHarnessControlFrame(frame) {
+    if (!isRecord15(frame) || typeof frame.type !== "string") return;
+    if (frame.type === "baseline" && isRecord15(frame.value) && isRecord15(frame.value.projections)) {
+      this.handleHarnessBaselineFrame(frame.value.projections);
+      return;
+    }
+    if (frame.type === "projection" && typeof frame.sessionId === "string" && frame.sessionId.length > 0) {
+      this.handleHarnessProjectionFrame(frame.sessionId, frame);
+    }
+  }
+  handleHarnessBaselineFrame(projections) {
+    const nextIds = /* @__PURE__ */ new Set();
+    const sessionsWithUserQuestions = /* @__PURE__ */ new Set();
+    const baselineStates = [];
+    for (const [sessionId, block] of Object.entries(projections)) {
+      if (sessionId.length === 0) continue;
+      addBoundedLru(nextIds, sessionId, MAX_TRACKED_TITLES);
+      this.applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates);
+    }
+    this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions);
+    this.reconcileBaselineCatalog(nextIds, baselineStates);
+  }
+  applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates) {
+    if (!isRecord15(block) || !isRecord15(block.values)) return;
+    const seq = typeof block.asOfSeq === "number" ? block.asOfSeq : void 0;
+    if (Object.hasOwn(block.values, "title")) {
+      this.applyHarnessControlProjection(sessionId, "title", block.values.title, seq);
+    }
+    if (Object.hasOwn(block.values, "userQuestions")) {
+      sessionsWithUserQuestions.add(sessionId);
+      this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq);
+    }
+    if (Object.hasOwn(block.values, "status")) {
+      baselineStates.push([sessionId, "status", block.values.status]);
+    }
+    if (Object.hasOwn(block.values, "turnState")) {
+      baselineStates.push([sessionId, "turnState", block.values.turnState]);
+    }
+  }
+  resolveRemovedBaselineQuestions(sessionsWithUserQuestions) {
+    for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
+      if (sessionsWithUserQuestions.has(sessionId)) continue;
+      this.projectedHarnessQuestionIds.delete(sessionId);
+      for (const id7 of ids) this.host.onInteractionResolved(id7);
+    }
+  }
+  reconcileBaselineCatalog(nextIds, baselineStates) {
+    if (!this.hasControlBaseline) {
+      this.hasControlBaseline = true;
+      this.observedControlSessionIds.clear();
+      this.observedControlSessionStates.clear();
+      for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
+      for (const [sessionId, key, value] of baselineStates) {
+        if (nextIds.has(sessionId)) {
+          this.recordControlSessionStateTransition(sessionId, key, value);
+        }
+      }
+      return;
+    }
+    let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds);
+    if (catalogChanged) {
+      this.observedControlSessionIds.clear();
+      for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
+      for (const sessionId of [...this.observedControlSessionStates.keys()]) {
+        if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId);
+      }
+    }
+    for (const [sessionId, key, value] of baselineStates) {
+      if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+        catalogChanged = true;
+      }
+    }
+    if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
+  }
+  handleHarnessProjectionFrame(sessionId, frame) {
+    let catalogChanged = this.rememberControlSessionId(sessionId);
+    const seq = typeof frame.seq === "number" ? frame.seq : void 0;
+    if (Array.isArray(frame.changes)) {
+      if (this.applyProjectionChangeList(sessionId, frame.changes, seq)) {
+        catalogChanged = true;
+      }
+      if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
+      return;
+    }
+    if (typeof frame.key === "string") {
+      if (this.checkCatalogProjectionChange(sessionId, frame.key, frame.value)) {
+        catalogChanged = true;
+      }
+      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq);
+    }
+    if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
+  }
+  applyProjectionChangeList(sessionId, changes, seq) {
+    let catalogChanged = false;
+    for (const change of changes) {
+      if (!isRecord15(change) || typeof change.key !== "string") continue;
+      if (change.key === "title") {
+        this.applyHarnessControlProjection(sessionId, "title", change.val, seq);
+      }
+      if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
+        catalogChanged = true;
+      }
+    }
+    for (const change of changes) {
+      if (isRecord15(change) && change.key === "userQuestions") {
+        this.applyHarnessControlProjection(sessionId, "userQuestions", change.val, seq);
+      }
+    }
+    return catalogChanged;
+  }
+  checkCatalogProjectionChange(sessionId, key, value) {
+    if (SESSION_CATALOG_PROJECTION_KEYS.has(key)) return true;
+    if (key === "status" || key === "turnState") {
+      return this.recordControlSessionStateTransition(sessionId, key, value);
+    }
+    return false;
+  }
+  rememberControlSessionId(sessionId) {
+    return addBoundedLru(this.observedControlSessionIds, sessionId, MAX_TRACKED_TITLES);
+  }
+  recordControlSessionStateTransition(sessionId, key, value) {
+    const signature = controlStateSignature(value);
+    const existing = this.observedControlSessionStates.get(sessionId);
+    const previous = existing?.[key];
+    setBoundedLru(
+      this.observedControlSessionStates,
+      sessionId,
+      { ...existing, [key]: signature },
+      MAX_TRACKED_TITLES
+    );
+    return previous !== signature;
+  }
+  notifyHarnessSessionCatalogChanged() {
+    try {
+      this.host.onHarnessSessionCatalogChanged?.();
+    } catch {
+    }
+  }
+  applyHarnessControlProjection(sessionId, key, value, seq) {
+    if (key === "title") {
+      this.applyHarnessTitleProjection(sessionId, value);
+      return;
+    }
+    if (key === "userQuestions") {
+      this.applyHarnessUserQuestionsProjection(sessionId, value, seq);
+    }
+  }
+  applyHarnessTitleProjection(sessionId, value) {
+    const sessionTitle = firstNonEmptyString(value);
+    if (sessionTitle === void 0) return;
+    this.host.rememberMeta(sessionItemId("harness", sessionId), {
+      backend: "harness",
+      mode: "agent",
+      sessionId,
+      sessionTitle
+    });
+  }
+  applyHarnessUserQuestionsProjection(sessionId, value, seq) {
+    const previousSeq = this.harnessQuestionProjectionSeqs.get(sessionId);
+    if (seq !== void 0 && previousSeq !== void 0 && seq < previousSeq) return;
+    if (value === null || value === void 0) {
+      if (seq !== void 0) this.rememberHarnessQuestionSeq(sessionId, seq);
+      this.clearProjectedHarnessQuestions(sessionId);
+      return;
+    }
+    if (!isRecord15(value) || !Array.isArray(value.active)) return;
+    if ("settled" in value && value.settled !== void 0 && !Array.isArray(value.settled)) return;
+    if (seq !== void 0) this.rememberHarnessQuestionSeq(sessionId, seq);
+    const nextActiveIds = this.collectActiveHarnessQuestions(sessionId, value.active);
+    this.resolveInactiveHarnessQuestions(sessionId, value.settled, nextActiveIds);
+    if (nextActiveIds.size === 0) this.projectedHarnessQuestionIds.delete(sessionId);
+    else this.projectedHarnessQuestionIds.set(sessionId, nextActiveIds);
+  }
+  clearProjectedHarnessQuestions(sessionId) {
+    const previous = this.projectedHarnessQuestionIds.get(sessionId);
+    if (previous === void 0) return;
+    this.projectedHarnessQuestionIds.delete(sessionId);
+    for (const id7 of previous) this.host.onInteractionResolved(id7);
+  }
+  collectActiveHarnessQuestions(sessionId, activeRows) {
+    const nextActiveIds = /* @__PURE__ */ new Set();
+    for (const row of activeRows) {
+      if (!isRecord15(row) || typeof row.callId !== "string" || row.callId.length === 0) continue;
+      if (row.state !== "open" && row.state !== "continued") continue;
+      if (row.questions !== void 0 && !Array.isArray(row.questions)) continue;
+      const itemId = harnessProjectedQuestionItemId(sessionId, row.callId);
+      nextActiveIds.add(itemId);
+      const summary3 = extractHarnessQuestionSummary(row);
+      this.host.onInteractionPending({
+        id: itemId,
+        backend: "harness",
+        mode: "agent",
+        sessionId,
+        status: "waiting_question",
+        ...summary3 === void 0 ? {} : { summary: summary3 }
+      });
+    }
+    return nextActiveIds;
+  }
+  resolveInactiveHarnessQuestions(sessionId, settledRows, nextActiveIds) {
+    const previous = this.projectedHarnessQuestionIds.get(sessionId);
+    if (previous !== void 0) {
+      for (const prevId of previous) {
+        if (!nextActiveIds.has(prevId)) this.host.onInteractionResolved(prevId);
+      }
+    }
+    if (!Array.isArray(settledRows)) return;
+    for (const row of settledRows) {
+      if (!isRecord15(row) || typeof row.callId !== "string" || row.callId.length === 0) continue;
+      const settledId = harnessProjectedQuestionItemId(sessionId, row.callId);
+      if (!nextActiveIds.has(settledId)) this.host.onInteractionResolved(settledId);
+    }
+  }
+  rememberHarnessQuestionSeq(sessionId, seq) {
+    setBoundedLru(this.harnessQuestionProjectionSeqs, sessionId, seq, MAX_SESSION_METADATA_ENTRIES);
+  }
+  // ── Forwarded `$events` frame handling ────────────────────────────────────
+  handleHarnessEventFrame(frame) {
+    if (!isRecord15(frame) || typeof frame.type !== "string") return;
+    if (frame.type === "emit" && typeof frame.event === "string" && Array.isArray(frame.args)) {
+      this.handleHarnessEmit(frame.event, frame.args);
+      return;
+    }
+    if (frame.type === "waterfall" && typeof frame.eventId === "string" && typeof frame.agentId === "string" && isRecord15(frame.request)) {
+      this.handleHarnessWaterfall(frame.event, frame.eventId, frame.agentId, frame.request);
+      return;
+    }
+    if (frame.type === "cancel" && typeof frame.eventId === "string") {
+      this.resolveHarnessEventId(frame.eventId);
+    }
+  }
+  resolveHarnessEventId(eventId) {
+    this.host.onInteractionResolved(harnessApprovalItemId(eventId));
+    this.host.onInteractionResolved(harnessQuestionItemId(eventId));
+    const mappedQuestionId = this.harnessQuestionEventToItemId.get(eventId);
+    if (mappedQuestionId !== void 0) {
+      this.harnessQuestionEventToItemId.delete(eventId);
+      if (!this.isProjectedHarnessQuestion(mappedQuestionId)) {
+        this.host.onInteractionResolved(mappedQuestionId);
+      }
+    }
+  }
+  isProjectedHarnessQuestion(itemId) {
+    for (const ids of this.projectedHarnessQuestionIds.values()) {
+      if (ids.has(itemId)) return true;
+    }
+    return false;
+  }
+  handleHarnessEmit(event2, args) {
+    switch (event2) {
+      case "api-session/added":
+      case "api-session/updated":
+        this.handleHarnessSessionUpsertEmit(args[0]);
+        return;
+      case "api-session/removed":
+        this.handleHarnessSessionRemovedEmit(args[0]);
+        return;
+      case "api-session/status":
+        this.handleHarnessSessionStatusEmit(args[0], args[1]);
+        return;
+      case "api-session/activity":
+        this.handleHarnessSessionActivityEmit(args[0], args[1]);
+        return;
+      case "api-session/error":
+        this.handleHarnessSessionErrorEmit(args[0], args[1]);
+    }
+  }
+  handleHarnessSessionUpsertEmit(raw) {
+    if (!isRecord15(raw) || typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return;
+    const sessionId = raw.sessionId;
+    const projections = isRecord15(raw.projections) && isRecord15(raw.projections.values) ? raw.projections.values : void 0;
+    const sessionTitle = firstNonEmptyString(projections?.title, raw.title, raw.name);
+    const workspaceId = firstNonEmptyString(raw.workspaceId);
+    const workspaceLabel = firstNonEmptyString(raw.workspaceLabel, raw.workspaceName);
+    const info = {
+      backend: "harness",
+      mode: "agent",
+      sessionId,
+      ...sessionTitle === void 0 ? {} : { sessionTitle },
+      ...workspaceId === void 0 ? {} : { workspaceId },
+      ...workspaceLabel === void 0 ? {} : { workspaceLabel }
+    };
+    this.host.rememberMeta(sessionItemId("harness", sessionId), info);
+    if (raw.running === true) {
+      this.host.onSessionRunning(info);
+    }
+  }
+  handleHarnessSessionRemovedEmit(sessionId) {
+    if (typeof sessionId !== "string" || sessionId.length === 0) return;
+    this.host.onSessionRemoved("harness", sessionId);
+  }
+  handleHarnessSessionStatusEmit(sessionId, running) {
+    if (typeof sessionId !== "string" || sessionId.length === 0 || typeof running !== "boolean") return;
+    if (running) {
+      this.host.onSessionRunning({ backend: "harness", mode: "agent", sessionId });
+      return;
+    }
+    const key = sessionItemId("harness", sessionId);
+    const existingStatus = this.host.getItems().get(key)?.status;
+    const wasRunning = this.host.hasTurnStarted(key) || existingStatus === "running";
+    const failed = this.harnessTurnFailed.delete(sessionId);
+    if (!wasRunning && !failed) return;
+    if (failed && existingStatus === "failed_unread") {
+      this.host.deleteTurnStarted(key);
+      return;
+    }
+    this.host.onSessionCompleted({ backend: "harness", mode: "agent", sessionId, failed });
+  }
+  handleHarnessSessionActivityEmit(sessionId, updatedAt) {
+    if (typeof sessionId !== "string" || sessionId.length === 0 || typeof updatedAt !== "number" || !Number.isFinite(updatedAt) || updatedAt < 0) return;
+    this.host.updateRunningItemUpdatedAt(sessionItemId("harness", sessionId), updatedAt);
+  }
+  handleHarnessSessionErrorEmit(sessionId, rawMessage) {
+    if (typeof sessionId !== "string" || sessionId.length === 0) return;
+    const message = typeof rawMessage === "string" ? rawMessage : void 0;
+    this.harnessTurnFailed.add(sessionId);
+    this.host.onSessionCompleted({
+      backend: "harness",
+      mode: "agent",
+      sessionId,
+      failed: true,
+      ...message === void 0 ? {} : { summary: message }
+    });
+  }
+  handleHarnessWaterfall(event2, eventId, sessionId, request2) {
+    if (event2 === "approval/request") {
+      this.handleHarnessApprovalWaterfall(eventId, sessionId, request2);
+      return;
+    }
+    if (event2 === "user-questions/request") {
+      this.handleHarnessQuestionWaterfall(eventId, sessionId, request2);
+    }
+  }
+  handleHarnessApprovalWaterfall(eventId, sessionId, request2) {
+    const toolName = firstNonEmptyString(request2.toolName);
+    const reason = firstNonEmptyString(request2.reason);
+    const summary3 = [toolName, reason].filter(Boolean).join(": ") || void 0;
+    this.host.onInteractionPending({
+      id: harnessApprovalItemId(eventId),
+      backend: "harness",
+      mode: "agent",
+      sessionId,
+      status: "waiting_approval",
+      ...summary3 === void 0 ? {} : { summary: summary3 }
+    });
+  }
+  handleHarnessQuestionWaterfall(eventId, sessionId, request2) {
+    const summary3 = extractHarnessQuestionSummary(request2);
+    const wait = isRecord15(request2.wait) ? request2.wait : void 0;
+    const callId = typeof wait?.callId === "string" && wait.callId.length > 0 ? wait.callId : void 0;
+    const itemId = callId === void 0 ? harnessQuestionItemId(eventId) : harnessProjectedQuestionItemId(sessionId, callId);
+    if (callId !== void 0) {
+      setBoundedLru(this.harnessQuestionEventToItemId, eventId, itemId, MAX_SESSION_METADATA_ENTRIES);
+    }
+    this.host.onInteractionPending({
+      id: itemId,
+      backend: "harness",
+      mode: "agent",
+      sessionId,
+      status: "waiting_question",
+      ...summary3 === void 0 ? {} : { summary: summary3 }
+    });
+  }
+};
+
+// packages/plugin/src/attention-tracker.ts
+var DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 6e4;
+var MAX_ATTENTION_TOKENS = 128;
+var DEFAULT_DIGEST_DEBOUNCE_MS = 1500;
+var NORMAL_TURN_COMPLETED_MIN_MS = 15e3;
 var HostAttentionTracker = class {
   constructor(options = {}) {
     this.options = options;
@@ -105988,7 +107339,55 @@ var HostAttentionTracker = class {
     this.maxTokens = options.maxTokens ?? MAX_ATTENTION_TOKENS;
     this.debounceMs = options.debounceMs ?? DEFAULT_DIGEST_DEBOUNCE_MS;
     this.normalTurnMinMs = options.normalTurnMinMs ?? NORMAL_TURN_COMPLETED_MIN_MS;
-    this.observerBackoffMs = options.observerBackoffMs ?? DEFAULT_OBSERVER_BACKOFF_MS;
+    const observerBackoffMs = options.observerBackoffMs ?? DEFAULT_OBSERVER_BACKOFF_MS;
+    this.dsBotReconciler = new DsBotReconciler({
+      isClosed: () => this.closed,
+      getItems: () => this.items,
+      rememberMeta: (key, info) => this.rememberMeta(key, info),
+      onSessionRunning: (info) => this.onSessionRunning(info),
+      onSessionCompleted: (info) => this.onSessionCompleted(info),
+      onInteractionPending: (info) => this.onInteractionPending(info),
+      onInteractionResolved: (itemId) => this.onInteractionResolved(itemId),
+      removeItem: (itemId) => this.removeItem(itemId)
+    });
+    this.dsBotFeedObserver = new DsBotFeedObserver({
+      isClosed: () => this.closed,
+      observerBackoffMs,
+      logger: options.logger,
+      observeBotResponse: (route, body, result) => this.observeBotResponse(route, body, result),
+      onTaskStarted: () => {
+        this.activeObserverTasks += 1;
+      },
+      onTaskFinished: (gateway) => {
+        void this.releaseObserverGatewayIfIdle(gateway);
+      }
+    });
+    this.harnessObserver = new HarnessObserver({
+      isClosed: () => this.closed,
+      observerBackoffMs,
+      logger: options.logger,
+      onHarnessSessionCatalogChanged: options.onHarnessSessionCatalogChanged,
+      getItems: () => this.items,
+      updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
+      hasTurnStarted: (key) => this.turnStartedAt.has(key),
+      deleteTurnStarted: (key) => {
+        this.turnStartedAt.delete(key);
+      },
+      deleteHarnessTurnStarted: () => this.deleteHarnessTurnStarted(),
+      rememberMeta: (key, info) => this.rememberMeta(key, info),
+      onSessionRunning: (info) => this.onSessionRunning(info),
+      onSessionCompleted: (info) => this.onSessionCompleted(info),
+      onSessionRemoved: (backend, sessionId, acpAdapter) => this.onSessionRemoved(backend, sessionId, acpAdapter),
+      onInteractionPending: (info) => this.onInteractionPending(info),
+      onInteractionResolved: (itemId) => this.onInteractionResolved(itemId),
+      removeItem: (itemId) => this.removeItem(itemId),
+      onTaskStarted: () => {
+        this.activeObserverTasks += 1;
+      },
+      onTaskFinished: (gateway) => {
+        void this.releaseObserverGatewayIfIdle(gateway);
+      }
+    });
     this.lastDigest = this.buildDigest(null, "silent");
   }
   items = /* @__PURE__ */ new Map();
@@ -105996,85 +107395,42 @@ var HostAttentionTracker = class {
   followers = /* @__PURE__ */ new Map();
   sessionMeta = /* @__PURE__ */ new Map();
   turnStartedAt = /* @__PURE__ */ new Map();
-  harnessTurnFailed = /* @__PURE__ */ new Set();
-  projectedHarnessQuestionIds = /* @__PURE__ */ new Map();
-  harnessQuestionProjectionSeqs = /* @__PURE__ */ new Map();
-  harnessQuestionEventToItemId = /* @__PURE__ */ new Map();
-  observedControlSessionIds = /* @__PURE__ */ new Set();
-  observedControlSessionStates = /* @__PURE__ */ new Map();
   criticalNotifiedIds = /* @__PURE__ */ new Set();
-  botNamesById = /* @__PURE__ */ new Map();
-  roomNamesById = /* @__PURE__ */ new Map();
-  titleBySessionId = /* @__PURE__ */ new Map();
-  taskOwnerBySessionId = /* @__PURE__ */ new Map();
-  botWorkspaceId;
   now;
   tokenTtlMs;
   maxTokens;
   debounceMs;
   normalTurnMinMs;
-  observerBackoffMs;
-  hasControlBaseline = false;
+  dsBotReconciler;
+  dsBotFeedObserver;
+  harnessObserver;
   revision = 0;
   previousBlockingCount = 0;
-  activeHarnessEventStreams = 0;
   lastDigest;
   debounceTimer;
   pendingSilentHint;
   closed = false;
-  started = false;
   observerGateway;
   activeObserverTasks = 0;
-  observerController;
-  observerIterator;
-  observerTask;
-  observerRetryTimer;
-  observerRetryWake;
-  botObserverStarted = false;
-  botObserverController;
-  botObserverIterator;
-  botObserverTask;
-  botObserverRetryTimer;
-  botObserverRetryWake;
-  botStateSyncTimer;
-  botStateSyncInFlight = false;
-  botStateSyncPendingFull = false;
-  botStateSyncPendingLive = false;
-  botStateRevision;
-  botStateLiveKey;
   /** Start passive read-only `session/control` observation when the Host Harness supports it. */
   start(harnessVersion) {
-    if (this.closed || this.started) return;
+    if (this.closed || this.harnessObserver.isStarted()) return;
     const gateway = this.options.localGateway;
     if (gateway?.supportsCarrier !== true || !isLiveSessionEventsHarnessVersion(harnessVersion)) return;
-    const observerGateway = gateway.createPeer?.({ interactions: "none" });
+    const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: "none" });
     if (observerGateway === void 0 || observerGateway === gateway) return;
-    this.started = true;
     this.observerGateway = observerGateway;
-    this.activeObserverTasks += 1;
-    this.observerTask = this.runHarnessObserver(observerGateway).finally(() => {
-      if (this.observerTask !== void 0) this.observerTask = void 0;
-      void this.releaseObserverGatewayIfIdle(observerGateway);
-    });
+    this.harnessObserver.start(observerGateway);
   }
   /** Start passive local `dsBot/feed` observation for 0-client DS-Bot attention updates. */
   startBotFeed() {
-    if (this.closed || this.botObserverStarted) return;
+    if (this.closed || this.dsBotFeedObserver.isStarted()) return;
     const gateway = this.options.localGateway;
     if (gateway?.supportsCarrier !== true) return;
     const observerGateway = this.observerGateway ?? gateway.createPeer?.({ interactions: "none" });
     if (observerGateway === void 0 || observerGateway === gateway) return;
     this.observerGateway = observerGateway;
-    this.startBotObserver(observerGateway);
-  }
-  startBotObserver(observerGateway) {
-    if (this.closed || this.botObserverStarted) return;
-    this.botObserverStarted = true;
-    this.activeObserverTasks += 1;
-    this.botObserverTask = this.runDsBotObserver(observerGateway).finally(() => {
-      if (this.botObserverTask !== void 0) this.botObserverTask = void 0;
-      void this.releaseObserverGatewayIfIdle(observerGateway);
-    });
+    this.dsBotFeedObserver.start(observerGateway);
   }
   async releaseObserverGatewayIfIdle(gateway) {
     this.activeObserverTasks = Math.max(0, this.activeObserverTasks - 1);
@@ -106086,8 +107442,7 @@ var HostAttentionTracker = class {
   }
   /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
   observeHarnessEventFrame(frame) {
-    if (this.closed) return;
-    this.handleHarnessEventFrame(frame);
+    this.harnessObserver.observeHarnessEventFrame(frame);
   }
   /**
    * Observe a settled `$events/result` RPC forwarded by an authenticated client bridge.
@@ -106096,44 +107451,15 @@ var HostAttentionTracker = class {
    * back on its own `$events` stream.
    */
   observeHarnessEventResult(eventId, outcomeKind) {
-    if (this.closed || eventId.length === 0) return;
-    const settles = outcomeKind === void 0 || outcomeKind === "result" || outcomeKind === "rejected" || outcomeKind === "next" && this.activeHarnessEventStreams <= 1;
-    if (!settles) return;
-    this.resolveHarnessEventId(eventId);
+    this.harnessObserver.observeHarnessEventResult(eventId, outcomeKind);
   }
   /** Track active forwarded `$events` streams across all authenticated bridges. */
   onHarnessEventStreamOpened() {
-    if (this.closed) return;
-    this.activeHarnessEventStreams += 1;
+    this.harnessObserver.onHarnessEventStreamOpened();
   }
-  /**
-   * When the last forwarded `$events` stream closes, purge `$events`-sourced
-   * transient waterfall items and `running` projections so they cannot linger as
-   * zombies if resolved while zero clients are attached. Still-pending waterfalls
-   * are re-delivered by the Gateway with the same `eventId` on reconnect, while
-   * durable `session/control` projected `userQuestions` remain tracked.
-   */
+  /** Purge `$events`-sourced transient items when the last forwarded stream closes. */
   onHarnessEventStreamClosed() {
-    if (this.closed) return;
-    this.activeHarnessEventStreams = Math.max(0, this.activeHarnessEventStreams - 1);
-    if (this.activeHarnessEventStreams > 0) return;
-    this.harnessQuestionEventToItemId.clear();
-    this.harnessTurnFailed.clear();
-    for (const key of [...this.turnStartedAt.keys()]) {
-      if (key.startsWith("harness:")) this.turnStartedAt.delete(key);
-    }
-    const staleIds = [];
-    for (const item of this.items.values()) {
-      if (item.backend !== "harness") continue;
-      if (item.status === "waiting_approval" || item.status === "running") {
-        staleIds.push(item.id);
-      } else if (item.status === "waiting_question" && !this.isProjectedHarnessQuestion(item.id)) {
-        staleIds.push(item.id);
-      }
-    }
-    for (const id7 of staleIds) {
-      this.removeItem(id7);
-    }
+    this.harnessObserver.onHarnessEventStreamClosed();
   }
   /** Create the read-only lifecycle observer passed to each `HarnessRemoteBridge`. */
   createHarnessBridgeObserver() {
@@ -106240,14 +107566,14 @@ var HostAttentionTracker = class {
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
     this.rememberMeta(key, info);
     if (!this.turnStartedAt.has(key)) this.turnStartedAt.set(key, this.now());
-    this.harnessTurnFailed.delete(info.sessionId);
+    this.harnessObserver.clearHarnessTurnFailed(info.sessionId);
     const item = this.buildItem(key, { ...info, status: "running" });
     this.upsertItem(item, { mode: "debounced", silentKind: null });
   }
   onSessionCompleted(info) {
     if (this.closed) return;
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) {
-      this.harnessTurnFailed.delete(info.sessionId);
+      this.harnessObserver.clearHarnessTurnFailed(info.sessionId);
       this.turnStartedAt.delete(sessionItemId("harness", info.sessionId));
       return;
     }
@@ -106276,12 +107602,11 @@ var HostAttentionTracker = class {
     }
     const key = sessionItemId(backend, sessionId, acpAdapter);
     this.turnStartedAt.delete(key);
-    this.harnessTurnFailed.delete(sessionId);
+    this.harnessObserver.clearHarnessTurnFailed(sessionId);
     const existing = this.items.get(key);
     if (existing !== void 0 && existing.status === "running") {
       this.removeItem(key);
     }
-    if (this.isSuppressedHarnessSession(backend, sessionId)) return;
   }
   onSessionRemoved(backend, sessionId, acpAdapter) {
     if (this.closed) return;
@@ -106289,9 +107614,7 @@ var HostAttentionTracker = class {
     this.turnStartedAt.delete(sessionKey);
     this.sessionMeta.delete(sessionKey);
     if (backend === "harness") {
-      this.harnessTurnFailed.delete(sessionId);
-      this.projectedHarnessQuestionIds.delete(sessionId);
-      this.harnessQuestionProjectionSeqs.delete(sessionId);
+      this.harnessObserver.clearHarnessSessionState(sessionId);
     }
     this.invalidateTokensForSession(backend, sessionId, acpAdapter);
     const matching = [...this.items.values()].filter((item) => item.backend === backend && item.sessionId === sessionId && (acpAdapter === void 0 || item.acpAdapter === acpAdapter));
@@ -106327,9 +107650,7 @@ var HostAttentionTracker = class {
   }
   onInteractionResolved(itemId) {
     if (this.closed) return;
-    for (const [eventId, mappedId] of this.harnessQuestionEventToItemId) {
-      if (mappedId === itemId) this.harnessQuestionEventToItemId.delete(eventId);
-    }
+    this.harnessObserver.unmapResolvedInteraction(itemId);
     this.removeItem(itemId);
   }
   onBackendCleared(backend, acpAdapter) {
@@ -106345,379 +107666,11 @@ var HostAttentionTracker = class {
   }
   // ── DS-Bot live PluginRouteBridge observation (zero idle polling) ─────────
   observeBotResponse(route, body, result) {
-    if (this.closed || route !== "api/bot" || result.status !== 200) return;
-    if (!isRecord15(result.json) || result.json.ok !== true) return;
-    const value = result.json.value;
-    if (body.endpoint === "approval-answer") {
-      const approvalId = isRecord15(body.payload) && typeof body.payload.id === "string" ? body.payload.id : void 0;
-      if (approvalId !== void 0) this.onInteractionResolved(botApprovalItemId(approvalId));
-      return;
-    }
-    if (body.endpoint === "answer-question" || body.endpoint === "dismiss-question") {
-      const botId = isRecord15(body.payload) && typeof body.payload.botId === "string" ? body.payload.botId : void 0;
-      const sessionId = (isRecord15(body.payload) && typeof body.payload.sessionId === "string" ? body.payload.sessionId : void 0) ?? (botId !== void 0 ? this.botNamesById.get(botId)?.sessionId : void 0);
-      const questionId = isRecord15(body.payload) && typeof body.payload.questionId === "string" ? body.payload.questionId : void 0;
-      if (sessionId !== void 0 && questionId !== void 0) {
-        this.onInteractionResolved(botQuestionItemId(sessionId, questionId));
-      } else if (sessionId !== void 0) {
-        const prefix = `ds-bot:question:${sessionId}:`;
-        for (const id7 of [...this.items.keys()]) {
-          if (id7.startsWith(prefix)) this.onInteractionResolved(id7);
-        }
-      }
-      return;
-    }
-    if (body.endpoint === "view-reply" || body.endpoint === "dismiss-view") {
-      const viewId = isRecord15(body.payload) && typeof body.payload.viewId === "string" ? body.payload.viewId : void 0;
-      const sessionId = isRecord15(body.payload) && typeof body.payload.sessionId === "string" ? body.payload.sessionId : void 0;
-      if (viewId !== void 0) {
-        this.onInteractionResolved(botInboxItemId("view", viewId));
-      } else if (sessionId !== void 0) {
-        for (const item of [...this.items.values()]) {
-          if (item.id.startsWith("ds-bot:inbox:view:") && item.sessionId === sessionId) {
-            this.onInteractionResolved(item.id);
-          }
-        }
-      }
-      return;
-    }
-    if (body.endpoint === "computer-app-answer") {
-      const askId = isRecord15(body.payload) ? firstNonEmptyString(body.payload.askId, body.payload.id) : void 0;
-      if (askId !== void 0) {
-        this.onInteractionResolved(botInboxItemId("computer", askId));
-      }
-      return;
-    }
-    if (body.endpoint === "learning-answer") {
-      const proposalId = isRecord15(body.payload) ? firstNonEmptyString(body.payload.id) : void 0;
-      const botId = isRecord15(body.payload) && typeof body.payload.botId === "string" ? body.payload.botId : void 0;
-      const sessionId = (isRecord15(body.payload) && typeof body.payload.sessionId === "string" ? body.payload.sessionId : void 0) ?? (botId !== void 0 ? this.botNamesById.get(botId)?.sessionId : void 0);
-      if (proposalId !== void 0) {
-        this.onInteractionResolved(botInboxItemId("learning", proposalId));
-      } else if (sessionId !== void 0) {
-        for (const item of [...this.items.values()]) {
-          if (item.id.startsWith("ds-bot:inbox:learning:") && item.sessionId === sessionId) {
-            this.onInteractionResolved(item.id);
-          }
-        }
-      }
-      return;
-    }
-    if (body.endpoint === "secret-set" || body.endpoint === "secret-allow" || body.endpoint === "secret-cancel" || body.endpoint === "mail-send-answer") {
-      const kind = body.endpoint === "mail-send-answer" ? "mail" : "secret";
-      const requestId2 = isRecord15(body.payload) ? firstNonEmptyString(body.payload.id, body.payload.requestId) : void 0;
-      const botId = isRecord15(body.payload) && typeof body.payload.botId === "string" ? body.payload.botId : void 0;
-      const sessionId = (isRecord15(body.payload) && typeof body.payload.sessionId === "string" ? body.payload.sessionId : void 0) ?? (botId !== void 0 ? this.botNamesById.get(botId)?.sessionId : void 0);
-      if (requestId2 !== void 0) {
-        this.onInteractionResolved(botInboxItemId(kind, requestId2));
-      } else if (sessionId !== void 0) {
-        for (const item of [...this.items.values()]) {
-          if (item.id.startsWith(`ds-bot:inbox:${kind}:`) && item.sessionId === sessionId) {
-            this.onInteractionResolved(item.id);
-          }
-        }
-      }
-      return;
-    }
-    if (body.endpoint === "state" && isRecord15(value)) {
-      this.observeBotState(value);
-      return;
-    }
-    if (body.endpoint === "notices") {
-      this.observeBotNotices(value);
-    }
-  }
-  observeBotState(state2) {
-    if (typeof state2.workspaceId === "string" && state2.workspaceId.length > 0) {
-      this.botWorkspaceId = state2.workspaceId;
-    }
-    const workspaceId = this.botWorkspaceId;
-    this.reconcileBotCatalog(state2, workspaceId);
-    const work = isRecord15(state2.work) ? state2.work : void 0;
-    const rawApprovals = Array.isArray(work?.approvals) ? work.approvals : Array.isArray(state2.approvals) ? state2.approvals : void 0;
-    if (rawApprovals !== void 0) {
-      this.reconcileBotApprovals(rawApprovals, workspaceId);
-    }
-    if (isRecord15(state2.questions)) {
-      this.reconcileBotQuestions(state2.questions, workspaceId);
-    }
-    if (isRecord15(state2.inbox) && Array.isArray(state2.inbox.items)) {
-      this.reconcileBotInbox(state2.inbox.items, workspaceId);
-    }
-    if (work !== void 0 && (isRecord15(work.bots) || isRecord15(work.rooms))) {
-      this.reconcileBotActiveWork(work, workspaceId);
-    }
-    this.pruneSuppressedHarnessItems();
-  }
-  resolveBotTarget(entry, fallbackIds, fallbackTitle) {
-    const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
-    const taskOwner = typeof entry.sessionId === "string" ? this.taskOwnerBySessionId.get(entry.sessionId) : void 0;
-    const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
-    const lastFallback = fallbackIds[fallbackIds.length - 1];
-    const sessionId = room?.sessionId ?? taskOwner?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(...fallbackIds) ?? (typeof lastFallback === "string" ? lastFallback : "");
-    const sessionTitle = room?.name ?? taskOwner?.name ?? bot?.name ?? fallbackTitle ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
-    return { sessionId, sessionTitle };
-  }
-  resolveStalePrefixItems(prefix, activeIds) {
-    for (const id7 of [...this.items.keys()]) {
-      if (id7.startsWith(prefix) && !activeIds.has(id7)) {
-        this.onInteractionResolved(id7);
-      }
-    }
-  }
-  registerBotTasks(botId, sessionId, name2, tasks) {
-    if (!Array.isArray(tasks)) return;
-    for (const task of tasks) {
-      if (isRecord15(task) && typeof task.sessionId === "string" && task.sessionId.length > 0) {
-        this.taskOwnerBySessionId.set(task.sessionId, { botId, sessionId, name: name2 });
-      }
-    }
-  }
-  reconcileBotCatalog(state2, workspaceId) {
-    if (Array.isArray(state2.bots)) {
-      this.botNamesById.clear();
-      this.taskOwnerBySessionId.clear();
-      for (const entry of state2.bots) {
-        if (!isRecord15(entry) || typeof entry.id !== "string" || typeof entry.sessionId !== "string") continue;
-        const name2 = typeof entry.name === "string" && entry.name.trim().length > 0 ? entry.name.trim() : entry.id;
-        this.botNamesById.set(entry.id, { name: name2, sessionId: entry.sessionId });
-        this.rememberTitle(entry.sessionId, name2);
-        this.registerBotTasks(entry.id, entry.sessionId, name2, entry.tasks);
-        this.rememberMeta(sessionItemId("ds-bot", entry.sessionId), {
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId: entry.sessionId,
-          sessionTitle: name2,
-          ...workspaceId === void 0 ? {} : { workspaceId }
-        });
-      }
-    }
-    if (Array.isArray(state2.rooms)) {
-      this.roomNamesById.clear();
-      for (const entry of state2.rooms) {
-        if (!isRecord15(entry) || typeof entry.id !== "string") continue;
-        const sessionId = typeof entry.sessionId === "string" && entry.sessionId.length > 0 ? entry.sessionId : entry.id;
-        const name2 = typeof entry.name === "string" && entry.name.trim().length > 0 ? entry.name.trim() : entry.id;
-        this.roomNamesById.set(entry.id, { name: name2, sessionId });
-        this.rememberTitle(sessionId, name2);
-        this.rememberMeta(sessionItemId("ds-bot", sessionId), {
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId,
-          sessionTitle: name2,
-          ...workspaceId === void 0 ? {} : { workspaceId }
-        });
-      }
-    }
-  }
-  reconcileBotApprovals(rawApprovals, workspaceId) {
-    const activeApprovalIds = /* @__PURE__ */ new Set();
-    for (const approval of rawApprovals) {
-      if (!isRecord15(approval) || typeof approval.id !== "string" || approval.id.length === 0) continue;
-      if (approval.answerable === false) continue;
-      if (isRecord15(approval.review) && approval.review.status === "reviewing") continue;
-      const { sessionId, sessionTitle } = this.resolveBotTarget(approval, [approval.sessionId, approval.botId, approval.id]);
-      const itemId = botApprovalItemId(approval.id);
-      activeApprovalIds.add(itemId);
-      const tool = typeof approval.tool === "string" ? approval.tool.trim() : "";
-      const reason = typeof approval.reason === "string" ? approval.reason.trim() : "";
-      const summary3 = [tool, reason].filter(Boolean).join(": ") || void 0;
-      this.onInteractionPending({
-        id: itemId,
-        backend: "ds-bot",
-        mode: "bot",
-        ...workspaceId === void 0 ? {} : { workspaceId },
-        sessionId,
-        sessionTitle,
-        status: "waiting_approval",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-    }
-    this.resolveStalePrefixItems("ds-bot:approval:", activeApprovalIds);
-  }
-  reconcileBotQuestions(questions, workspaceId) {
-    const activeQuestionIds = /* @__PURE__ */ new Set();
-    for (const [sessionId, rawQuestion] of Object.entries(questions)) {
-      if (!isRecord15(rawQuestion) || typeof rawQuestion.id !== "string" || rawQuestion.id.length === 0) continue;
-      const itemId = botQuestionItemId(sessionId, rawQuestion.id);
-      activeQuestionIds.add(itemId);
-      const summary3 = firstNonEmptyString(rawQuestion.question, rawQuestion.title, rawQuestion.prompt, rawQuestion.text);
-      this.onInteractionPending({
-        id: itemId,
-        backend: "ds-bot",
-        mode: "bot",
-        ...workspaceId === void 0 ? {} : { workspaceId },
-        sessionId,
-        sessionTitle: this.titleBySessionId.get(sessionId) ?? "DS-Bot",
-        status: "waiting_question",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-    }
-    this.resolveStalePrefixItems("ds-bot:question:", activeQuestionIds);
-  }
-  reconcileBotInbox(items, workspaceId) {
-    const activeInboxIds = /* @__PURE__ */ new Set();
-    for (const entry of items) {
-      if (!isRecord15(entry) || typeof entry.kind !== "string") continue;
-      const kind = entry.kind;
-      const isInboxApproval = BOT_INBOX_APPROVAL_KINDS.has(kind);
-      const isInboxQuestion = BOT_INBOX_QUESTION_KINDS.has(kind);
-      if (!isInboxApproval && !isInboxQuestion) continue;
-      const rawFromId = typeof entry.id === "string" && entry.id.startsWith(`${kind}:`) ? entry.id.slice(kind.length + 1) : entry.id;
-      const rawItemId = firstNonEmptyString(entry.ref, rawFromId, entry.callId, entry.requestId, entry.askId, entry.sessionId, entry.roomId, entry.botId);
-      if (rawItemId === void 0) continue;
-      const { sessionId, sessionTitle } = this.resolveBotTarget(
-        entry,
-        [entry.sessionId, entry.roomId, entry.botId, rawItemId],
-        firstNonEmptyString(entry.title, entry.name)
-      );
-      const summary3 = firstNonEmptyString(entry.summary, entry.reason, entry.text, entry.title);
-      const itemId = botInboxItemId(kind, rawItemId);
-      activeInboxIds.add(itemId);
-      this.onInteractionPending({
-        id: itemId,
-        backend: "ds-bot",
-        mode: "bot",
-        ...workspaceId === void 0 ? {} : { workspaceId },
-        sessionId,
-        sessionTitle,
-        status: isInboxApproval ? "waiting_approval" : "waiting_question",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-    }
-    this.resolveStalePrefixItems("ds-bot:inbox:", activeInboxIds);
-  }
-  collectActiveBotWork(entries, lookup, workspaceId, activeSessionIds) {
-    if (!isRecord15(entries)) return;
-    for (const [id7, workEntry] of Object.entries(entries)) {
-      if (!isBotWorkActive(workEntry)) continue;
-      const target3 = lookup.get(id7);
-      const sessionId = target3?.sessionId ?? id7;
-      activeSessionIds.add(sessionId);
-      this.onSessionRunning({
-        backend: "ds-bot",
-        mode: "bot",
-        ...workspaceId === void 0 ? {} : { workspaceId },
-        sessionId,
-        sessionTitle: target3?.name ?? this.titleBySessionId.get(sessionId) ?? id7
-      });
-    }
-  }
-  reconcileBotActiveWork(work, workspaceId) {
-    const activeSessionIds = /* @__PURE__ */ new Set();
-    this.collectActiveBotWork(work.bots, this.botNamesById, workspaceId, activeSessionIds);
-    this.collectActiveBotWork(work.rooms, this.roomNamesById, workspaceId, activeSessionIds);
-    for (const item of [...this.items.values()]) {
-      if (item.backend === "ds-bot" && item.status === "running" && !activeSessionIds.has(item.sessionId)) {
-        this.onSessionCompleted({
-          backend: "ds-bot",
-          mode: "bot",
-          ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
-          sessionId: item.sessionId,
-          sessionTitle: item.sessionTitle
-        });
-      }
-    }
-  }
-  /** True when the given session belongs to a DS-Bot bot/room/task. */
-  isBotOwnedSession(sessionId) {
-    if (sessionId.length === 0) return false;
-    if (this.taskOwnerBySessionId.has(sessionId)) return true;
-    for (const entry of this.botNamesById.values()) {
-      if (entry.sessionId === sessionId) return true;
-    }
-    for (const entry of this.roomNamesById.values()) {
-      if (entry.sessionId === sessionId) return true;
-    }
-    return false;
+    this.dsBotReconciler.observeBotResponse(route, body, result);
   }
   /** Harness events for bot-owned sessions never produce harness items. */
   isSuppressedHarnessSession(backend, sessionId) {
-    return backend === "harness" && this.isBotOwnedSession(sessionId);
-  }
-  /**
-   * Removes harness items for bot-owned sessions after the bot ownership map is
-   * (re)built, covering the cold-start window where a harness event arrived
-   * before the bot state was known. Running items are always dropped because the
-   * ds-bot channel is the authoritative reporter; unread completion items are
-   * only dropped when a ds-bot item for the same session already exists, so a
-   * unique completion notice is never silently swallowed.
-   */
-  pruneSuppressedHarnessItems() {
-    const dsBotSessionIds = /* @__PURE__ */ new Set();
-    for (const item of this.items.values()) {
-      if (item.backend === "ds-bot") dsBotSessionIds.add(item.sessionId);
-    }
-    for (const item of [...this.items.values()]) {
-      if (item.backend !== "harness") continue;
-      if (!this.isBotOwnedSession(item.sessionId)) continue;
-      const unread = item.status === "completed_unread" || item.status === "failed_unread";
-      if (item.status === "running" || unread && dsBotSessionIds.has(item.sessionId)) {
-        this.removeItem(item.id);
-      }
-    }
-  }
-  observeBotNotices(value) {
-    const entries = Array.isArray(value) ? value : isRecord15(value) && Array.isArray(value.notices) ? value.notices : isRecord15(value) && Array.isArray(value.items) ? value.items : [];
-    for (const entry of entries) {
-      if (!isRecord15(entry)) continue;
-      const room = typeof entry.roomId === "string" ? this.roomNamesById.get(entry.roomId) : void 0;
-      const bot = typeof entry.botId === "string" ? this.botNamesById.get(entry.botId) : void 0;
-      const sessionId = room?.sessionId ?? bot?.sessionId ?? firstNonEmptyString(entry.sessionId, entry.botId, entry.roomId, entry.id);
-      if (sessionId === void 0) continue;
-      const title = firstNonEmptyString(entry.title, entry.name, entry.botName, entry.roomName) ?? room?.name ?? bot?.name ?? this.titleBySessionId.get(sessionId) ?? "DS-Bot";
-      const summary3 = firstNonEmptyString(entry.summary, entry.message, entry.reason, entry.text);
-      const kind = typeof entry.kind === "string" ? entry.kind : typeof entry.type === "string" ? entry.type : "";
-      if (kind === "approval" || kind === "waiting_approval") {
-        const explicitId = firstNonEmptyString(entry.approvalId, entry.id);
-        if (explicitId === void 0 && [...this.items.values()].some((i) => i.id.startsWith("ds-bot:approval:") && i.sessionId === sessionId)) {
-          continue;
-        }
-        const noticeId = explicitId ?? sessionId;
-        this.onInteractionPending({
-          id: botApprovalItemId(noticeId),
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId,
-          sessionTitle: title,
-          status: "waiting_approval",
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      } else if (kind === "question" || kind === "waiting_question") {
-        const explicitId = firstNonEmptyString(entry.questionId, entry.id);
-        if (explicitId === void 0 && [...this.items.values()].some((i) => i.id.startsWith(`ds-bot:question:${sessionId}:`))) {
-          continue;
-        }
-        const questionId = explicitId ?? "notice";
-        this.onInteractionPending({
-          id: botQuestionItemId(sessionId, questionId),
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId,
-          sessionTitle: title,
-          status: "waiting_question",
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      } else if (kind === "blocked" || kind === "error" || kind === "failed" || kind === "turn_failed") {
-        this.onSessionCompleted({
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId,
-          sessionTitle: title,
-          failed: true,
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      } else if (kind === "done" || kind === "completed" || kind === "turn_completed") {
-        this.onSessionCompleted({
-          backend: "ds-bot",
-          mode: "bot",
-          sessionId,
-          sessionTitle: title,
-          ...summary3 === void 0 ? {} : { summary: summary3 }
-        });
-      }
-    }
-    this.pruneSuppressedHarnessItems();
+    return backend === "harness" && this.dsBotReconciler.isBotOwnedSession(sessionId);
   }
   // ── Lifecycle cleanup ─────────────────────────────────────────────────────
   async close() {
@@ -106727,632 +107680,38 @@ var HostAttentionTracker = class {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = void 0;
     }
-    if (this.observerRetryTimer !== void 0) {
-      clearTimeout(this.observerRetryTimer);
-      this.observerRetryTimer = void 0;
-    }
-    this.observerRetryWake?.();
-    this.observerRetryWake = void 0;
-    if (this.botObserverRetryTimer !== void 0) {
-      clearTimeout(this.botObserverRetryTimer);
-      this.botObserverRetryTimer = void 0;
-    }
-    this.botObserverRetryWake?.();
-    this.botObserverRetryWake = void 0;
-    if (this.botStateSyncTimer !== void 0) {
-      clearTimeout(this.botStateSyncTimer);
-      this.botStateSyncTimer = void 0;
-    }
-    const controller = this.observerController;
-    const iterator = this.observerIterator;
-    const task = this.observerTask;
-    const botController = this.botObserverController;
-    const botIterator = this.botObserverIterator;
-    const botTask = this.botObserverTask;
+    this.harnessObserver.cancelTimersAndWakes();
+    this.dsBotFeedObserver.cancelTimersAndWakes();
+    const harnessLifecycle = this.harnessObserver.detachLifecycle();
+    const botLifecycle = this.dsBotFeedObserver.detachLifecycle();
     const gateway = this.observerGateway;
-    this.observerController = void 0;
-    this.observerIterator = void 0;
-    this.observerTask = void 0;
-    this.botObserverController = void 0;
-    this.botObserverIterator = void 0;
-    this.botObserverTask = void 0;
     this.observerGateway = void 0;
-    controller?.abort("attention-tracker-closed");
-    botController?.abort("attention-tracker-closed");
-    await iterator?.return?.().catch(() => void 0);
-    await botIterator?.return?.().catch(() => void 0);
-    await task?.catch(() => void 0);
-    await botTask?.catch(() => void 0);
+    harnessLifecycle.controller?.abort("attention-tracker-closed");
+    botLifecycle.controller?.abort("attention-tracker-closed");
+    await harnessLifecycle.iterator?.return?.().catch(() => void 0);
+    await botLifecycle.iterator?.return?.().catch(() => void 0);
+    await harnessLifecycle.task?.catch(() => void 0);
+    await botLifecycle.task?.catch(() => void 0);
     await gateway?.dispose?.().catch(() => void 0);
     this.followers.clear();
     this.tokens.clear();
     this.items.clear();
     this.sessionMeta.clear();
     this.turnStartedAt.clear();
-    this.harnessTurnFailed.clear();
-    this.projectedHarnessQuestionIds.clear();
-    this.harnessQuestionProjectionSeqs.clear();
-    this.harnessQuestionEventToItemId.clear();
-    this.observedControlSessionIds.clear();
-    this.observedControlSessionStates.clear();
-    this.hasControlBaseline = false;
     this.criticalNotifiedIds.clear();
-    this.botNamesById.clear();
-    this.roomNamesById.clear();
-    this.titleBySessionId.clear();
-    this.taskOwnerBySessionId.clear();
-    this.botWorkspaceId = void 0;
-    this.botStateRevision = void 0;
-    this.botStateLiveKey = void 0;
-    this.botStateSyncInFlight = false;
-    this.botStateSyncPendingFull = false;
-    this.botStateSyncPendingLive = false;
-    this.activeHarnessEventStreams = 0;
-  }
-  // ── Harness passive read-only `session/control` observer ──────────────────
-  async runHarnessObserver(gateway) {
-    let attempt = 0;
-    try {
-      while (!this.closed) {
-        const controller = new AbortController();
-        this.observerController = controller;
-        let iterator;
-        let terminal = false;
-        try {
-          const stream = await gateway.open("session/control", { args: {} }, controller.signal);
-          if (this.closed || controller.signal.aborted) break;
-          iterator = stream[Symbol.asyncIterator]();
-          this.observerIterator = iterator;
-          while (!this.closed && !controller.signal.aborted) {
-            const next = await iterator.next();
-            if (next.done || this.closed || controller.signal.aborted) break;
-            if (isRecord15(next.value) && (next.value.type === "baseline" || next.value.type === "projection")) {
-              attempt = 0;
-            }
-            this.handleHarnessControlFrame(next.value);
-          }
-        } catch (error62) {
-          if (this.closed || controller.signal.aborted) break;
-          const failure4 = gateway.failure(error62);
-          this.options.logger?.debug("harness attention observer degraded", {
-            code: failure4.code,
-            attempt
-          });
-          if (TERMINAL_OBSERVER_ERROR_CODES.has(failure4.code)) {
-            terminal = true;
-          } else if (failure4.code === "gateway/service-unavailable" && attempt >= this.observerBackoffMs.length) {
-            terminal = true;
-          }
-        } finally {
-          if (this.observerIterator === iterator) this.observerIterator = void 0;
-          if (this.observerController === controller) this.observerController = void 0;
-          controller.abort();
-          await iterator?.return?.().catch(() => void 0);
-        }
-        if (this.closed || terminal) break;
-        const delayMs = this.observerBackoffMs[Math.min(attempt, this.observerBackoffMs.length - 1)] ?? 6e4;
-        attempt += 1;
-        await this.waitBackoff(delayMs);
-      }
-    } finally {
-    }
-  }
-  async runDsBotObserver(gateway) {
-    let attempt = 0;
-    while (!this.closed) {
-      const controller = new AbortController();
-      this.botObserverController = controller;
-      let iterator;
-      let terminal = false;
-      try {
-        const helloRpc = await gateway.dispatch("dsBot/call", {
-          args: { endpoint: "hello", payload: { api: [1] } }
-        }, controller.signal);
-        if (this.closed || controller.signal.aborted) break;
-        if (!isRecord15(helloRpc) || helloRpc.ok !== true) {
-          const code = isRecord15(helloRpc) && isRecord15(helloRpc.error) && typeof helloRpc.error.code === "string" ? helloRpc.error.code : void 0;
-          const retryableRpc = code === "gateway/invocation-unavailable" || code === "gateway/service-unavailable";
-          if (code === void 0 || retryableRpc && attempt >= this.observerBackoffMs.length || !retryableRpc && TERMINAL_OBSERVER_ERROR_CODES.has(code)) {
-            terminal = true;
-            break;
-          }
-          throw Object.assign(new Error("dsBot/call hello failed"), { code });
-        }
-        const helloEnvelope = unwrapDsBotEnvelope(helloRpc.value);
-        if (!isRecord15(helloEnvelope) || helloEnvelope.ok !== true || !isRecord15(helloEnvelope.value)) {
-          terminal = true;
-          break;
-        }
-        const stream = await gateway.open("dsBot/feed", { args: {} }, controller.signal);
-        if (this.closed || controller.signal.aborted) break;
-        iterator = stream[Symbol.asyncIterator]();
-        this.botObserverIterator = iterator;
-        this.scheduleBotStateSync(gateway, true);
-        while (!this.closed && !controller.signal.aborted) {
-          const next = await iterator.next();
-          if (next.done || this.closed || controller.signal.aborted) break;
-          attempt = 0;
-          this.handleDsBotFeedFrame(gateway, next.value);
-        }
-      } catch (error62) {
-        if (this.closed || controller.signal.aborted) break;
-        const failure4 = gateway.failure(error62);
-        this.options.logger?.debug("ds-bot attention feed observer degraded", {
-          code: failure4.code,
-          attempt
-        });
-        if (failure4.code === "gateway/invocation-unavailable" || failure4.code === "gateway/service-unavailable") {
-          if (attempt >= this.observerBackoffMs.length) terminal = true;
-        } else if (TERMINAL_OBSERVER_ERROR_CODES.has(failure4.code)) {
-          terminal = true;
-        }
-      } finally {
-        if (this.botObserverIterator === iterator) this.botObserverIterator = void 0;
-        if (this.botObserverController === controller) this.botObserverController = void 0;
-        controller.abort();
-        await iterator?.return?.().catch(() => void 0);
-      }
-      if (this.closed || terminal) break;
-      const delayMs = this.observerBackoffMs[Math.min(attempt, this.observerBackoffMs.length - 1)] ?? 6e4;
-      attempt += 1;
-      await this.waitBotBackoff(delayMs);
-    }
-  }
-  waitBotBackoff(delayMs) {
-    if (this.closed) return Promise.resolve();
-    return new Promise((resolve13) => {
-      const done = () => {
-        if (this.botObserverRetryTimer !== void 0) {
-          clearTimeout(this.botObserverRetryTimer);
-          this.botObserverRetryTimer = void 0;
-        }
-        if (this.botObserverRetryWake === done) {
-          this.botObserverRetryWake = void 0;
-        }
-        resolve13();
-      };
-      this.botObserverRetryWake = done;
-      this.botObserverRetryTimer = setTimeout(done, delayMs);
-      this.botObserverRetryTimer.unref?.();
-    });
-  }
-  handleDsBotFeedFrame(gateway, frame) {
-    if (!isRecord15(frame) || typeof frame.event !== "string") return;
-    const { event: event2, data: data2 } = frame;
-    if (event2 === "hello" || event2 === "state" || event2 === "revision") {
-      this.scheduleBotStateSync(gateway, true);
-      return;
-    }
-    if (event2 === "live") {
-      this.scheduleBotStateSync(gateway, false);
-      return;
-    }
-    if (event2 === "notice" && isRecord15(data2)) {
-      this.observeBotResponse(
-        "api/bot",
-        { endpoint: "notices", payload: {} },
-        { status: 200, json: { ok: true, value: { notices: [data2] } } }
-      );
-    }
-  }
-  scheduleBotStateSync(gateway, forceFull) {
-    if (this.closed) return;
-    if (forceFull) this.botStateSyncPendingFull = true;
-    else this.botStateSyncPendingLive = true;
-    if (this.botStateSyncTimer !== void 0) return;
-    this.botStateSyncTimer = setTimeout(() => {
-      this.botStateSyncTimer = void 0;
-      void this.syncBotStateFromRpc(gateway);
-    }, 150);
-    this.botStateSyncTimer.unref?.();
-  }
-  async syncBotStateFromRpc(gateway) {
-    if (this.closed || this.botStateSyncInFlight) return;
-    this.botStateSyncInFlight = true;
-    const wantFull = this.botStateSyncPendingFull || this.botStateRevision === void 0 || this.botStateLiveKey === void 0;
-    this.botStateSyncPendingFull = false;
-    this.botStateSyncPendingLive = false;
-    const payload = wantFull ? { avatars: "ref" } : { since: this.botStateRevision, live: this.botStateLiveKey, avatars: "ref" };
-    try {
-      const rpcResult = await gateway.dispatch("dsBot/call", {
-        args: { endpoint: "state", payload }
-      }, this.botObserverController?.signal ?? AbortSignal.timeout(15e3));
-      if (this.closed || !isRecord15(rpcResult) || rpcResult.ok !== true) return;
-      const envelope = unwrapDsBotEnvelope(rpcResult.value);
-      if (!isRecord15(envelope) || envelope.ok !== true || !isRecord15(envelope.value)) return;
-      if (typeof envelope.value.revision === "number") this.botStateRevision = envelope.value.revision;
-      if (typeof envelope.value.liveKey === "string") this.botStateLiveKey = envelope.value.liveKey;
-      this.observeBotResponse(
-        "api/bot",
-        { endpoint: "state", payload },
-        { status: 200, json: envelope }
-      );
-    } catch {
-    } finally {
-      this.botStateSyncInFlight = false;
-      if (!this.closed && (this.botStateSyncPendingFull || this.botStateSyncPendingLive)) {
-        this.scheduleBotStateSync(gateway, this.botStateSyncPendingFull);
-      }
-    }
-  }
-  handleHarnessControlFrame(frame) {
-    if (!isRecord15(frame) || typeof frame.type !== "string") return;
-    if (frame.type === "baseline" && isRecord15(frame.value) && isRecord15(frame.value.projections)) {
-      const nextIds = /* @__PURE__ */ new Set();
-      const sessionsWithUserQuestions = /* @__PURE__ */ new Set();
-      const baselineStates = [];
-      for (const [sessionId, block] of Object.entries(frame.value.projections)) {
-        if (sessionId.length === 0) continue;
-        nextIds.add(sessionId);
-        while (nextIds.size > MAX_TRACKED_TITLES) {
-          const oldest = nextIds.values().next().value;
-          if (oldest === void 0) break;
-          nextIds.delete(oldest);
-        }
-        if (!isRecord15(block) || !isRecord15(block.values)) continue;
-        const seq = typeof block.asOfSeq === "number" ? block.asOfSeq : void 0;
-        if (Object.hasOwn(block.values, "title")) {
-          this.applyHarnessControlProjection(sessionId, "title", block.values.title, seq);
-        }
-        if (Object.hasOwn(block.values, "userQuestions")) {
-          sessionsWithUserQuestions.add(sessionId);
-          this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq);
-        }
-        if (Object.hasOwn(block.values, "status")) {
-          baselineStates.push([sessionId, "status", block.values.status]);
-        }
-        if (Object.hasOwn(block.values, "turnState")) {
-          baselineStates.push([sessionId, "turnState", block.values.turnState]);
-        }
-      }
-      for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
-        if (sessionsWithUserQuestions.has(sessionId)) continue;
-        this.projectedHarnessQuestionIds.delete(sessionId);
-        for (const id7 of ids) this.onInteractionResolved(id7);
-      }
-      if (!this.hasControlBaseline) {
-        this.hasControlBaseline = true;
-        this.observedControlSessionIds.clear();
-        this.observedControlSessionStates.clear();
-        for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
-        for (const [sessionId, key, value] of baselineStates) {
-          if (nextIds.has(sessionId)) {
-            this.recordControlSessionStateTransition(sessionId, key, value);
-          }
-        }
-      } else {
-        let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds);
-        if (catalogChanged) {
-          this.observedControlSessionIds.clear();
-          for (const id7 of nextIds) this.observedControlSessionIds.add(id7);
-          for (const sessionId of [...this.observedControlSessionStates.keys()]) {
-            if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId);
-          }
-        }
-        for (const [sessionId, key, value] of baselineStates) {
-          if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
-            catalogChanged = true;
-          }
-        }
-        if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
-      }
-      return;
-    }
-    if (frame.type === "projection" && typeof frame.sessionId === "string" && frame.sessionId.length > 0) {
-      let catalogChanged = this.rememberControlSessionId(frame.sessionId);
-      const seq = typeof frame.seq === "number" ? frame.seq : void 0;
-      if (Array.isArray(frame.changes)) {
-        for (const change of frame.changes) {
-          if (!isRecord15(change) || typeof change.key !== "string") continue;
-          if (change.key === "title") {
-            this.applyHarnessControlProjection(frame.sessionId, "title", change.val, seq);
-          }
-          if (SESSION_CATALOG_PROJECTION_KEYS.has(change.key)) {
-            catalogChanged = true;
-          } else if ((change.key === "status" || change.key === "turnState") && this.recordControlSessionStateTransition(frame.sessionId, change.key, change.val)) {
-            catalogChanged = true;
-          }
-        }
-        for (const change of frame.changes) {
-          if (isRecord15(change) && change.key === "userQuestions") {
-            this.applyHarnessControlProjection(frame.sessionId, "userQuestions", change.val, seq);
-          }
-        }
-        if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
-        return;
-      }
-      if (typeof frame.key === "string") {
-        if (SESSION_CATALOG_PROJECTION_KEYS.has(frame.key)) {
-          catalogChanged = true;
-        } else if ((frame.key === "status" || frame.key === "turnState") && this.recordControlSessionStateTransition(frame.sessionId, frame.key, frame.value)) {
-          catalogChanged = true;
-        }
-        this.applyHarnessControlProjection(frame.sessionId, frame.key, frame.value, seq);
-      }
-      if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
-    }
-  }
-  rememberControlSessionId(sessionId) {
-    if (this.observedControlSessionIds.has(sessionId)) {
-      this.observedControlSessionIds.delete(sessionId);
-      this.observedControlSessionIds.add(sessionId);
-      return false;
-    }
-    this.observedControlSessionIds.add(sessionId);
-    while (this.observedControlSessionIds.size > MAX_TRACKED_TITLES) {
-      const oldest = this.observedControlSessionIds.values().next().value;
-      if (oldest === void 0) break;
-      this.observedControlSessionIds.delete(oldest);
-    }
-    return true;
-  }
-  recordControlSessionStateTransition(sessionId, key, value) {
-    const signature = controlStateSignature(value);
-    const existing = this.observedControlSessionStates.get(sessionId);
-    const previous = existing?.[key];
-    this.observedControlSessionStates.delete(sessionId);
-    this.observedControlSessionStates.set(sessionId, { ...existing, [key]: signature });
-    while (this.observedControlSessionStates.size > MAX_TRACKED_TITLES) {
-      const oldest = this.observedControlSessionStates.keys().next().value;
-      if (oldest === void 0) break;
-      this.observedControlSessionStates.delete(oldest);
-    }
-    return previous !== signature;
-  }
-  notifyHarnessSessionCatalogChanged() {
-    try {
-      this.options.onHarnessSessionCatalogChanged?.();
-    } catch {
-    }
-  }
-  applyHarnessControlProjection(sessionId, key, value, seq) {
-    if (key === "title") {
-      const sessionTitle = firstNonEmptyString(value);
-      if (sessionTitle === void 0) return;
-      this.rememberMeta(sessionItemId("harness", sessionId), {
-        backend: "harness",
-        mode: "agent",
-        sessionId,
-        sessionTitle
-      });
-      return;
-    }
-    if (key !== "userQuestions") return;
-    const previousSeq = this.harnessQuestionProjectionSeqs.get(sessionId);
-    if (seq !== void 0 && previousSeq !== void 0 && seq < previousSeq) return;
-    if (value === null || value === void 0) {
-      if (seq !== void 0) this.rememberHarnessQuestionSeq(sessionId, seq);
-      const previous2 = this.projectedHarnessQuestionIds.get(sessionId);
-      if (previous2 !== void 0) {
-        this.projectedHarnessQuestionIds.delete(sessionId);
-        for (const id7 of previous2) this.onInteractionResolved(id7);
-      }
-      return;
-    }
-    if (!isRecord15(value) || !Array.isArray(value.active)) return;
-    if ("settled" in value && value.settled !== void 0 && !Array.isArray(value.settled)) return;
-    if (seq !== void 0) this.rememberHarnessQuestionSeq(sessionId, seq);
-    const nextActiveIds = /* @__PURE__ */ new Set();
-    for (const row of value.active) {
-      if (!isRecord15(row) || typeof row.callId !== "string" || row.callId.length === 0) continue;
-      if (row.state !== "open" && row.state !== "continued") continue;
-      if (row.questions !== void 0 && !Array.isArray(row.questions)) continue;
-      const itemId = harnessProjectedQuestionItemId(sessionId, row.callId);
-      nextActiveIds.add(itemId);
-      const summary3 = extractHarnessQuestionSummary(row);
-      this.onInteractionPending({
-        id: itemId,
-        backend: "harness",
-        mode: "agent",
-        sessionId,
-        status: "waiting_question",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-    }
-    const previous = this.projectedHarnessQuestionIds.get(sessionId);
-    if (previous !== void 0) {
-      for (const prevId of previous) {
-        if (!nextActiveIds.has(prevId)) this.onInteractionResolved(prevId);
-      }
-    }
-    if (Array.isArray(value.settled)) {
-      for (const row of value.settled) {
-        if (!isRecord15(row) || typeof row.callId !== "string" || row.callId.length === 0) continue;
-        const settledId = harnessProjectedQuestionItemId(sessionId, row.callId);
-        if (!nextActiveIds.has(settledId)) this.onInteractionResolved(settledId);
-      }
-    }
-    if (nextActiveIds.size === 0) this.projectedHarnessQuestionIds.delete(sessionId);
-    else this.projectedHarnessQuestionIds.set(sessionId, nextActiveIds);
-  }
-  waitBackoff(delayMs) {
-    if (this.closed) return Promise.resolve();
-    return new Promise((resolve13) => {
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        if (this.observerRetryTimer !== void 0) {
-          clearTimeout(this.observerRetryTimer);
-          this.observerRetryTimer = void 0;
-        }
-        this.observerRetryWake = void 0;
-        resolve13();
-      };
-      this.observerRetryWake = done;
-      this.observerRetryTimer = setTimeout(done, Math.max(0, delayMs));
-      this.observerRetryTimer.unref?.();
-    });
-  }
-  handleHarnessEventFrame(frame) {
-    if (!isRecord15(frame) || typeof frame.type !== "string") return;
-    if (frame.type === "emit" && typeof frame.event === "string" && Array.isArray(frame.args)) {
-      this.handleHarnessEmit(frame.event, frame.args);
-      return;
-    }
-    if (frame.type === "waterfall" && typeof frame.eventId === "string" && typeof frame.agentId === "string" && isRecord15(frame.request)) {
-      this.handleHarnessWaterfall(frame.event, frame.eventId, frame.agentId, frame.request);
-      return;
-    }
-    if (frame.type === "cancel" && typeof frame.eventId === "string") {
-      this.resolveHarnessEventId(frame.eventId);
-    }
-  }
-  resolveHarnessEventId(eventId) {
-    this.onInteractionResolved(harnessApprovalItemId(eventId));
-    this.onInteractionResolved(harnessQuestionItemId(eventId));
-    const mappedQuestionId = this.harnessQuestionEventToItemId.get(eventId);
-    if (mappedQuestionId !== void 0) {
-      this.harnessQuestionEventToItemId.delete(eventId);
-      if (!this.isProjectedHarnessQuestion(mappedQuestionId)) {
-        this.onInteractionResolved(mappedQuestionId);
-      }
-    }
-  }
-  isProjectedHarnessQuestion(itemId) {
-    for (const ids of this.projectedHarnessQuestionIds.values()) {
-      if (ids.has(itemId)) return true;
-    }
-    return false;
-  }
-  handleHarnessEmit(event2, args) {
-    switch (event2) {
-      case "api-session/added":
-      case "api-session/updated": {
-        const raw = args[0];
-        if (!isRecord15(raw) || typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return;
-        const sessionId = raw.sessionId;
-        const projections = isRecord15(raw.projections) && isRecord15(raw.projections.values) ? raw.projections.values : void 0;
-        const sessionTitle = firstNonEmptyString(projections?.title, raw.title, raw.name);
-        const workspaceId = firstNonEmptyString(raw.workspaceId);
-        const workspaceLabel = firstNonEmptyString(raw.workspaceLabel, raw.workspaceName);
-        const key = sessionItemId("harness", sessionId);
-        this.rememberMeta(key, {
-          backend: "harness",
-          mode: "agent",
-          sessionId,
-          ...sessionTitle === void 0 ? {} : { sessionTitle },
-          ...workspaceId === void 0 ? {} : { workspaceId },
-          ...workspaceLabel === void 0 ? {} : { workspaceLabel }
-        });
-        if (raw.running === true) {
-          this.onSessionRunning({
-            backend: "harness",
-            mode: "agent",
-            sessionId,
-            ...sessionTitle === void 0 ? {} : { sessionTitle },
-            ...workspaceId === void 0 ? {} : { workspaceId },
-            ...workspaceLabel === void 0 ? {} : { workspaceLabel }
-          });
-        }
-        return;
-      }
-      case "api-session/removed": {
-        const sessionId = args[0];
-        if (typeof sessionId !== "string" || sessionId.length === 0) return;
-        this.onSessionRemoved("harness", sessionId);
-        return;
-      }
-      case "api-session/status": {
-        const sessionId = args[0];
-        const running = args[1];
-        if (typeof sessionId !== "string" || sessionId.length === 0 || typeof running !== "boolean") return;
-        const key = sessionItemId("harness", sessionId);
-        if (running) {
-          this.onSessionRunning({ backend: "harness", mode: "agent", sessionId });
-        } else {
-          const wasRunning = this.turnStartedAt.has(key) || this.items.get(key)?.status === "running";
-          const failed = this.harnessTurnFailed.delete(sessionId);
-          if (!wasRunning && !failed) return;
-          if (failed && this.items.get(key)?.status === "failed_unread") {
-            this.turnStartedAt.delete(key);
-            return;
-          }
-          this.onSessionCompleted({ backend: "harness", mode: "agent", sessionId, failed });
-        }
-        return;
-      }
-      case "api-session/activity": {
-        const sessionId = args[0];
-        const updatedAt = args[1];
-        if (typeof sessionId !== "string" || sessionId.length === 0 || typeof updatedAt !== "number" || !Number.isFinite(updatedAt) || updatedAt < 0) return;
-        const key = sessionItemId("harness", sessionId);
-        const existing = this.items.get(key);
-        if (existing === void 0 || existing.status !== "running" || updatedAt <= existing.updatedAt) return;
-        this.items.set(key, { ...existing, updatedAt: Math.floor(updatedAt) });
-        return;
-      }
-      case "api-session/error": {
-        const sessionId = args[0];
-        const message = typeof args[1] === "string" ? args[1] : void 0;
-        if (typeof sessionId !== "string" || sessionId.length === 0) return;
-        this.harnessTurnFailed.add(sessionId);
-        this.onSessionCompleted({
-          backend: "harness",
-          mode: "agent",
-          sessionId,
-          failed: true,
-          ...message === void 0 ? {} : { summary: message }
-        });
-      }
-    }
-  }
-  handleHarnessWaterfall(event2, eventId, sessionId, request2) {
-    if (event2 === "approval/request") {
-      const toolName = firstNonEmptyString(request2.toolName);
-      const reason = firstNonEmptyString(request2.reason);
-      const summary3 = [toolName, reason].filter(Boolean).join(": ") || void 0;
-      this.onInteractionPending({
-        id: harnessApprovalItemId(eventId),
-        backend: "harness",
-        mode: "agent",
-        sessionId,
-        status: "waiting_approval",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-      return;
-    }
-    if (event2 === "user-questions/request") {
-      const summary3 = extractHarnessQuestionSummary(request2);
-      const wait = isRecord15(request2.wait) ? request2.wait : void 0;
-      const callId = typeof wait?.callId === "string" && wait.callId.length > 0 ? wait.callId : void 0;
-      const itemId = callId === void 0 ? harnessQuestionItemId(eventId) : harnessProjectedQuestionItemId(sessionId, callId);
-      if (callId !== void 0) {
-        this.harnessQuestionEventToItemId.delete(eventId);
-        this.harnessQuestionEventToItemId.set(eventId, itemId);
-        while (this.harnessQuestionEventToItemId.size > MAX_SESSION_METADATA_ENTRIES) {
-          const oldest = this.harnessQuestionEventToItemId.keys().next().value;
-          if (oldest === void 0) break;
-          this.harnessQuestionEventToItemId.delete(oldest);
-        }
-      }
-      this.onInteractionPending({
-        id: itemId,
-        backend: "harness",
-        mode: "agent",
-        sessionId,
-        status: "waiting_question",
-        ...summary3 === void 0 ? {} : { summary: summary3 }
-      });
-    }
+    this.harnessObserver.clearState();
+    this.dsBotReconciler.clear();
+    this.dsBotFeedObserver.clearState();
   }
   // ── Internal item/digest/token mechanics ──────────────────────────────────
-  rememberHarnessQuestionSeq(sessionId, seq) {
-    this.harnessQuestionProjectionSeqs.delete(sessionId);
-    this.harnessQuestionProjectionSeqs.set(sessionId, seq);
-    while (this.harnessQuestionProjectionSeqs.size > MAX_SESSION_METADATA_ENTRIES) {
-      const oldest = this.harnessQuestionProjectionSeqs.keys().next().value;
-      if (oldest === void 0) break;
-      this.harnessQuestionProjectionSeqs.delete(oldest);
-    }
+  updateRunningItemUpdatedAt(key, updatedAt) {
+    const existing = this.items.get(key);
+    if (existing === void 0 || existing.status !== "running" || updatedAt <= existing.updatedAt) return;
+    this.items.set(key, { ...existing, updatedAt: Math.floor(updatedAt) });
   }
-  rememberTitle(sessionId, title) {
-    this.titleBySessionId.delete(sessionId);
-    this.titleBySessionId.set(sessionId, title);
-    while (this.titleBySessionId.size > MAX_TRACKED_TITLES) {
-      const oldest = this.titleBySessionId.keys().next().value;
-      if (oldest === void 0) break;
-      this.titleBySessionId.delete(oldest);
+  deleteHarnessTurnStarted() {
+    for (const key of [...this.turnStartedAt.keys()]) {
+      if (key.startsWith("harness:")) this.turnStartedAt.delete(key);
     }
   }
   rememberMeta(key, info) {
@@ -107363,13 +107722,7 @@ var HostAttentionTracker = class {
       workspaceLabel: info.workspaceLabel ?? prev?.workspaceLabel
     };
     if (next.sessionTitle === void 0 && next.workspaceId === void 0 && next.workspaceLabel === void 0) return;
-    this.sessionMeta.delete(key);
-    this.sessionMeta.set(key, next);
-    while (this.sessionMeta.size > MAX_SESSION_METADATA_ENTRIES) {
-      const oldest = this.sessionMeta.keys().next().value;
-      if (oldest === void 0) break;
-      this.sessionMeta.delete(oldest);
-    }
+    setBoundedLru(this.sessionMeta, key, next, MAX_SESSION_METADATA_ENTRIES);
   }
   buildItem(id7, info, metaKey = id7) {
     const meta3 = this.sessionMeta.get(metaKey);
@@ -107587,104 +107940,6 @@ var HostAttentionTracker = class {
     follower.chain = next.catch(() => void 0);
   }
 };
-function sessionItemId(backend, sessionId, acpAdapter) {
-  return acpAdapter === void 0 ? truncateId(`${backend}:session:${sessionId}`, 256) : truncateId(`${backend}:${acpAdapter}:session:${sessionId}`, 256);
-}
-function codexApprovalItemId(requestHandle) {
-  return truncateId(`codex:approval:${requestHandle}`, 256);
-}
-function acpApprovalItemId(backend, requestHandle) {
-  return truncateId(`acp:${backend}:approval:${requestHandle}`, 256);
-}
-function harnessApprovalItemId(eventId) {
-  return truncateId(`harness:approval:${eventId}`, 256);
-}
-function harnessQuestionItemId(eventId) {
-  return truncateId(`harness:question:${eventId}`, 256);
-}
-function harnessProjectedQuestionItemId(sessionId, callId) {
-  return truncateId(`harness:question:${sessionId}:${callId}`, 256);
-}
-var BOT_INBOX_APPROVAL_KINDS = /* @__PURE__ */ new Set(["secret", "connector", "mail", "computer", "handoff", "learning"]);
-var BOT_INBOX_QUESTION_KINDS = /* @__PURE__ */ new Set(["view", "goal", "blocked", "model", "paused", "room-paused"]);
-function botApprovalItemId(approvalId) {
-  return truncateId(`ds-bot:approval:${approvalId}`, 256);
-}
-function botQuestionItemId(sessionId, questionId) {
-  return truncateId(`ds-bot:question:${sessionId}:${questionId}`, 256);
-}
-function botInboxItemId(kind, itemId) {
-  return truncateId(`ds-bot:inbox:${kind}:${itemId}`, 256);
-}
-function truncateText(value, maxChars) {
-  const normalized = value.replace(/\s+/g, " ").trim();
-  return normalized.length <= maxChars ? normalized : normalized.slice(0, maxChars);
-}
-function truncateId(value, maxChars) {
-  return value.length <= maxChars ? value : value.slice(0, maxChars);
-}
-function itemsEquivalent(left, right) {
-  return left.id === right.id && left.backend === right.backend && left.acpAdapter === right.acpAdapter && left.mode === right.mode && left.workspaceId === right.workspaceId && left.workspaceLabel === right.workspaceLabel && left.sessionId === right.sessionId && left.sessionTitle === right.sessionTitle && left.status === right.status && left.summary === right.summary && left.detachedExpiresAt === right.detachedExpiresAt;
-}
-function isBotWorkActive(value) {
-  if (value === true) return true;
-  if (typeof value === "number") return value > 0;
-  if (typeof value === "string") return value.trim().length > 0 && value !== "idle";
-  if (Array.isArray(value)) return value.length > 0;
-  if (isRecord15(value)) {
-    if (value.active === false || value.running === false || value.status === "idle") return false;
-    return Object.keys(value).length > 0;
-  }
-  return false;
-}
-function extractHarnessQuestionSummary(request2) {
-  if (Array.isArray(request2.questions)) {
-    for (const entry of request2.questions) {
-      if (isRecord15(entry)) {
-        const text = firstNonEmptyString(entry.question, entry.header, entry.prompt, entry.title);
-        if (text !== void 0) return text;
-      } else if (typeof entry === "string" && entry.trim().length > 0) {
-        return entry.trim();
-      }
-    }
-  }
-  return firstNonEmptyString(request2.question, request2.prompt, request2.title);
-}
-function firstNonEmptyString(...values) {
-  for (const value of values) {
-    if (typeof value === "string" && value.trim().length > 0) return value.trim();
-  }
-  return void 0;
-}
-function sameStringSet(left, right) {
-  if (left.size !== right.size) return false;
-  for (const item of left) {
-    if (!right.has(item)) return false;
-  }
-  return true;
-}
-function controlStateSignature(value) {
-  if (value === void 0) return "u";
-  if (value === null) return "n";
-  if (typeof value === "string") return `s:${value}`;
-  if (typeof value === "number" || typeof value === "boolean") return `p:${String(value)}`;
-  try {
-    const serialized = JSON.stringify(value);
-    if (typeof serialized === "string") {
-      return serialized.length <= 256 ? `j:${serialized}` : `h:${serialized.length}:${serialized.slice(0, 128)}`;
-    }
-  } catch {
-  }
-  return "o";
-}
-function isRecord15(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function unwrapDsBotEnvelope(value) {
-  if (!isRecord15(value)) return void 0;
-  if (typeof value.ok === "boolean") return value;
-  return { ok: true, value };
-}
 
 // packages/plugin/src/codex/sanitizers.ts
 import { basename as basename5, isAbsolute as isAbsolute3 } from "node:path";

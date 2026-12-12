@@ -1,0 +1,699 @@
+import type { AttentionBackend, AttentionItem } from '@dsh-remote/protocol'
+import type { SafeLogger } from '../logging.js'
+import type { LocalTypertGateway } from '../typert-gateway-contract.js'
+import {
+  CancellableBackoff,
+  MAX_SESSION_METADATA_ENTRIES,
+  MAX_TRACKED_TITLES,
+  TERMINAL_OBSERVER_ERROR_CODES,
+  addBoundedLru,
+  controlStateSignature,
+  extractHarnessQuestionSummary,
+  firstNonEmptyString,
+  harnessApprovalItemId,
+  harnessProjectedQuestionItemId,
+  harnessQuestionItemId,
+  isRecord,
+  sameStringSet,
+  sessionItemId,
+  setBoundedLru,
+  type AttentionInteractionInfo,
+  type AttentionSessionInfo,
+} from './helpers.js'
+
+const SESSION_CATALOG_PROJECTION_KEYS = new Set([
+  'title',
+  'sessionTitle',
+  'conversationTitle',
+  'label',
+  'name',
+  'summary',
+  'sessionListMetadata',
+  'modelSelection',
+  'agentPreset',
+  'permissions',
+  'agentTeam',
+])
+
+type ControlStateKey = 'status' | 'turnState'
+type BaselineStateEntry = [string, ControlStateKey, unknown]
+
+interface HarnessObserverHost {
+  isClosed: () => boolean
+  observerBackoffMs: readonly number[]
+  logger?: SafeLogger
+  onHarnessSessionCatalogChanged?: () => void
+  getItems: () => ReadonlyMap<string, AttentionItem>
+  updateRunningItemUpdatedAt: (key: string, updatedAt: number) => void
+  hasTurnStarted: (key: string) => boolean
+  deleteTurnStarted: (key: string) => void
+  deleteHarnessTurnStarted: () => void
+  rememberMeta: (key: string, info: AttentionSessionInfo) => void
+  onSessionRunning: (info: AttentionSessionInfo) => void
+  onSessionCompleted: (info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }) => void
+  onSessionRemoved: (backend: AttentionBackend, sessionId: string, acpAdapter?: string) => void
+  onInteractionPending: (info: AttentionInteractionInfo) => void
+  onInteractionResolved: (itemId: string) => void
+  removeItem: (itemId: string) => void
+  onTaskStarted: () => void
+  onTaskFinished: (gateway: LocalTypertGateway) => void
+}
+
+interface HarnessAttemptOutcome {
+  terminal: boolean
+  attempt: number
+}
+
+export class HarnessObserver {
+  private started = false
+  private controller?: AbortController
+  private iterator?: AsyncIterator<unknown>
+  private task?: Promise<void>
+  private readonly backoff = new CancellableBackoff()
+
+  private hasControlBaseline = false
+  private activeHarnessEventStreams = 0
+  private readonly harnessTurnFailed = new Set<string>()
+  private readonly projectedHarnessQuestionIds = new Map<string, Set<string>>()
+  private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
+  private readonly harnessQuestionEventToItemId = new Map<string, string>()
+  private readonly observedControlSessionIds = new Set<string>()
+  private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
+
+  constructor(private readonly host: HarnessObserverHost) {}
+
+  isStarted(): boolean {
+    return this.started
+  }
+
+  start(observerGateway: LocalTypertGateway): void {
+    if (this.host.isClosed() || this.started) return
+    this.started = true
+    this.host.onTaskStarted()
+    this.task = this.runHarnessObserver(observerGateway).finally(() => {
+      if (this.task !== undefined) this.task = undefined
+      this.host.onTaskFinished(observerGateway)
+    })
+  }
+
+  cancelTimersAndWakes(): void {
+    this.backoff.cancel()
+  }
+
+  detachLifecycle(): {
+    controller?: AbortController
+    iterator?: AsyncIterator<unknown>
+    task?: Promise<void>
+  } {
+    const lifecycle = {
+      controller: this.controller,
+      iterator: this.iterator,
+      task: this.task,
+    }
+    this.controller = undefined
+    this.iterator = undefined
+    this.task = undefined
+    return lifecycle
+  }
+
+  clearState(): void {
+    this.harnessTurnFailed.clear()
+    this.projectedHarnessQuestionIds.clear()
+    this.harnessQuestionProjectionSeqs.clear()
+    this.harnessQuestionEventToItemId.clear()
+    this.observedControlSessionIds.clear()
+    this.observedControlSessionStates.clear()
+    this.hasControlBaseline = false
+    this.activeHarnessEventStreams = 0
+  }
+
+  clearHarnessTurnFailed(sessionId: string): void {
+    this.harnessTurnFailed.delete(sessionId)
+  }
+
+  clearHarnessSessionState(sessionId: string): void {
+    this.harnessTurnFailed.delete(sessionId)
+    this.projectedHarnessQuestionIds.delete(sessionId)
+    this.harnessQuestionProjectionSeqs.delete(sessionId)
+  }
+
+  unmapResolvedInteraction(itemId: string): void {
+    for (const [eventId, mappedId] of this.harnessQuestionEventToItemId) {
+      if (mappedId === itemId) this.harnessQuestionEventToItemId.delete(eventId)
+    }
+  }
+
+  /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
+  observeHarnessEventFrame(frame: unknown): void {
+    if (this.host.isClosed()) return
+    this.handleHarnessEventFrame(frame)
+  }
+
+  /**
+   * Observe a settled `$events/result` RPC forwarded by an authenticated client bridge.
+   * The official Gateway removes the answering client from `deliveries` before
+   * sending `cancel` frames, so a sole answering client never receives `cancel`
+   * back on its own `$events` stream.
+   */
+  observeHarnessEventResult(eventId: string, outcomeKind?: string): void {
+    if (this.host.isClosed() || eventId.length === 0) return
+    const settles = outcomeKind === undefined
+      || outcomeKind === 'result'
+      || outcomeKind === 'rejected'
+      || (outcomeKind === 'next' && this.activeHarnessEventStreams <= 1)
+    if (!settles) return
+    this.resolveHarnessEventId(eventId)
+  }
+
+  /** Track active forwarded `$events` streams across all authenticated bridges. */
+  onHarnessEventStreamOpened(): void {
+    if (this.host.isClosed()) return
+    this.activeHarnessEventStreams += 1
+  }
+
+  /**
+   * When the last forwarded `$events` stream closes, purge `$events`-sourced
+   * transient waterfall items and `running` projections so they cannot linger as
+   * zombies if resolved while zero clients are attached. Still-pending waterfalls
+   * are re-delivered by the Gateway with the same `eventId` on reconnect, while
+   * durable `session/control` projected `userQuestions` remain tracked.
+   */
+  onHarnessEventStreamClosed(): void {
+    if (this.host.isClosed()) return
+    this.activeHarnessEventStreams = Math.max(0, this.activeHarnessEventStreams - 1)
+    if (this.activeHarnessEventStreams > 0) return
+
+    this.harnessQuestionEventToItemId.clear()
+    this.harnessTurnFailed.clear()
+    this.host.deleteHarnessTurnStarted()
+    const staleIds: string[] = []
+    for (const item of this.host.getItems().values()) {
+      if (item.backend !== 'harness') continue
+      if (item.status === 'waiting_approval' || item.status === 'running') {
+        staleIds.push(item.id)
+      } else if (item.status === 'waiting_question' && !this.isProjectedHarnessQuestion(item.id)) {
+        staleIds.push(item.id)
+      }
+    }
+    for (const id of staleIds) {
+      this.host.removeItem(id)
+    }
+  }
+
+  // ── Passive read-only `session/control` observer ──────────────────────────
+
+  private async runHarnessObserver(gateway: LocalTypertGateway): Promise<void> {
+    let attempt = 0
+    while (!this.host.isClosed()) {
+      const outcome = await this.runHarnessObserverAttempt(gateway, attempt)
+      attempt = outcome.attempt
+      if (this.host.isClosed() || outcome.terminal) break
+      const delayMs = this.host.observerBackoffMs[Math.min(attempt, this.host.observerBackoffMs.length - 1)] ?? 60_000
+      attempt += 1
+      await this.backoff.wait(delayMs, this.host.isClosed)
+    }
+  }
+
+  private async runHarnessObserverAttempt(
+    gateway: LocalTypertGateway,
+    initialAttempt: number,
+  ): Promise<HarnessAttemptOutcome> {
+    const controller = new AbortController()
+    this.controller = controller
+    let iterator: AsyncIterator<unknown> | undefined
+    let attempt = initialAttempt
+    let terminal = false
+    try {
+      const stream = await gateway.open('session/control', { args: {} }, controller.signal)
+      if (this.host.isClosed() || controller.signal.aborted) {
+        return { terminal: false, attempt }
+      }
+      iterator = stream[Symbol.asyncIterator]()
+      this.iterator = iterator
+      attempt = await this.consumeHarnessControlStream(controller, iterator, attempt)
+    } catch (error) {
+      if (!this.host.isClosed() && !controller.signal.aborted) {
+        const failure = gateway.failure(error)
+        this.host.logger?.debug('harness attention observer degraded', {
+          code: failure.code,
+          attempt,
+        })
+        terminal = this.isTerminalHarnessError(failure.code, attempt)
+      }
+    } finally {
+      if (this.iterator === iterator) this.iterator = undefined
+      if (this.controller === controller) this.controller = undefined
+      controller.abort()
+      await iterator?.return?.().catch(() => undefined)
+    }
+    return { terminal, attempt }
+  }
+
+  private async consumeHarnessControlStream(
+    controller: AbortController,
+    iterator: AsyncIterator<unknown>,
+    initialAttempt: number,
+  ): Promise<number> {
+    let attempt = initialAttempt
+    while (!this.host.isClosed() && !controller.signal.aborted) {
+      const next = await iterator.next()
+      if (next.done || this.host.isClosed() || controller.signal.aborted) break
+      if (isRecord(next.value) && (next.value.type === 'baseline' || next.value.type === 'projection')) {
+        attempt = 0
+      }
+      this.handleHarnessControlFrame(next.value)
+    }
+    return attempt
+  }
+
+  private isTerminalHarnessError(code: string, attempt: number): boolean {
+    if (TERMINAL_OBSERVER_ERROR_CODES.has(code)) return true
+    return code === 'gateway/service-unavailable' && attempt >= this.host.observerBackoffMs.length
+  }
+
+  private handleHarnessControlFrame(frame: unknown): void {
+    if (!isRecord(frame) || typeof frame.type !== 'string') return
+    if (frame.type === 'baseline' && isRecord(frame.value) && isRecord(frame.value.projections)) {
+      this.handleHarnessBaselineFrame(frame.value.projections)
+      return
+    }
+    if (frame.type === 'projection' && typeof frame.sessionId === 'string' && frame.sessionId.length > 0) {
+      this.handleHarnessProjectionFrame(frame.sessionId, frame)
+    }
+  }
+
+  private handleHarnessBaselineFrame(projections: Record<string, unknown>): void {
+    const nextIds = new Set<string>()
+    const sessionsWithUserQuestions = new Set<string>()
+    const baselineStates: BaselineStateEntry[] = []
+    for (const [sessionId, block] of Object.entries(projections)) {
+      if (sessionId.length === 0) continue
+      addBoundedLru(nextIds, sessionId, MAX_TRACKED_TITLES)
+      this.applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates)
+    }
+    this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions)
+    this.reconcileBaselineCatalog(nextIds, baselineStates)
+  }
+
+  private applyBaselineProjectionBlock(
+    sessionId: string,
+    block: unknown,
+    sessionsWithUserQuestions: Set<string>,
+    baselineStates: BaselineStateEntry[],
+  ): void {
+    if (!isRecord(block) || !isRecord(block.values)) return
+    const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
+    if (Object.hasOwn(block.values, 'title')) {
+      this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
+    }
+    if (Object.hasOwn(block.values, 'userQuestions')) {
+      sessionsWithUserQuestions.add(sessionId)
+      this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq)
+    }
+    if (Object.hasOwn(block.values, 'status')) {
+      baselineStates.push([sessionId, 'status', block.values.status])
+    }
+    if (Object.hasOwn(block.values, 'turnState')) {
+      baselineStates.push([sessionId, 'turnState', block.values.turnState])
+    }
+  }
+
+  private resolveRemovedBaselineQuestions(sessionsWithUserQuestions: ReadonlySet<string>): void {
+    for (const [sessionId, ids] of [...this.projectedHarnessQuestionIds.entries()]) {
+      if (sessionsWithUserQuestions.has(sessionId)) continue
+      this.projectedHarnessQuestionIds.delete(sessionId)
+      for (const id of ids) this.host.onInteractionResolved(id)
+    }
+  }
+
+  private reconcileBaselineCatalog(nextIds: ReadonlySet<string>, baselineStates: readonly BaselineStateEntry[]): void {
+    if (!this.hasControlBaseline) {
+      this.hasControlBaseline = true
+      this.observedControlSessionIds.clear()
+      this.observedControlSessionStates.clear()
+      for (const id of nextIds) this.observedControlSessionIds.add(id)
+      for (const [sessionId, key, value] of baselineStates) {
+        if (nextIds.has(sessionId)) {
+          this.recordControlSessionStateTransition(sessionId, key, value)
+        }
+      }
+      return
+    }
+    let catalogChanged = !sameStringSet(this.observedControlSessionIds, nextIds)
+    if (catalogChanged) {
+      this.observedControlSessionIds.clear()
+      for (const id of nextIds) this.observedControlSessionIds.add(id)
+      for (const sessionId of [...this.observedControlSessionStates.keys()]) {
+        if (!nextIds.has(sessionId)) this.observedControlSessionStates.delete(sessionId)
+      }
+    }
+    for (const [sessionId, key, value] of baselineStates) {
+      if (nextIds.has(sessionId) && this.recordControlSessionStateTransition(sessionId, key, value)) {
+        catalogChanged = true
+      }
+    }
+    if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+  }
+
+  private handleHarnessProjectionFrame(sessionId: string, frame: Record<string, unknown>): void {
+    let catalogChanged = this.rememberControlSessionId(sessionId)
+    const seq = typeof frame.seq === 'number' ? frame.seq : undefined
+    if (Array.isArray(frame.changes)) {
+      if (this.applyProjectionChangeList(sessionId, frame.changes, seq)) {
+        catalogChanged = true
+      }
+      if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+      return
+    }
+    if (typeof frame.key === 'string') {
+      if (this.checkCatalogProjectionChange(sessionId, frame.key, frame.value)) {
+        catalogChanged = true
+      }
+      this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq)
+    }
+    if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
+  }
+
+  private applyProjectionChangeList(sessionId: string, changes: readonly unknown[], seq?: number): boolean {
+    let catalogChanged = false
+    for (const change of changes) {
+      if (!isRecord(change) || typeof change.key !== 'string') continue
+      if (change.key === 'title') {
+        this.applyHarnessControlProjection(sessionId, 'title', change.val, seq)
+      }
+      if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
+        catalogChanged = true
+      }
+    }
+    for (const change of changes) {
+      if (isRecord(change) && change.key === 'userQuestions') {
+        this.applyHarnessControlProjection(sessionId, 'userQuestions', change.val, seq)
+      }
+    }
+    return catalogChanged
+  }
+
+  private checkCatalogProjectionChange(sessionId: string, key: string, value: unknown): boolean {
+    if (SESSION_CATALOG_PROJECTION_KEYS.has(key)) return true
+    if (key === 'status' || key === 'turnState') {
+      return this.recordControlSessionStateTransition(sessionId, key, value)
+    }
+    return false
+  }
+
+  private rememberControlSessionId(sessionId: string): boolean {
+    return addBoundedLru(this.observedControlSessionIds, sessionId, MAX_TRACKED_TITLES)
+  }
+
+  private recordControlSessionStateTransition(
+    sessionId: string,
+    key: ControlStateKey,
+    value: unknown,
+  ): boolean {
+    const signature = controlStateSignature(value)
+    const existing = this.observedControlSessionStates.get(sessionId)
+    const previous = existing?.[key]
+    setBoundedLru(
+      this.observedControlSessionStates,
+      sessionId,
+      { ...existing, [key]: signature },
+      MAX_TRACKED_TITLES,
+    )
+    return previous !== signature
+  }
+
+  private notifyHarnessSessionCatalogChanged(): void {
+    try {
+      this.host.onHarnessSessionCatalogChanged?.()
+    } catch {
+      // Passive catalog invalidation must never disrupt control-stream observation.
+    }
+  }
+
+  private applyHarnessControlProjection(sessionId: string, key: string, value: unknown, seq?: number): void {
+    if (key === 'title') {
+      this.applyHarnessTitleProjection(sessionId, value)
+      return
+    }
+    if (key === 'userQuestions') {
+      this.applyHarnessUserQuestionsProjection(sessionId, value, seq)
+    }
+  }
+
+  private applyHarnessTitleProjection(sessionId: string, value: unknown): void {
+    const sessionTitle = firstNonEmptyString(value)
+    if (sessionTitle === undefined) return
+    this.host.rememberMeta(sessionItemId('harness', sessionId), {
+      backend: 'harness',
+      mode: 'agent',
+      sessionId,
+      sessionTitle,
+    })
+  }
+
+  private applyHarnessUserQuestionsProjection(sessionId: string, value: unknown, seq?: number): void {
+    const previousSeq = this.harnessQuestionProjectionSeqs.get(sessionId)
+    if (seq !== undefined && previousSeq !== undefined && seq < previousSeq) return
+    if (value === null || value === undefined) {
+      if (seq !== undefined) this.rememberHarnessQuestionSeq(sessionId, seq)
+      this.clearProjectedHarnessQuestions(sessionId)
+      return
+    }
+    if (!isRecord(value) || !Array.isArray(value.active)) return
+    if ('settled' in value && value.settled !== undefined && !Array.isArray(value.settled)) return
+    if (seq !== undefined) this.rememberHarnessQuestionSeq(sessionId, seq)
+
+    const nextActiveIds = this.collectActiveHarnessQuestions(sessionId, value.active)
+    this.resolveInactiveHarnessQuestions(sessionId, value.settled, nextActiveIds)
+    if (nextActiveIds.size === 0) this.projectedHarnessQuestionIds.delete(sessionId)
+    else this.projectedHarnessQuestionIds.set(sessionId, nextActiveIds)
+  }
+
+  private clearProjectedHarnessQuestions(sessionId: string): void {
+    const previous = this.projectedHarnessQuestionIds.get(sessionId)
+    if (previous === undefined) return
+    this.projectedHarnessQuestionIds.delete(sessionId)
+    for (const id of previous) this.host.onInteractionResolved(id)
+  }
+
+  private collectActiveHarnessQuestions(sessionId: string, activeRows: readonly unknown[]): Set<string> {
+    const nextActiveIds = new Set<string>()
+    for (const row of activeRows) {
+      if (!isRecord(row) || typeof row.callId !== 'string' || row.callId.length === 0) continue
+      if (row.state !== 'open' && row.state !== 'continued') continue
+      if (row.questions !== undefined && !Array.isArray(row.questions)) continue
+      const itemId = harnessProjectedQuestionItemId(sessionId, row.callId)
+      nextActiveIds.add(itemId)
+      const summary = extractHarnessQuestionSummary(row)
+      this.host.onInteractionPending({
+        id: itemId,
+        backend: 'harness',
+        mode: 'agent',
+        sessionId,
+        status: 'waiting_question',
+        ...(summary === undefined ? {} : { summary }),
+      })
+    }
+    return nextActiveIds
+  }
+
+  private resolveInactiveHarnessQuestions(
+    sessionId: string,
+    settledRows: unknown,
+    nextActiveIds: ReadonlySet<string>,
+  ): void {
+    const previous = this.projectedHarnessQuestionIds.get(sessionId)
+    if (previous !== undefined) {
+      for (const prevId of previous) {
+        if (!nextActiveIds.has(prevId)) this.host.onInteractionResolved(prevId)
+      }
+    }
+    if (!Array.isArray(settledRows)) return
+    for (const row of settledRows) {
+      if (!isRecord(row) || typeof row.callId !== 'string' || row.callId.length === 0) continue
+      const settledId = harnessProjectedQuestionItemId(sessionId, row.callId)
+      if (!nextActiveIds.has(settledId)) this.host.onInteractionResolved(settledId)
+    }
+  }
+
+  private rememberHarnessQuestionSeq(sessionId: string, seq: number): void {
+    setBoundedLru(this.harnessQuestionProjectionSeqs, sessionId, seq, MAX_SESSION_METADATA_ENTRIES)
+  }
+
+  // ── Forwarded `$events` frame handling ────────────────────────────────────
+
+  private handleHarnessEventFrame(frame: unknown): void {
+    if (!isRecord(frame) || typeof frame.type !== 'string') return
+    if (frame.type === 'emit' && typeof frame.event === 'string' && Array.isArray(frame.args)) {
+      this.handleHarnessEmit(frame.event, frame.args)
+      return
+    }
+    if (frame.type === 'waterfall' && typeof frame.eventId === 'string'
+      && typeof frame.agentId === 'string' && isRecord(frame.request)) {
+      this.handleHarnessWaterfall(frame.event, frame.eventId, frame.agentId, frame.request)
+      return
+    }
+    if (frame.type === 'cancel' && typeof frame.eventId === 'string') {
+      this.resolveHarnessEventId(frame.eventId)
+    }
+  }
+
+  private resolveHarnessEventId(eventId: string): void {
+    this.host.onInteractionResolved(harnessApprovalItemId(eventId))
+    this.host.onInteractionResolved(harnessQuestionItemId(eventId))
+    const mappedQuestionId = this.harnessQuestionEventToItemId.get(eventId)
+    if (mappedQuestionId !== undefined) {
+      this.harnessQuestionEventToItemId.delete(eventId)
+      if (!this.isProjectedHarnessQuestion(mappedQuestionId)) {
+        this.host.onInteractionResolved(mappedQuestionId)
+      }
+    }
+  }
+
+  private isProjectedHarnessQuestion(itemId: string): boolean {
+    for (const ids of this.projectedHarnessQuestionIds.values()) {
+      if (ids.has(itemId)) return true
+    }
+    return false
+  }
+
+  private handleHarnessEmit(event: string, args: unknown[]): void {
+    switch (event) {
+      case 'api-session/added':
+      case 'api-session/updated':
+        this.handleHarnessSessionUpsertEmit(args[0])
+        return
+      case 'api-session/removed':
+        this.handleHarnessSessionRemovedEmit(args[0])
+        return
+      case 'api-session/status':
+        this.handleHarnessSessionStatusEmit(args[0], args[1])
+        return
+      case 'api-session/activity':
+        this.handleHarnessSessionActivityEmit(args[0], args[1])
+        return
+      case 'api-session/error':
+        this.handleHarnessSessionErrorEmit(args[0], args[1])
+    }
+  }
+
+  private handleHarnessSessionUpsertEmit(raw: unknown): void {
+    if (!isRecord(raw) || typeof raw.sessionId !== 'string' || raw.sessionId.length === 0) return
+    const sessionId = raw.sessionId
+    const projections = isRecord(raw.projections) && isRecord(raw.projections.values) ? raw.projections.values : undefined
+    const sessionTitle = firstNonEmptyString(projections?.title, raw.title, raw.name)
+    const workspaceId = firstNonEmptyString(raw.workspaceId)
+    const workspaceLabel = firstNonEmptyString(raw.workspaceLabel, raw.workspaceName)
+    const info: AttentionSessionInfo = {
+      backend: 'harness',
+      mode: 'agent',
+      sessionId,
+      ...(sessionTitle === undefined ? {} : { sessionTitle }),
+      ...(workspaceId === undefined ? {} : { workspaceId }),
+      ...(workspaceLabel === undefined ? {} : { workspaceLabel }),
+    }
+    this.host.rememberMeta(sessionItemId('harness', sessionId), info)
+    if (raw.running === true) {
+      this.host.onSessionRunning(info)
+    }
+  }
+
+  private handleHarnessSessionRemovedEmit(sessionId: unknown): void {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return
+    this.host.onSessionRemoved('harness', sessionId)
+  }
+
+  private handleHarnessSessionStatusEmit(sessionId: unknown, running: unknown): void {
+    if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof running !== 'boolean') return
+    if (running) {
+      this.host.onSessionRunning({ backend: 'harness', mode: 'agent', sessionId })
+      return
+    }
+    const key = sessionItemId('harness', sessionId)
+    const existingStatus = this.host.getItems().get(key)?.status
+    const wasRunning = this.host.hasTurnStarted(key) || existingStatus === 'running'
+    const failed = this.harnessTurnFailed.delete(sessionId)
+    if (!wasRunning && !failed) return
+    if (failed && existingStatus === 'failed_unread') {
+      this.host.deleteTurnStarted(key)
+      return
+    }
+    this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed })
+  }
+
+  private handleHarnessSessionActivityEmit(sessionId: unknown, updatedAt: unknown): void {
+    if (typeof sessionId !== 'string' || sessionId.length === 0
+      || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) || updatedAt < 0) return
+    this.host.updateRunningItemUpdatedAt(sessionItemId('harness', sessionId), updatedAt)
+  }
+
+  private handleHarnessSessionErrorEmit(sessionId: unknown, rawMessage: unknown): void {
+    if (typeof sessionId !== 'string' || sessionId.length === 0) return
+    const message = typeof rawMessage === 'string' ? rawMessage : undefined
+    this.harnessTurnFailed.add(sessionId)
+    this.host.onSessionCompleted({
+      backend: 'harness',
+      mode: 'agent',
+      sessionId,
+      failed: true,
+      ...(message === undefined ? {} : { summary: message }),
+    })
+  }
+
+  private handleHarnessWaterfall(
+    event: unknown,
+    eventId: string,
+    sessionId: string,
+    request: Record<string, unknown>,
+  ): void {
+    if (event === 'approval/request') {
+      this.handleHarnessApprovalWaterfall(eventId, sessionId, request)
+      return
+    }
+    if (event === 'user-questions/request') {
+      this.handleHarnessQuestionWaterfall(eventId, sessionId, request)
+    }
+  }
+
+  private handleHarnessApprovalWaterfall(
+    eventId: string,
+    sessionId: string,
+    request: Record<string, unknown>,
+  ): void {
+    const toolName = firstNonEmptyString(request.toolName)
+    const reason = firstNonEmptyString(request.reason)
+    const summary = [toolName, reason].filter(Boolean).join(': ') || undefined
+    this.host.onInteractionPending({
+      id: harnessApprovalItemId(eventId),
+      backend: 'harness',
+      mode: 'agent',
+      sessionId,
+      status: 'waiting_approval',
+      ...(summary === undefined ? {} : { summary }),
+    })
+  }
+
+  private handleHarnessQuestionWaterfall(
+    eventId: string,
+    sessionId: string,
+    request: Record<string, unknown>,
+  ): void {
+    const summary = extractHarnessQuestionSummary(request)
+    const wait = isRecord(request.wait) ? request.wait : undefined
+    const callId = typeof wait?.callId === 'string' && wait.callId.length > 0 ? wait.callId : undefined
+    const itemId = callId === undefined
+      ? harnessQuestionItemId(eventId)
+      : harnessProjectedQuestionItemId(sessionId, callId)
+    if (callId !== undefined) {
+      setBoundedLru(this.harnessQuestionEventToItemId, eventId, itemId, MAX_SESSION_METADATA_ENTRIES)
+    }
+    this.host.onInteractionPending({
+      id: itemId,
+      backend: 'harness',
+      mode: 'agent',
+      sessionId,
+      status: 'waiting_question',
+      ...(summary === undefined ? {} : { summary }),
+    })
+  }
+}
