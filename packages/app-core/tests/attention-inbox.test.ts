@@ -808,22 +808,27 @@ describe('live-surface unified bridge', () => {
     await controller.dispose()
   })
 
-  it('keeps the iOS activity scoped to the leading task and each alert to its own workspace', async () => {
+  it('uses the leading conversation for the iOS activity and the triggering conversation for each alert', async () => {
     const update = vi.fn()
     const controller = createLiveSurfaceController({ getReactNative: () => ({
       Platform: { OS: 'ios' }, NativeModules: { DshRemoteLiveActivity: { update } },
     }) })
-    const running = makeItem({ id: 'r', sessionId: 's1', status: 'running' })
-    const done = makeItem({ id: 'd', sessionId: 's2', status: 'completed_unread', workspaceLabel: 'C:\\private\\Beta' })
+    const running = makeItem({ id: 'r', sessionId: 's1', sessionTitle: 's1', status: 'running' })
+    const done = makeItem({ id: 'd', sessionId: 's2', sessionTitle: 'Completed review', status: 'completed_unread', workspaceLabel: 'C:\\private\\Beta' })
     const snapshot = {
       hostId: 'host-1', connected: true, appState: 'background', notificationsEnabled: true,
       activeSessionId: 's2', items: [done, running], digest: null,
       workspaces: [{ workspaceId: 'w1', title: '', path: '/private/Alpha', sessionIds: ['s1'], createdAt: '', updatedAt: '' }],
+      conversationTitle: (item: AttentionItem) => item.sessionId === 's1' ? 'Running review' : undefined,
     }
     await controller.sync(snapshot)
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ workspaceLabel: 'Alpha' }), expect.stringMatching(/^Beta/))
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      workspaceLabel: 'Alpha', conversationTitle: 'Running review', alertTitle: 'Completed review',
+    }), expect.stringMatching(/^Beta/))
     await controller.sync({ ...snapshot, items: [done] })
-    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: 'Beta' }), null)
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({
+      workspaceLabel: 'Beta', conversationTitle: 'Completed review',
+    }), null)
     await controller.sync({ ...snapshot, items: [{ ...done, workspaceLabel: undefined }] })
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: undefined }), null)
     expect(update).toHaveBeenCalledTimes(3)
@@ -880,6 +885,7 @@ describe('live-surface unified bridge', () => {
     expect(iosUpdate).toHaveBeenCalledWith({
       hostId: 'host-1',
       hostName: 'host-1',
+      conversationTitle: 'Session',
       pendingApprovals: 0,
       pendingQuestions: 0,
       runningSessions: 1,

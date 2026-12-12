@@ -46,14 +46,18 @@ struct HostAttentionWidget: Widget {
     }
   }
 
-  private func heading(_ context: ActivityViewContext<HostAttentionAttributes>) -> some View {
-    HStack(spacing: 6) {
-      if let workspace = context.state.workspaceLabel {
-        Text(verbatim: workspace).layoutPriority(1)
-        Text("·").foregroundStyle(.secondary)
-      }
-      Text(verbatim: context.attributes.hostName)
-    }.lineLimit(1)
+  @ViewBuilder private func heading(_ context: ActivityViewContext<HostAttentionAttributes>) -> some View {
+    if let title = context.state.conversationTitle {
+      Text(verbatim: title).lineLimit(1).privacySensitive()
+    } else {
+      HStack(spacing: 6) {
+        if let workspace = context.state.workspaceLabel {
+          Text(verbatim: workspace).layoutPriority(1)
+          Text("·").foregroundStyle(.secondary)
+        }
+        Text(verbatim: context.attributes.hostName)
+      }.lineLimit(1)
+    }
   }
 
   @ViewBuilder private func appIcon(size: CGFloat) -> some View {

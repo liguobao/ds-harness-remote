@@ -68,7 +68,7 @@ struct DshHostAttentionAttributes: ActivityAttributes {
 1. **启动与令牌同步**：用户在 App 中开启某 Host 的 Live Activity 后，监听 `activity.pushTokenUpdates`（及 iOS 17.2+ `Activity<DshHostAttentionAttributes>.pushToStartTokenUpdates`），向完整 Server 调用 `PUT /api/v1/devices/self/live-activities/:hostId` 上报 `activityPushToken`（与可选 `pushToStartToken`、`environment`、`activityId`）；结束或退出登录时调用 `DELETE /api/v1/devices/self/live-activities/:hostId`。
 2. **灵动岛与锁屏呈现**：
    - Compact / Minimal：显示高优先级角标（`pendingQuestions + pendingApprovals > 0` 高亮待处理数，否则显示 `runningSessions`）。
-   - Expanded / Lock Screen：展示主机本地名称、待审批/待问答/运行中计数及通用本地化状态提示，不渲染任何会话标题或命令文本。
+   - Expanded / Lock Screen：仅收到远端摘要时展示主机本地名称、待审批/待问答/运行中计数及通用本地化状态提示。
    - 点击深链：`dshremote://attention?host=<hostDeviceId>&token=<attentionToken>`（无 token 时省略 `token` 直接打开该 Host 的 Attention Inbox），App 在加密连接建立后调用 `attention.resolveToken` 导航。
 
 ### 3.3 iOS 本地实时活动
@@ -76,5 +76,7 @@ struct DshHostAttentionAttributes: ActivityAttributes {
 iOS 客户端通过 `DshRemoteLiveActivity` 与随 App 嵌入的 `HostAttentionWidget` 展示当前连接的 Host。开启任务提醒且有待处理、运行中或未读项目时，用加密通道收到的摘要更新锁屏与灵动岛。点击后按 Host 和可选的不透明 token 打开收件箱。关闭提醒、断开连接或清空计数会结束活动。
 
 本地 ActivityKit 更新还可附带通用阶段、已确认的本轮开始时间和暂停提示。这些可选展示字段由客户端生成；线上摘要协议保持原有字段。前台每分钟续期，运行中的活动超过三分钟未更新时显示暂停提示。
+
+客户端持有任务条目时，锁屏实时活动与展开的灵动岛以该任务所属的对话标题为主标题，并将标题标记为隐私敏感内容。提醒横幅使用触发提醒的那条对话的标题，预览受系统通知设置控制。只有摘要可用时，主标题回退到工作区或主机名称。
 
 当前原生模块使用本地 ActivityKit 更新。上文的 APNs token 注册、后台远程更新与签名真机投递仍待接入。打包时，扩展的 Bundle ID 使用主 App 的 Bundle ID 加 `.attention`，版本和构建号随主 App 同步。
