@@ -58,6 +58,21 @@ async function join(key: string | Uint8Array, address = host) {
 }
 
 describe('connect signaling', () => {
+  it('uses the public endpoint only when host is omitted and never retries a private connection there', async () => {
+    const key = generateKey()
+    const pending = connect({ key })
+    await vi.waitFor(() => expect(sockets[0]?.sent).toHaveLength(1), { interval: 1 })
+    expect(sockets[0]!.url).toBe('wss://share.r2049.cn/ws/v1/p2p')
+    sockets[0]!.close()
+    await expect(pending).rejects.toMatchObject({ code: 'P2P_SIGNAL_CLOSED' })
+
+    const custom = await join(key, host)
+    custom.ws.onerror?.()
+    await expect(custom.pending).rejects.toMatchObject({ code: 'P2P_SIGNAL_FAILED' })
+    expect(sockets).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('joins only the derived room, with the same room for text and binary keys', async () => {
     const key = generateKey()
     expect(key).toMatch(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/)
@@ -80,6 +95,7 @@ describe('connect signaling', () => {
   it('rejects invalid or cancelled requests before opening a socket', async () => {
     const key = generateKey()
     const cases = {
+      emptyHost: { host: '', key },
       plaintext: { host: 'ws://signal.example.com', key },
       credentials: { host: `wss://user:${key}@signal.example.com`, key },
       query: { host: `${host}?key=${key}`, key },

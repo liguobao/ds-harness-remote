@@ -3,8 +3,8 @@ import { RtcConnectError, RtcDataChannelTransport, type RtcSignal } from './rtc-
 import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 
 export interface ConnectOptions {
-  /** Signaling origin, e.g. wss://signal.example.com. */
-  host: string
+  /** Override the public signaling server at wss://share.r2049.cn/ws/v1/p2p. */
+  host?: string
   /** A fresh generateKey() value or 32 random bytes, shared out of band. */
   key: string | Uint8Array
   /** Register before either side can send application data. */
@@ -38,7 +38,7 @@ export function asPeer(transport: RtcDataChannelTransport): Peer {
   }
 }
 
-function signalingUrl(host: string): string {
+function signalingUrl(host = 'wss://share.r2049.cn/ws/v1/p2p'): string {
   const invalid = new TypeError('Expected a secure signaling host, e.g. wss://signal.example.com.')
   let url: URL
   try { url = new URL(host) } catch { throw invalid }

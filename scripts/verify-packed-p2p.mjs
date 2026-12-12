@@ -50,8 +50,8 @@ export function openPeer(host: string, key: string, onMessage: (bytes: Uint8Arra
   return connect({ host, key, onMessage })
 }
 
-export async function greet(host: string, key: string) {
-  const peer = await dsHarnessRemote.connect({ host, key, onText: console.log })
+export async function greet(key: string) {
+  const peer = await dsHarnessRemote.connect({ key, onText: console.log })
   await peer.send('hello')
   await peer.close()
 }
