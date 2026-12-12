@@ -127017,12 +127017,18 @@ var ConnectionController = class {
   }
   active = /* @__PURE__ */ new Map();
   acceptQueue = Promise.resolve();
+  closeEpoch = 0;
   accept(channel) {
-    const operation = this.acceptQueue.then(() => this.acceptOne(channel));
+    const epoch = this.closeEpoch;
+    const operation = this.acceptQueue.then(() => this.acceptOne(channel, epoch));
     this.acceptQueue = operation.catch(() => void 0);
     return operation;
   }
-  async acceptOne(channel) {
+  async acceptOne(channel, epoch) {
+    if (this.closeEpoch !== epoch) {
+      await channel.close("CONNECTION_CLOSED");
+      throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");
+    }
     if (channel.security?.protocol !== "Noise_IK_25519_ChaChaPoly_SHA256" || channel.security.connectionId === "" || channel.security.membershipId === "") {
       await channel.close("SECURE_CHANNEL_FAILED");
       throw new ConnectionRejectedError("SECURE_CHANNEL_FAILED", "The channel is missing its authenticated Noise or membership context.");
@@ -127046,6 +127052,14 @@ var ConnectionController = class {
       });
     }
     await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
+    if (this.closeEpoch !== epoch) {
+      await channel.close("CONNECTION_CLOSED");
+      throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");
+    }
+    if (!this.identities.isTrusted(channel.peerDeviceId, channel.peerIdentityKey)) {
+      await channel.close("PEER_IDENTITY_MISMATCH");
+      throw new ConnectionRejectedError("PEER_IDENTITY_MISMATCH", "The peer identity does not match local trust.");
+    }
     const router = this.createRouter(
       { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
       (message) => this.sendTo(connectionId, channel, message)
@@ -127104,9 +127118,13 @@ var ConnectionController = class {
   async send(message) {
     await Promise.all([...this.active.values()].map((connection) => this.sendConnection(connection, message)));
   }
-  async revoke(deviceId) {
-    const revoked = [...this.active.values()].filter((connection) => connection.channel.peerDeviceId === deviceId);
-    await Promise.all(revoked.map((connection) => this.disconnect(connection, "DEVICE_REVOKED")));
+  revoke(deviceId) {
+    const operation = this.acceptQueue.then(async () => {
+      const revoked = [...this.active.values()].filter((connection) => connection.channel.peerDeviceId === deviceId);
+      await Promise.all(revoked.map((connection) => this.disconnect(connection, "DEVICE_REVOKED")));
+    });
+    this.acceptQueue = operation.catch(() => void 0);
+    return operation;
   }
   async closeConnection(connectionId, code, detail) {
     const connection = this.active.get(connectionId);
@@ -127114,9 +127132,13 @@ var ConnectionController = class {
     await this.disconnect(connection, code, detail);
     return true;
   }
-  async close() {
-    await this.acceptQueue;
-    await Promise.all([...this.active.values()].map((connection) => this.disconnect(connection)));
+  close() {
+    this.closeEpoch += 1;
+    const operation = this.acceptQueue.then(async () => {
+      await Promise.all([...this.active.values()].map((connection) => this.disconnect(connection)));
+    });
+    this.acceptQueue = operation.catch(() => void 0);
+    return operation;
   }
   async handle(connection, message) {
     if (!this.isActive(connection)) return;
