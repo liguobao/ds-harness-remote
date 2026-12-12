@@ -808,6 +808,28 @@ describe('live-surface unified bridge', () => {
     await controller.dispose()
   })
 
+  it('keeps the iOS activity scoped to the leading task and each alert to its own workspace', async () => {
+    const update = vi.fn()
+    const controller = createLiveSurfaceController({ getReactNative: () => ({
+      Platform: { OS: 'ios' }, NativeModules: { DshRemoteLiveActivity: { update } },
+    }) })
+    const running = makeItem({ id: 'r', sessionId: 's1', status: 'running' })
+    const done = makeItem({ id: 'd', sessionId: 's2', status: 'completed_unread', workspaceLabel: 'C:\\private\\Beta' })
+    const snapshot = {
+      hostId: 'host-1', connected: true, appState: 'background', notificationsEnabled: true,
+      activeSessionId: 's2', items: [done, running], digest: null,
+      workspaces: [{ workspaceId: 'w1', title: '', path: '/private/Alpha', sessionIds: ['s1'], createdAt: '', updatedAt: '' }],
+    }
+    await controller.sync(snapshot)
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ workspaceLabel: 'Alpha' }), expect.stringMatching(/^Beta/))
+    await controller.sync({ ...snapshot, items: [done] })
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: 'Beta' }), null)
+    await controller.sync({ ...snapshot, items: [{ ...done, workspaceLabel: undefined }] })
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: undefined }), null)
+    expect(update).toHaveBeenCalledTimes(3)
+    await controller.dispose()
+  })
+
   it('guards iOS Live Activity safely when native module is absent and invokes it when linked', async () => {
     const foreground: LiveSurfaceForegroundBridge = {
       notifyTask: vi.fn(),

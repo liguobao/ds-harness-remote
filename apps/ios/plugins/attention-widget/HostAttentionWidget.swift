@@ -10,7 +10,7 @@ struct HostAttentionWidget: Widget {
       HStack(spacing: 12) {
         appIcon(size: 40)
         VStack(alignment: .leading, spacing: 8) {
-          Text(verbatim: context.attributes.hostName).font(.headline).lineLimit(1)
+          heading(context).font(.headline)
           phaseRow(context)
           counts(context.state)
         }
@@ -24,7 +24,7 @@ struct HostAttentionWidget: Widget {
           appIcon(size: 28)
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(verbatim: context.attributes.hostName).lineLimit(1)
+          heading(context)
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack { phaseRow(context); counts(context.state) }
@@ -44,6 +44,16 @@ struct HostAttentionWidget: Widget {
       }
       .widgetURL(context.attributes.inboxURL(token: context.state.attentionToken))
     }
+  }
+
+  private func heading(_ context: ActivityViewContext<HostAttentionAttributes>) -> some View {
+    HStack(spacing: 6) {
+      if let workspace = context.state.workspaceLabel {
+        Text(verbatim: workspace).layoutPriority(1)
+        Text("·").foregroundStyle(.secondary)
+      }
+      Text(verbatim: context.attributes.hostName)
+    }.lineLimit(1)
   }
 
   @ViewBuilder private func appIcon(size: CGFloat) -> some View {
