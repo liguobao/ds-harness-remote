@@ -1,4 +1,4 @@
-import { Component, useMemo, useState } from 'react'
+import { Component, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { ChevronDown, ChevronLeft, ChevronRight, ListTree, X } from 'lucide-react-native'
 import {
@@ -80,7 +80,7 @@ function Panel({ view, activePlan, close }: { view: TimelineView; activePlan: Pl
   const [target, setTarget] = useState<TimelineTarget>()
   // A live selection by the agent must not displace a task being read.
   const selected = target?.kind === 'task' ? target.tree : treeId
-  const tree = view.trees.find(t => t.id === selected) ?? view.active ?? view.trees[0]
+  const tree = view.trees.find(t => t.id === selected) ?? view.active
   const plan = useMemo(() => tree === view.active ? activePlan : readTree(tree), [tree, view.active, activePlan])
   const reports = useMemo(() => reportsTab && view.reports ? readReports(view.reports) : [], [view.reports, reportsTab])
   const report = target?.kind === 'report' ? reports.find(r => r.id === target.report) : undefined
@@ -122,13 +122,28 @@ function Panel({ view, activePlan, close }: { view: TimelineView; activePlan: Pl
 
 type Selection = { view: TimelineView; select: (target: TimelineTarget) => void }
 
-function Choices({ items, selected, choose }: {
-  items: { id: string; title: string }[]; selected: string; choose: (id: string) => void
+function Choices({ items, selected, choose, revealSelected = false }: {
+  items: { id: string; title: string }[]; selected: string; choose: (id: string) => void; revealSelected?: boolean
 }) {
   const styles = useThemedStyles(createStyles)
+  const strip = useRef<ScrollView>(null)
+  const [viewport, setViewport] = useState(0)
+  const [content, setContent] = useState(0)
+  const [center, setCenter] = useState<number>()
+  useLayoutEffect(() => {
+    if (!viewport || !content || center === undefined) return
+    const x = Math.max(0, Math.min(center - viewport / 2, content - viewport))
+    strip.current?.scrollTo({ x, animated: false })
+  }, [center, viewport, content])
   if (items.length < 2) return null
-  return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.line}>
+  return <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.line}
+    onLayout={revealSelected ? e => setViewport(e.nativeEvent.layout.width) : undefined}
+    onContentSizeChange={revealSelected ? width => setContent(width) : undefined}>
     {items.map(item => <Pressable key={item.id} accessibilityRole="button"
+      onLayout={revealSelected && item.id === selected ? e => {
+        const { x, width } = e.nativeEvent.layout
+        setCenter(x + width / 2)
+      } : undefined}
       accessibilityState={{ selected: item.id === selected }} onPress={() => choose(item.id)}
       style={[styles.chip, item.id === selected && styles.chosen]}>
       <Text style={styles.small} numberOfLines={2}>{item.title}</Text>
@@ -152,7 +167,7 @@ function Tasks({ tree, plan, view, select, choose }: Selection & {
   const discussion = useMemo(() => readDiscussion(view.annotations ?? [], { kind: 'tree', tree: tree.id }), [view.annotations, tree.id])
   return <FlatList data={rows} keyExtractor={item => item.id}
     ListHeaderComponent={<View style={styles.section}>
-      <Choices items={view.trees} selected={tree.id} choose={choose} />
+      {view.trees.length > 1 && <Choices items={view.trees} selected={tree.id} choose={choose} revealSelected />}
       <View style={styles.line}>
         <Text selectable style={styles.name}>{tree.title}</Text>
         {plan?.measure && <Text style={styles.bold}>{percent(plan.measure.done)}</Text>}

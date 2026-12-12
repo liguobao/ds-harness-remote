@@ -12,6 +12,26 @@ const report = {
 }
 
 describe('experimental Timeline wire compatibility', () => {
+  it('orders trees by recent activity without overriding a valid Host selection', async () => {
+    const trees = [
+      { id: 'old', title: 'Old', createdAt: 1, lastTaskUpdate: Infinity },
+      { id: 'new', title: 'New', createdAt: 5 },
+      { id: 'edited', title: 'Edited', lastTaskUpdate: 3, tasks: [task('a', { updatedAt: 7 })] },
+      { id: 'updated', title: 'Updated', lastTaskUpdate: 6, tasks: [null, { updatedAt: 'future' }] },
+      { id: 'tie', title: 'Tie', createdAt: 5 },
+    ]
+    await runScenarios([
+      { activeTreeId: 'old', expected: 'old' },
+      { activeTreeId: 'missing', expected: 'edited' },
+      { activeTreeId: undefined, expected: 'edited' },
+    ].map(({ activeTreeId, expected }) => ({ name: activeTreeId ?? 'absent', run() {
+      const view = readTimeline({ trees, activeTreeId })!
+      expect(view.trees.map(t => t.id)).toEqual(['edited', 'updated', 'new', 'tie', 'old'])
+      expect(view.active?.id).toBe(expected)
+      expect(trees.map(t => t.id)).toEqual(['old', 'new', 'edited', 'updated', 'tie'])
+    } })))
+  })
+
   it('measures weighted nested work independent of order and inherits priority', () => {
     const plan = readTree(tree([
       task('first', { status: 'active', parent: 'group', done: [1, 2] }),

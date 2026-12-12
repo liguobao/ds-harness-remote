@@ -54,7 +54,7 @@ export interface TimelineView {
 export function readTimeline(value: unknown): TimelineView | undefined {
   if (!row(value) || 'version' in value || 'viewVersion' in value) return
   const reports = list(value.reports, 50400)
-  const trees: Tree[] = []
+  const trees: (Tree & { updatedAt: number })[] = []
   const ids = new Set<string>()
   for (const item of list(value.trees, 100) ?? []) {
     if (!row(item) || !id(item.id) || !text(item.title, 120) || ids.has(id(item.id))) {
@@ -62,12 +62,19 @@ export function readTimeline(value: unknown): TimelineView | undefined {
       break
     }
     ids.add(id(item.id))
-    trees.push({ id: id(item.id), title: text(item.title, 120), description: text(item.description), tasks: list(item.tasks, 1000) })
+    const tasks = list(item.tasks, 1000)
+    let updatedAt = Math.max(time(item.createdAt) ? item.createdAt : 0, time(item.lastTaskUpdate) ? item.lastTaskUpdate : 0)
+    // Priority edits can advance a task's timestamp without changing lastTaskUpdate.
+    for (const task of tasks ?? []) {
+      if (row(task) && time(task.updatedAt)) updatedAt = Math.max(updatedAt, task.updatedAt)
+    }
+    trees.push({ id: id(item.id), title: text(item.title, 120), description: text(item.description), tasks, updatedAt })
   }
   const error = !!text(value.error)
   if (!trees.length && !reports?.length && !error) return
+  trees.sort((a, b) => b.updatedAt - a.updatedAt)
   return {
-    trees, active: trees.find(t => t.id === value.activeTreeId),
+    trees, active: trees.find(t => t.id === value.activeTreeId) ?? trees[0],
     reports, annotations: list(value.annotations ?? [], 512), error,
   }
 }
