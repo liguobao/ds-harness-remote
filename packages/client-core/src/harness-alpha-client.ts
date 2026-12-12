@@ -896,6 +896,24 @@ export class HarnessAlphaClient {
       : { kind: 'subagent' as const, parentSessionId, childSessionId: sessionId, mode: 'unknown' as const }
   }
 
+  async searchSessionBodies(query: string, signal?: AbortSignal): Promise<{
+    items: Array<{ sessionId: string; snippet: string }>
+    hasMore: boolean
+  }> {
+    const value = await this.callValue<unknown>('session/search', { request: { query } }, signal)
+    if (!isRecord(value) || !Array.isArray(value.items)) {
+      throw new RemoteGatewayError('INVALID_MESSAGE', 'The Host returned an invalid search response.')
+    }
+    const items = value.items.flatMap((item: unknown) => {
+      if (!isRecord(item)) return []
+      const session = isRecord(item.session) ? item.session : undefined
+      const sessionId = item.sessionId ?? item.id ?? session?.sessionId ?? session?.id
+      if (typeof sessionId !== 'string' || !sessionId.trim()) return []
+      return [{ sessionId, snippet: typeof item.snippet === 'string' ? item.snippet : '' }]
+    })
+    return { items, hasMore: value.hasMore === true }
+  }
+
   async sessionHistory(sessionId: string, beforeSeq?: number, maxMessages = 60, parentSessionId?: string): Promise<HarnessSessionHistoryPage> {
     if (beforeSeq !== undefined) {
       const throughSeq = this.followCursors.get(sessionId) ?? beforeSeq

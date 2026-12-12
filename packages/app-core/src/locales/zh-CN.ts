@@ -846,6 +846,9 @@ const zhCN = {
   },
   sessionInfo: { title: '对话信息',  host: '主机',   usageTitle: 'Token 用量', usageSent: '发送', usageReceived: '接收', usageCacheRate: '缓存读取占比', usageContextWindow: '上下文窗口', usageUnavailable: '暂无用量数据' },
   sessions: {
+    searchBody: "正文匹配",
+    searchBodyUnavailable: "当前主机的正文搜索不可用。",
+    searchBodyRefine: "缩小搜索范围可查看其他结果。",
     archive: '归档对话',
     archiveTitle: '归档这段对话？',
     archiveBody: '归档后，这段对话会从工作区列表中隐藏。',

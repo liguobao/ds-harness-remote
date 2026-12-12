@@ -553,6 +553,26 @@ describe('RemoteTypertGateway', () => {
     await expect(call).resolves.toEqual({ items: [] })
   })
 
+  it('uses the official session body search and preserves the Host match and result limit', async () => {
+    const transport = new LoopbackTransport()
+    const core = new RemoteClientCore(transport)
+    const client = new HarnessAlphaClient(core)
+    await core.connect()
+
+    const pending = client.searchSessionBodies('旧消息')
+    const request = JSON.parse(new TextDecoder().decode(transport.sent[0]!))
+    expect(request.payload).toMatchObject({
+      method: 'harness.remote.call',
+      params: { endpoint: 'session/search', payload: { args: { request: { query: '旧消息' } } } },
+    })
+    const match = { sessionId: 'session-1', snippet: '这是旧消息的命中片段' }
+    transport.push(encodeMessage(createRpcResponse(request.id, {
+      ok: true,
+      value: { items: [match, { sessionId: '', snippet: 'invalid' }, { session: { sessionId: 'older' } }], hasMore: true },
+    })))
+    await expect(pending).resolves.toEqual({ items: [match, { sessionId: 'older', snippet: '' }], hasMore: true })
+  })
+
   it('restores binary workspace preview fields for the native Client API codec', async () => {
     await runScenarios(
       (['workspaceFiles/readBytes', 'officeKit/render', 'officeToPdf/render'] as const).map(endpoint => ({

@@ -114,6 +114,7 @@ export class HarnessRemoteSession {
   title: string = '';
   cwd: string = '';
   turns: number = 0;
+  searchSnippet: string = '';
   /** Projected context pressure in percent of the context window; 0 when unknown. */
   contextPercent: number = 0;
 }
@@ -940,7 +941,7 @@ export class HarnessAlphaClient {
     return ids;
   }
 
-  /** 全文搜索会话（标题与消息正文）。 */
+  /** 检索当前主机上的会话正文。 */
   async sessionSearch(query: string): Promise<HarnessRemoteSession[]> {
     const request: Record<string, Object> = { 'query': query };
     const args: Record<string, Object> = { 'request': request };
@@ -953,6 +954,8 @@ export class HarnessAlphaClient {
       for (const item of items) {
         const normalized: HarnessRemoteSession | undefined = normalizeSearchItem(item);
         if (normalized !== undefined) {
+          const row: Record<string, Object> | undefined = asRecord(item);
+          normalized.searchSnippet = row === undefined ? '' : jsonStr(row, 'snippet', '');
           sessions.push(normalized);
         } else {
           skipped++;

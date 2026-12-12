@@ -292,6 +292,8 @@ export class AppRuntime {
   steerMode: boolean = false;
   /** 会话搜索结果；null 表示未在搜索。 */
   searchResults: HarnessRemoteSession[] | undefined = undefined;
+  private searchGeneration: number = 0;
+  private searchNavigationGeneration: number = 0;
   /** 当前会话的上下文占用百分比（0 表示未知）。 */
   contextPercent: number = 0;
   /** 当前会话的权限预设；空表示未从主机读到。 */
@@ -1949,6 +1951,7 @@ export class AppRuntime {
   }
 
   async openSession(sessionId: string): Promise<void> {
+    this.searchNavigationGeneration++;
     if (this.phase !== PHASE_CHAT || sessionId === this.currentSessionId) {
       return;
     }
@@ -2498,7 +2501,7 @@ export class AppRuntime {
     this.notify();
     try {
       const page: HistoryPage = await harness.sessionPage(sessionId, before, INITIAL_HISTORY_COUNT);
-      if (this.currentSessionId !== sessionId) {
+      if (this.currentSessionId !== sessionId || this.harness !== harness) {
         return;
       }
       const older: ChatItem[] = foldHistory(page.entries);
@@ -2796,7 +2799,8 @@ export class AppRuntime {
   /** 全文搜索会话；空字符串表示退出搜索。 */
   async searchSessions(query: string): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
-    const trimmed: string = query.trim();
+    const generation: number = ++this.searchGeneration;
+    const trimmed: string = query.replace(/\0/g, '').trim();
     if (trimmed.length === 0) {
       this.searchResults = undefined;
       this.notify();
@@ -2807,19 +2811,56 @@ export class AppRuntime {
     }
     try {
       const found: HarnessRemoteSession[] = await harness.sessionSearch(trimmed);
+      if (generation !== this.searchGeneration || harness !== this.harness) return;
       const visible: HarnessRemoteSession[] = [];
       for (const session of found) {
         // 空白占位与 subagent 会话不参与搜索（对齐 Desktop/Android）。
+        const catalog: HarnessRemoteSession | undefined = this.sessions.find(item => item.sessionId === session.sessionId);
+        if (catalog !== undefined) {
+          session.title = catalog.title;
+          session.cwd = catalog.cwd;
+          session.updatedAt = catalog.updatedAt;
+          session.blank = catalog.blank;
+          session.origin = catalog.origin;
+          session.running = catalog.running;
+        }
         if (isVisibleSession(session.sessionId, session.blank, session.origin, this.currentSessionId, trimmed)) {
           visible.push(session);
         }
       }
       this.searchResults = visible;
     } catch (error) {
+      if (generation !== this.searchGeneration || harness !== this.harness) return;
       this.searchResults = [];
       this.errorMsg = errorMessage(error);
     }
     this.notify();
+  }
+
+  async openSearchResult(sessionId: string, query: string, snippet: string): Promise<string> {
+    const harness: HarnessAlphaClient | undefined = this.harness;
+    const pending: Promise<void> = this.openSession(sessionId);
+    const generation: number = this.searchNavigationGeneration;
+    await pending;
+    const needle: string = query.replace(/\0/g, '').trim().toLowerCase();
+    const context: string = snippet.replace(/^[…\s]+|[…\s]+$/g, '').toLowerCase();
+    let fallback: string = '';
+    while (harness === this.harness && generation === this.searchNavigationGeneration
+      && sessionId === this.currentSessionId && needle.length > 0) {
+      for (let index: number = this.messages.length - 1; index >= 0; index--) {
+        const item: ChatItem = this.messages[index];
+        if (item.kind !== 'user' && item.kind !== 'assistant') continue;
+        const text: string = item.text.toLowerCase();
+        if (!text.includes(needle)) continue;
+        if (context.length === 0 || text.includes(context)) return item.id;
+        if (fallback.length === 0) fallback = item.id;
+      }
+      if (!this.historyHasMore) return fallback;
+      const before: number = this.oldestHistorySeq;
+      await this.loadOlderHistory();
+      if (before === this.oldestHistorySeq) return fallback;
+    }
+    return '';
   }
 
   /** 读取当前会话的上下文占用与用量。 */

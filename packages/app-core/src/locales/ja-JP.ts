@@ -848,6 +848,9 @@ const jaJP = {
   },
   sessionInfo: { title: "会話情報",  host: "ホスト",   usageTitle: 'トークン使用量', usageSent: '送信', usageReceived: '受信', usageCacheRate: 'キャッシュ読み取り比率', usageContextWindow: 'コンテキストウィンドウ', usageUnavailable: '利用データなし' },
   sessions: {
+    searchBody: "本文の一致",
+    searchBodyUnavailable: "このホストでは本文検索を利用できません。",
+    searchBodyRefine: "検索語を絞ると他の結果を表示できます。",
     archive: "会話をアーカイブする",
     archiveTitle: "この会話をアーカイブしますか?",
     archiveBody: "会話はワークスペースのリストから非表示になります。",

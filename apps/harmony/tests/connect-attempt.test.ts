@@ -78,6 +78,49 @@ afterAll(() => {
   if (directory !== undefined) rmSync(directory, { recursive: true, force: true })
 })
 
+describe('AppRuntime session body search', () => {
+  it('drops late search responses after switching query, closing search or replacing the client', async () => {
+    await runScenarios(['query', 'clear', 'host'].map(change => ({
+      name: change,
+      run: async () => {
+        const app = new Runtime()
+        const old = deferred<object[]>()
+        app.notify = vi.fn()
+        app.harness = { sessionSearch: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([{ sessionId: 'new' }]) }
+        const pending = app.searchSessions('first')
+        if (change === 'host') app.harness = {}
+        else await app.searchSessions(change === 'clear' ? '' : 'second')
+        old.resolve([{ sessionId: 'old' }])
+        await pending
+        expect(app.searchResults?.map((item: any) => item.sessionId)).toEqual(change === 'query' ? ['new'] : undefined)
+      },
+    })))
+  })
+
+  it('prefers a matching snippet on an older page and stops when the cursor stalls', async () => {
+    await runScenarios(['older', 'stalled'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const app = new Runtime()
+        app.harness = {}
+        app.phase = 'chat'
+        app.currentSessionId = 'a'
+        app.historyHasMore = true
+        app.oldestHistorySeq = 20
+        app.messages = [{ id: 'recent', kind: 'user', text: 'needle' }]
+        app.loadOlderHistory = vi.fn(async () => {
+          if (mode === 'older') {
+            app.oldestHistorySeq = 10
+            app.messages.unshift({ id: 'first', kind: 'assistant', text: 'old needle here' })
+          }
+        })
+        expect(await app.openSearchResult('a', 'needle', '…old needle…')).toBe(mode === 'older' ? 'first' : 'recent')
+        expect(app.loadOlderHistory).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
+})
+
 describe('AppRuntime archived catalog read isolation', () => {
   it('refreshes stale archive reads after archive/unarchive/rename without replaying writes', async () => {
     await runScenarios(['archive', 'unarchive', 'rename'].map(operation => ({

@@ -846,6 +846,9 @@ const zhTW = {
   },
   sessionInfo: { title: '對話資訊',  host: '主機',   usageTitle: 'Token 用量', usageSent: '傳送', usageReceived: '接收', usageCacheRate: '快取讀取占比', usageContextWindow: '上下文視窗', usageUnavailable: '暫無用量資料' },
   sessions: {
+    searchBody: "內文符合",
+    searchBodyUnavailable: "目前主機的內文搜尋無法使用。",
+    searchBodyRefine: "縮小搜尋範圍以查看其他結果。",
     archive: '封存對話',
     archiveTitle: '封存這段對話？',
     archiveBody: '封存後，這段對話會從工作區列表中隱藏。',

@@ -856,6 +856,9 @@ const ruRU = {
   },
   sessionInfo: { title: 'Сведения о диалоге',  host: 'Хост',   usageTitle: 'Расход токенов', usageSent: 'Отправлено', usageReceived: 'Получено', usageCacheRate: 'Доля чтения из кэша', usageContextWindow: 'Окно контекста', usageUnavailable: 'Данных о расходе пока нет' },
   sessions: {
+    searchBody: "Совпадения в сообщениях",
+    searchBodyUnavailable: "Поиск по тексту на этом хосте недоступен.",
+    searchBodyRefine: "Уточните запрос, чтобы увидеть другие результаты.",
     archive: 'Архивировать диалог',
     archiveTitle: 'Архивировать этот диалог?',
     archiveBody: 'Диалог будет скрыт из списков рабочих областей.',

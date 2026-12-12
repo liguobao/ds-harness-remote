@@ -196,6 +196,7 @@ export function DrawerWorkspacesToolbar({
           <Search size={16} color={colors.muted} />
           <TextInput
             value={searchQuery}
+            maxLength={500}
             onChangeText={onChangeSearchQuery}
             placeholder={strings.comfort.search}
             placeholderTextColor={colors.muted}

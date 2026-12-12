@@ -46,7 +46,7 @@ export interface HostSessionsDrawerProps {
   onClose: () => void
   onOpenWorkspaces?: () => void
   onOpenDeviceInfo?: () => void
-  onSelect: (session: RemoteSession) => Promise<void>
+  onSelect: (session: RemoteSession, bodyMatch?: { query: string; snippet: string }) => Promise<void>
   onHandoffSession?: (session: RemoteSession, workspace?: WorkspaceView) => void
   onNewSession?: () => Promise<void> | void
   onOpenAutomationTasks?: () => void
@@ -111,7 +111,7 @@ export interface HostSessionsDrawerBodyProps {
   onClose: () => void
   onOpenDeviceInfo?: () => void
   onHandoffSession?: HostSessionsDrawerProps['onHandoffSession']
-  onSelect: (session: RemoteSession) => Promise<void>
+  onSelect: HostSessionsDrawerProps['onSelect']
   onOpenAutomationTasks?: () => void
   onOpenPlugins?: () => void
   onOpenHostSwitcher?: () => void

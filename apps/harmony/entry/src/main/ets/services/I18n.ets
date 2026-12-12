@@ -275,6 +275,7 @@ function buildEnglish(): Map<string, string> {
   map.set('NOISE IK 握手 · 能力协商需要几秒', 'Noise IK handshake · negotiating capabilities takes a few seconds');
   // —— 会话面板 ——
   map.set('搜索会话…', 'Search sessions…');
+  map.set('搜索会话或消息…', 'Search sessions or messages…');
   map.set('会话名称', 'Session name');
   map.set('新会话', 'New session');
   map.set('今天', 'Today');

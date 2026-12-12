@@ -6,6 +6,8 @@ import type { ThemeColors } from '../../ui/theme-context'
 
 export const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
+    searchStatus: { color: colors.muted, padding: spacing.md },
+    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
     drawerHost: { zIndex: 20 },
     drawerHostHidden: { opacity: 0 },
     overlayContainer: { flex: 1 },

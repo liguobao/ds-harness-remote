@@ -138,6 +138,22 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
         },
       },
       {
+        name: 'remote hits augment title matches without bypassing backend, bot and archive restrictions',
+        run: () => {
+          const result = filterDrawerSessions({
+            sessions: [s1, s2, s3, s4, s5],
+            backend: 'harness',
+            archivedSet,
+            filterMode: 'hideArchived',
+            searchQuery: 'alpha',
+            matchingIds: new Set(['s2', 's3', 's4', 's5']),
+            orderBy: 'manual',
+            isBotSession,
+          })
+          expect(result.map(s => s.sessionId)).toEqual(['s1', 's5'])
+        },
+      },
+      {
         name: 'search matches both display title and handoff source backend name',
         run: () => {
           const byTitle = filterDrawerSessions({

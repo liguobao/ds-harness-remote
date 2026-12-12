@@ -846,7 +846,9 @@ struct Index {
         this.pluginSelected = '';
       }
     }
+    const hostChanged: boolean = this.connectedDeviceId !== this.runtime.connectedDeviceId;
     this.connectedDeviceId = this.runtime.connectedDeviceId;
+    if (hostChanged && this.sessionSearchActive) this.clearWorkspaceSearch();
     this.deviceAliases = this.runtime.deviceAliases;
     this.accountEmail = this.runtime.email;
     this.accountServer = this.runtime.serverUrl;
@@ -1247,9 +1249,15 @@ struct Index {
   }
 
   private visibleSessions(): HarnessRemoteSession[] {
-    const base: HarnessRemoteSession[] = this.sessionSearchActive
-      ? this.sessionSearchResults : this.sessions;
     const query: string = this.sessionSearchActive ? this.sessionSearchInput.trim() : '';
+    let base: HarnessRemoteSession[] = this.sessions;
+    if (this.sessionSearchActive) {
+      const needle: string = query.toLowerCase();
+      const metadata: HarnessRemoteSession[] = this.sessions.filter((session: HarnessRemoteSession) =>
+        (session.title.toLowerCase().includes(needle) || session.cwd.toLowerCase().includes(needle))
+        && !this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId));
+      base = this.sessionSearchResults.concat(metadata);
+    }
     const list: HarnessRemoteSession[] = [];
     for (const session of base) {
       // 空白占位只保留当前打开的那个；subagent 会话不进平铺列表（对齐 Desktop/Android）。
@@ -5051,7 +5059,7 @@ struct Index {
       } else {
       if (connected && this.workspaceSearchOpen) {
         Row({ space: 8 }) {
-          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索会话…') })
+          TextInput({ text: this.sessionSearchInput, placeholder: this.tr('搜索会话或消息…') })
             .layoutWeight(1)
             .height(36)
             .fontSize(this.fs(13))
@@ -5061,7 +5069,9 @@ struct Index {
             .borderRadius(10)
             .border({ width: 1, color: this.pal().border })
             .padding({ left: 12, right: 12 })
+            .maxLength(500)
             .onChange((value: string) => {
+              this.runtime.searchSessions('');
               this.sessionSearchInput = value;
               this.sessionSearchActive = value.trim().length > 0;
               // 每敲一个字就走一次中继 RPC 太贵（一次 400~600ms），加 250ms 防抖
@@ -5247,38 +5257,70 @@ struct Index {
   }
 
   private openCatalogSession(session: HarnessRemoteSession): void {
+    const bodyMatch: boolean = this.sessionSearchActive
+      && this.sessionSearchResults.some(hit => hit.sessionId === session.sessionId);
+    const query: string = bodyMatch ? this.sessionSearchInput : '';
+    const hostId: string = this.connectedDeviceId;
     this.closeDrawer();
-    this.runtime.openSession(session.sessionId);
+    if (query.trim().length === 0) {
+      this.runtime.openSession(session.sessionId);
+      return;
+    }
+    this.runtime.openSearchResult(session.sessionId, query, session.searchSnippet).then((messageId: string) => {
+      if (this.connectedDeviceId !== hostId || this.currentSessionId !== session.sessionId) return;
+      if (messageId.length === 0) {
+        this.inSessionQuery = query;
+        this.inSessionSearchOpen = true;
+        return;
+      }
+      this.stickToBottom = false;
+      setTimeout(() => {
+        if (this.connectedDeviceId === hostId && this.currentSessionId === session.sessionId) {
+          this.scrollToMessage(messageId);
+        }
+      }, 260);
+    });
   }
 
   @Builder
   SessionCatalogRow(session: HarnessRemoteSession) {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
-        Row({ space: 6 }) {
-          if (session.running) {
-            Column().width(6).height(6).borderRadius(3).backgroundColor(this.pal().success)
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            if (session.running) {
+              Column().width(6).height(6).borderRadius(3).backgroundColor(this.pal().success)
+            }
+            Text(formatSessionTitle(session))
+              .layoutWeight(1)
+              .fontSize(this.fs(14))
+              .fontColor(this.pal().text)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            if (sessionBackendBadge(session.sessionId).length > 0) {
+              Text(sessionBackendBadge(session.sessionId)).fontSize(10).fontColor(this.pal().text2)
+            }
+            if (this.runtime.draftOf(session.sessionId).length > 0) {
+              Text(this.tr('草稿')).fontSize(10).fontColor(this.pal().text2)
+            }
+            Text(this.sessionAge(session.updatedAt))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
           }
-          Text(formatSessionTitle(session))
-            .layoutWeight(1)
-            .fontSize(this.fs(14))
-            .fontColor(this.pal().text)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (sessionBackendBadge(session.sessionId).length > 0) {
-            Text(sessionBackendBadge(session.sessionId)).fontSize(10).fontColor(this.pal().text2)
+          .width('100%')
+          if (this.sessionSearchActive && session.searchSnippet.length > 0) {
+            Text(session.searchSnippet)
+              .width('100%')
+              .fontSize(this.fs(12))
+              .fontColor(this.pal().text3)
+              .maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
           }
-          if (this.runtime.draftOf(session.sessionId).length > 0) {
-            Text(this.tr('草稿')).fontSize(10).fontColor(this.pal().text2)
-          }
-          Text(this.sessionAge(session.updatedAt))
-            .fontSize(this.fs(11))
-            .fontColor(this.pal().text3)
         }
         .width('100%')
       }
       .layoutWeight(1)
-      .height(this.compactRows() ? 42 : 48)
+      .height(this.sessionSearchActive && session.searchSnippet.length > 0 ? 64 : (this.compactRows() ? 42 : 48))
       .padding(0)
       .backgroundColor(Color.Transparent)
       .onClick(() => { this.openCatalogSession(session); })

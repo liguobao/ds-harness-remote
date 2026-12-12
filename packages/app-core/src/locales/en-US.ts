@@ -848,6 +848,9 @@ const enUS = {
   },
   sessionInfo: { title: 'Conversation info',  host: 'Host',   usageTitle: 'Token usage', usageSent: 'Sent', usageReceived: 'Received', usageCacheRate: 'Cache read share', usageContextWindow: 'Context window', usageUnavailable: 'No usage data yet' },
   sessions: {
+    searchBody: "Message matches",
+    searchBodyUnavailable: "Message search is unavailable on this Host.",
+    searchBodyRefine: "Narrow your search to see more results.",
     archive: 'Archive conversation',
     archiveTitle: 'Archive this conversation?',
     archiveBody: 'The conversation will be hidden from workspace lists.',

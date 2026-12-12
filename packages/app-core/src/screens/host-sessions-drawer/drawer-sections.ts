@@ -55,6 +55,7 @@ export interface FilterDrawerSessionsParams {
   backend: AgentBackend
   archivedSet: ReadonlySet<string>
   filterMode: SessionFilterMode
+  matchingIds?: ReadonlySet<string>
   searchQuery: string
   orderBy: SessionOrderBy
   handoffOrigins?: Readonly<Record<string, SessionHandoffOrigin>>
@@ -67,6 +68,7 @@ export function filterDrawerSessions({
   backend,
   archivedSet,
   filterMode,
+  matchingIds,
   searchQuery,
   orderBy,
   handoffOrigins,
@@ -86,6 +88,7 @@ export function filterDrawerSessions({
   if (searchQuery.trim()) {
     const q = searchQuery.toLowerCase().trim()
     list = list.filter(s => {
+      if (matchingIds?.has(s.sessionId)) return true
       const badge = resolveSessionHandoffBadge(s, handoffOrigins?.[s.sessionId])
       const title = resolveSessionDisplayTitle(s, badge?.origin) ?? ''
       const sourceName = badge?.sourceBackend ? harnessDisplayName(badge.sourceBackend) : ''

@@ -859,6 +859,9 @@ const ukUA = {
   },
   sessionInfo: { title: 'Про діалог',  host: 'Хост',   usageTitle: 'Витрата токенів', usageSent: 'Надіслано', usageReceived: 'Отримано', usageCacheRate: 'Частка читання з кешу', usageContextWindow: 'Вікно контексту', usageUnavailable: 'Даних про витрату ще немає' },
   sessions: {
+    searchBody: "Збіги в повідомленнях",
+    searchBodyUnavailable: "Пошук за текстом на цьому хості недоступний.",
+    searchBodyRefine: "Уточніть запит, щоб побачити інші результати.",
     archive: 'Архівувати діалог',
     archiveTitle: 'Архівувати цей діалог?',
     archiveBody: 'Діалог буде приховано зі списків робочих просторів.',

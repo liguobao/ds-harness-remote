@@ -6,6 +6,7 @@ import { createModalActionQueue } from '../chat/modal-action-queue'
 import { POPOVER_OFFSET, POPOVER_RIGHT_INSET, type RenameTarget } from './types'
 
 export interface UseDrawerOverlaysParams {
+  searchScope: string
   connected: boolean
   reduceMotion: boolean
   containerRef: RefObject<View | null>
@@ -14,6 +15,7 @@ export interface UseDrawerOverlaysParams {
 }
 
 export function useDrawerOverlays({
+  searchScope,
   connected,
   reduceMotion,
   containerRef,
@@ -40,7 +42,11 @@ export function useDrawerOverlays({
   useEffect(() => () => harnessPickerActions.cancel(), [harnessPickerActions])
   const [harnessPickerEverOpened, setHarnessPickerEverOpened] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [search, setSearch] = useState<{ scope: string; text: string }>()
+  const searchQuery = search?.scope === searchScope ? search.text : ''
+  const setSearchQuery = useCallback((text: string) => {
+    setSearch(text ? { scope: searchScope, text } : undefined)
+  }, [searchScope])
   const [searchMounted, setSearchMounted] = useState(false)
   const searchMotion = useRef(new Animated.Value(0)).current
   const [showConfigModal, setShowConfigModal] = useState(false)
@@ -155,7 +161,7 @@ export function useDrawerOverlays({
     if (state.createWorkspaceOpen) setCreateWorkspaceOpen(false)
     if (state.workspaceActionTarget !== undefined) setWorkspaceActionTarget(undefined)
     if (state.renameWorkspaceTarget !== undefined) setRenameWorkspaceTarget(undefined)
-  }, [clearTransientOverlays, searchMotion])
+  }, [clearTransientOverlays, searchMotion, setSearchQuery])
 
   backOverlayRef.current = () => {
     const state = transientStateRef.current

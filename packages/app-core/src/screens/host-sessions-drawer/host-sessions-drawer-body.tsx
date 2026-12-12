@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
+import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
@@ -18,7 +18,7 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { browseStatus } from '../../lib/backend-groups'
 import { harnessDisplayName } from '../../lib/handoff-preview'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
-import { saveHostMode } from '../../services/browse-memory'
+import { browseScope, saveHostMode } from '../../services/browse-memory'
 import { confirmInboundShareSessionIfPicking } from '../../services/inbound-share'
 import { saveWorkspaceBackend } from '../../services/storage'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
@@ -30,6 +30,7 @@ import { SessionListRow } from './session-list-row'
 import { createStyles } from './styles'
 import { EMPTY_SECTIONS, SESSION_PAGE_SIZE, type DrawerSection, type HostSessionsDrawerBodyProps } from './types'
 import { useDrawerDragReorder } from './use-drawer-drag-reorder'
+import { useBodySearch } from './use-body-search'
 import { useDrawerOverlays } from './use-drawer-overlays'
 import { useDrawerPreferences } from './use-drawer-preferences'
 import { isDrawerBackendAvailable, useDrawerStore } from './use-drawer-store'
@@ -101,6 +102,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   const [brandHeaderHeight, setBrandHeaderHeight] = useState(DEFAULT_BRAND_HEADER_HEIGHT)
 
   const overlays = useDrawerOverlays({
+    searchScope: JSON.stringify([store.hostScope, store.deviceId, backend]),
     connected: store.connected,
     reduceMotion,
     containerRef,
@@ -163,8 +165,26 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     onBotModeChange?.(false)
   }, [store.hostScope, onBotModeChange])
 
-  const filteredSessions = useMemo(
+  const body = useBodySearch(
+    overlays.showSearch && drawerMode === 'agent' && backend === 'harness' ? overlays.searchQuery : '',
+    store.hostScope, store.deviceId, store.connected,
+  )
+  const bodyHits = useMemo(() => new Map(body.result?.items.map(hit => [hit.sessionId, hit.snippet])), [body.result])
+  const matchingIds = useMemo(() => {
+    const q = overlays.searchQuery.trim().toLowerCase()
+    if (!q) return undefined
+    const ids = new Set(bodyHits.keys())
+    for (const workspace of store.backendWorkspaces) {
+      if (workspace.title.toLowerCase().includes(q) || workspace.path.toLowerCase().includes(q)) {
+        for (const id of workspace.sessionIds) ids.add(id)
+      }
+    }
+    return ids
+  }, [bodyHits, overlays.searchQuery, store.backendWorkspaces])
+
+  const matches = useMemo(
     () => filterDrawerSessions({
+      matchingIds,
       sessions: store.sessions,
       selected: store.selected,
       backend,
@@ -175,9 +195,11 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       handoffOrigins: store.handoffOrigins,
       isBotSession: sessionId => isKnownBotSessionId(sessionId, store.botTeamState, store.hostScope),
     }),
-    [store.sessions, store.selected, backend, store.archivedSet, prefs.filterMode, overlays.searchQuery, prefs.orderBy, store.botTeamState, store.hostScope, store.handoffOrigins],
+    [matchingIds, store.sessions, store.selected, backend, store.archivedSet, prefs.filterMode, overlays.searchQuery, prefs.orderBy, store.botTeamState, store.hostScope, store.handoffOrigins],
   )
 
+  const filteredSessions = useMemo(() => bodyHits.size === 0 ? matches
+    : matches.filter(item => !bodyHits.has(item.sessionId)), [matches, bodyHits])
   const allSessionsTitle = strings.sessions.allSessions
   const recentTitle = strings.comfort.recent
   const sections = useMemo<DrawerSection[]>(
@@ -428,10 +450,10 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     removeFavoriteWorkspace: store.removeFavoriteWorkspace,
   }
 
-  const handleRowPress = useCallback((item: RemoteSession, isSelected: boolean) => {
+  const handleRowPress = useCallback((item: RemoteSession, isSelected: boolean, bodyMatch?: { query: string; snippet: string }) => {
     const ctx = actionCallbacksRef.current
     if (justDraggedRef.current || ctx.dragState !== null) return
-    if (isSelected && !ctx.botMode) {
+    if (!bodyMatch && isSelected && !ctx.botMode) {
       if (inline) {
         closeDrawer()
       } else {
@@ -442,7 +464,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
     if (!inline) gate.setActive(false)
     let pending: Promise<void> | undefined
     try {
-      pending = ctx.onSelect(item)
+      pending = ctx.onSelect(item, bodyMatch)
     } catch {
       if (!inline) releaseFreeze()
       return
@@ -496,6 +518,37 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
 
   const favoritesTitle = strings.devices.favorites
   const formatRemoveFavorite = strings.devices.removeFavorite
+  const bodyRows = useMemo(() => bodyHits.size ? new Map(matches.map(item => [item.sessionId, item])) : undefined,
+    [bodyHits, matches])
+  const bodySearchHeader = body.pending ? (
+    <ActivityIndicator color={colors.muted} />
+  ) : !body.result ? (
+    <Text style={styles.searchStatus}>{strings.sessions.searchBodyUnavailable}</Text>
+  ) : (
+    <>
+      {matches.length === 0 && <Text style={styles.searchStatus}>{strings.chat.searchNoResults}</Text>}
+      {matches.length > filteredSessions.length && <View style={styles.searchStatus}><SectionTitle>{strings.sessions.searchBody}</SectionTitle></View>}
+      {Array.from(bodyHits, ([sessionId, snippet]) => {
+        const target = bodyRows?.get(sessionId)
+        if (!target) return null
+        return (
+          <Pressable key={sessionId} accessibilityRole="button" style={({ pressed }) => [styles.searchResult, pressed && styles.pressedBg]}
+            onPress={() => {
+              const current = useAppStore.getState()
+              if (current.connection.phase !== 'connected' || current.selectedDevice?.deviceId !== store.deviceId
+                || browseScope(current) !== store.hostScope) return
+              Keyboard.dismiss()
+              handleRowPress(target, false, { query: body.query, snippet })
+            }}>
+            <Text numberOfLines={1} style={{ color: colors.ink }}>{target.title || sessionId}</Text>
+            {!!snippet && <Text numberOfLines={3} style={{ color: colors.muted }}>{snippet}</Text>}
+          </Pressable>
+        )
+      })}
+      {body.result.hasMore && <Text style={styles.searchStatus}>{strings.sessions.searchBodyRefine}</Text>}
+    </>
+  )
+
   const listHeaderComponent = useMemo(
     () =>
       store.hostFavorites.length > 0 ? (
@@ -788,8 +841,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
               alwaysBounceVertical
               scrollEnabled={dragState === null}
               sections={prefs.groupsReady ? sections : EMPTY_SECTIONS}
-              ListHeaderComponent={listHeaderComponent}
-              ListEmptyComponent={listEmptyComponent}
+              ListHeaderComponent={body.query ? bodySearchHeader : listHeaderComponent}
+              ListEmptyComponent={body.query ? null : listEmptyComponent}
               keyExtractor={sessionKeyExtractor}
               keyboardShouldPersistTaps="handled"
               style={styles.sectionList}
