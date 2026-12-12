@@ -1,10 +1,11 @@
+import { ImageLoad } from '../util/ImageLoad';
 import { DshWebLan } from '../net/DshWebLan';
 import { DshWebGrant, parseDshWebGrant } from '../net/DshWebGrant';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
 import { BotCatalogRow, parseBotCatalog } from '../net/BotCatalog';
 import { TerminalSession } from '../net/TerminalSession';
 import { HostPluginBundle } from '../net/PluginInventory';
-import { common, wantAgent, WantAgent } from '@kit.AbilityKit';
+import { common, wantAgent } from '@kit.AbilityKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { notificationManager } from '@kit.NotificationKit';
@@ -114,11 +115,15 @@ export class ChatItem {
  * Application state machine: login -> devices -> connect -> chat.
  * The UI subscribes via `onUiUpdate` and copies the public fields into @State.
  */
-/** 通知 id 按业务键散列：并发审批/提问不会共用同一个固定 id 互相覆盖。 */
+// 审批、提问使用互不重叠的正整数区间，避开固定的完成通知 ID。
+const NOTICE_RANGE: number = 1000000000;
+const APPROVAL_NOTICE_BASE: number = 102000;
+const QUESTION_NOTICE_BASE: number = APPROVAL_NOTICE_BASE + NOTICE_RANGE;
+
 function noticeIdFor(base: number, key: string): number {
   let hash: number = 0;
   for (let i = 0; i < key.length; i++) {
-    hash = (hash * 31 + key.charCodeAt(i)) % 1000;
+    hash = (hash * 131 + key.charCodeAt(i)) % NOTICE_RANGE;
   }
   return base + hash;
 }
@@ -140,6 +145,7 @@ export class AppRuntime {
   /** 应用沙箱目录（导出诊断文件用）。 */
   private filesDir: string = '';
   /** 通知点击回拉用的自身 ability 身份（从 UIAbilityContext 读取，别硬编码包名）。 */
+  private noticeOperations: Map<number, Promise<void>> = new Map<number, Promise<void>>();
   private notifyBundleName: string = '';
   private notifyAbilityName: string = '';
   private config: StoredServerConfig | undefined = undefined;
@@ -1544,12 +1550,19 @@ export class AppRuntime {
   }
 
   /** 经 Host loopback 白名单端口拉一张图片（base64），用于 rinko 等 Host 本地图片服务。 */
-  async readHostImage(port: number, path: string, cancelled?: () => boolean): Promise<string> {
+  async readHostImage(port: number, path: string, task: ImageLoad): Promise<string> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     if (harness === undefined) {
       throw new Error('尚未连接主机');
     }
-    return await harness.loopbackHttpGet(port, path, cancelled);
+    try {
+      return await harness.loopbackHttpGet(port, path, task);
+    } catch (error) {
+      if (error instanceof RemoteGatewayError && error.code === 'RPC_TIMEOUT') {
+        throw new Error(t('加载超时（Host 无响应）'));
+      }
+      throw error;
+    }
   }
 
   /** 申请通知权限（用户第一次开启开关时调）。 */
@@ -1577,7 +1590,24 @@ export class AppRuntime {
       LinkLog.write('notice', '跳过 #' + id + '：App 在前台');
       return;
     }
-    LinkLog.write('notice', '尝试发通知 #' + id + ' · ' + title);
+    this.queueNotice(id, () => this.sendNotice(title, text, id));
+  }
+
+  // 同一通知的撤销须等在途 WantAgent 和 publish 完成，避免已处理的提醒重新出现。
+  private queueNotice(id: number, operation: () => Promise<void>): void {
+    const previous: Promise<void> = this.noticeOperations.get(id) ?? Promise.resolve();
+    const pending: Promise<void> = previous.then(operation).catch(() => {
+      logWarn('notification operation failed');
+    });
+    this.noticeOperations.set(id, pending);
+    pending.then(() => {
+      if (this.noticeOperations.get(id) === pending) {
+        this.noticeOperations.delete(id);
+      }
+    });
+  }
+
+  private async sendNotice(title: string, text: string, id: number): Promise<void> {
     // 默认渠道是「静默」级别：只进通知栏、不响不震。审批/提问要人立刻处理，
     // 注册成社交通信渠道（对应 LEVEL_HIGH，状态栏图标 + 横幅 + 声音）。
     notificationManager.addSlot(notificationManager.SlotType.SOCIAL_COMMUNICATION).catch(() => undefined);
@@ -1594,40 +1624,24 @@ export class AppRuntime {
     };
     const bundleName: string = this.notifyBundleName;
     const abilityName: string = this.notifyAbilityName;
-    if (bundleName.length === 0 || abilityName.length === 0) {
-      // 没有 ability 身份就不绑 WantAgent：至少别用硬编码包名把点击导到错误应用。
-      notificationManager.publish(request).then(() => {
-        LinkLog.write('notice', '已发通知 #' + id + '（无 WantAgent）');
-      }).catch((error: Error) => {
-        LinkLog.write('notice', '通知失败 #' + id + '：' + error.message);
-        logWarn('publish notification failed');
-      });
-      return;
+    if (bundleName.length > 0 && abilityName.length > 0) {
+      const info: wantAgent.WantAgentInfo = {
+        wants: [{ bundleName: bundleName, abilityName: abilityName }],
+        actionType: wantAgent.OperationType.START_ABILITY,
+        requestCode: id,
+        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      };
+      request.wantAgent = await wantAgent.getWantAgent(info);
     }
-    // 点通知回 App：没绑 WantAgent 的通知点了不会有任何反应。
-    const info: wantAgent.WantAgentInfo = {
-      wants: [{
-        bundleName: bundleName,
-        abilityName: abilityName
-      }],
-      actionType: wantAgent.OperationType.START_ABILITY,
-      requestCode: 9000 + (id % 1000),
-      actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-    };
-    wantAgent.getWantAgent(info).then((agent: WantAgent) => {
-      request.wantAgent = agent;
-      return notificationManager.publish(request);
-    }).then(() => {
+    if (this.notificationsEnabled && this.appBackground) {
+      await notificationManager.publish(request);
       LinkLog.write('notice', '已发通知 #' + id);
-    }).catch((error: Error) => {
-      LinkLog.write('notice', '通知失败 #' + id + '：' + error.message);
-      logWarn('publish notification failed');
-    });
+    }
   }
 
   /** 撤销一条通知（同一条审批/提问在别的端处理完后，别在通知栏留过期提醒）。 */
   private cancelNotice(id: number): void {
-    notificationManager.cancel(id).catch(() => undefined);
+    this.queueNotice(id, () => notificationManager.cancel(id));
   }
 
   /** 读主机上的文件字节（不转文本），给 PDF 这类需要二进制的内容用。 */
@@ -5127,20 +5141,18 @@ export class AppRuntime {
     }
     if (type === 'approval/requested') {
       const sessionId: string = jsonStr(payload, 'sessionId', '');
-      const toolName: string = jsonStr(payload, 'toolName', '工具');
       const approvalId: string = jsonStr(payload, 'approvalId', '');
       if (sessionId.length === 0 || sessionId === this.currentSessionId) {
         this.messages = addApproval(this.messages, payload, frame.rpcId);
         this.notify();
       }
-      // 锁屏/横幅通知不落原始 reason（可能含命令、路径等隐私）：只给工具名 + 通用引导。
-      this.publishNotice(t('需要审批') + '：' + toolName, t('打开 App 处理'),
-        noticeIdFor(102000, approvalId.length > 0 ? approvalId : frame.rpcId));
+      this.publishNotice(t('需要审批'), t('打开 App 处理'),
+        noticeIdFor(APPROVAL_NOTICE_BASE, approvalId.length > 0 ? approvalId : frame.rpcId));
       return;
     }
     if (type === 'approval/resolved') {
       this.messages = resolveApproval(this.messages, payload);
-      this.cancelNotice(noticeIdFor(102000, jsonStr(payload, 'approvalId', '')));
+      this.cancelNotice(noticeIdFor(APPROVAL_NOTICE_BASE, jsonStr(payload, 'approvalId', '')));
       this.notify();
       return;
     }
@@ -5150,12 +5162,12 @@ export class AppRuntime {
         this.messages = addQuestion(this.messages, payload, frame.rpcId);
         this.notify();
       }
-      this.publishNotice(t('需要回答'), t('主机有新的提问，打开 App 处理'), noticeIdFor(103000, frame.rpcId));
+      this.publishNotice(t('需要回答'), t('主机有新的提问，打开 App 处理'), noticeIdFor(QUESTION_NOTICE_BASE, frame.rpcId));
       return;
     }
     if (type === 'question/resolved') {
       this.messages = resolveQuestion(this.messages, payload);
-      this.cancelNotice(noticeIdFor(103000, jsonStr(payload, 'questionRpcId', '')));
+      this.cancelNotice(noticeIdFor(QUESTION_NOTICE_BASE, jsonStr(payload, 'questionRpcId', '')));
       this.notify();
       return;
     }
@@ -5230,7 +5242,7 @@ export class AppRuntime {
       // 一轮结束后刷新上下文占用（不阻塞 UI）。
       this.refreshProjections().catch(() => undefined);
       // 后台时给一条完成提醒；前台不打扰
-      this.publishNotice('DSH 远程', '「' + (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : '当前会话') + '」这一轮已完成', 101);
+      this.publishNotice(t('本轮已完成'), t('打开 App 查看回复'), 101);
     }
     this.notify();
   }

@@ -13,13 +13,19 @@ let Runtime: new () => any
 let Relay: any
 let Core: any
 let Harness: any
+let ImageLoad: any
+let parseLocalFileLink: any
+let notifications: any
 
 beforeAll(async () => {
   directory = mkdtempSync(join(here, '.connect-attempt-'))
   const output = join(directory, 'runtime.mjs')
   const result = await build({
     stdin: {
-      contents: `export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
+      contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
+        export { notificationManager } from "@kit.NotificationKit";
+        export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
         `export { RelayTransport } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))};\n` +
         `export { RemoteClientCore } from ${JSON.stringify(join(etsRoot, 'net', 'RemoteClientCore.ets'))};\n` +
         `export { HarnessAlphaClient } from ${JSON.stringify(join(etsRoot, 'net', 'HarnessClient.ets'))};\n`,
@@ -40,7 +46,13 @@ beforeAll(async () => {
           contents: `
             export const hilog = { info() {}, warn() {}, error() {} };
             export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n) }) }) };
-            export const fileIo = {}; export const notificationManager = {}; export const util = {};
+            export const fileIo = {}; export const notificationManager = {
+              SlotType: {}, ContentType: {}, addSlot: async () => {}
+            };
+            export const util = { Base64Helper: class {
+              decodeSync(value) { return Buffer.from(value, 'base64') }
+              encodeToStringSync(value) { return Buffer.from(value).toString('base64') }
+            } };
             export const url = { URL }; export const http = {}; export const bundleManager = {};
             export const preferences = {}; export const asset = {}; export const i18n = {};
             export const webSocket = {}; export const webview = { WebviewController: class {} };
@@ -53,6 +65,9 @@ beforeAll(async () => {
   })
   writeFileSync(output, result.outputFiles[0].text)
   const mod = await import(pathToFileURL(output).href)
+  ImageLoad = mod.ImageLoad
+  parseLocalFileLink = mod.parseLocalFileLink
+  notifications = mod.notificationManager
   Runtime = mod.AppRuntime
   Relay = mod.RelayTransport
   Core = mod.RemoteClientCore
@@ -361,5 +376,90 @@ describe('AppRuntime 连接尝试边界', () => {
       boundary.restore()
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Harmony chat resources', () => {
+  it('normalizes local links without treating remote URLs as Host files', async () => {
+    await runScenarios([
+      { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },
+      { url: 'file:///C:/a.ts:12:3', expected: { path: 'C:/a.ts', line: 12 } },
+      { url: '/a%23L2:9', expected: { path: '/a#L2', line: 9 } },
+      { url: 'https://example.org/x:1', expected: undefined }
+    ].map(({ url, expected }) => ({
+      name: url,
+      run: async () => { expect(parseLocalFileLink(url)).toEqual(expected) }
+    })))
+  })
+
+  it('keeps progressing transfers alive and closes a stalled or abandoned read once', async () => {
+    await runScenarios(['progress', 'timeout', 'leave'].map(mode => ({
+      name: mode,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const expired = vi.fn()
+          const task = new ImageLoad(expired)
+          const operations: string[] = []
+          let reads = 0
+          const rpc = async (_method: string, { op }: { op: string }) => {
+            operations.push(op)
+            if (op === 'http.open') return { status: 200 }
+            if (op === 'http.read') {
+              reads++
+              await new Promise(resolve => setTimeout(resolve, mode === 'progress' ? 16000 : 70000))
+              return { data: 'YQ==', done: reads === 4 }
+            }
+            return {}
+          }
+          const client = new Harness({ rpc }, 1, () => {}, [])
+          const result = client.loopbackHttpGet(8000, '/image', task).finally(() => task.finish())
+          await vi.advanceTimersByTimeAsync(1000)
+          if (mode === 'progress') {
+            await vi.advanceTimersByTimeAsync(64000)
+            expect(await result).toBe('YWFhYQ==')
+            expect(reads).toBe(4)
+          } else {
+            if (mode === 'leave') task.cancel()
+            else await vi.advanceTimersByTimeAsync(60000)
+            expect(operations).toEqual(['http.open', 'http.read', 'close'])
+            const rejected = expect(result).rejects.toThrow('LOOPBACK_CANCELLED')
+            await vi.advanceTimersByTimeAsync(70000)
+            await rejected
+            expect(reads).toBe(1)
+          }
+          expect(expired).toHaveBeenCalledTimes(mode === 'timeout' ? 1 : 0)
+          expect(operations.filter(op => op === 'close')).toHaveLength(1)
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    })))
+  })
+
+  it('withdraws only the resolved request after its pending publish finishes', async () => {
+    const app = new Runtime()
+    app.notificationsEnabled = true
+    app.appBackground = true
+    let finish!: () => void
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    notifications.publish = vi.fn(() => delayed)
+    notifications.cancel = vi.fn(async () => {})
+    for (const approvalId of ['Aa', 'BB']) {
+      app.handleFrame({ rpcId: approvalId, payload: {
+        type: 'approval/requested', sessionId: 'other', approvalId, toolName: 'private-tool', reason: 'private-path'
+      } })
+    }
+    await Promise.resolve()
+    expect(notifications.publish).toHaveBeenCalledTimes(2)
+    const [first, second] = notifications.publish.mock.calls.map(([request]: any[]) => request)
+    expect(first.id).not.toBe(second.id)
+    expect(JSON.stringify(first.content)).not.toContain('private-')
+    app.handleFrame({ rpcId: '', payload: { type: 'approval/resolved', approvalId: 'Aa', outcome: 'cancelled' } })
+    await Promise.resolve()
+    expect(notifications.cancel).not.toHaveBeenCalled()
+    finish()
+    await Promise.all(app.noticeOperations.values())
+    expect(notifications.cancel.mock.calls).toEqual([[first.id]])
   })
 })

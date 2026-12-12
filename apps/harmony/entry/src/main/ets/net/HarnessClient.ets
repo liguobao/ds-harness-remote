@@ -1,3 +1,4 @@
+import { ImageLoad } from '../util/ImageLoad';
 import { parsePluginSettings, PluginSettingOperation } from './PluginSettings';
 import { HostPluginBundle, readPluginInventory } from './PluginInventory';
 import { RemoteClientCore } from './RemoteClientCore';
@@ -671,7 +672,7 @@ export class HarnessAlphaClient {
    * Host Remote 设置里加入 loopback.ports 白名单。协议单响应上限 1MB
    * （LOOPBACK_MAX_BODY_BYTES），更大的图片会被 Host 拒绝。
    */
-  async loopbackHttpGet(port: number, path: string, cancelled?: () => boolean): Promise<string> {
+  async loopbackHttpGet(port: number, path: string, task: ImageLoad): Promise<string> {
     const id: string = randomId();
     const openArgs: Record<string, Object> = {
       'op': 'http.open',
@@ -681,30 +682,26 @@ export class HarnessAlphaClient {
       'method': 'GET',
       'headers': []
     };
-    const opened: Record<string, Object> | undefined =
-      asRecord(await this.loopbackCall(openArgs));
-    let status: number = 0;
-    if (opened !== undefined) {
-      const rawStatus: Object | undefined = opened['status'];
-      if (typeof rawStatus === 'number') {
-        status = rawStatus as number;
-      }
-    }
-    if (status < 200 || status >= 300) {
-      await this.closeLoopback(id);
-      throw new RemoteGatewayError('LOOPBACK_HTTP', '图片服务返回 ' + status);
-    }
-    logInfo('loopback open ok status=' + status + ' path=' + path);
-    // 每段 http.read 是独立补齐的 base64，直接字符串拼接会错位；先逐段解码再整体重编码。
     const helper: util.Base64Helper = new util.Base64Helper();
     const parts: Uint8Array[] = [];
     let done: boolean = false;
     let rounds: number = 0;
+    task.progress();
+    // open 尚未返回时 Host 可能还没登记句柄，等其结束再清理。
+    let closing: boolean = false;
     try {
+      const opened: Record<string, Object> | undefined = asRecord(await this.loopbackCall(openArgs));
+      task.progress();
+      task.onCancel = () => {
+        closing = true;
+        this.closeLoopback(id);
+      };
+      const status: Object | undefined = opened === undefined ? undefined : opened['status'];
+      if (typeof status !== 'number' || status < 200 || status >= 300) {
+        throw new RemoteGatewayError('LOOPBACK_HTTP', '图片服务返回 ' + String(status));
+      }
+      // 每段 base64 独立补齐，逐段解码后整体重编码。
       while (!done) {
-        if (cancelled !== undefined && cancelled()) {
-          throw new RemoteGatewayError('LOOPBACK_CANCELLED', '图片加载已取消');
-        }
         rounds = rounds + 1;
         if (rounds > 40) {
           throw new RemoteGatewayError('LOOPBACK_LOOP', '图片读取超过上限');
@@ -712,6 +709,7 @@ export class HarnessAlphaClient {
         const readArgs: Record<string, Object> = { 'op': 'http.read', 'id': id };
         const read: Record<string, Object> | undefined =
           asRecord(await this.loopbackCall(readArgs));
+        task.progress();
         if (read === undefined) {
           throw new RemoteGatewayError('LOOPBACK_READ', '读取图片失败');
         }
@@ -723,7 +721,10 @@ export class HarnessAlphaClient {
         logInfo('loopback read round=' + rounds + ' seg=' + segment.length + ' done=' + String(done));
       }
     } finally {
-      await this.closeLoopback(id);
+      task.onCancel = undefined;
+      if (!closing) {
+        this.closeLoopback(id);
+      }
     }
     let total: number = 0;
     for (const part of parts) {

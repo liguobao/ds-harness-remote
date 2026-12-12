@@ -1,3 +1,5 @@
+import { ImageLoad } from '../util/ImageLoad';
+import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
 import { PluginSettingsPage } from '../ui/PluginSettingsPage';
 import { BotCatalogRow } from '../net/BotCatalog';
@@ -376,6 +378,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.images.cancelPending();
     if (this.mainWindow !== undefined) {
       this.mainWindow.off('avoidAreaChange');
       this.mainWindow.off('windowSizeChange');
@@ -734,6 +737,9 @@ struct Index {
       this.messages = this.runtime.messages.slice();
     }
     this.generating = this.runtime.generating;
+    if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
+      this.images.cancelPending();
+    }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
     this.infoMsg = '';
@@ -6836,40 +6842,32 @@ struct Index {
     if (this.images.has(src) || this.images.isPending(src)) {
       return;
     }
-    this.images.markPending(src);
-    let settled: boolean = false;
-    const timer: number = setTimeout(() => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      // 超时必须放宽到底层单次 RPC（20s）+ 多轮 http.read 的串行预算之外，
-      // 否则中继弱网下会在传完之前误判；settled 同时作为取消标记让 loopback 循环提前收手。
+    const task: ImageLoad = new ImageLoad(() => {
       this.images.fail(src, this.tr('加载超时（Host 无响应）'));
       this.imageVersion = this.imageVersion + 1;
-    }, 60000);
+    });
+    this.images.markPending(src, task);
     const load: Promise<string> = host !== undefined
-      ? this.runtime.readHostImage(host.port, host.path, () => settled)
+      ? this.runtime.readHostImage(host.port, host.path, task)
       : this.runtime.readImageBase64(src);
     load.then((base64: string) => {
+      task.progress();
       if (base64.length === 0) {
         throw new Error('empty');
       }
       return decodeBase64Image(base64);
     }).then((pixel: PixelMap) => {
-      clearTimeout(timer);
-      if (settled) {
+      if (task.settled) {
         return;
       }
-      settled = true;
+      task.finish();
       this.images.put(src, pixel);
       this.imageVersion = this.imageVersion + 1;
     }).catch((error: Error) => {
-      clearTimeout(timer);
-      if (settled) {
+      if (task.settled) {
         return;
       }
-      settled = true;
+      task.finish();
       this.images.fail(src, errorMessage(error));
       this.imageVersion = this.imageVersion + 1;
     });
@@ -9130,7 +9128,7 @@ function questionOutcomeLabel(outcome: string): string {
 class MarkdownImageCache {
   private pixels: Map<string, PixelMap> = new Map<string, PixelMap>();
   private failures: Map<string, string> = new Map<string, string>();
-  private pending: Map<string, boolean> = new Map<string, boolean>();
+  private pending: Map<string, ImageLoad> = new Map<string, ImageLoad>();
 
   has(key: string): boolean {
     return this.pixels.has(key);
@@ -9154,8 +9152,13 @@ class MarkdownImageCache {
     return this.pending.has(key);
   }
 
-  markPending(key: string): void {
-    this.pending.set(key, true);
+  markPending(key: string, task: ImageLoad): void {
+    this.pending.set(key, task);
+  }
+
+  cancelPending(): void {
+    this.pending.forEach((task: ImageLoad) => task.cancel());
+    this.pending.clear();
   }
 
   put(key: string, pixel: PixelMap): void {
@@ -9191,65 +9194,6 @@ function imageDataUri(base64: string): string {
 
 function isRemoteImage(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
-}
-
-/** 聊天里的本地文件链接（盘符路径 / / 开头绝对路径 / file://），交给 App 内置预览而不是系统 openLink。 */
-function isLocalPathLink(url: string): boolean {
-  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
-    return false;
-  }
-  if (url.startsWith('file://')) {
-    return true;
-  }
-  if (/^[A-Za-z]:[\\/]/.test(url)) {
-    return true;
-  }
-  return url.startsWith('/');
-}
-
-/** 解析后的本地文件目标：路径 + 可选行号（Agent 常给 `path:line` / `path#Lline`）。 */
-class LocalFileLink {
-  path: string = '';
-  line: number = 0;
-}
-
-/** 把链接还原成可读路径：处理 file:// 前缀、URL 编码与 `:line[:col]` / `#Lline` 行号后缀。 */
-function parseLocalFileLink(url: string): LocalFileLink | undefined {
-  if (!isLocalPathLink(url)) {
-    return undefined;
-  }
-  let raw: string = url;
-  if (raw.startsWith('file://')) {
-    raw = raw.substring('file://'.length);
-    if (/^\/[A-Za-z]:[\\/]/.test(raw)) {
-      raw = raw.substring(1);
-    }
-  }
-  let line: number = 0;
-  const hashIndex: number = raw.lastIndexOf('#L');
-  if (hashIndex > 0 && /^#L\d+$/.test(raw.substring(hashIndex))) {
-    line = Number(raw.substring(hashIndex + 2));
-    raw = raw.substring(0, hashIndex);
-  } else {
-    const match = raw.match(/:(\d+)(?::\d+)?$/);
-    if (match !== null) {
-      const prefix: string = raw.substring(0, raw.length - match[0].length);
-      // 排除把盘符（C:）误当行号后缀的情况。
-      if (prefix.length > 0 && !/^[A-Za-z]?$/.test(prefix)) {
-        line = Number(match[1]);
-        raw = prefix;
-      }
-    }
-  }
-  try {
-    raw = decodeURIComponent(raw);
-  } catch (error) {
-    // 非法百分号编码就按原样用
-  }
-  const out: LocalFileLink = new LocalFileLink();
-  out.path = raw;
-  out.line = line;
-  return out;
 }
 
 /** Host 本机图片地址（如 rinko 的 http://127.0.0.1:<port>/...），须经 loopback 通道拉取。 */
