@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
@@ -82,6 +83,45 @@ describe('workspace file denial reasons', () => {
     expect(dispatch).not.toHaveBeenCalled()
     const { transferId } = await downloads.open({ sessionId: 's1', path })
     await expect(downloads.chunk({ transferId, index: 0 })).resolves.toMatchObject({ data: Buffer.from('report') })
+  })
+
+  it('keeps private storage out of Harness previews, related files and downloads', async () => {
+    const { root, outside } = await fixture()
+    const temporary = process.platform === 'win32' ? undefined : await mkdtemp('/tmp/dsh-private-')
+    if (temporary) directories.push(temporary)
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint => {
+      if (endpoint === 'session/projections') return { ok: true, value: {
+        kind: 'sequenced', asOfSeq: 1, values: { permissions: { currentValue: 'danger-full-access' } },
+      } }
+      throw new Error('Private file request reached the gateway')
+    })
+    const bridge = new HarnessRemoteBridge(gateway(dispatch), vi.fn(), undefined, '0.2.3', undefined, undefined,
+      async () => root, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => true)
+    const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+    const locations = [outside, root, ...(temporary ? [temporary] : [])]
+    try {
+      await runScenarios(locations.flatMap((parent, index) => ['DSH_HOME', 'DSH_REMOTE_STORAGE_HOME'].map(key => ({
+        name: key + ' location ' + index,
+        run: async () => {
+          const storage = join(parent, key)
+          await mkdir(storage)
+          const path = join(storage, 'fixture.txt')
+          const baseFile = join(parent, 'report.md')
+          await writeFile(path, 'private fixture')
+          await writeFile(baseFile, 'report')
+          vi.stubEnv(key, storage)
+          const call = (endpoint: string, args: Record<string, unknown>) =>
+            bridge.call({ endpoint, payload: { args: { workspaceFileScopeId: 's1', ...args } } })
+          await expect(call('workspaceFiles/read', { path })).rejects.toMatchObject(denied)
+          await expect(call('workspaceFiles/readBytes', { path: key + '/fixture.txt', options: { baseFile } }))
+            .rejects.toMatchObject(denied)
+          await expect(bridge.workspaceDownloads.open({ sessionId: 's1', path })).rejects.toMatchObject(denied)
+        },
+      }))))
+      expect(dispatch.mock.calls.every(([endpoint]) => endpoint === 'session/projections')).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('authorizes external previews and download chunks against the current native session preset', async () => {

@@ -35,7 +35,7 @@ import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-pol
 import { harnessSessionGeneration, hasModelsNamespace } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import { createHostChildDirectory, ensureHostWorkspaceDirectory, listRemoteDirectory } from './remote-directory-browser.js'
-import { assertAllowedWorkspacePath } from './workspace-path-guard.js'
+import { assertAllowedWorkspacePath, inspectWorkspacePath } from './workspace-path-guard.js'
 import { RpcError } from './rpc-router.js'
 import { workspaceFileFailure, workspaceFileFailureReason } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
@@ -1354,6 +1354,8 @@ export class HarnessRemoteBridge {
     }
     const root = external?.root ?? sessionWorkspace.root
     const cwd = external?.root ?? sessionWorkspace.cwd
+    const verify = (path: string, complete = false) =>
+      this.verifyWorkspacePathContainment(root, path, endpoint, cwd, complete, external !== undefined)
     let safeRel: string
     if (rawBaseFile !== undefined) {
       const path = typeof args.path === 'string' ? args.path : ''
@@ -1365,20 +1367,21 @@ export class HarnessRemoteBridge {
       if (baseSegments.some(segment => segment === '..')) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
-      const safeBaseRel = await this.verifyWorkspacePathContainment(root, external?.path ?? rawBaseFile, endpoint, cwd)
+      const safeBaseRel = await verify(external?.path ?? rawBaseFile)
       const baseCandidate = resolve(root, safeBaseRel)
       const baseDir = dirname(baseCandidate)
       const targetCandidate = resolve(baseDir, path)
-      safeRel = await this.verifyWorkspacePathContainment(root, targetCandidate, endpoint, cwd, completeByteRead)
+      safeRel = await verify(targetCandidate, completeByteRead)
     } else {
       const path = typeof args.path === 'string' ? args.path : '.'
       const pathSegments = process.platform === 'win32' ? path.replaceAll('\\', '/').split('/') : path.split('/')
       if (pathSegments.some(segment => segment === '..')) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
-      safeRel = await this.verifyWorkspacePathContainment(root, external?.path ?? path, endpoint, cwd, completeByteRead)
+      safeRel = await verify(external?.path ?? path, completeByteRead)
     }
 
+    signal.throwIfAborted()
     const verifiedPath = external ? resolve(root, safeRel) : safeRel
     let finalArgs: Record<string, unknown> = isRecord(rootPayload.args)
       ? { ...rootPayload.args, path: verifiedPath }
@@ -1462,8 +1465,9 @@ export class HarnessRemoteBridge {
     root: string,
     path: string,
     endpoint: string,
-    cwd = root,
-    completeByteRead = false,
+    cwd: string,
+    completeByteRead: boolean,
+    external: boolean,
   ): Promise<string> {
     const supplied = isAbsolute(path) ? resolve(path) : resolve(root, path)
     const cwdRelative = relative(resolve(cwd), supplied)
@@ -1481,6 +1485,13 @@ export class HarnessRemoteBridge {
     }
     if (isPathOutside(relative(root, candidate))) {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
+    }
+
+    // Full Access and /tmp extend the read root, never the storage boundary.
+    // Check both the base file and its resolved target before probing the file.
+    const guard = await inspectWorkspacePath(candidate)
+    if (!guard.allowed && (external || guard.reason === 'dsh-home')) {
+      throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', 'outside-root')
     }
 
     try {

@@ -518,15 +518,9 @@ export class RtcDataChannelTransport {
     }
     channel.onclose = () => {
       if (this.closed) return
-      const wasOpening = this.opening
-      this.opening = false
-      this.failOpen(new RtcConnectError('RTC_CLOSED', 'WebRTC data channel closed.'))
-      if (this.opened) {
-        this.opened = false
-        for (const handler of this.closeHandlers) handler()
-      } else if (wasOpening) {
-        void this.close()
-      }
+      // A remote close ends the entire single-channel transport, including
+      // native ICE resources and any outstanding negotiation or watchdog.
+      void this.close()
     }
     channel.onerror = () => {
       const error = new RtcConnectError('RTC_FAILED', 'WebRTC data channel reported an error.')

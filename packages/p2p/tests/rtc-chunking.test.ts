@@ -372,6 +372,26 @@ function factoryFor(pc: FakePeerConnection): RtcPeerConnectionFactory {
 }
 
 describe('RtcDataChannelTransport chunking integration', () => {
+  it('releases the peer connection when the remote channel closes first', async () => {
+    const pc = new FakePeerConnection()
+    const transport = new RtcDataChannelTransport({
+      role: 'initiator', factory: factoryFor(pc), onSignal: () => undefined,
+    })
+    const connecting = transport.connect()
+    await flush()
+    const channel = pc.channels[0]!
+    channel.open()
+    await connecting
+    let closes = 0
+    transport.onClose(() => { closes++ })
+    channel.close()
+    expect(pc.connectionState).toBe('closed')
+    expect(pc.onicecandidate).toBeNull()
+    expect(channel.onmessage).toBeNull()
+    await transport.close()
+    expect(closes).toBe(1)
+  })
+
   it('splits a 48 KiB send into multiple wire frames and reassembles the reply', async () => {
     const pc = new FakePeerConnection()
     const transport = new RtcDataChannelTransport({

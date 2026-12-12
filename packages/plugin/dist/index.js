@@ -78095,16 +78095,7 @@ var RtcDataChannelTransport = class {
     channel.onclose = () => {
       if (this.closed)
         return;
-      const wasOpening = this.opening;
-      this.opening = false;
-      this.failOpen(new RtcConnectError("RTC_CLOSED", "WebRTC data channel closed."));
-      if (this.opened) {
-        this.opened = false;
-        for (const handler of this.closeHandlers)
-          handler();
-      } else if (wasOpening) {
-        void this.close();
-      }
+      void this.close();
     };
     channel.onerror = () => {
       const error62 = new RtcConnectError("RTC_FAILED", "WebRTC data channel reported an error.");
@@ -117979,16 +117970,14 @@ var WorkspaceBridge = class {
     const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute10(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
     const external = outside || temp !== void 0;
     if (external) {
-      await this.assertAllowedExternalPath(temp?.path ?? path, signal);
+      await this.assertAllowedFilePath(temp?.path ?? path, signal, true);
     }
     const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
     signal.throwIfAborted();
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
     }
-    if (external) {
-      await this.assertAllowedExternalPath(target3, signal);
-    }
+    await this.assertAllowedFilePath(target3, signal, external);
     try {
       if (endpoint === "workspaceFiles/list") {
         const { entries, truncated } = await listWorkspaceDirectory(target3, signal, this.listOptions);
@@ -118090,10 +118079,10 @@ var WorkspaceBridge = class {
     })();
     return queue;
   }
-  async assertAllowedExternalPath(candidate, signal) {
+  async assertAllowedFilePath(candidate, signal, external) {
     const result = await inspectWorkspacePath(candidate);
     signal.throwIfAborted();
-    if (!result.allowed) {
+    if (!result.allowed && (external || result.reason === "dsh-home")) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
         reason: result.reason ?? "protected-path"
       });
@@ -133068,6 +133057,7 @@ var HarnessRemoteBridge = class {
     }
     const root2 = external?.root ?? sessionWorkspace.root;
     const cwd2 = external?.root ?? sessionWorkspace.cwd;
+    const verify = (path, complete = false) => this.verifyWorkspacePathContainment(root2, path, endpoint, cwd2, complete, external !== void 0);
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
@@ -133079,19 +133069,20 @@ var HarnessRemoteBridge = class {
       if (baseSegments.some((segment) => segment === "..")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
-      const safeBaseRel = await this.verifyWorkspacePathContainment(root2, external?.path ?? rawBaseFile, endpoint, cwd2);
+      const safeBaseRel = await verify(external?.path ?? rawBaseFile);
       const baseCandidate = resolve12(root2, safeBaseRel);
       const baseDir = dirname12(baseCandidate);
       const targetCandidate = resolve12(baseDir, path);
-      safeRel = await this.verifyWorkspacePathContainment(root2, targetCandidate, endpoint, cwd2, completeByteRead);
+      safeRel = await verify(targetCandidate, completeByteRead);
     } else {
       const path = typeof args.path === "string" ? args.path : ".";
       const pathSegments = process.platform === "win32" ? path.replaceAll("\\", "/").split("/") : path.split("/");
       if (pathSegments.some((segment) => segment === "..")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
-      safeRel = await this.verifyWorkspacePathContainment(root2, external?.path ?? path, endpoint, cwd2, completeByteRead);
+      safeRel = await verify(external?.path ?? path, completeByteRead);
     }
+    signal.throwIfAborted();
     const verifiedPath = external ? resolve12(root2, safeRel) : safeRel;
     let finalArgs = isRecord32(rootPayload.args) ? { ...rootPayload.args, path: verifiedPath } : { ...rootPayload, path: verifiedPath };
     if (isRecord32(finalArgs.options)) {
@@ -133160,7 +133151,7 @@ var HarnessRemoteBridge = class {
    * must not turn an in-root file into a denial. The boundary itself is
    * unchanged: the canonical target must stay inside the canonical root.
    */
-  async verifyWorkspacePathContainment(root2, path, endpoint, cwd2 = root2, completeByteRead = false) {
+  async verifyWorkspacePathContainment(root2, path, endpoint, cwd2, completeByteRead, external) {
     const supplied = isAbsolute15(path) ? resolve12(path) : resolve12(root2, path);
     const cwdRelative = relative7(resolve12(cwd2), supplied);
     const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
@@ -133173,6 +133164,10 @@ var HarnessRemoteBridge = class {
     }
     if (isPathOutside3(relative7(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+    }
+    const guard = await inspectWorkspacePath(candidate);
+    if (!guard.allowed && (external || guard.reason === "dsh-home")) {
+      throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
     }
     try {
       const rootLstat = await lstat8(root2);

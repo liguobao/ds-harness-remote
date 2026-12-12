@@ -802,7 +802,12 @@ describe('CodeX WorkspaceBridge external read path guard', () => {
     const ordinaryDir = join(fixture, 'ordinary')
     const ordinaryFile = join(ordinaryDir, 'notes.txt')
     const workspaceFile = join(root, 'inside.txt')
-    const tmpFile = join(tmpdir(), `dsh-codex-guard-tmp-${process.pid}-${Date.now()}.txt`)
+    const storage = join(root, 'private-storage')
+    await mkdir(storage)
+    await writeFile(join(storage, 'fixture.txt'), 'private fixture')
+    // macOS os.tmpdir() can be a different directory under a symlinked /var.
+    const tmpBase = process.platform === 'win32' ? undefined : await mkdtemp('/tmp/dsh-codex-guard-')
+    const tmpFile = join(tmpBase ?? root, 'tmp.txt')
     const dotDshMissing = join(homedir(), '.dsh', `codex-guard-nonexistent-${process.pid}.key`)
     const systemPath = process.platform === 'win32'
       ? 'C:\\Windows\\System32\\drivers\\etc\\hosts'
@@ -819,6 +824,7 @@ describe('CodeX WorkspaceBridge external read path guard', () => {
     await symlink(dshHome, dshLink, process.platform === 'win32' ? 'junction' : 'dir')
 
     vi.stubEnv('DSH_HOME', dshHome)
+    vi.stubEnv('DSH_REMOTE_STORAGE_HOME', storage)
     const bridge = new CodexWorkspaceBridge(async () => root, () => true, undefined, undefined, thread => thread === 'thread-1')
     const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
     const makePayload = (endpoint: typeof endpoints[number], path: string) => ({
@@ -833,6 +839,7 @@ describe('CodeX WorkspaceBridge external read path guard', () => {
     try {
       await runScenarios([
         ...([
+          { label: 'nested Remote storage', path: 'private-storage/fixture.txt', reason: 'dsh-home' },
           { label: 'DSH_HOME canary file', path: dshCanary, reason: 'dsh-home' },
           { label: 'DSH_HOME missing file', path: dshMissing, reason: 'dsh-home' },
           { label: 'symlink/junction to DSH_HOME', path: join(dshLink, 'canary.txt'), reason: 'dsh-home' },
@@ -885,9 +892,7 @@ describe('CodeX WorkspaceBridge external read path guard', () => {
       vi.unstubAllEnvs()
       await bridge.closeAll()
       await rm(root, { recursive: true, force: true })
-      if (process.platform !== 'win32') {
-        await rm(tmpFile, { force: true })
-      }
+      if (tmpBase) await rm(tmpBase, { recursive: true, force: true })
     }
   })
 
