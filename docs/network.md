@@ -261,7 +261,8 @@ Server、Host、Client 都声明相应能力且双端确认授权租约后，健
 
 - 统一传输接口：`packages/webrtc/src/transport.ts`
 - Client 自适应选路：`packages/webrtc/src/adaptive-transport.ts`
-- WebRTC DataChannel：`packages/webrtc/src/rtc-data-channel.ts`
+- 通用 WebRTC DataChannel、分片和选路诊断：[rtc-channel-core](../packages/rtc-core/README.md)。外部应用自行提供信令和身份认证。
+- DSH 适配层：`packages/webrtc/src/rtc.ts` 保留 `dsh` 通道名和原有 RTCH 分片格式，DSH 两端仍经 Noise 认证和加密。
 - Host signaling 与连接管理：`packages/plugin/src/server-connection.ts`
 - Client 连接编排：`packages/plugin/src/client-runtime.ts`
 - 规范性协议：[Remote Protocol v1 §10–14](protocol.md#10-control-channel)

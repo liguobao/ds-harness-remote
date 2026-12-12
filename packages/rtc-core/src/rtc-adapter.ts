@@ -2,9 +2,9 @@
  * Environment-agnostic RTC peer-connection surface.
  *
  * The transport state machine only talks to these narrow interfaces so the
- * browser native `RTCPeerConnection` and a future Node host backend can both
+ * browser native `RTCPeerConnection` and a custom backend can both
  * provide the underlying peer connection without the business code depending
- * on a specific RTC implementation (webrtc-implementation-plan.md §6.1/§6.2).
+ * on a specific RTC implementation.
  */
 
 export interface RtcIceServer {
@@ -99,17 +99,13 @@ export interface RtcPeerConnectionFactory {
   create(configuration: RtcPeerConnectionConfiguration): RtcPeerConnection
 }
 
-export const RTC_DATA_CHANNEL_LABEL = 'dsh'
+export const RTC_DATA_CHANNEL_LABEL = 'data'
 export const RTC_DATA_CHANNEL_OPTIONS = { ordered: true } as const
 
-/**
- * Default browser-backed factory. This module is the only place in the webrtc
- * package that references the DOM `RTCPeerConnection` global, so Node hosts
- * inject their own factory and never import browser natives.
- */
 /** Return false only if no send was attempted. Errors propagate without replaying data. */
 export type RtcBinarySender = (channel: unknown, data: ArrayBuffer) => boolean
 
+/** Create peers using the runtime's global RTCPeerConnection. */
 export function browserRtcFactory(options: { sendBinary?: RtcBinarySender } = {}): RtcPeerConnectionFactory {
   const binarySender = options.sendBinary
   return {

@@ -5,6 +5,8 @@ import {
   AdaptiveTransport,
   RelayTransport,
   RtcDataChannelTransport,
+  RtcChunkCodec,
+  RTC_CHUNK_MAGIC,
   type AdaptiveTransportOptions,
   type RtcPeerConnectionFactory,
 } from '../src/index.js'
@@ -293,6 +295,24 @@ describe('AdaptiveTransport capability negotiation', () => {
     } finally { await transport.close() }
   })
 
+  it('preserves the original RTCH framing for existing peers', async () => {
+    const rtc = stalledRtc()
+    const transport = new RtcDataChannelTransport({ role: 'initiator', factory: rtc.factory, onSignal: () => {} })
+    const connecting = transport.connect()
+    rtc.channel.readyState = 'open'
+    rtc.channel.onopen?.()
+    await connecting
+    try {
+      await transport.send(RTC_CHUNK_MAGIC)
+      expect(new Uint8Array(rtc.channel.send.mock.calls[0]![0])).toEqual(RTC_CHUNK_MAGIC)
+      const codec = new RtcChunkCodec()
+      expect(codec.encode(RTC_CHUNK_MAGIC)).toEqual([RTC_CHUNK_MAGIC])
+      expect(() => codec.decode(RTC_CHUNK_MAGIC)).toThrow(/header/)
+    } finally {
+      await transport.close()
+    }
+  })
+
   it('closes an established WebRTC data channel when the Control socket closes', async () => {
     vi.stubGlobal('WebSocket', FakeWebSocket)
     const rtc = stalledRtc()
@@ -307,6 +327,7 @@ describe('AdaptiveTransport capability negotiation', () => {
     socket.receive(helloAck({ capabilities: ['transport.p2p', 'transport.relay'] }))
     socket.receive(createControlFrame('connect.accepted', { connectionId: 'connection-1' }))
     await vi.waitFor(() => expect(rtc.channel.onopen).toBeTypeOf('function'))
+    expect(rtc.pc.createDataChannel).toHaveBeenCalledWith('dsh', { ordered: true })
     rtc.channel.readyState = 'open'
     rtc.channel.onopen?.()
     await connecting
@@ -1225,7 +1246,7 @@ function stalledRtc() {
     onopen: null as (() => void) | null, close: vi.fn(), send: vi.fn() }
   const pc = {
     connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new',
-    createDataChannel: () => channel,
+    createDataChannel: vi.fn(() => channel),
     createOffer: async () => ({ type: 'offer', sdp: 'v=0 offer' }),
     setLocalDescription: async () => {},
     getStats: async () => [

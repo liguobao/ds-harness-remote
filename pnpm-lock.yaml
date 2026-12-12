@@ -767,6 +767,15 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@24.19.2)(lightningcss@1.33.0)(terser@5.50.0)
 
+  packages/rtc-core:
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@24.19.2)(lightningcss@1.33.0)(terser@5.50.0)
+
   packages/tui:
     dependencies:
       '@deepseek-ai/dsh-api-job-controller':
@@ -850,6 +859,9 @@ importers:
       '@dsh-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
+      rtc-channel-core:
+        specifier: workspace:*
+        version: link:../rtc-core
     devDependencies:
       typescript:
         specifier: ^5.7.3

@@ -1,0 +1,57 @@
+// Exercise both the declaration graph and the ESM entry outside the workspace.
+import assert from 'node:assert/strict'
+import { execFileSync, execSync } from 'node:child_process'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc')
+const cwd = mkdtempSync(join(tmpdir(), 'rtc-core-consumer-'))
+const options = { cwd, stdio: 'inherit', timeout: 120_000 }
+
+try {
+  execSync('npm pack --offline --silent', {
+    ...options,
+    cwd: new URL('../packages/rtc-core/', import.meta.url),
+    env: { ...process.env, npm_config_pack_destination: cwd },
+  })
+  const tarball = readdirSync(cwd).find(name => name.endsWith('.tgz'))
+  assert.ok(tarball, 'npm pack did not produce a tarball')
+  writeFileSync(join(cwd, 'package.json'), JSON.stringify({
+    private: true,
+    dependencies: { 'rtc-channel-core': `file:${tarball}` },
+  }))
+  execSync('npm install --offline --ignore-scripts --no-audit --no-fund --omit=dev', options)
+
+  const installed = join(cwd, 'node_modules', 'rtc-channel-core')
+  assert.deepEqual(readdirSync(installed).sort(), ['LICENSE', 'README.md', 'dist', 'package.json'])
+  const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
+  assert.equal(manifest.name, 'rtc-channel-core')
+  for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
+    assert.deepEqual(manifest[field] ?? {}, {}, `rtc-channel-core must have no ${field}`)
+  }
+
+  writeFileSync(join(cwd, 'consumer.mts'), `
+import {
+  browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
+} from 'rtc-channel-core'
+
+export function createPeer(onSignal: (signal: RtcSignal) => void) {
+  return new RtcDataChannelTransport({ role: 'initiator', factory: browserRtcFactory(), onSignal })
+}
+
+const original = Uint8Array.from({ length: RTC_CHUNK_PAYLOAD_BYTES + 1 }, (_, i) => i)
+const receiver = new RtcChunkCodec()
+const frames = new RtcChunkCodec().encode(original)
+const messages = frames.map(frame => receiver.decode(frame)).filter(message => message !== undefined)
+const [received] = messages
+if (frames.length !== 2 || messages.length !== 1 || received.length !== original.length ||
+    received.some((byte, i) => byte !== original[i])) throw new Error('RTC chunk round-trip failed')
+`)
+  execFileSync(process.execPath, [tsc, '--strict', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts'], options)
+  execFileSync(process.execPath, ['consumer.mjs'], options)
+  console.log('rtc-channel-core passed offline install, strict TypeScript and ESM round-trip checks.')
+} finally {
+  rmSync(cwd, { recursive: true, force: true })
+}

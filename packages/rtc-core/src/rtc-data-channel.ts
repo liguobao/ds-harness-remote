@@ -1,4 +1,3 @@
-import type { TransportStats } from '@dsh-remote/protocol'
 import {
   RTC_DATA_CHANNEL_LABEL,
   RTC_DATA_CHANNEL_OPTIONS,
@@ -17,11 +16,18 @@ import {
   type RtcStats,
   type RtcStatsEntry,
 } from './rtc-adapter.js'
-import { RtcChunkCodec, RTC_CHUNK_MAX_MESSAGE_BYTES } from './rtc-chunking.js'
+import { RtcChunkCodec, type RtcFraming } from './rtc-chunking.js'
 
 export type RtcRole = 'initiator' | 'responder'
 export type RtcSelectedTransport = 'lan' | 'p2p' | 'turn'
 export type RtcPathMode = 'LAN' | 'P2P' | 'TURN'
+
+export interface RtcTransportStats {
+  mode: RtcPathMode | 'Disconnected'
+  connected: boolean
+  bytesSent: number
+  bytesReceived: number
+}
 
 export interface RtcSelectedPath {
   transport: RtcSelectedTransport
@@ -126,6 +132,8 @@ export interface RtcDataChannelTransportOptions {
   onSignal: (signal: RtcSignal) => void
   negotiateTimeoutMs?: number
   channelLabel?: string
+  /** Use legacy only for peers that reserve the RTCH prefix for multi-part messages. */
+  framing?: RtcFraming
   /**
    * Optional send watchdog for RTC implementations whose `bufferedAmount`
    * reliably returns to zero. Disabled by default because React Native and
@@ -143,12 +151,12 @@ const SELECTED_PATH_RETRY_COUNT = 5
 const SELECTED_PATH_RETRY_DELAY_MS = 50
 
 /**
- * Complete WebRTC DataChannel transport state machine (webrtc plan §6.1).
+ * Complete WebRTC DataChannel transport state machine.
  *
- * Owns one `RTCPeerConnection` + ordered `dsh` DataChannel for a single
+ * Owns one `RTCPeerConnection` + ordered binary DataChannel for a single
  * connection establishment. It emits offer/answer/trickle-ICE via `onSignal`
  * and consumes the peer's signaling through `handleSignal`; the owner wires
- * those two ends to the Server control channel. `connect()` resolves only
+ * those two ends to its signaling service. `connect()` resolves only
  * once the DataChannel reaches `open`.
  */
 export class RtcDataChannelTransport {
@@ -179,8 +187,8 @@ export class RtcDataChannelTransport {
   private removeAbort?: () => void
   private watchdogTimer?: ReturnType<typeof setTimeout>
 
-  private readonly outgoing = new RtcChunkCodec()
-  private readonly incoming = new RtcChunkCodec()
+  private readonly outgoing: RtcChunkCodec
+  private readonly incoming: RtcChunkCodec
   private bytesSent = 0
   private bytesReceived = 0
   private selected?: RtcSelectedTransport
@@ -196,6 +204,8 @@ export class RtcDataChannelTransport {
   private lastBufferedAmount = 0
 
   constructor(options: RtcDataChannelTransportOptions) {
+    this.outgoing = new RtcChunkCodec(options.framing)
+    this.incoming = new RtcChunkCodec(options.framing)
     this.role = options.role
     this.onSignal = options.onSignal
     this.negotiateTimeoutMs = options.negotiateTimeoutMs ?? DEFAULT_NEGOTIATE_TIMEOUT_MS
@@ -260,12 +270,7 @@ export class RtcDataChannelTransport {
     const channel = this.requireOpenChannel()
     if (channel.readyState !== 'open') throw new Error('WebRTC data channel is not open.')
     for (const frame of this.outgoing.encode(data)) {
-      try {
-        channel.send(toArrayBuffer(frame))
-      } catch (error) {
-        console.error('[rtc-send-error] bytes=' + frame.byteLength, error instanceof Error ? error.message : error)
-        throw error
-      }
+      channel.send(toArrayBuffer(frame))
     }
     this.bytesSent += data.byteLength
     this.armWatchdog(channel)
@@ -344,7 +349,7 @@ export class RtcDataChannelTransport {
     }
   }
 
-  getStats(): TransportStats {
+  getStats(): RtcTransportStats {
     const connected = this.channel?.readyState === 'open'
     return {
       mode: !connected
@@ -366,6 +371,8 @@ export class RtcDataChannelTransport {
     this.openResolve = undefined
     this.openReject = undefined
     this.clearWatchdog()
+    this.incoming.reset()
+    this.remoteCandidates.length = 0
     const channel = this.channel
     this.channel = undefined
     if (channel !== undefined) {
@@ -594,10 +601,8 @@ export class RtcDataChannelTransport {
     const channel = this.channel
     // Mirror the inbound gate in `onmessage`: once the channel reports `open`,
     // frames are delivered while the selected-path getStats() probe is still
-    // running (`opening`), so replies to them must be sendable too. The
-    // responder binds a peer's `transport.selected` before its own connect()
-    // resolves; gating sends on `opened` tore down that tunnel whenever the
-    // probe outlasted one handshake round trip.
+    // running (`opening`), so replies to them must be sendable too. A peer can
+    // send its first message before our connect() resolves.
     if (channel === undefined || channel.readyState !== 'open' || this.closed || (!this.opened && !this.opening)) {
       throw new Error('WebRTC data channel is not open.')
     }
@@ -971,8 +976,9 @@ function requireSdp(description: { type: 'offer' | 'answer'; sdp?: string }): st
 }
 
 function toArrayBuffer(data: Uint8Array): ArrayBuffer {
-  if (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) return data.buffer as ArrayBuffer
-  return data.slice().buffer as ArrayBuffer
+  if (data.buffer instanceof ArrayBuffer && data.byteOffset === 0 && data.byteLength === data.buffer.byteLength) return data.buffer
+  // Buffer.slice() can retain the entire Node allocation behind a short view.
+  return Uint8Array.from(data).buffer
 }
 
 function asError(error: unknown): Error {

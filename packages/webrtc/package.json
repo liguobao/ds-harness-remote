@@ -16,7 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dsh-remote/protocol": "workspace:*"
+    "@dsh-remote/protocol": "workspace:*",
+    "rtc-channel-core": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

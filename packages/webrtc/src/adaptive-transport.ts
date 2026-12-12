@@ -28,8 +28,10 @@ import {
   isHeartbeatTimeoutClose,
   isServerShutdownClose,
 } from '@dsh-remote/protocol'
-import { browserRtcFactory, type RtcIceServer, type RtcPeerConnectionFactory } from './rtc-adapter.js'
 import {
+  browserRtcFactory,
+  type RtcIceServer,
+  type RtcPeerConnectionFactory,
   RtcConnectError,
   RtcDataChannelTransport,
   type RtcConnectionDiagnostics,
@@ -37,7 +39,7 @@ import {
   type RtcDiagnosticEvent,
   type RtcSelectedTransport,
   type RtcSignal,
-} from './rtc-data-channel.js'
+} from './rtc.js'
 import { BaseTransport } from './transport.js'
 
 type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTicket' | 'relayNodeId' | 'relayEpoch'>

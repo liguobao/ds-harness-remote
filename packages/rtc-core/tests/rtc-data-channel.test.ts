@@ -26,7 +26,7 @@ function asStats(entries: RtcStatsEntry[]): RtcStats {
 }
 
 class FakeChannel implements RtcDataChannel {
-  readonly label = 'dsh'
+  readonly label = 'data'
   readonly ordered = true
   readyState: RtcDataChannel['readyState'] = 'connecting'
   bufferedAmount = 0
