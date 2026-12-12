@@ -7,7 +7,7 @@ Use **direct P2P connections** to continue using DeepSeek Harness on your work c
 ## Features
 
 - Open Harness workspaces and sessions remotely, send messages, switch models, interrupt tasks, and handle approvals.
-- **[Cross-device model sharing](https://github.com/liguobao/ds-harness-remote/blob/main/docs/model-sharing.md)** lets you use models configured on another computer running the plugin. Enable borrowing for that computer and choose a model under **Remote Host**. Requests use that computer’s account quota, and provider credentials stay there.
+- **[Cross-device model sharing](https://github.com/liguobao/ds-harness-remote/blob/main/docs/model-sharing.md)** — Use models shared by another computer in a local session.
 - Connect to configured CodeX, Claude Code, Pi, OpenCode, and other workspaces.
 - Browse workspace files, preview content, and use the remote terminal when enabled.
 - **Direct P2P connections first**: devices exchange data directly, with no relay server carrying session data once connected; no public IP or inbound port required on the host.

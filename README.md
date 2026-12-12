@@ -43,6 +43,7 @@ The DeepSeek Harness desktop edition is supported. Install the latest release:
 - Access your local Harness instance remotely from the web, a PC, or a mobile device: DSH first, with Codex, Cursor, and Antigravity support too.
 - DeepSeek Harness Desktop is ready to use after installation, with its native interface and no separate desktop conversation UI.
 - Create workspaces, configure models, and switch conversation models with the same smooth workflow as local use.
+- **[Cross-device model sharing](docs/model-sharing.md)** — Use models shared by another computer in a local session.
 - No public listening port or public IP is required on the Harness Host. Connect from anywhere with internet access over a bidirectional end-to-end encrypted channel.
 - Prefer P2P connections, use TURN relay nodes worldwide, and fall back to multiple Server Relays when needed.
 - Access workspace files, read-only previews, remote terminals, and authorized local development-service previews through the native Harness sidebar.
@@ -50,15 +51,6 @@ The DeepSeek Harness desktop edition is supported. Install the latest release:
 - Alongside DeepSeek Harness, access native workspaces for Codex, Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent, and other tools through ACP integrations, with remote file browsing and terminals.
 - Clients are available across Android, iOS, Web, and native DSH.
 - Multiple clients can connect to the same Harness Host simultaneously, with RPC calls and streams isolated per connection.
-
-### Cross-device model sharing
-
-Use a model configured on your work computer in a local session on your laptop. Install the plugin on both computers, sign in to the same Remote account, and check that each computer can see the other in the device list.
-
-1. **Work computer** — Allow remote control. Open **Settings → Plugins → DS Harness Remote → Model sharing**, enable sharing, then select **Add model** and choose a model.
-2. **Laptop** — Under **Remote models** in the plugin settings, enable borrowing for your work computer. Open the model picker in your session and select **Device name / Model name** under **Remote Host**.
-
-Your work computer sends requests to the provider using its account quota. Provider credentials stay on that computer. [Setup and permissions (Chinese)](docs/model-sharing.md)
 
 ## Supported clients
 
