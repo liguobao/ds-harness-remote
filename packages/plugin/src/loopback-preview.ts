@@ -1,11 +1,24 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
+import type { Duplex } from 'node:stream'
 import { WebSocketServer, WebSocket } from 'ws'
 import type { RemoteClientCore } from '@dsh-remote/client-core'
 import { LOOPBACK_MAX_BODY_BYTES, LOOPBACK_MAX_WS_BYTES, type LoopbackHttpHead, type LoopbackRead, type LoopbackWsRead } from '@dsh-remote/protocol'
 import { cleanHeaders, headerPairs } from './loopback-host.js'
 import { RpcError } from './safe-error.js'
+
+const WS_KEY_REGEX = /^[+/0-9A-Za-z]{22}==$/
+
+function isValidWebSocketUpgrade(req: IncomingMessage): boolean {
+  if (req.method !== 'GET') return false
+  const upgrade = req.headers.upgrade
+  if (typeof upgrade !== 'string' || upgrade.trim().toLowerCase() !== 'websocket') return false
+  const connection = req.headers.connection
+  if (typeof connection !== 'string' || !connection.split(',').some(token => token.trim().toLowerCase() === 'upgrade')) return false
+  const key = req.headers['sec-websocket-key']
+  return typeof key === 'string' && WS_KEY_REGEX.test(key)
+}
 
 /** One unpredictable origin per upstream port. Only the local machine can reach this listener. */
 export class LoopbackPreview {
@@ -53,28 +66,65 @@ export class LoopbackPreview {
       void this.http(port, authority, req, res)
     })
     server.requestTimeout = 30_000; server.headersTimeout = 15_000; server.maxHeadersCount = 64
+    const rawSocketErrors = new WeakMap<Duplex, () => void>()
     server.on('connection', socket => {
+      const onError = (): void => { socket.destroy() }
+      rawSocketErrors.set(socket, onError)
+      socket.on('error', onError)
       if (this.sockets.size >= 64 || this.lifetime.signal.aborted) { socket.destroy(); return }
-      this.sockets.add(socket); socket.on('close', () => this.sockets.delete(socket))
+      this.sockets.add(socket)
+      socket.on('close', () => { this.sockets.delete(socket); rawSocketErrors.delete(socket) })
     })
     const selectedProtocols = new WeakMap<IncomingMessage, string>()
     const ws = new WebSocketServer({ noServer: true, maxPayload: LOOPBACK_MAX_WS_BYTES, perMessageDeflate: false,
       handleProtocols: (_protocols, req) => selectedProtocols.get(req) || false })
     server.on('upgrade', (req, socket, head) => {
-      if (!accepted(req)) { socket.destroy(); return }
+      let onError = rawSocketErrors.get(socket)
+      if (onError === undefined) {
+        onError = (): void => { socket.destroy() }
+        rawSocketErrors.set(socket, onError)
+        socket.on('error', onError)
+      }
+      if (!accepted(req) || !isValidWebSocketUpgrade(req)) { socket.destroy(); return }
       const id = randomUUID()
+      let attached = false
+      let released = false
+      const releaseIfUnattached = (): void => {
+        if (attached || released) return
+        released = true
+        void this.release(id)
+      }
       const headers = this.headers(req, port)
       const protocols = (req.headers['sec-websocket-protocol'] ?? '').split(',').map(item => item.trim()).filter(Boolean)
       void this.client.rpc<{ protocol: string }>('loopback.call', { op: 'ws.open', id, port, path: req.url ?? '/', headers, protocols }, this.lifetime.signal)
         .then(result => {
-          if (socket.destroyed || this.lifetime.signal.aborted) { socket.destroy(); void this.release(id); return }
+          if (socket.destroyed || this.lifetime.signal.aborted) {
+            socket.destroy()
+            releaseIfUnattached()
+            return
+          }
           selectedProtocols.set(req, result.protocol)
-          ws.handleUpgrade(req, socket, head, local => this.websocket(id, local))
-        }).catch(() => { socket.destroy(); void this.release(id) })
+          socket.once('close', releaseIfUnattached)
+          ws.handleUpgrade(req, socket, head, local => {
+            attached = true
+            socket.off('close', releaseIfUnattached)
+            socket.off('error', onError)
+            rawSocketErrors.delete(socket)
+            this.websocket(id, local)
+          })
+          if (!attached && socket.destroyed) releaseIfUnattached()
+        }).catch(() => {
+          socket.destroy()
+          releaseIfUnattached()
+        })
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
-      server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve() })
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject)
+        server.on('error', () => undefined)
+        resolve()
+      })
     })
     const address = server.address()
     if (address === null || typeof address === 'string') { server.close(); throw new Error('Preview listener unavailable') }

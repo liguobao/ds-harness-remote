@@ -88017,6 +88017,16 @@ var LoopbackHost = class {
 };
 
 // packages/plugin/src/loopback-preview.ts
+var WS_KEY_REGEX = /^[+/0-9A-Za-z]{22}==$/;
+function isValidWebSocketUpgrade(req) {
+  if (req.method !== "GET") return false;
+  const upgrade = req.headers.upgrade;
+  if (typeof upgrade !== "string" || upgrade.trim().toLowerCase() !== "websocket") return false;
+  const connection = req.headers.connection;
+  if (typeof connection !== "string" || !connection.split(",").some((token) => token.trim().toLowerCase() === "upgrade")) return false;
+  const key = req.headers["sec-websocket-key"];
+  return typeof key === "string" && WS_KEY_REGEX.test(key);
+}
 var LoopbackPreview = class {
   constructor(client) {
     this.client = client;
@@ -88068,13 +88078,22 @@ var LoopbackPreview = class {
     server.requestTimeout = 3e4;
     server.headersTimeout = 15e3;
     server.maxHeadersCount = 64;
+    const rawSocketErrors = /* @__PURE__ */ new WeakMap();
     server.on("connection", (socket) => {
+      const onError = () => {
+        socket.destroy();
+      };
+      rawSocketErrors.set(socket, onError);
+      socket.on("error", onError);
       if (this.sockets.size >= 64 || this.lifetime.signal.aborted) {
         socket.destroy();
         return;
       }
       this.sockets.add(socket);
-      socket.on("close", () => this.sockets.delete(socket));
+      socket.on("close", () => {
+        this.sockets.delete(socket);
+        rawSocketErrors.delete(socket);
+      });
     });
     const selectedProtocols = /* @__PURE__ */ new WeakMap();
     const ws = new import_websocket_server.default({
@@ -88084,30 +88103,54 @@ var LoopbackPreview = class {
       handleProtocols: (_protocols, req) => selectedProtocols.get(req) || false
     });
     server.on("upgrade", (req, socket, head) => {
-      if (!accepted(req)) {
+      let onError = rawSocketErrors.get(socket);
+      if (onError === void 0) {
+        onError = () => {
+          socket.destroy();
+        };
+        rawSocketErrors.set(socket, onError);
+        socket.on("error", onError);
+      }
+      if (!accepted(req) || !isValidWebSocketUpgrade(req)) {
         socket.destroy();
         return;
       }
       const id7 = randomUUID5();
+      let attached = false;
+      let released = false;
+      const releaseIfUnattached = () => {
+        if (attached || released) return;
+        released = true;
+        void this.release(id7);
+      };
       const headers = this.headers(req, port);
       const protocols = (req.headers["sec-websocket-protocol"] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
       void this.client.rpc("loopback.call", { op: "ws.open", id: id7, port, path: req.url ?? "/", headers, protocols }, this.lifetime.signal).then((result) => {
         if (socket.destroyed || this.lifetime.signal.aborted) {
           socket.destroy();
-          void this.release(id7);
+          releaseIfUnattached();
           return;
         }
         selectedProtocols.set(req, result.protocol);
-        ws.handleUpgrade(req, socket, head, (local) => this.websocket(id7, local));
+        socket.once("close", releaseIfUnattached);
+        ws.handleUpgrade(req, socket, head, (local) => {
+          attached = true;
+          socket.off("close", releaseIfUnattached);
+          socket.off("error", onError);
+          rawSocketErrors.delete(socket);
+          this.websocket(id7, local);
+        });
+        if (!attached && socket.destroyed) releaseIfUnattached();
       }).catch(() => {
         socket.destroy();
-        void this.release(id7);
+        releaseIfUnattached();
       });
     });
     await new Promise((resolve13, reject) => {
       server.once("error", reject);
       server.listen(0, "127.0.0.1", () => {
         server.off("error", reject);
+        server.on("error", () => void 0);
         resolve13();
       });
     });
