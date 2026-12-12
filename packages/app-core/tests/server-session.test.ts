@@ -165,6 +165,41 @@ describe('Server credential session', () => {
 })
 
 describe('ServerSessionManager concurrency guards', () => {
+  it('never restores a previous server credential after replacement or local removal', async () => {
+    await runScenarios(['replace', 'clear'].map(action => ({ name: action, run: async () => {
+      const previous = storedCredentials()
+      let stored: DeviceCredentials | undefined = previous
+      const started = createDeferred<void>()
+      const refresh = createDeferred<DeviceCredentials>()
+      const save = vi.fn(async (credentials: DeviceCredentials) => { stored = credentials })
+      const manager = new ServerSessionManager({
+        load: async (url, id) => stored?.serverUrl === url && stored.deviceId === id ? stored : undefined,
+        save,
+      }, url => {
+        const api = new RemoteServerApi(url)
+        api.refreshToken = () => { started.resolve(); return refresh.promise }
+        api.registerDevice = async () => ({
+          accessToken: 'new-access', refreshToken: 'new-refresh',
+          accessTokenExpiresAt: Date.now() + 120_000, refreshTokenExpiresAt: Date.now() + 240_000,
+        })
+        return api
+      })
+      const pending = manager.authenticate(previous.serverUrl, identity)
+      await started.promise
+      if (action === 'replace') {
+        await manager.registerWithAccountToken('https://next.example.com', identity, 'login', 'next@example.com')
+      } else {
+        await manager.clearCredentials(async () => { stored = undefined })
+      }
+      const expected = stored
+      refresh.resolve(storedCredentials({ accessToken: 'stale-response' }))
+      const outcome = await pending.catch((error: unknown) => error)
+      expect(stored).toBe(expected)
+      expect(save).toHaveBeenCalledTimes(action === 'replace' ? 1 : 0)
+      expect(outcome).toMatchObject({ name: 'AbortError' })
+    } })))
+  })
+
   it('isolates authenticateWithAccount from a concurrent failing or pending authenticate refresh', async () => {
     const baseUrl = 'https://remote.example.com'
     const refreshStarted = createDeferred<void>()
@@ -415,7 +450,7 @@ describe('ServerSessionManager concurrency guards', () => {
       refreshToken: 'stale-old-identity-refresh-token',
       refreshTokenExpiresAt: Date.now() + 120_000,
     }))
-    const refreshResult = await slowRefresh
+    await expect(slowRefresh).rejects.toMatchObject({ name: 'AbortError' })
 
     expect(save).toHaveBeenCalledTimes(1)
     expect(stored).toMatchObject({
@@ -423,11 +458,6 @@ describe('ServerSessionManager concurrency guards', () => {
       account: 'recovered@example.com',
       accessToken: 'recovered-identity-access-token',
       refreshToken: 'recovered-identity-refresh-token',
-    })
-    // Storage holds nextIdentity, so load(baseUrl, oldIdentity.deviceId) is empty and falls back without saving.
-    expect(refreshResult.credentials).toMatchObject({
-      deviceId: oldIdentity.deviceId,
-      accessToken: 'stale-old-identity-access-token',
     })
   })
 

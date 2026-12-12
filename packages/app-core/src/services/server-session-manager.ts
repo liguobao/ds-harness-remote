@@ -21,8 +21,11 @@ export type ApiFactory = (baseUrl: string, accessToken?: string) => RemoteServer
 export class ServerSessionManager {
   private readonly inFlight = new Map<string, Promise<AuthenticatedServer>>()
   private readonly loginInFlight = new Map<string, Promise<AuthenticatedServer>>()
-  private readonly credentialEpochs = new Map<string, number>()
-  private readonly persistenceLocks = new Map<string, Promise<void>>()
+  // SecureStore has one active credential slot across all servers and devices.
+  // Only network requests are scoped by server/device. Serialize slot changes
+  // with reads and invalidate old refreshes even when the new identity differs.
+  private credentialEpoch = 0
+  private persistenceTail: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly persistence: CredentialPersistence,
@@ -82,19 +85,7 @@ export class ServerSessionManager {
       account,
       ...tokens,
     }
-    const originalKey = this.credentialKey(baseUrl, identity.deviceId)
-    const keys = registeredIdentity.deviceId !== identity.deviceId
-      ? [originalKey, this.credentialKey(baseUrl, registeredIdentity.deviceId)]
-      : [originalKey]
-    await this.withPersistenceLocks(keys, async () => {
-      for (const key of keys) {
-        this.inFlight.delete(key)
-      }
-      await this.persistence.save(credentials)
-      for (const key of keys) {
-        this.bumpCredentialEpoch(key)
-      }
-    })
+    await this.replaceCredentials(() => this.persistence.save(credentials))
     return {
       api: this.apiFactory(baseUrl, credentials.accessToken),
       credentials,
@@ -132,44 +123,22 @@ export class ServerSessionManager {
     return `${baseUrl}\0${deviceId}`
   }
 
-  private credentialEpoch(key: string): number {
-    return this.credentialEpochs.get(key) ?? 0
-  }
-
-  private bumpCredentialEpoch(key: string): number {
-    const next = this.credentialEpoch(key) + 1
-    this.credentialEpochs.set(key, next)
+  private withPersistenceLock<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.persistenceTail.then(task)
+    this.persistenceTail = next.then(() => undefined, () => undefined)
     return next
   }
 
-  private async withPersistenceLocks<T>(keys: readonly string[], task: () => Promise<T>): Promise<T> {
-    const uniqueSortedKeys = [...new Set(keys)].sort()
-    const releases: Array<{ key: string; tail: Promise<void>; release: () => void }> = []
-    const waitList: Promise<void>[] = []
+  private replaceCredentials(write: () => Promise<void>): Promise<void> {
+    this.inFlight.clear()
+    return this.withPersistenceLock(async () => {
+      await write()
+      this.credentialEpoch++
+    })
+  }
 
-    for (const key of uniqueSortedKeys) {
-      const previous = this.persistenceLocks.get(key) ?? Promise.resolve()
-      let release!: () => void
-      const current = new Promise<void>(resolve => {
-        release = resolve
-      })
-      const tail = previous.then(() => current)
-      this.persistenceLocks.set(key, tail)
-      waitList.push(previous)
-      releases.push({ key, tail, release })
-    }
-
-    await Promise.all(waitList)
-    try {
-      return await task()
-    } finally {
-      for (const { key, tail, release } of releases) {
-        release()
-        if (this.persistenceLocks.get(key) === tail) {
-          this.persistenceLocks.delete(key)
-        }
-      }
-    }
+  clearCredentials(clear: () => Promise<void>): Promise<void> {
+    return this.replaceCredentials(clear)
   }
 
   private async authenticateWithAccountOnce(
@@ -184,10 +153,9 @@ export class ServerSessionManager {
   }
 
   private async authenticateOnce(baseUrl: string, identity: DeviceIdentity): Promise<AuthenticatedServer> {
-    const key = this.credentialKey(baseUrl, identity.deviceId)
-    const { credentials: loaded, epochBeforeRefresh } = await this.withPersistenceLocks([key], async () => ({
+    const { credentials: loaded, epochBeforeRefresh } = await this.withPersistenceLock(async () => ({
       credentials: await this.persistence.load(baseUrl, identity.deviceId),
-      epochBeforeRefresh: this.credentialEpoch(key),
+      epochBeforeRefresh: this.credentialEpoch,
     }))
     let credentials = loaded
     const now = Date.now()
@@ -204,10 +172,11 @@ export class ServerSessionManager {
         ...credentials,
         ...tokens,
       }
-      credentials = await this.withPersistenceLocks([key], async () => {
-        if (this.credentialEpoch(key) !== epochBeforeRefresh) {
+      credentials = await this.withPersistenceLock(async () => {
+        if (this.credentialEpoch !== epochBeforeRefresh) {
           const fresh = await this.persistence.load(baseUrl, identity.deviceId)
-          return fresh ?? refreshed
+          if (!fresh) throw Object.assign(new Error('Device session changed.'), { name: 'AbortError' })
+          return fresh
         }
         await this.persistence.save(refreshed)
         return refreshed

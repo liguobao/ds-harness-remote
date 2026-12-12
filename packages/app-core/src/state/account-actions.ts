@@ -184,7 +184,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     async requireReauth(message) {
       await get().disconnect()
       useAttentionStore.getState().reset()
-      await clearDeviceCredentials()
+      await serverSession.clearCredentials(clearDeviceCredentials)
       const config = get().config
       const nextConfig = config === undefined
         ? undefined
@@ -210,7 +210,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         if (baseUrl !== get().config?.baseUrl) {
           await get().disconnect()
           useAttentionStore.getState().reset()
-          await clearDeviceCredentials()
+          await serverSession.clearCredentials(clearDeviceCredentials)
           for (const host of await loadTrustedHosts()) {
             await forgetHost(host.deviceId)
             await clearCodexPermissionPresets(host.deviceId)
@@ -593,7 +593,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       await get().disconnect()
       useAttentionStore.getState().reset()
       await clearBrowseMemory()
-      await clearLocalData()
+      await serverSession.clearCredentials(clearLocalData)
       const identity = await loadOrCreateIdentity()
       const language = applyLanguagePreference('system')
       set({
@@ -631,7 +631,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           // Local sign-out must still complete if the server is unavailable.
         }
       }
-      await clearLocalData()
+      await serverSession.clearCredentials(clearLocalData)
       await saveLanguagePreference(languagePreference)
       await saveThemePreference(themePreference)
       await saveChatAppearance(chatAppearance)
