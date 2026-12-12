@@ -8,6 +8,8 @@ import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, registerOwnedRoleRequestSchema } from '@dsh-remote/protocol'
 import { ApiError, Store, equal, hash, redactPersistError, secret } from './store.js'
 import { Gateway } from './gateway.js'
+import { P2pSignaling } from './p2p.js'
+import { fileP2pHistory, type P2pHistory } from './p2p-history.js'
 import { AttentionWebhookDispatcher, type AttentionWebhookOptions } from './attention-webhook.js'
 import { buildIceServers, parseIceConfig, type IceConfig } from './ice.js'
 import { Logger, type LogLevel } from './logger.js'
@@ -40,6 +42,7 @@ export interface Config {
   maxFramesPerSec?: number
   logLevel?: LogLevel
   ice?: IceConfig
+  p2p?: { enabled: boolean; history?: P2pHistory }
   attentionWebhookUrl?: string
   attentionWebhookOptions?: Omit<AttentionWebhookOptions, 'logger'>
 }
@@ -226,7 +229,11 @@ export function createRemoteServer(config: Config) {
     heartbeatDisconnectMs: config.heartbeatDisconnectMs,
     forceTerminateGraceMs: config.forceTerminateGraceMs,
   })
+  const p2p = config.p2p?.enabled === true
+    ? new P2pSignaling(ice.stunUrls, config.p2p.history ?? fileP2pHistory(config.dataFile), req => clientAddress(req, trustedProxyIps))
+    : undefined
   const gateway = new Gateway(server, store, url.origin, {
+    p2p,
     ...timing,
     webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),
@@ -388,9 +395,10 @@ export function createRemoteServer(config: Config) {
     close: async () => {
       attentionWebhook?.close()
       gateway.close()
+      const p2pClosed = p2p?.close()
       server.closeAllConnections()
       await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))
-      await store.flush()
+      await Promise.all([store.flush(), p2pClosed])
     },
   }
 }
