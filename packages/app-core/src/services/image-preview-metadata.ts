@@ -1,4 +1,4 @@
-import { base64ToBytes } from '@dsh-remote/protocol'
+import { base64ToBytes } from '@ds-harness-remote/protocol'
 import { nativeHeif } from './native-heif'
 
 export const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {

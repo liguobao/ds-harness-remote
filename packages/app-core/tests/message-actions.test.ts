@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HarnessAlphaClient, RemoteTypertGateway, type RemoteClientCore } from '@dsh-remote/client-core'
+import { HarnessAlphaClient, RemoteTypertGateway, type RemoteClientCore } from '@ds-harness-remote/client-core'
 import { forkMessage } from '../src/services/message-actions'
 
 describe('official message action contracts', () => {

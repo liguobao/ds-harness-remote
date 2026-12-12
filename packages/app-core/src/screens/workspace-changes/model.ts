@@ -2,7 +2,7 @@ import type {
   WorkspaceGitFileEntry,
   WorkspaceGitFileStatus,
   WorkspaceGitTurnSummary,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type {
   DiffLineAnchor,
   DiffReviewComment,

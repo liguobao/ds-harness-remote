@@ -1,5 +1,5 @@
-import { projectCodexModel, projectCodexThread } from '@dsh-remote/client-core'
-import type { CodexPermissionSnapshot } from '@dsh-remote/protocol'
+import { projectCodexModel, projectCodexThread } from '@ds-harness-remote/client-core'
+import type { CodexPermissionSnapshot } from '@ds-harness-remote/protocol'
 import type { HarnessSessionGeneration } from '../harness-version.js'
 import {
   selectVirtualHistorySlice,

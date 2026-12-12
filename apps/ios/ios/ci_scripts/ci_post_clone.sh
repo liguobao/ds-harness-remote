@@ -3,7 +3,7 @@
 # Xcode Cloud bootstrap for the DSH Remote pnpm monorepo (Expo SDK 57 / RN 0.86).
 # Adapted from the private repository's proven script for this public layout:
 # the workspace root is the repository root, the iOS package is
-# @dsh-remote/ios, and the shared source and renderer scripts live in
+# @ds-harness-remote/ios, and the shared source and renderer scripts live in
 # packages/app-core.
 #
 # Xcode Cloud only executes scripts that live next to the workspace, so this
@@ -66,8 +66,8 @@ export DSH_REQUIRE_INTELLIGENT_UI=true
 
 # Build the packages apps/ios depends on, then the renderers, then verify the
 # data planes with the app root passed explicitly (app.json lives per app).
-pnpm --filter '@dsh-remote/ios^...' -r build
-pnpm --filter @dsh-remote/app-core run build:renderers
+pnpm --filter '@ds-harness-remote/ios^...' -r build
+pnpm --filter @ds-harness-remote/app-core run build:renderers
 node packages/app-core/scripts/verify-workspace-data-planes.mjs apps/ios
 node packages/app-core/scripts/verify-intelligent-ui-renderer.mjs
 

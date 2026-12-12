@@ -15,7 +15,7 @@ import {
   type RemoteCompactionState,
   type RemoteCompactionStatusResult,
   type RemoteCompactionSubmitResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 
 export interface HarnessAlphaHostInfo {
   clientVersion?: string

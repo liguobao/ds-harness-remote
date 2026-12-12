@@ -1,7 +1,7 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createEvent, createRpcError, createRpcResponse, decodeMessage, encodeMessage, NEGOTIATED_SECURE_MESSAGE_BYTES, REMOTE_COMPACTION_CAPABILITY } from '@dsh-remote/protocol'
-import { BaseTransport } from '@dsh-remote/webrtc'
+import { createEvent, createRpcError, createRpcResponse, decodeMessage, encodeMessage, NEGOTIATED_SECURE_MESSAGE_BYTES, REMOTE_COMPACTION_CAPABILITY } from '@ds-harness-remote/protocol'
+import { BaseTransport } from '@ds-harness-remote/webrtc'
 import {
   CodexRemoteClient,
   HarnessAlphaClient,

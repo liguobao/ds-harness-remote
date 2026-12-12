@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { compareAttentionItems, type AttentionStatus } from '@dsh-remote/protocol'
+import { compareAttentionItems, type AttentionStatus } from '@ds-harness-remote/protocol'
 import { useAppStore } from '../../state/store'
 import { selectCustomAcpBackends, selectKnownMember } from '../../state/store-state'
 import { useAttentionStore } from '../../state/attention-store'

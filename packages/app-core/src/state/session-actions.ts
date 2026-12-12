@@ -7,7 +7,7 @@ import { isSubagentSession } from '../lib/session-kind'
 import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
 import { readAcpBackendHistory } from '../services/acp-backends'
 import { normalizeAcpModels, selectAcpModel } from '../services/acp-models'
-import { createCodexTimelineState, projectCodexThread } from '@dsh-remote/client-core'
+import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote/client-core'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import {
@@ -816,7 +816,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const snapshotActiveTurnId = runtime.activeCodexTimeline?.session.nativeId === threadId
               ? runtime.activeCodexTimeline.activeTurnId
               : undefined
-            let subscribedStream: import('@dsh-remote/client-core').CodexStream | undefined
+            let subscribedStream: import('@ds-harness-remote/client-core').CodexStream | undefined
             let streamClosed = false
             let ready = false
             const stream = await client.subscribe(

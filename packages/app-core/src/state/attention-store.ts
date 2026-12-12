@@ -6,13 +6,13 @@ import {
   type AttentionItem,
   type AttentionStatus,
   type AttentionTarget,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   applyAttentionFollowEvent,
   createEmptyAttentionInboxState,
   type AttentionFollowSubscription,
   type RemoteAttentionClient,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import { deriveLegacyAttentionItems, type LegacyAttentionSources } from './attention-legacy'
 import {
   deriveAttentionDigest,

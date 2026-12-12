@@ -1,8 +1,8 @@
 import { connectPreferredTransport } from './preferred-connection.js'
-import type { AdaptiveTransportOptions } from '@dsh-remote/webrtc'
-import { RemoteClientCore } from '@dsh-remote/client-core'
-import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
-import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@dsh-remote/webrtc'
+import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import type { RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
+import { AdaptiveTransport, DEFAULT_ADAPTIVE_CAPABILITIES } from '@ds-harness-remote/webrtc'
 import { probeRemoteHostFeatures } from './client-capabilities.js'
 import type {
   ConnectedRemote,

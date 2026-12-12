@@ -1,6 +1,6 @@
-import { LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@dsh-remote/protocol'
-import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@dsh-remote/client-core'
-import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@dsh-remote/protocol'
+import { LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@ds-harness-remote/protocol'
+import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@ds-harness-remote/client-core'
+import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@ds-harness-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
 import { ClientModeError, isRecord } from './client-runtime-contract.js'
 

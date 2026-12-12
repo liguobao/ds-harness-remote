@@ -1,5 +1,5 @@
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
-import { projectCodexModel } from '@dsh-remote/client-core'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
+import { projectCodexModel } from '@ds-harness-remote/client-core'
 import type { HarnessSessionGeneration } from '../harness-version.js'
 import {
   normalizeVirtualHistoryTurnWindow,

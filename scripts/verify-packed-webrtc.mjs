@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const staging = mkdtempSync(join(tmpdir(), 'dsh-packed-webrtc-'))
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const forbiddenPackageImportPattern =
-  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*)['"](?:@dsh-remote\/|(?:werift|@ds-harness-remote\/p2p)(?:\/|['"]))|^\s*(?:import|export)\s+['"](?:@dsh-remote\/|(?:werift|@ds-harness-remote\/p2p)(?:\/|['"]))/m
+  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*|^\s*(?:import|export)\s+)['"](?:@(?:ds-harness-remote|dsh-remote)\/|werift(?:\/|['"]))/m
 function collectJsFiles(directory) {
   const results = []
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -118,7 +118,7 @@ try {
       assert.doesNotMatch(
         content,
         forbiddenPackageImportPattern,
-        `${label}: packed JS file ${relative(plugin, filePath)} must not reference @dsh-remote/*, @ds-harness-remote/p2p or werift`,
+        `${label}: packed JS file ${relative(plugin, filePath)} must not import workspace packages or werift`,
       )
     }
     const cliBin = manifest.bin?.['ds-harness-remote']

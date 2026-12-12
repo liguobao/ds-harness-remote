@@ -1,4 +1,4 @@
-import { canReplayOversizedResponse, RemoteClientError, type RemoteClientCore, type RemoteRpcOptions } from '@dsh-remote/client-core'
+import { canReplayOversizedResponse, RemoteClientError, type RemoteClientCore, type RemoteRpcOptions } from '@ds-harness-remote/client-core'
 import {
   base64ToBytes as decodeCanonicalBase64,
   BINARY_WORKSPACE_READ_CAPABILITY,
@@ -11,7 +11,7 @@ import {
   type HarnessApiTransferReadResult,
   type HarnessRemoteFrameData,
   type HarnessRemoteStreamClosedData,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { uuidV7 } from './ids.js'
 import {
   canonicalUnaryHistoryKey,

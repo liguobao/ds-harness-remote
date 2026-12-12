@@ -1,5 +1,5 @@
-import { DirectPreferredRace } from '@dsh-remote/webrtc'
-import type { AdaptiveTransport, AdaptiveTransportOptions } from '@dsh-remote/webrtc'
+import { DirectPreferredRace } from '@ds-harness-remote/webrtc'
+import type { AdaptiveTransport, AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 type Attempt = 'direct' | 'turn' | 'relay'
 /** Prepare data paths only. The caller starts Noise once, on the winner. */

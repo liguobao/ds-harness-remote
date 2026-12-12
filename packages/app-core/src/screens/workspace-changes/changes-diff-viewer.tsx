@@ -14,7 +14,7 @@ import {
 import type {
   WorkspaceGitDiffResult,
   WorkspaceGitFileEntry,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   formatDiffLineAnchorLabel,
   formatDiffReference,

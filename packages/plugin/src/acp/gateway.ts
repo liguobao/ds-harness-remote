@@ -4,7 +4,7 @@ import {
   MAX_SECURE_MESSAGE_BYTES,
   type AcpAuthDiagnostic,
   type WorkspaceGitTurnOutcome,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { IsolatedAcpClient } from './adapters/isolated-process.js'
 import { WorkspaceBridge, WorkspaceBridgeState, type RemoteTerminalSpawner } from '../workspace-bridge.js'
 import { TerminalPolicy } from '../terminal-policy.js'

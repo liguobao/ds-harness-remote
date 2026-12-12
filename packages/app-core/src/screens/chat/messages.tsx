@@ -2,7 +2,7 @@ import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
 import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FilePenLine, FileSearch, GitCompareArrows, HelpCircle, ListTree, RefreshCw, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
 import {
   AccessibilityInfo,

@@ -164,7 +164,7 @@ const publicTypes = readFileSync(join(root, 'packages/plugin/public.d.ts'), 'utf
 assert.match(publicTypes, /name:\s*'ds-harness-remote'/, 'public types must expose the canonical plugin id')
 
 const unpublishedWorkspaceImportPattern =
-  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*)['"]@dsh-remote\/|^\s*(?:import|export)\s+['"]@dsh-remote\//m
+  /(?:\bfrom\s+|\b(?:import|require)\s*\(\s*|^\s*(?:import|export)\s+)['"]@(?:ds-harness-remote|dsh-remote)\//m
 
 const hostBundle = readFileSync(join(root, 'packages/plugin/dist/index.js'), 'utf8')
 assert.doesNotMatch(hostBundle, unpublishedWorkspaceImportPattern, 'Host bundle must not import unpublished workspace packages')

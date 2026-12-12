@@ -1,4 +1,4 @@
-import type { AcpModeOption, AcpSessionModes } from '@dsh-remote/protocol'
+import type { AcpModeOption, AcpSessionModes } from '@ds-harness-remote/protocol'
 import type { AcpModelView } from '../virtual-catalog.js'
 
 interface SelectOption {

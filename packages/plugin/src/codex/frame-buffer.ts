@@ -1,4 +1,4 @@
-import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from '../logging.js'
 import {
   extractFrameItemId,

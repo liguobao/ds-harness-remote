@@ -45,7 +45,7 @@ docker compose up -d --no-build server
 
 `latest` tracks the most recent image published by the Tag workflow, rather than the main branch. To build from the current source instead, run `docker compose up -d --build server`.
 
-If an older image fails to resolve `@dsh-remote/protocol`, update the source and rebuild with `docker compose build --no-cache server && docker compose up -d server`. The image explicitly includes the compiled protocol package and checks the Server import graph during the build. Rebuilding preserves the data volume.
+If an image fails to resolve `@ds-harness-remote/protocol` (`@dsh-remote/protocol` in older images), update the source and rebuild with `docker compose build --no-cache server && docker compose up -d server`. The image explicitly includes the compiled protocol package and checks the Server import graph during the build. Rebuilding preserves the data volume.
 
 The GitHub Tag workflow publishes a multi-platform production image for `linux/amd64` and `linux/arm64`. Docker automatically selects the matching architecture when pulling the image. Put an HTTPS reverse proxy in front of it instead of exposing the Node listener directly to the public internet.
 
@@ -69,8 +69,8 @@ Requires Node.js 22 and pnpm 9.15.4. From the repository root:
 
 ```bash
 pnpm install
-pnpm --filter @dsh-remote/protocol build
-pnpm --filter @dsh-remote/server build
+pnpm --filter @ds-harness-remote/protocol build
+pnpm --filter @ds-harness-remote/server build
 cp apps/server/.env.example apps/server/.env
 ```
 
@@ -146,7 +146,7 @@ Apply the change with `docker compose up -d --force-recreate server`; `docker co
 - Device registration, credential refresh, device discovery, Control, WebRTC LAN/P2P/TURN coordination, and end-to-end encrypted Relay.
 - Single-process operation with persistent data. Device credentials survive restarts; Web users sign in again. Changing the password requires devices to reauthorize.
 
-Tests: `pnpm --filter @dsh-remote/server test`. Cross-machine and long-running validation remain pending. UI sources: [web/UPSTREAM.md](web/UPSTREAM.md).
+Tests: `pnpm --filter @ds-harness-remote/server test`. Cross-machine and long-running validation remain pending. UI sources: [web/UPSTREAM.md](web/UPSTREAM.md).
 
 ## FAQ
 

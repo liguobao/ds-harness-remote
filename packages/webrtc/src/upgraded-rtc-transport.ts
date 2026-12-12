@@ -2,7 +2,7 @@ import {
   unwrapUpgradedTransportFrame,
   wrapUpgradedTransportFrame,
   type TransportStats,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { RtcDataChannelTransport, type RtcConnectionDetails, type RtcPathMode, type RtcSelectedTransport } from './rtc.js'
 import type { RemoteTransport } from './transport.js'
 

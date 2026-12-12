@@ -6,7 +6,7 @@
  * then owns Host discovery only. Remote workspaces, sessions and transport live
  * in Remote Web. Opening a Host reuses the Web session already held by the browser.
  */
-import { generateKeyPair } from '@dsh-remote/crypto'
+import { generateKeyPair } from '@ds-harness-remote/crypto'
 import { emptyState, isRecord, type AppState } from './common.js'
 import { ServerApi } from './server-api.js'
 import type { Credentials, DeviceIdentity } from './types.js'

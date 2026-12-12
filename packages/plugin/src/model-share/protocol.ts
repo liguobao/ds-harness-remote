@@ -27,4 +27,4 @@ export {
   type ChunkBatch,
   type ModelShareFailure,
   type AttachRequest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'

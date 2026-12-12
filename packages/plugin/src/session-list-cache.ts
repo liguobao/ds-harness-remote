@@ -1,4 +1,4 @@
-import type { SessionListArchivedFilter } from '@dsh-remote/protocol'
+import type { SessionListArchivedFilter } from '@ds-harness-remote/protocol'
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
 

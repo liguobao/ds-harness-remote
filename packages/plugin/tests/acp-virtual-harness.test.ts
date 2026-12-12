@@ -15,7 +15,7 @@ import {
   SecureMessageCodec,
   type AcpSessionArchivedData,
   type AgentAcpFrameData,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 
 type AgentAcpClientLike = AcpClientLike
 

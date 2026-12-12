@@ -1,6 +1,6 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { RemoteClientError, type RemoteClientCore } from '@dsh-remote/client-core'
-import type { EventPayload } from '@dsh-remote/protocol'
+import { RemoteClientError, type RemoteClientCore } from '@ds-harness-remote/client-core'
+import type { EventPayload } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import { RemoteSessionHistoryCache } from '../src/session-history-cache.js'

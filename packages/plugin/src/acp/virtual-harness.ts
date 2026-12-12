@@ -1,6 +1,6 @@
-import { AgentAcpClient } from '@dsh-remote/client-core'
-import type { AcpAvailableCommand, AcpSessionModels, AcpSessionModes } from '@dsh-remote/protocol'
-import { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@dsh-remote/protocol'
+import { AgentAcpClient } from '@ds-harness-remote/client-core'
+import type { AcpAvailableCommand, AcpSessionModels, AcpSessionModes } from '@ds-harness-remote/protocol'
+import { ACP_TOOL_CALL_ENDPOINTS, ACP_TOOL_STREAM_ENDPOINTS } from '@ds-harness-remote/protocol'
 import {
   AcpSessionHistoryCache,
   MAX_ACP_CACHED_EVENTS_PER_SESSION,

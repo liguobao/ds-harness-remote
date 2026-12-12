@@ -8,7 +8,7 @@ import type {
   WorkspaceGitStatusResult,
   WorkspaceGitTurnSummary,
   WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { strings as t } from '../../locales/i18n'
 import { Button } from '../../ui/components'
 import { triggerLightHaptic } from '../../ui/haptics'

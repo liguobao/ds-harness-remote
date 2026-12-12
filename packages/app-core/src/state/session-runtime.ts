@@ -1,6 +1,6 @@
-import type { AgentAcpFrameData } from '@dsh-remote/protocol'
+import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import { loadAcpModels } from '../services/acp-models'
-import type { AcpStream, CodexStream, CodexTimelineState } from '@dsh-remote/client-core'
+import type { AcpStream, CodexStream, CodexTimelineState } from '@ds-harness-remote/client-core'
 import { isAcpManagedBackend, workspaceStableKey, type AcpCatalogFilterOptions, type AcpManagedBackend } from '../lib/workspace-key'
 import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'

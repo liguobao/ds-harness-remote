@@ -9,8 +9,8 @@ import {
   type RpcErrorPayload,
   type RpcMethod,
   type RpcResponsePayload,
-} from '@dsh-remote/protocol'
-import type { RemoteTransport } from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/protocol'
+import type { RemoteTransport } from '@ds-harness-remote/webrtc'
 import { RemoteClientError, type RemoteClientErrorCode } from './errors.js'
 
 export { RemoteClientError, type RemoteClientErrorCode }

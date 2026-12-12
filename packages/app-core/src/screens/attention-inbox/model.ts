@@ -1,4 +1,4 @@
-import type { AttentionItem } from '@dsh-remote/protocol'
+import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
 import {
   resolveHostAttentionOverview,

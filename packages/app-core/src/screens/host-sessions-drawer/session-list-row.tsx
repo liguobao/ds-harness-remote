@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import type { AttentionStatus } from '@dsh-remote/protocol'
+import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'

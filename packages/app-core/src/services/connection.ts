@@ -1,4 +1,4 @@
-import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@dsh-remote/protocol'
+import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@ds-harness-remote/protocol'
 import {
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_TURN_CAPABILITY,
@@ -17,7 +17,7 @@ import {
   dshWebLanGrantSchema,
   sameLinkIpv6PairSchema,
   wireFromTransportTier,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { LanUploadRoutes } from './lan-upload'
 import { nativeWebSocketSender } from './native-websocket-binary'
 import {
@@ -33,8 +33,8 @@ import {
   remoteWorkspaceTypeAvailable,
   type RemoteAttentionClient,
   type RemoteHostFeatures,
-} from '@dsh-remote/client-core'
-import { AdaptiveTransport, type AdaptiveConnectionDetails, type RtcIceServer } from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/client-core'
+import { AdaptiveTransport, type AdaptiveConnectionDetails, type RtcIceServer } from '@ds-harness-remote/webrtc'
 import { websocketUrl } from '../lib/server-url'
 import { registerAcpBackendId } from '../lib/session-backend'
 import { connectionFailure, connectionLog } from './connection-log'

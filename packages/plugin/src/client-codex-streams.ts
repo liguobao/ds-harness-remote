@@ -1,5 +1,5 @@
-import { RemoteClientCore } from '@dsh-remote/client-core'
-import type { CodexAppFrameData, CodexAppStreamClosedData } from '@dsh-remote/protocol'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import type { CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
 import type { CodexLoopbackStream, ConnectedRemote, HostAuthorizationControl } from './client-runtime-contract.js'
 import { ClientModeError, isRecord, record, waitForCodexFrames } from './client-runtime-contract.js'
 

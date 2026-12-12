@@ -1,7 +1,7 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createStore } from 'zustand/vanilla'
-import type { CodexStream } from '@dsh-remote/client-core'
+import type { CodexStream } from '@ds-harness-remote/client-core'
 import type { RemoteSession } from '../src/types'
 import { contextPressureFromProjection } from '../src/lib/session-usage'
 

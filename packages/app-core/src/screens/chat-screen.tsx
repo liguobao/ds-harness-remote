@@ -28,7 +28,7 @@ import { shouldConfirmSwipeRightOpen, shouldStartSwipeRightToOpen } from '../lib
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { isSubagentSession } from '../lib/session-kind'
 import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
-import type { WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { fetchWorkspaceGitTurns } from '../services/workspace-git'
 import { isAcpManagedBackend, workspaceStableKey } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'

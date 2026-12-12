@@ -19,7 +19,7 @@ import {
   type AttentionUrgency,
   type AttentionUrgentKind,
   type PluginRouteCallResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { isLiveSessionEventsHarnessVersion } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
 import type { LocalTypertGateway } from './typert-gateway-contract.js'

@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native'
 import { RefreshCw, Square, Terminal } from 'lucide-react-native'
-import type { RemoteGatewayStream } from '@dsh-remote/client-core'
+import type { RemoteGatewayStream } from '@ds-harness-remote/client-core'
 import { IconJobOutline } from '../../ui/dsh-icons'
 import { strings } from '../../locales/i18n'
 import { radius, spacing, type as typography, type ThemeColors } from '../../ui/theme'

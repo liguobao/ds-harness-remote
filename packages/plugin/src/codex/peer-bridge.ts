@@ -8,7 +8,7 @@ import type {
   CodexAppTransferOpenParams,
   CodexAppTransferReadParams,
   CodexAppTransferReadResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   CODEX_APP_TRANSFER_CHUNK_BYTES,
   createEvent,
@@ -17,7 +17,7 @@ import {
   MAX_ALPHA_STREAMS_PER_CONNECTION,
   MAX_CODEX_APP_TRANSFER_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { PeerConnectionContext } from '../connection-controller.js'
 import type { SafeLogger } from '../logging.js'

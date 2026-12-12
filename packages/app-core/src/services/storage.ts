@@ -1,4 +1,4 @@
-import { generateKeyPair } from '@dsh-remote/crypto'
+import { generateKeyPair } from '@ds-harness-remote/crypto'
 import * as Application from 'expo-application'
 import * as Crypto from 'expo-crypto'
 import * as Device from 'expo-device'

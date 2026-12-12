@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createRpcResponse, decodeMessage, encodeMessage } from '@dsh-remote/protocol'
+import { createRpcResponse, decodeMessage, encodeMessage } from '@ds-harness-remote/protocol'
 import {
   BaseTransport,
   type RtcDataChannel,
@@ -7,7 +7,7 @@ import {
   type RtcPeerConnectionFactory,
   type RtcStats,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { RemoteClientCore } from '../src/index.js'
 import {
   ClientLiveTransportUpgrader,

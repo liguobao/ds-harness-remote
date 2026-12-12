@@ -9,7 +9,7 @@ import {
   type RtcPeerConnection,
   type RtcPeerConnectionFactory,
   type RtcSessionDescriptionInit,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {

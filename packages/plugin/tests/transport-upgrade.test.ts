@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
+import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
 import {
   SecureMessageCodec,
   createRpcRequest,
@@ -7,8 +7,8 @@ import {
   decodeMessage,
   encodeMessage,
   type RemoteMessage,
-} from '@dsh-remote/protocol'
-import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@dsh-remote/client-core'
+} from '@ds-harness-remote/protocol'
+import { ClientLiveTransportUpgrader, RemoteClientCore, type UpgradeableSecureChannel } from '@ds-harness-remote/client-core'
 import {
   isSequencedOutboundTransport,
   type RtcDataChannel,
@@ -16,7 +16,7 @@ import {
   type RtcPeerConnectionFactory,
   type RtcStats,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { ServerNoiseChannel } from '../src/server-connection.js'
 import * as ipv6OnLink from '../src/ipv6-on-link.js'
 import { TransportUpgradeHost, wrapUpgradedTransportFrame, type TransportTier } from '../src/transport-upgrade.js'

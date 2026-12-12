@@ -1,4 +1,4 @@
-import type { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { strings as zhCN } from '../locales/i18n'
 import type { RemoteSession } from '../types'
 import type { SessionAccess } from './session-runtime'

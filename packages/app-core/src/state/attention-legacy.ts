@@ -6,7 +6,7 @@ import {
   type AttentionBackend,
   type AttentionItem,
   type AttentionStatus,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { SessionHandoffOrigin } from '../lib/handoff-preview'
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { resolveSessionDisplayTitle } from '../screens/session-title'

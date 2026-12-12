@@ -3,7 +3,7 @@ import type {
   AcpContextUsage,
   AgentAcpFrameData,
   AgentAcpStreamClosedData,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { acpImageLimits } from './image-content.js'
 import {
   normalizeVirtualHistoryTurnWindow,

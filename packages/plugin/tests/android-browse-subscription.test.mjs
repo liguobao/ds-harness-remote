@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CodexRemoteClient, RemoteClientCore } from '@dsh-remote/client-core'
-import { createRpcResponse, encodeMessage } from '@dsh-remote/protocol'
-import { BaseTransport } from '@dsh-remote/webrtc'
+import { CodexRemoteClient, RemoteClientCore } from '@ds-harness-remote/client-core'
+import { createRpcResponse, encodeMessage } from '@ds-harness-remote/protocol'
+import { BaseTransport } from '@ds-harness-remote/webrtc'
 import { CodexPeerBridge } from '../src/codex/peer-bridge.ts'
 
 const { client } = vi.hoisted(() => ({ client: { request: vi.fn(), subscribe: vi.fn() } }))
-vi.mock('@dsh-remote/app-core/services/storage', () => ({ loadCodexPermissionPresets: async () => ({}) }))
-vi.mock('@dsh-remote/app-core/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
+vi.mock('@ds-harness-remote/app-core/services/storage', () => ({ loadCodexPermissionPresets: async () => ({}) }))
+vi.mock('@ds-harness-remote/app-core/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
   async configureHistory() {}
   requireCodex() { return client }
 } }))
-import { SessionRuntime } from '@dsh-remote/app-core/state/session-runtime'
-import { createSessionActions } from '@dsh-remote/app-core/state/session-actions'
+import { SessionRuntime } from '@ds-harness-remote/app-core/state/session-runtime'
+import { createSessionActions } from '@ds-harness-remote/app-core/state/session-actions'
 
 function deferred() {
   let resolve

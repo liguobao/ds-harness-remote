@@ -1,8 +1,8 @@
 vi.mock('expo',()=>({requireOptionalNativeModule:()=>undefined}))
 import { expect, it, vi } from 'vitest'
-import { generateKeyPair, NoiseIkSession } from '@dsh-remote/crypto'
-import { SecureMessageCodec, createLanUploadPrologue, createRpcResponse, decodeMessage, encodeMessage } from '@dsh-remote/protocol'
-import { RemoteClientCore } from '@dsh-remote/client-core'
+import { generateKeyPair, NoiseIkSession } from '@ds-harness-remote/crypto'
+import { SecureMessageCodec, createLanUploadPrologue, createRpcResponse, decodeMessage, encodeMessage } from '@ds-harness-remote/protocol'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
 import { LanUploadTransport, LanUploadSecurityError } from '../src/services/lan-upload-transport'
 
 const offer={connectionId:'connection-1',sessionId:'session-1',uploadId:'12345678-1234-4567-8901-123456789abc',url:`ws://192.168.31.61:30000/ds-harness-remote/upload/${'a'.repeat(43)}`,expiresInMs:10000}

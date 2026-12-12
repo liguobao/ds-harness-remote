@@ -6,7 +6,7 @@ import type {
   WorkspaceGitStatusResult,
   WorkspaceGitTurnSummary,
   WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { parseUnifiedDiff } from '../../lib/unified-diff'
 import {
   fetchWorkspaceGitDiff,

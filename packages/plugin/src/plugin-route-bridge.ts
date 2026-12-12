@@ -1,5 +1,5 @@
-import { MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@dsh-remote/protocol'
-import type { PluginRouteCallParams, PluginRouteCallResult } from '@dsh-remote/protocol'
+import { MAX_SECURE_MESSAGE_BYTES, MAX_HARNESS_API_TRANSFER_BYTES } from '@ds-harness-remote/protocol'
+import type { PluginRouteCallParams, PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { SafeLogger } from './logging.js'
 import { RpcError } from './safe-error.js'

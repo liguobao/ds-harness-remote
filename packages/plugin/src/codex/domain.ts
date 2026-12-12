@@ -1,4 +1,4 @@
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import {
   clampDetachedApprovalGraceSec,
   DEFAULT_DETACHED_APPROVAL_GRACE_SEC,

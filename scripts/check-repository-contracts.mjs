@@ -50,8 +50,9 @@ const FORBIDDEN_SCOPE_DIRECTORIES = [
   'k8s',
   'terraform',
 ];
+const CRYPTO_PACKAGES = ['@ds-harness-remote/crypto', '@dsh-remote/crypto'];
 const FORBIDDEN_SERVER_PACKAGES = new Set([
-  '@dsh-remote/crypto',
+  ...CRYPTO_PACKAGES,
   'prisma', '@prisma/client', 'drizzle-orm', 'typeorm', 'sequelize', 'mongoose',
   'pg', 'mysql2', 'better-sqlite3', 'sqlite3',
   'redis', 'ioredis', 'bullmq', 'kafkajs', 'amqplib', 'knex',
@@ -640,7 +641,10 @@ export function validateStaticArchitecture(sourceFiles) {
     // 1. Cross-layer isolation (apps/server & browser/UI/virtual-harness).
     if (under(path, 'apps/server/src')) {
       for (const entry of imports) {
-        if (entry.specifier === '@dsh-remote/crypto' || entry.specifier.startsWith('@dsh-remote/crypto/') || /(?:^|\/)packages\/crypto(?:\/|$)/.test(entry.specifier)) {
+        if (
+          CRYPTO_PACKAGES.some((name) => entry.specifier === name || entry.specifier.startsWith(`${name}/`)) ||
+          /(?:^|\/)packages\/crypto(?:\/|$)/.test(entry.specifier)
+        ) {
           errors.push(`isolation: ${path} must not import ${entry.specifier} (apps/server is a zero-decryption blind forwarder)`);
         }
         if (isChildProcessModule(entry.specifier)) {

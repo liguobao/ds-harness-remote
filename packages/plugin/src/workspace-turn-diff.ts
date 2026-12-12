@@ -15,7 +15,7 @@ import {
   type WorkspaceGitTurnOutcome,
   type WorkspaceGitTurnSummary,
   type WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'

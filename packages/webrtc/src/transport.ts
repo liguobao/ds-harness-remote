@@ -1,4 +1,4 @@
-import type { TransportStats } from '@dsh-remote/protocol'
+import type { TransportStats } from '@ds-harness-remote/protocol'
 
 export interface RemoteTransport {
   enableLargeSecureMessages?(direction: 'incoming' | 'outgoing'): void

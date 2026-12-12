@@ -1,5 +1,5 @@
-import type { AgentAcpClient } from '@dsh-remote/client-core'
-import type { AgentAcpFrameData } from '@dsh-remote/protocol'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
+import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { AcpManagedBackend } from '../lib/workspace-key'
 import type {
   AgentBackend,

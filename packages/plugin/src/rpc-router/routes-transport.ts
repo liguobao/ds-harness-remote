@@ -1,4 +1,4 @@
-import { NEGOTIATED_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { NEGOTIATED_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { describeTransport } from './transport-describe.js'
 import { emptyParamsSchema, requireFeature, type NormalizedRpcRouterDeps, type RouteEntries } from './types.js'

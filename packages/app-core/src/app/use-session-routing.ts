@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type RefObject } from 'react'
-import type { AttentionItem, AttentionMode } from '@dsh-remote/protocol'
+import type { AttentionItem, AttentionMode } from '@ds-harness-remote/protocol'
 import type { AppRoute } from '../lib/navigation'
 import { sessionBackendFromId } from '../lib/session-backend'
 import { strings as zhCN } from '../locales/i18n'

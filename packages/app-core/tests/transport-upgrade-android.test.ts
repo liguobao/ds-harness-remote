@@ -1,7 +1,7 @@
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { describe, expect, it, vi } from 'vitest'
-import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
-import { ClientLiveTransportUpgrader, RemoteClientCore } from '@dsh-remote/client-core'
+import { generateKeyPair, NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
+import { ClientLiveTransportUpgrader, RemoteClientCore } from '@ds-harness-remote/client-core'
 import {
   SecureMessageCodec,
   SequencedCiphertextReorderBuffer,
@@ -11,7 +11,7 @@ import {
   unwrapUpgradedTransportFrame,
   wrapUpgradedTransportFrame,
   type RemoteMessage,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   AdaptiveTransport,
   RtcChunkCodec,
@@ -21,7 +21,7 @@ import {
   type RtcStats,
   type SecureHandshakeTransport,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { SecureTransport } from '../src/services/secure-transport'
 
 function createPairedHandshake() {

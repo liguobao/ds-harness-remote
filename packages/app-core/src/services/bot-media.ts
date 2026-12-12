@@ -1,4 +1,4 @@
-import { base64ToBytes as decodeBase64, bytesToBase64 } from '@dsh-remote/protocol'
+import { base64ToBytes as decodeBase64, bytesToBase64 } from '@ds-harness-remote/protocol'
 import { isBotObject, object, text, type BotRemoteClient } from './bot-catalog'
 
 export const BOT_STAGED_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])

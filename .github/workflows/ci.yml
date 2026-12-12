@@ -493,7 +493,7 @@ jobs:
         env:
           DSH_INTELLIGENT_UI_RENDERER_BUNDLE: ${{ github.workspace }}/.deps/deepseek-harness-intelligent-ui/renderer/renderer.js
           DSH_REQUIRE_INTELLIGENT_UI: 'true'
-        run: pnpm --filter @dsh-remote/app-core run build:renderers
+        run: pnpm --filter @ds-harness-remote/app-core run build:renderers
 
       - name: Verify bundled renderers
         env:

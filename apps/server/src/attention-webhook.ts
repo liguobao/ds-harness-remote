@@ -1,4 +1,4 @@
-import { attentionDigestSchema, type AttentionDigest } from '@dsh-remote/protocol'
+import { attentionDigestSchema, type AttentionDigest } from '@ds-harness-remote/protocol'
 import { Logger } from './logger.js'
 
 export interface AttentionWebhookPayload {

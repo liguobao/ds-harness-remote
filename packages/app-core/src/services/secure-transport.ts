@@ -1,19 +1,19 @@
-import { NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
-import type { UpgradeableSecureChannel } from '@dsh-remote/client-core'
+import { NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
+import type { UpgradeableSecureChannel } from '@ds-harness-remote/client-core'
 import {
   DEFAULT_PREVIOUS_LEG_DRAIN_MS,
   MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
   SequencedCiphertextReorderBuffer,
   type TransportStats,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   isSequencedOutboundTransport,
   paceRelayFragments,
   type RemoteTransport,
   type SecureHandshakeTransport,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import { connectionLog } from './connection-log'
 import { strings } from '../locales/i18n'
 import { nativeChaChaDecryptor, nativeChaChaEncryptor } from './native-chacha-poly'

@@ -12,7 +12,7 @@ import {
   dshWebLanGrantSchema,
   type RemoteMessage,
   type RpcResponsePayload,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type RawData, WebSocket, WebSocketServer } from 'ws'
 import * as remotePlugin from '../src/index.js'
@@ -1235,7 +1235,7 @@ describe('LAN Web connection ownership', () => {
   it.each(['private IPv4', 'loopback'])('requires a one-time Noise grant and retires the %s lease', async scope => {
     const { DshWebLanPeer } = await import('../src/dsh-web-lan.js')
     const { networkInterfaces } = await import('node:os')
-    const { dshWebLanGrantSchema, isLanUploadAddress } = await import('@dsh-remote/protocol')
+    const { dshWebLanGrantSchema, isLanUploadAddress } = await import('@ds-harness-remote/protocol')
     const address = scope === 'loopback' ? '127.0.0.1' : Object.values(networkInterfaces()).flat().find(i => i && !i.internal && isLanUploadAddress(i.address))?.address
     const upstream = await listenHttp((req, res) => {
       res.writeHead(req.headers.cookie === 'local=owned' ? 200 : 401, { 'content-type': 'text/html', 'set-cookie': 'local=owned' })

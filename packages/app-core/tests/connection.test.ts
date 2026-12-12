@@ -1,7 +1,7 @@
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AdaptiveTransportOptions } from '@dsh-remote/webrtc'
+import type { AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 class FakeCore {
   private readonly closeHandlers = new Set<() => void>()
@@ -57,8 +57,8 @@ const testState = vi.hoisted(() => ({
   upgrades: 0,
 }))
 
-vi.mock('@dsh-remote/client-core', async () => {
-  const actual = await vi.importActual<typeof import('@dsh-remote/client-core')>('@dsh-remote/client-core')
+vi.mock('@ds-harness-remote/client-core', async () => {
+  const actual = await vi.importActual<typeof import('@ds-harness-remote/client-core')>('@ds-harness-remote/client-core')
   return {
     ...actual,
     ClientLiveTransportUpgrader: class {
@@ -76,7 +76,7 @@ vi.mock('@dsh-remote/client-core', async () => {
   }
 })
 
-vi.mock('@dsh-remote/webrtc', () => ({ AdaptiveTransport: class {
+vi.mock('@ds-harness-remote/webrtc', () => ({ AdaptiveTransport: class {
   constructor(_url: string, options: AdaptiveTransportOptions) { testState.transportOptions.push(options) }
   getStats() { return { mode: testState.transportMode, connected: true } }
   connectionInfo() { return { connectionId: 'conn-1' } }

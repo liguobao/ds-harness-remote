@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
+import { base64ToBytes, bytesToBase64 } from '@ds-harness-remote/protocol'
 import type { ChatImage } from '../types'
 import { imagePreviewMetadata, matchesPreviewMime, previewThumbnail, PREVIEW_IMAGE_MIMES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import { MAX_DOWNLOAD_BYTES } from './workspace-file-preview'

@@ -17,7 +17,7 @@ import type {
   HarnessRemoteFrameData,
   HarnessRemoteStreamClosedData,
   HarnessRemoteStreamOpenParams,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   createEvent,
   encodeMessage,
@@ -29,7 +29,7 @@ import {
   sessionListArchivedFilters,
   TRANSFER_IDLE_MS,
   type WorkspaceGitTurnOutcome,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { TerminalPolicy, TERMINAL_CALLS, TERMINAL_STREAMS } from './terminal-policy.js'
 import { harnessSessionGeneration, hasModelsNamespace } from './harness-version.js'

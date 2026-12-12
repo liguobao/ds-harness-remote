@@ -9,9 +9,9 @@ import { CodexWorkspaceBridge, type RemoteTerminalProcess, type RemoteTerminalSp
 import { TerminalPolicy } from '../src/terminal-policy.js'
 import { RpcError, RpcRouter } from '../src/rpc-router.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
-import type { RemoteClientCore } from '@dsh-remote/client-core'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
-import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_SECURE_MESSAGE_BYTES, type RpcMethod, type RpcResponsePayload } from '@dsh-remote/protocol'
+import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_SECURE_MESSAGE_BYTES, type RpcMethod, type RpcResponsePayload } from '@ds-harness-remote/protocol'
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {

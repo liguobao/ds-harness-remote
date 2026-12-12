@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { Animated, Pressable, Text, View } from 'react-native'
 import { ChevronDown } from 'lucide-react-native'
-import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@ds-harness-remote/protocol'
 import { strings as t } from '../../locales/i18n'
 import { motionTokens } from '../../ui/motion'
 import { elevationStyle } from '../../ui/platform-style'

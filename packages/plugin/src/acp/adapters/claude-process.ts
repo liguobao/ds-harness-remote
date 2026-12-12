@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import type { AcpAvailableCommand, AcpSessionModes } from '@dsh-remote/protocol'
+import type { AcpAvailableCommand, AcpSessionModes } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from '../../logging.js'
 import { ADAPTER_LABELS, CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpInbound, type CursorAcpOptions, type SpawnCursorAcp, type CursorAcpInboundHandler } from './cursor-process.js'
 import {

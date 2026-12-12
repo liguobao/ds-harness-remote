@@ -1,7 +1,7 @@
-import { paceRelayFragments, SerialSend } from '@dsh-remote/webrtc'
-import { NoiseIkSession, createNoisePrologue } from '@dsh-remote/crypto'
-import { MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@dsh-remote/protocol'
-import type { RemoteTransport, SecureHandshakeTransport } from '@dsh-remote/webrtc'
+import { paceRelayFragments, SerialSend } from '@ds-harness-remote/webrtc'
+import { NoiseIkSession, createNoisePrologue } from '@ds-harness-remote/crypto'
+import { MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
+import type { RemoteTransport, SecureHandshakeTransport } from '@ds-harness-remote/webrtc'
 import type { HostIdentity, TrustedPeer } from './identity-store.js'
 
 /** Client-side Noise IK wrapper used by the local Harness remote-mode runtime. */

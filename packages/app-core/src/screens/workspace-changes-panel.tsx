@@ -1,7 +1,7 @@
 import { useCallback, type ReactNode } from 'react'
 import { View } from 'react-native'
 import { RefreshCw } from 'lucide-react-native'
-import type { WorkspaceGitScope, WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitScope, WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import type { DiffReviewComment } from '../lib/unified-diff'
 import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'

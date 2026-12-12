@@ -4,7 +4,7 @@ import {
   wireFromTransportTier,
   type TransportStats,
   type TransportTier,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   RtcDataChannelTransport,
   UpgradedRtcDataChannelTransport,
@@ -15,7 +15,7 @@ import {
   type RtcDiagnosticEvent,
   type RtcPeerConnectionFactory,
   type SequencedOutboundTransport,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import type { RemoteClientCore } from './index.js'
 
 export interface UpgradeableSecureChannel {

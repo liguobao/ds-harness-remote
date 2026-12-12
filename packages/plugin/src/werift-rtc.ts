@@ -20,9 +20,9 @@ import type {
   RtcPeerConnectionFactory,
   RtcSessionDescriptionInit,
   RtcStats,
-} from '@dsh-remote/webrtc'
-import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@dsh-remote/webrtc'
-import { normalizeSdpMLineIndex } from '@dsh-remote/protocol'
+} from '@ds-harness-remote/webrtc'
+import { isTailscaleInterface, summarizeAddress, summarizeIceCandidate } from '@ds-harness-remote/webrtc'
+import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 import { isExternalNativeRtcDisabled, loadExternalNativeRtcFactory } from './native-rtc-helper.js'
 
 interface WeriftModule {

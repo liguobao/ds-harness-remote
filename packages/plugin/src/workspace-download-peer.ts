@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '@dsh-remote/protocol'
+import { HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '@ds-harness-remote/protocol'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import type { TypertRpcResult } from './typert-gateway-contract.js'
 

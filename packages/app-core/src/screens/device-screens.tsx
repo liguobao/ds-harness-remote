@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { dshWebServicePortsSchema } from '@dsh-remote/protocol'
+import { dshWebServicePortsSchema } from '@ds-harness-remote/protocol'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { ActivityIndicator, BackHandler, StyleSheet, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'

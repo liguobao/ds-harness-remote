@@ -20,7 +20,7 @@ import {
   type RemoteCompactionStatusResult,
   type RemoteCompactionSubmitParams,
   type RemoteCompactionSubmitResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { RemoteClientCore, RemoteRpcOptions } from './index.js'
 
 // A size error is returned after the Host has already executed the endpoint.

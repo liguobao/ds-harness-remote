@@ -6,8 +6,8 @@ import type {
   AgentAcpFrameData,
   AgentAcpStreamClosedData,
   AgentAcpStreamOpenParams,
-} from '@dsh-remote/protocol'
-import { ACP_TOOL_CALL_ENDPOINTS } from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
+import { ACP_TOOL_CALL_ENDPOINTS } from '@ds-harness-remote/protocol'
 import type { TypertRpcResult } from '../typert-gateway-contract.js'
 import { projectSessionUpstreamFailure } from '../session-upstream-failure.js'
 import type { AcpImage } from './image-content.js'

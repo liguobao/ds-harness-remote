@@ -1,7 +1,7 @@
 import {
   MAX_ATTENTION_TITLE_CHARS,
   type AttentionItem,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { harnessDisplayName, parseHandoffPreview, sanitizeHandoffDisplayTitle } from '../lib/handoff-preview'
 import { strings } from '../locales/i18n'
 

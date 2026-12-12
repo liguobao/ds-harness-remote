@@ -16,7 +16,7 @@ import {
   type RelayPayload,
   type SecureHandshakePayload,
   type TransportStats,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { BaseTransport } from './transport.js'
 
 export * from './transport.js'

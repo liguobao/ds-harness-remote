@@ -29,7 +29,7 @@ import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domai
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
-import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
 import {
   normalizeStore,

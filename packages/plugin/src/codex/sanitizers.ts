@@ -1,5 +1,5 @@
 import { basename, isAbsolute } from 'node:path'
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import { RpcError } from '../safe-error.js'
 import {
   projectSessionUpstreamFailure,

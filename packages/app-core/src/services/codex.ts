@@ -5,7 +5,7 @@ import {
   type CodexThreadGoal,
   type DisplayHistoryItem,
   type DisplaySession,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
 import type {
   ChatItem,

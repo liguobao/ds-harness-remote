@@ -4,7 +4,7 @@ import * as Clipboard from 'expo-clipboard'
 import type {
   WorkspaceGitFileEntry,
   WorkspaceGitTurnSummary,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   formatDiffLineAnchorLabel,
   formatDiffReference,

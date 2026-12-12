@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RtcConnectError, type RtcConnectionDiagnostics } from '@dsh-remote/webrtc'
+import { RtcConnectError, type RtcConnectionDiagnostics } from '@ds-harness-remote/webrtc'
 import { rtcFailureCode, webrtcDiagnosticsLogFields } from '../src/client-runtime-contract.js'
 import { SafeLogger } from '../src/logging.js'
 

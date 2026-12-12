@@ -1,4 +1,4 @@
-import type { CodexTimelineState } from '@dsh-remote/client-core'
+import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import type { ChatItem, ChatMessage, HistoryEntry, MuxStreamFrame } from '../types'
 import type { AppState } from './store-state'
 

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { RtcConnectError, RtcDataChannelTransport } from '@dsh-remote/webrtc'
+import { RtcConnectError, RtcDataChannelTransport } from '@ds-harness-remote/webrtc'
 import { expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { buildExternalNativeRtcFactory, isUsableExternalNode, type ExternalNativeCrashEvent } from '../src/native-rtc-helper.js'

@@ -9,7 +9,7 @@ import {
   workspaceGitDiffResultSchema,
   workspaceGitStatusResultSchema,
   workspaceGitTurnsResultSchema,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
