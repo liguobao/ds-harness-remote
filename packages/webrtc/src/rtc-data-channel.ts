@@ -380,6 +380,7 @@ export class RtcDataChannelTransport {
     this.pc.ondatachannel = null
     this.pc.onconnectionstatechange = null
     this.pc.oniceconnectionstatechange = null
+    this.pc.onicegatheringstatechange = null
     try { this.pc.close() } catch { /* already closed */ }
     if (this.opened) {
       this.opened = false

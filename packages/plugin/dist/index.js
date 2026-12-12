@@ -78046,6 +78046,7 @@ var RtcDataChannelTransport = class {
     this.pc.ondatachannel = null;
     this.pc.onconnectionstatechange = null;
     this.pc.oniceconnectionstatechange = null;
+    this.pc.onicegatheringstatechange = null;
     try {
       this.pc.close();
     } catch {
@@ -94993,78 +94994,90 @@ function isElectronRuntime2() {
 function buildNativeRtcFactory(RTCPeerConnection3) {
   return {
     create(configuration) {
-      const raw = new RTCPeerConnection3({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy });
+      let raw = new RTCPeerConnection3({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy });
+      const active2 = () => {
+        if (!raw) throw new Error("Native PeerConnection is closed");
+        return raw;
+      };
       return {
         get connectionState() {
-          return raw.connectionState;
+          return raw?.connectionState ?? "closed";
         },
         get iceConnectionState() {
-          return raw.iceConnectionState;
+          return raw?.iceConnectionState ?? "closed";
         },
         get iceGatheringState() {
-          return raw.iceGatheringState;
+          return raw?.iceGatheringState ?? "complete";
         },
         get signalingState() {
-          return raw.signalingState;
+          return raw?.signalingState ?? "closed";
         },
         get localDescription() {
-          return raw.localDescription;
+          return raw?.localDescription;
         },
         set onconnectionstatechange(value) {
-          raw.onconnectionstatechange = value;
+          if (raw) raw.onconnectionstatechange = value;
         },
         get onconnectionstatechange() {
-          return raw.onconnectionstatechange;
+          return raw?.onconnectionstatechange ?? null;
         },
         set oniceconnectionstatechange(value) {
-          raw.oniceconnectionstatechange = value;
+          if (raw) raw.oniceconnectionstatechange = value;
         },
         get oniceconnectionstatechange() {
-          return raw.oniceconnectionstatechange;
+          return raw?.oniceconnectionstatechange ?? null;
         },
         set onicegatheringstatechange(value) {
-          raw.onicegatheringstatechange = value;
+          if (raw) raw.onicegatheringstatechange = value;
         },
         get onicegatheringstatechange() {
-          return raw.onicegatheringstatechange;
+          return raw?.onicegatheringstatechange ?? null;
         },
         set onicecandidate(value) {
-          raw.onicecandidate = value === null ? null : (event2) => value({
+          if (raw) raw.onicecandidate = value === null ? null : (event2) => value({
             candidate: event2.candidate === null ? null : normalizeNativeCandidate(event2.candidate)
           });
         },
         get onicecandidate() {
-          return raw.onicecandidate;
+          return raw?.onicecandidate ?? null;
         },
         set ondatachannel(value) {
-          raw.ondatachannel = value === null ? null : (event2) => value({ channel: adaptNativeDataChannel(event2.channel) });
+          if (raw) raw.ondatachannel = value === null ? null : (event2) => value({ channel: adaptNativeDataChannel(event2.channel) });
         },
         get ondatachannel() {
-          return raw.ondatachannel;
+          return raw?.ondatachannel ?? null;
         },
         createDataChannel(label, options) {
-          return adaptNativeDataChannel(raw.createDataChannel(label, options));
+          return adaptNativeDataChannel(active2().createDataChannel(label, options));
         },
         createOffer() {
-          return raw.createOffer();
+          return active2().createOffer();
         },
         createAnswer() {
-          return raw.createAnswer();
+          return active2().createAnswer();
         },
         setLocalDescription(description) {
-          return raw.setLocalDescription(description);
+          return active2().setLocalDescription(description);
         },
         setRemoteDescription(description) {
-          return raw.setRemoteDescription(description);
+          return active2().setRemoteDescription(description);
         },
         addIceCandidate(candidate) {
-          return raw.addIceCandidate(candidate);
+          return active2().addIceCandidate(candidate);
         },
         getStats() {
-          return raw.getStats();
+          return active2().getStats();
         },
         close() {
-          raw.close();
+          const peer = raw;
+          if (!peer) return;
+          raw = void 0;
+          peer.onconnectionstatechange = null;
+          peer.oniceconnectionstatechange = null;
+          peer.onicegatheringstatechange = null;
+          peer.onicecandidate = null;
+          peer.ondatachannel = null;
+          peer.close();
         }
       };
     }
@@ -95700,6 +95713,8 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
           return raw.getStats();
         },
         close() {
+          onIceCandidate = null;
+          raw.onicecandidate = null;
           raw.close();
         }
       };

@@ -798,8 +798,10 @@ describe('RtcDataChannelTransport responder', () => {
       factory: factoryFor(pc),
       onSignal: () => undefined,
     })
+    expect(pc.onicegatheringstatechange).toBeTypeOf('function')
     await transport.close()
     await transport.close()
+    expect(pc.onicegatheringstatechange).toBeNull()
     expect(transport.getStats().connected).toBe(false)
   })
 })

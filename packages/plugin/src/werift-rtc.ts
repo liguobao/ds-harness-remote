@@ -210,37 +210,52 @@ function buildNativeRtcFactory(
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const raw = new RTCPeerConnection({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy })
+      let raw: NativePeerConnection | undefined = new RTCPeerConnection({ iceServers: configuration.iceServers, iceTransportPolicy: configuration.iceTransportPolicy })
+      const active = (): NativePeerConnection => {
+        if (!raw) throw new Error('Native PeerConnection is closed')
+        return raw
+      }
       return {
-        get connectionState(): string { return raw.connectionState },
-        get iceConnectionState(): string { return raw.iceConnectionState },
-        get iceGatheringState(): string { return raw.iceGatheringState },
-        get signalingState(): string { return raw.signalingState },
-        get localDescription(): RtcSessionDescriptionInit | null | undefined { return raw.localDescription },
-        set onconnectionstatechange(value) { raw.onconnectionstatechange = value },
-        get onconnectionstatechange() { return raw.onconnectionstatechange },
-        set oniceconnectionstatechange(value) { raw.oniceconnectionstatechange = value },
-        get oniceconnectionstatechange() { return raw.oniceconnectionstatechange },
-        set onicegatheringstatechange(value) { raw.onicegatheringstatechange = value },
-        get onicegatheringstatechange() { return raw.onicegatheringstatechange },
+        get connectionState(): string { return raw?.connectionState ?? 'closed' },
+        get iceConnectionState(): string { return raw?.iceConnectionState ?? 'closed' },
+        get iceGatheringState(): string { return raw?.iceGatheringState ?? 'complete' },
+        get signalingState(): string { return raw?.signalingState ?? 'closed' },
+        get localDescription(): RtcSessionDescriptionInit | null | undefined { return raw?.localDescription },
+        set onconnectionstatechange(value) { if (raw) raw.onconnectionstatechange = value },
+        get onconnectionstatechange() { return raw?.onconnectionstatechange ?? null },
+        set oniceconnectionstatechange(value) { if (raw) raw.oniceconnectionstatechange = value },
+        get oniceconnectionstatechange() { return raw?.oniceconnectionstatechange ?? null },
+        set onicegatheringstatechange(value) { if (raw) raw.onicegatheringstatechange = value },
+        get onicegatheringstatechange() { return raw?.onicegatheringstatechange ?? null },
         set onicecandidate(value) {
-          raw.onicecandidate = value === null ? null : event => value({
+          if (raw) raw.onicecandidate = value === null ? null : event => value({
             candidate: event.candidate === null ? null : normalizeNativeCandidate(event.candidate),
           })
         },
-        get onicecandidate() { return raw.onicecandidate as ((event: { candidate: RtcIceCandidateInit | null }) => void) | null },
+        get onicecandidate() { return (raw?.onicecandidate ?? null) as ((event: { candidate: RtcIceCandidateInit | null }) => void) | null },
         set ondatachannel(value) {
-          raw.ondatachannel = value === null ? null : event => value({ channel: adaptNativeDataChannel(event.channel) })
+          if (raw) raw.ondatachannel = value === null ? null : event => value({ channel: adaptNativeDataChannel(event.channel) })
         },
-        get ondatachannel() { return raw.ondatachannel as ((event: { channel: RtcDataChannel }) => void) | null },
-        createDataChannel(label, options) { return adaptNativeDataChannel(raw.createDataChannel(label, options)) },
-        createOffer() { return raw.createOffer() },
-        createAnswer() { return raw.createAnswer() },
-        setLocalDescription(description) { return raw.setLocalDescription(description) },
-        setRemoteDescription(description) { return raw.setRemoteDescription(description) },
-        addIceCandidate(candidate) { return raw.addIceCandidate(candidate) },
-        getStats() { return raw.getStats() },
-        close() { raw.close() },
+        get ondatachannel() { return (raw?.ondatachannel ?? null) as ((event: { channel: RtcDataChannel }) => void) | null },
+        createDataChannel(label, options) { return adaptNativeDataChannel(active().createDataChannel(label, options)) },
+        createOffer() { return active().createOffer() },
+        createAnswer() { return active().createAnswer() },
+        setLocalDescription(description) { return active().setLocalDescription(description) },
+        setRemoteDescription(description) { return active().setRemoteDescription(description) },
+        addIceCandidate(candidate) { return active().addIceCandidate(candidate) },
+        getStats() { return active().getStats() },
+        close() {
+          // A retained transport must not keep wrtc's native factory alive.
+          const peer = raw
+          if (!peer) return
+          raw = undefined
+          peer.onconnectionstatechange = null
+          peer.oniceconnectionstatechange = null
+          peer.onicegatheringstatechange = null
+          peer.onicecandidate = null
+          peer.ondatachannel = null
+          peer.close()
+        },
       }
     },
   }
@@ -833,7 +848,11 @@ export function wrapLocalCandidateFilterFactory(
         setRemoteDescription(description) { return raw.setRemoteDescription(description) },
         addIceCandidate(candidate) { return raw.addIceCandidate(candidate) },
         getStats() { return raw.getStats() },
-        close() { raw.close() },
+        close() {
+          onIceCandidate = null
+          raw.onicecandidate = null
+          raw.close()
+        },
       }
     },
   }

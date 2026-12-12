@@ -187,7 +187,7 @@ describe('werift RTC backend', () => {
           const { loadNodeRtcFactory: loadFreshFactory } = await import('../src/werift-rtc.js')
           const factory = await loadFreshFactory({ preferredHostIpv4Candidates: [], interfaces: {} })
           expect(factory).toBeDefined()
-          factory?.create({ iceServers: [] })
+          const peer = factory!.create({ iceServers: [] })
           expect(helperLoad).toHaveBeenCalledTimes(scenario.expected.helperCalls)
           expect(nativeLoad).toHaveBeenCalledTimes(scenario.expected.nativeCalls)
           expect(weriftLoad).toHaveBeenCalledTimes(scenario.expected.weriftCalls)
@@ -196,7 +196,28 @@ describe('werift RTC backend', () => {
             expect(CapturingWeriftPeerConnection.instances[0]).toBeInstanceOf(CapturingHelperPeerConnection)
           } else if (scenario.expected.backend === 'native') {
             expect(helperCreate).not.toHaveBeenCalled()
-            expect(CapturingWeriftPeerConnection.instances[0]).toBeInstanceOf(CapturingNativePeerConnection)
+            const raw = CapturingWeriftPeerConnection.instances[0]!
+            expect(raw).toBeInstanceOf(CapturingNativePeerConnection)
+            const close = vi.spyOn(raw, 'close')
+            const listener = vi.fn()
+            peer.onicecandidate = listener
+            peer.onconnectionstatechange = listener
+            peer.oniceconnectionstatechange = listener
+            peer.onicegatheringstatechange = listener
+            peer.ondatachannel = listener
+            expect(raw.onicecandidate).toBeTypeOf('function')
+            peer.close()
+            peer.close()
+            expect(close).toHaveBeenCalledOnce()
+            expect(raw).toMatchObject({
+              onicecandidate: null,
+              onconnectionstatechange: null,
+              oniceconnectionstatechange: null,
+              onicegatheringstatechange: null,
+              ondatachannel: null,
+            })
+            expect(peer.onicecandidate).toBeNull()
+            expect(peer.connectionState).toBe('closed')
           } else {
             expect(helperCreate).not.toHaveBeenCalled()
             expect(CapturingWeriftPeerConnection.instances[0]?.constructor).toBe(CapturingWeriftPeerConnection)
