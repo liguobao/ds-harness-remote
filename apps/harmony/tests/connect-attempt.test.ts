@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
@@ -12,13 +13,19 @@ let Runtime: new () => any
 let Relay: any
 let Core: any
 let Harness: any
+let ImageLoad: any
+let parseLocalFileLink: any
+let notifications: any
 
 beforeAll(async () => {
   directory = mkdtempSync(join(here, '.connect-attempt-'))
   const output = join(directory, 'runtime.mjs')
   const result = await build({
     stdin: {
-      contents: `export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
+      contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
+        export { notificationManager } from "@kit.NotificationKit";
+        export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
         `export { RelayTransport } from ${JSON.stringify(join(etsRoot, 'net', 'RelayTransport.ets'))};\n` +
         `export { RemoteClientCore } from ${JSON.stringify(join(etsRoot, 'net', 'RemoteClientCore.ets'))};\n` +
         `export { HarnessAlphaClient } from ${JSON.stringify(join(etsRoot, 'net', 'HarnessClient.ets'))};\n`,
@@ -39,7 +46,13 @@ beforeAll(async () => {
           contents: `
             export const hilog = { info() {}, warn() {}, error() {} };
             export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n) }) }) };
-            export const fileIo = {}; export const notificationManager = {}; export const util = {};
+            export const fileIo = {}; export const notificationManager = {
+              SlotType: {}, ContentType: {}, addSlot: async () => {}
+            };
+            export const util = { Base64Helper: class {
+              decodeSync(value) { return Buffer.from(value, 'base64') }
+              encodeToStringSync(value) { return Buffer.from(value).toString('base64') }
+            } };
             export const url = { URL }; export const http = {}; export const bundleManager = {};
             export const preferences = {}; export const asset = {}; export const i18n = {};
             export const webSocket = {}; export const webview = { WebviewController: class {} };
@@ -52,6 +65,9 @@ beforeAll(async () => {
   })
   writeFileSync(output, result.outputFiles[0].text)
   const mod = await import(pathToFileURL(output).href)
+  ImageLoad = mod.ImageLoad
+  parseLocalFileLink = mod.parseLocalFileLink
+  notifications = mod.notificationManager
   Runtime = mod.AppRuntime
   Relay = mod.RelayTransport
   Core = mod.RemoteClientCore
@@ -60,6 +76,100 @@ beforeAll(async () => {
 
 afterAll(() => {
   if (directory !== undefined) rmSync(directory, { recursive: true, force: true })
+})
+
+describe('AppRuntime session body search', () => {
+  it('drops late search responses after switching query, closing search or replacing the client', async () => {
+    await runScenarios(['query', 'clear', 'host'].map(change => ({
+      name: change,
+      run: async () => {
+        const app = new Runtime()
+        const old = deferred<object[]>()
+        app.notify = vi.fn()
+        app.harness = { sessionSearch: vi.fn().mockReturnValueOnce(old.promise).mockResolvedValue([{ sessionId: 'new' }]) }
+        const pending = app.searchSessions('first')
+        if (change === 'host') app.harness = {}
+        else await app.searchSessions(change === 'clear' ? '' : 'second')
+        old.resolve([{ sessionId: 'old' }])
+        await pending
+        expect(app.searchResults?.map((item: any) => item.sessionId)).toEqual(change === 'query' ? ['new'] : undefined)
+      },
+    })))
+  })
+
+  it('prefers a matching snippet on an older page and stops when the cursor stalls', async () => {
+    await runScenarios(['older', 'stalled'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const app = new Runtime()
+        app.harness = {}
+        app.phase = 'chat'
+        app.currentSessionId = 'a'
+        app.historyHasMore = true
+        app.oldestHistorySeq = 20
+        app.messages = [{ id: 'recent', kind: 'user', text: 'needle' }]
+        app.loadOlderHistory = vi.fn(async () => {
+          if (mode === 'older') {
+            app.oldestHistorySeq = 10
+            app.messages.unshift({ id: 'first', kind: 'assistant', text: 'old needle here' })
+          }
+        })
+        expect(await app.openSearchResult('a', 'needle', '…old needle…')).toBe(mode === 'older' ? 'first' : 'recent')
+        expect(app.loadOlderHistory).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
+})
+
+describe('AppRuntime archived catalog read isolation', () => {
+  it('refreshes stale archive reads after archive/unarchive/rename without replaying writes', async () => {
+    await runScenarios(['archive', 'unarchive', 'rename'].map(operation => ({
+      name: operation,
+      run: async () => {
+        const app = new Runtime()
+        const a = { sessionId: 'a', updatedAt: 1 }, b = { sessionId: 'b', updatedAt: 2 }
+        const oldRead = deferred<object[]>(), freshRead = deferred<object[]>()
+        const harness = {
+          supportsSessionListArchiveFilter: true,
+          sessionList: vi.fn().mockReturnValueOnce(oldRead.promise).mockReturnValueOnce(freshRead.promise),
+          sessionArchive: vi.fn(async () => ['a', 'b']),
+          sessionUnarchive: vi.fn(async () => ['a']),
+          sessionRename: vi.fn(async () => undefined),
+        }
+        app.harness = harness
+        app.phase = 'chat'
+        app.sessionFilterMode = 'all'
+        app.sessions = [{ ...a }, { ...b }]
+        app.archivedSessionIds = operation === 'archive' ? ['a'] : ['a', 'b']
+        app.notify = vi.fn()
+        app.rememberSessions = vi.fn()
+        app.persistSessionSnapshot = vi.fn()
+        const loading = app.ensureArchivedSessionsLoaded()
+        if (operation === 'archive') await app.archiveSession('b')
+        else if (operation === 'unarchive') {
+          await app.unarchiveSession('b')
+          app.sessions = [a, { ...b, title: 'Current active title' }]
+        } else {
+          app.currentSessionId = 'b'
+          await app.renameCurrentSession('Renamed archived session')
+        }
+        await app.ensureArchivedSessionsLoaded()
+        oldRead.resolve(operation === 'archive' ? [a] : [a, b])
+        for (let i = 0; i < 12; i++) await Promise.resolve()
+        expect(app.sessions.map((row: any) => row.sessionId)).toEqual(['a', 'b'])
+        if (operation === 'unarchive') expect(app.sessions[1].title).toBe('Current active title')
+        if (operation === 'rename') expect(app.sessions[1].title).toBe('Renamed archived session')
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        freshRead.resolve(operation === 'archive' ? [a, b] : operation === 'rename' ? [a, { ...b, title: 'Renamed archived session' }] : [a])
+        await loading
+        expect(app.sessions.map((row: any) => row.sessionId).sort()).toEqual(['a', 'b'])
+        expect(app.archivedSessionsLoading).toBe(false)
+        await app.ensureArchivedSessionsLoaded()
+        expect(harness.sessionList).toHaveBeenCalledTimes(2)
+        expect(operation === 'archive' ? harness.sessionArchive : operation === 'rename' ? harness.sessionRename : harness.sessionUnarchive).toHaveBeenCalledTimes(1)
+      },
+    })))
+  })
 })
 
 function deferred<T = void>() {
@@ -309,5 +419,90 @@ describe('AppRuntime 连接尝试边界', () => {
       boundary.restore()
       vi.useRealTimers()
     }
+  })
+})
+
+describe('Harmony chat resources', () => {
+  it('normalizes local links without treating remote URLs as Host files', async () => {
+    await runScenarios([
+      { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },
+      { url: 'file:///C:/a.ts:12:3', expected: { path: 'C:/a.ts', line: 12 } },
+      { url: '/a%23L2:9', expected: { path: '/a#L2', line: 9 } },
+      { url: 'https://example.org/x:1', expected: undefined }
+    ].map(({ url, expected }) => ({
+      name: url,
+      run: async () => { expect(parseLocalFileLink(url)).toEqual(expected) }
+    })))
+  })
+
+  it('keeps progressing transfers alive and closes a stalled or abandoned read once', async () => {
+    await runScenarios(['progress', 'timeout', 'leave'].map(mode => ({
+      name: mode,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const expired = vi.fn()
+          const task = new ImageLoad(expired)
+          const operations: string[] = []
+          let reads = 0
+          const rpc = async (_method: string, { op }: { op: string }) => {
+            operations.push(op)
+            if (op === 'http.open') return { status: 200 }
+            if (op === 'http.read') {
+              reads++
+              await new Promise(resolve => setTimeout(resolve, mode === 'progress' ? 16000 : 70000))
+              return { data: 'YQ==', done: reads === 4 }
+            }
+            return {}
+          }
+          const client = new Harness({ rpc }, 1, () => {}, [])
+          const result = client.loopbackHttpGet(8000, '/image', task).finally(() => task.finish())
+          await vi.advanceTimersByTimeAsync(1000)
+          if (mode === 'progress') {
+            await vi.advanceTimersByTimeAsync(64000)
+            expect(await result).toBe('YWFhYQ==')
+            expect(reads).toBe(4)
+          } else {
+            if (mode === 'leave') task.cancel()
+            else await vi.advanceTimersByTimeAsync(60000)
+            expect(operations).toEqual(['http.open', 'http.read', 'close'])
+            const rejected = expect(result).rejects.toThrow('LOOPBACK_CANCELLED')
+            await vi.advanceTimersByTimeAsync(70000)
+            await rejected
+            expect(reads).toBe(1)
+          }
+          expect(expired).toHaveBeenCalledTimes(mode === 'timeout' ? 1 : 0)
+          expect(operations.filter(op => op === 'close')).toHaveLength(1)
+        } finally {
+          vi.useRealTimers()
+        }
+      }
+    })))
+  })
+
+  it('withdraws only the resolved request after its pending publish finishes', async () => {
+    const app = new Runtime()
+    app.notificationsEnabled = true
+    app.appBackground = true
+    let finish!: () => void
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    notifications.publish = vi.fn(() => delayed)
+    notifications.cancel = vi.fn(async () => {})
+    for (const approvalId of ['Aa', 'BB']) {
+      app.handleFrame({ rpcId: approvalId, payload: {
+        type: 'approval/requested', sessionId: 'other', approvalId, toolName: 'private-tool', reason: 'private-path'
+      } })
+    }
+    await Promise.resolve()
+    expect(notifications.publish).toHaveBeenCalledTimes(2)
+    const [first, second] = notifications.publish.mock.calls.map(([request]: any[]) => request)
+    expect(first.id).not.toBe(second.id)
+    expect(JSON.stringify(first.content)).not.toContain('private-')
+    app.handleFrame({ rpcId: '', payload: { type: 'approval/resolved', approvalId: 'Aa', outcome: 'cancelled' } })
+    await Promise.resolve()
+    expect(notifications.cancel).not.toHaveBeenCalled()
+    finish()
+    await Promise.all(app.noticeOperations.values())
+    expect(notifications.cancel.mock.calls).toEqual([[first.id]])
   })
 })

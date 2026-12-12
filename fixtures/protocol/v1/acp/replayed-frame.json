@@ -1,0 +1,12 @@
+{
+  "streamId": "session:external",
+  "hostTurnActive": false,
+  "replayed": true,
+  "frame": {
+    "method": "session/update",
+    "params": {
+      "sessionId": "external",
+      "update": { "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "answer" } }
+    }
+  }
+}

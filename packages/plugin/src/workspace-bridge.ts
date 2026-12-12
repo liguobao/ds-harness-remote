@@ -8,6 +8,155 @@ import { pipeTerminalSpawner, type RemoteTerminalSpawner } from './remote-termin
 export * from './remote-terminal-provider.js'
 
 const MAX_READ_BYTES = 4 * 1024 * 1024
+export const MAX_LIST_ENTRIES = 500
+export const LIST_LSTAT_CONCURRENCY = 8
+
+export interface WorkspaceDirentLike {
+  name: string
+  isDirectory(): boolean
+  isSymbolicLink(): boolean
+}
+
+export interface WorkspaceStatsLike {
+  isSymbolicLink(): boolean
+  isDirectory(): boolean
+  isFile(): boolean
+  size: number
+}
+
+export interface WorkspaceDirectoryEntry {
+  name: string
+  type: 'directory' | 'file' | 'other'
+  size?: number
+}
+
+export interface ListWorkspaceDirectoryOptions {
+  readDir?: (path: string, options: { withFileTypes: true }) => Promise<WorkspaceDirentLike[]>
+  statEntry?: (path: string) => Promise<WorkspaceStatsLike>
+  platform?: NodeJS.Platform
+  concurrency?: number
+}
+
+function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  void promise.catch(() => undefined)
+  if (signal.aborted) return Promise.reject(signal.reason)
+  let onAbort: (() => void) | undefined
+  const abortPromise = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+  return Promise.race([promise, abortPromise]).finally(() => {
+    if (onAbort) signal.removeEventListener('abort', onAbort)
+  })
+}
+
+/**
+ * Lists up to `MAX_LIST_ENTRIES` entries in `target`, using platform-safe
+ * `Dirent` fast paths (skipping `lstat` on directories on all platforms and on
+ * POSIX symlinks, while deferring Windows reparse points to `lstat`), bounding
+ * concurrent `lstat` calls per request, preserving exact `readdir` ordering,
+ * and selecting errors deterministically by entry index.
+ */
+export async function listWorkspaceDirectory(
+  target: string,
+  signal: AbortSignal,
+  ops?: ListWorkspaceDirectoryOptions,
+): Promise<{ entries: WorkspaceDirectoryEntry[]; truncated: boolean }> {
+  const readDir = ops?.readDir ?? ((dir: string, options: { withFileTypes: true }) => readdir(dir, options))
+  const statEntry = ops?.statEntry ?? ((entryPath: string) => lstat(entryPath))
+  const platform = ops?.platform ?? process.platform
+  const rawConcurrency = ops?.concurrency ?? LIST_LSTAT_CONCURRENCY
+  const concurrency = Number.isFinite(rawConcurrency) ? Math.max(1, Math.floor(rawConcurrency)) : LIST_LSTAT_CONCURRENCY
+
+  signal.throwIfAborted()
+  const entries = await raceWithAbort(readDir(target, { withFileTypes: true }), signal)
+  signal.throwIfAborted()
+
+  const slice = entries.slice(0, MAX_LIST_ENTRIES)
+  const truncated = entries.length > MAX_LIST_ENTRIES
+  const slots: Array<WorkspaceDirectoryEntry | undefined> = new Array(slice.length)
+  const pending: Array<{ index: number; name: string }> = []
+
+  for (let i = 0; i < slice.length; i++) {
+    const entry = slice[i]!
+    if (entry.isSymbolicLink()) {
+      // On Windows, libuv scandir marks all FILE_ATTRIBUTE_REPARSE_POINT entries
+      // (e.g. OneDrive Files On-Demand, ProjFS, NTFS dedup) as symlinks; defer
+      // to lstat so only real symlinks/junctions are filtered out.
+      if (platform === 'win32') pending.push({ index: i, name: entry.name })
+      continue
+    }
+    if (entry.isDirectory()) {
+      slots[i] = { name: entry.name, type: 'directory' }
+      continue
+    }
+    pending.push({ index: i, name: entry.name })
+  }
+
+  if (pending.length > 0) {
+    const settled = new Uint8Array(pending.length)
+    let nextPending = 0
+    let firstUnsettled = 0
+    let earliestErrorPending = Number.POSITIVE_INFINITY
+    let earliestError: unknown = undefined
+    let workersSettled = false
+    const workerCount = Math.min(concurrency, pending.length)
+
+    const workersDone = new Promise<void>((resolveWorkers, rejectWorkers) => {
+      const maybeFinish = () => {
+        if (workersSettled) return
+        while (firstUnsettled < pending.length && settled[firstUnsettled] === 1) {
+          firstUnsettled += 1
+        }
+        if (firstUnsettled >= earliestErrorPending) {
+          workersSettled = true
+          rejectWorkers(earliestError)
+        } else if (firstUnsettled === pending.length) {
+          workersSettled = true
+          resolveWorkers()
+        }
+      }
+
+      const worker = async (): Promise<void> => {
+        while (!signal.aborted && !workersSettled) {
+          const current = nextPending++
+          if (current >= pending.length || current >= earliestErrorPending) return
+          const { index, name } = pending[current]!
+          try {
+            const info = await statEntry(join(target, name))
+            if (signal.aborted || workersSettled) return
+            if (!info.isSymbolicLink()) {
+              slots[index] = {
+                name,
+                type: info.isDirectory() ? 'directory' : info.isFile() ? 'file' : 'other',
+                ...(info.isFile() ? { size: info.size } : {}),
+              }
+            }
+          } catch (error) {
+            if (signal.aborted || workersSettled) return
+            if (current < earliestErrorPending) {
+              earliestErrorPending = current
+              earliestError = error
+            }
+          }
+          settled[current] = 1
+          maybeFinish()
+        }
+      }
+
+      for (let w = 0; w < workerCount; w++) void worker()
+    })
+
+    await raceWithAbort(workersDone, signal)
+  }
+
+  signal.throwIfAborted()
+  const result: WorkspaceDirectoryEntry[] = []
+  for (const item of slots) {
+    if (item !== undefined) result.push(item)
+  }
+  return { entries: result, truncated }
+}
 
 export class WorkspaceBridgeState extends RemoteTerminalState {}
 export type WorkspaceCwdResolver = (nativeId: string, signal: AbortSignal) => Promise<string | undefined>
@@ -51,6 +200,7 @@ export class WorkspaceBridge {
       owns(value: unknown): boolean
       canReadOutside?(sessionId: string): boolean
     },
+    private readonly listOptions?: ListWorkspaceDirectoryOptions,
   ) {
     this.terminal = new RemoteTerminalController(state, spawnTerminal, terminalEnabled, (code, message) => this.scopeError(code, message))
   }
@@ -117,15 +267,8 @@ export class WorkspaceBridge {
     }
     try {
       if (endpoint === 'workspaceFiles/list') {
-        const entries = await readdir(target, { withFileTypes: true })
-        const result = []
-        for (const entry of entries.slice(0, 500)) {
-          const item = join(target, entry.name)
-          const info = await lstat(item)
-          if (info.isSymbolicLink()) continue
-          result.push({ name: entry.name, type: info.isDirectory() ? 'directory' : info.isFile() ? 'file' : 'other', ...(info.isFile() ? { size: info.size } : {}) })
-        }
-        return { ok: true, value: { path, entries: result, truncated: entries.length > 500 } }
+        const { entries, truncated } = await listWorkspaceDirectory(target, signal, this.listOptions)
+        return { ok: true, value: { path, entries, truncated } }
       }
       const info = await lstat(target)
       const absolutePath = target
@@ -200,6 +343,7 @@ export class WorkspaceBridge {
       return { ok: true, value: { absolutePath, version, text: slice, offset, lines: slice.split('\n').length, eof: offset + slice.length >= text.length } }
     } catch (error) {
       if (error instanceof RpcError) throw error
+      if (signal.aborted) signal.throwIfAborted()
       const reason = (error as NodeJS.ErrnoException)?.code === 'ENOENT' ? 'not-found' : 'io'
       throw this.scopeError('WORKSPACE_UNAVAILABLE', 'The CodeX workspace file is unavailable.', { reason })
     }

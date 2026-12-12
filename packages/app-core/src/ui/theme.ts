@@ -542,10 +542,6 @@ export function isChatFontScale(value: unknown): value is ChatFontScale {
   return value === 'sm' || value === 'md' || value === 'lg' || value === 'xl'
 }
 
-export function isChatAccentPreset(value: unknown): value is ChatAccentPreset {
-  return isThemePaletteId(value)
-}
-
 export function isChatBubbleStyle(value: unknown): value is ChatBubbleStyle {
   return value === 'soft' || value === 'tinted' || value === 'solid' || value === 'minimal'
 }
@@ -566,31 +562,6 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
     codeTheme: isChatCodeTheme(obj.codeTheme) ? obj.codeTheme : DEFAULT_CHAT_APPEARANCE.codeTheme,
   }
 }
-
-function pickAccentSwatch(tokens: PaletteHighlightTokens) {
-  return {
-    primary: tokens.primary,
-    primaryPressed: tokens.primaryPressed,
-    primarySoft: tokens.primarySoft,
-    onPrimary: tokens.onPrimary,
-  }
-}
-
-export const CHAT_ACCENT_SWATCHES: Record<ThemePaletteId, {
-  light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
-  dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
-}> = Object.fromEntries(
-  THEME_PALETTE_IDS.map((id) => [
-    id,
-    {
-      light: pickAccentSwatch(paletteHighlightTokens(id, 'light')),
-      dark: pickAccentSwatch(paletteHighlightTokens(id, 'dark')),
-    },
-  ]),
-) as Record<ThemePaletteId, {
-  light: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
-  dark: { primary: string; primaryPressed: string; primarySoft: string; onPrimary: string }
-}>
 
 export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset = DEFAULT_THEME_PALETTE): ThemeColors {
   const paletteId = parseThemePaletteId(accent) ?? DEFAULT_THEME_PALETTE
@@ -820,17 +791,6 @@ export function floatingShadow(colors: { shadow: string }, strength: 'low' | 'hi
   return strength === 'high'
     ? { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.14, shadowRadius: 20, elevation: 8 }
     : { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 1 }
-}
-
-/** Soft brand glow for prominent floating call-to-action pills (e.g. create session). */
-export function brandGlowShadow(colors: { primary: string; shadow: string }) {
-  return {
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.35,
-    shadowRadius: 14,
-    elevation: 4,
-  }
 }
 
 export const standardType = {

@@ -12,10 +12,10 @@ import type {
 import {
   assertAuthorizedHost,
   ClientModeError,
-  diagnosticReason,
   DIRECT_LAN_PROGRESS_DISPLAY_MS,
   iceServersForAttempt,
   preferredTransportsForAttempt,
+  rtcFailureCode,
   shortId,
   transportPreferenceForMode,
   webrtcDiagnosticsLogFields,
@@ -160,7 +160,7 @@ export class ClientConnection {
               : 'remote Harness TURN WebRTC failed; using relay', {
               targetDeviceId: shortId(target.deviceId),
               attempt,
-              reason: diagnosticReason(error),
+              reasonCode: rtcFailureCode(error),
             })
             if (diagnostics !== undefined) {
               this.context.logger.debug('remote Harness WebRTC fallback diagnostics', {

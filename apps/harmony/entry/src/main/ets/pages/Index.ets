@@ -1,3 +1,5 @@
+import { ImageLoad } from '../util/ImageLoad';
+import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
 import { PluginSettingsPage } from '../ui/PluginSettingsPage';
 import { BotCatalogRow } from '../net/BotCatalog';
@@ -376,6 +378,7 @@ struct Index {
   }
 
   aboutToDisappear(): void {
+    this.images.cancelPending();
     if (this.mainWindow !== undefined) {
       this.mainWindow.off('avoidAreaChange');
       this.mainWindow.off('windowSizeChange');
@@ -734,6 +737,9 @@ struct Index {
       this.messages = this.runtime.messages.slice();
     }
     this.generating = this.runtime.generating;
+    if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
+      this.images.cancelPending();
+    }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
     this.infoMsg = '';
@@ -1256,10 +1262,6 @@ struct Index {
     for (const session of base) {
       // 空白占位只保留当前打开的那个；subagent 会话不进平铺列表（对齐 Desktop/Android）。
       if (!isVisibleSession(session.sessionId, session.blank, session.origin, this.currentSessionId, query)) {
-        continue;
-      }
-      if (this.sessionSearchActive) {
-        list.push(session);
         continue;
       }
       if (this.workspaceFilter.length > 0 && session.cwd !== this.workspaceFilter) {
@@ -6576,6 +6578,13 @@ struct Index {
             .width('100%')
             .textAlign(TextAlign.Start)
             .onClick(() => {
+              // 本地文件路径不能交给 openLink：系统没有关联应用，只会弹「暂无可用打开方式」。
+              const local: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
+              if (local !== undefined) {
+                this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
+                this.filePreviewOpen = true;
+                return;
+              }
               const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
               context.openLink(line.linkUrl).catch(() => {
                 promptAction.showToast({ message: this.tr('无法打开链接') });
@@ -6591,8 +6600,9 @@ struct Index {
             .textAlign(TextAlign.Start)
             .copyOption(CopyOptions.LocalDevice)
         }
-      }, (line: MdLine, index: number) => line.table.length > 0
-        ? index + ':' + JSON.stringify(line.table) : index.toString())
+      }, (line: MdLine, index: number) => line.imageSrc.length > 0
+        ? 'img:' + index + ':' + this.imageVersion
+        : (line.table.length > 0 ? index + ':' + JSON.stringify(line.table) : index.toString()))
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
@@ -6628,7 +6638,7 @@ struct Index {
 
   /** 点开图片：全屏查看，双指缩放 / 拖动 / 双击复位。 */
   private openPreview(src: string): void {
-    if (!isRemoteImage(src) && !this.images.has(src)) {
+    if (!(isRemoteImage(src) && parseHostImage(src) === undefined) && !this.images.has(src)) {
       // 慢链路下 300ms 定时器会落空，改成立即开、overlay 自己显示 loading
       this.loadMdImage(src);
     }
@@ -6655,7 +6665,7 @@ struct Index {
         .onClick(() => {
           this.previewActive = false;
         })
-      if (isRemoteImage(this.previewSrc)) {
+      if (isRemoteImage(this.previewSrc) && parseHostImage(this.previewSrc) === undefined) {
         Image(this.previewSrc)
           .width('100%')
           .height('100%')
@@ -6730,7 +6740,7 @@ struct Index {
             )
           )
       }
-      if (!isRemoteImage(this.previewSrc) && !this.previewReady()) {
+      if (!(isRemoteImage(this.previewSrc) && parseHostImage(this.previewSrc) === undefined) && !this.previewReady()) {
         Column({ space: 10 }) {
           LoadingProgress()
             .width(28)
@@ -6774,7 +6784,7 @@ struct Index {
   @Builder
   MdImage(line: MdLine) {
     Column({ space: 4 }) {
-      if (isRemoteImage(line.imageSrc)) {
+      if (isRemoteImage(line.imageSrc) && parseHostImage(line.imageSrc) === undefined) {
         Image(line.imageSrc)
           .width('100%')
           .constraintSize({ maxHeight: 420 })
@@ -6803,6 +6813,11 @@ struct Index {
             Text(t('图片加载失败'))
               .fontSize(12)
               .fontColor(this.pal().text2)
+            Text(this.images.errorOf(line.imageSrc))
+              .fontSize(10)
+              .fontColor(this.pal().danger)
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
             Text(line.imageSrc)
               .fontSize(10)
               .fontColor(this.pal().text3)
@@ -6850,28 +6865,51 @@ struct Index {
     .width('100%')
     .alignItems(HorizontalAlign.Start)
     .onAppear(() => {
-      this.loadMdImage(line.imageSrc);
+      // 已失败的不再自动重试，否则「失败→重建→重新加载」会永远停在“加载中”；重试交给按钮。
+      if (this.images.errorOf(line.imageSrc).length === 0) {
+        this.loadMdImage(line.imageSrc);
+      }
     })
   }
 
-  /** 懒加载：只对主机本地路径发请求，远端链接由 Image 自己拉。 */
+  /** 懒加载：主机本地路径走 readBytes；Host 127.0.0.1 图片走 loopback；真远端由 Image 自己拉。 */
   private loadMdImage(src: string): void {
-    if (src.length === 0 || isRemoteImage(src)) {
+    if (src.length === 0) {
+      return;
+    }
+    const host: HostImageTarget | undefined = parseHostImage(src);
+    if (host === undefined && isRemoteImage(src)) {
       return;
     }
     if (this.images.has(src) || this.images.isPending(src)) {
       return;
     }
-    this.images.markPending(src);
-    this.runtime.readImageBase64(src).then((base64: string) => {
+    const task: ImageLoad = new ImageLoad(() => {
+      this.images.fail(src, this.tr('加载超时（Host 无响应）'));
+      this.imageVersion = this.imageVersion + 1;
+    });
+    this.images.markPending(src, task);
+    const load: Promise<string> = host !== undefined
+      ? this.runtime.readHostImage(host.port, host.path, task)
+      : this.runtime.readImageBase64(src);
+    load.then((base64: string) => {
+      task.progress();
       if (base64.length === 0) {
         throw new Error('empty');
       }
       return decodeBase64Image(base64);
     }).then((pixel: PixelMap) => {
+      if (task.settled) {
+        return;
+      }
+      task.finish();
       this.images.put(src, pixel);
       this.imageVersion = this.imageVersion + 1;
     }).catch((error: Error) => {
+      if (task.settled) {
+        return;
+      }
+      task.finish();
       this.images.fail(src, errorMessage(error));
       this.imageVersion = this.imageVersion + 1;
     });
@@ -9132,7 +9170,7 @@ function questionOutcomeLabel(outcome: string): string {
 class MarkdownImageCache {
   private pixels: Map<string, PixelMap> = new Map<string, PixelMap>();
   private failures: Map<string, string> = new Map<string, string>();
-  private pending: Map<string, boolean> = new Map<string, boolean>();
+  private pending: Map<string, ImageLoad> = new Map<string, ImageLoad>();
 
   has(key: string): boolean {
     return this.pixels.has(key);
@@ -9156,8 +9194,13 @@ class MarkdownImageCache {
     return this.pending.has(key);
   }
 
-  markPending(key: string): void {
-    this.pending.set(key, true);
+  markPending(key: string, task: ImageLoad): void {
+    this.pending.set(key, task);
+  }
+
+  cancelPending(): void {
+    this.pending.forEach((task: ImageLoad) => task.cancel());
+    this.pending.clear();
   }
 
   put(key: string, pixel: PixelMap): void {
@@ -9193,6 +9236,45 @@ function imageDataUri(base64: string): string {
 
 function isRemoteImage(src: string): boolean {
   return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
+}
+
+/** Host 本机图片地址（如 rinko 的 http://127.0.0.1:<port>/...），须经 loopback 通道拉取。 */
+class HostImageTarget {
+  port: number = 0;
+  path: string = '';
+}
+
+function parseHostImage(src: string): HostImageTarget | undefined {
+  const prefix: string = 'http://';
+  if (!src.startsWith(prefix)) {
+    return undefined;
+  }
+  const rest: string = src.substring(prefix.length);
+  const slash: number = rest.indexOf('/');
+  if (slash < 0) {
+    return undefined;
+  }
+  const hostPort: string = rest.substring(0, slash);
+  const colon: number = hostPort.lastIndexOf(':');
+  if (colon < 0) {
+    return undefined;
+  }
+  const host: string = hostPort.substring(0, colon);
+  if (host !== '127.0.0.1' && host !== 'localhost') {
+    return undefined;
+  }
+  const portText: string = hostPort.substring(colon + 1);
+  if (!/^\d+$/.test(portText)) {
+    return undefined;
+  }
+  const port: number = Number(portText);
+  if (port < 1024 || port > 65535) {
+    return undefined;
+  }
+  const target: HostImageTarget = new HostImageTarget();
+  target.port = port;
+  target.path = '/' + rest.substring(slash + 1);
+  return target;
 }
 
 /** base64 → PixelMap；主机 readBytes 给的是标准 base64。 */

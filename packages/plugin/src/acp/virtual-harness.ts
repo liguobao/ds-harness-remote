@@ -327,7 +327,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
         case 'session/attachment': return business(await this.attachment(requestArg(args)))
         case 'agentPresets/list': return business(await this.agentPresetsList())
         case 'agentPresets/select': return business(await this.agentPresetSelect(args, signal))
-        case 'session/modelCatalog': {
+        case 'session/modelCatalog':
+        case 'models/catalog': {
           const sessionId = await this.preferredSessionId()
           const catalog = modelCatalog(this.backend)
           if (!sessionId) return business(success(catalog))
@@ -351,7 +352,8 @@ export class AcpVirtualHarness implements RemoteTypertGatewayTarget {
           this.setPermissionSelection(sessionId, preset)
           return business(success({ preset }))
         }
-        case 'session/initializeDefaultModel': return business(success(undefined))
+        case 'session/initializeDefaultModel':
+        case 'models/initializeDefaultModel': return business(success(undefined))
         case 'session/canOpenWorkspacePath': return business(this.selectedWorkspaceId !== undefined)
         case 'session/openWorkspacePath': return business(failure('bad-request', `Opening Host paths is unavailable in ${this.backendLabel()} mode.`))
         case 'host/describe': return business(success(this.describeHost()))

@@ -68,7 +68,7 @@ export function ChatTrajectory({ items, renderItem, renderImages, hasMore, loadi
         {hasMore && <Pressable accessibilityRole="button" accessibilityLabel={strings.chat.older}
           accessibilityState={{ disabled: loading, busy: loading }} disabled={loading} onPress={loadOlder}
           style={({ pressed }) => [styles.loadOlder, pressed && styles.pressed]}>
-          {loading ? <ActivityIndicator color={colors.primary} /> : <Text style={styles.loadOlderText}>{strings.chat.older}</Text>}
+          {loading ? <ActivityIndicator color={colors.muted} /> : <Text style={styles.loadOlderText}>{strings.chat.older}</Text>}
         </Pressable>}
       </View>}
       ListEmptyComponent={<View style={styles.empty}><Search size={24} color={colors.muted} /><Text style={styles.emptyText}>{strings.trajectory.empty}</Text></View>}
@@ -140,7 +140,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   listHeader: { paddingTop: spacing.sm, paddingBottom: spacing.xxs },
   hint: { ...type.caption, color: colors.muted },
   loadOlder: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: spacing.xs },
-  loadOlderText: { ...type.small, color: colors.primary },
+  loadOlderText: { ...type.small, color: colors.ink },
   entry: { paddingVertical: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
   meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 24, marginBottom: spacing.xs },
   role: { ...type.caption, color: colors.muted },

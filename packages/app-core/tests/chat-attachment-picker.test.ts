@@ -1,29 +1,40 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import type { RemoteSession } from '../src/types'
 
-const mocks = vi.hoisted(() => ({ library: vi.fn(), camera: vi.fn(), permission: vi.fn(), document: vi.fn(), alert: vi.fn() }))
-vi.mock('react', () => ({ useState: (value: unknown) => [value, vi.fn()] }))
-vi.mock('react-native', () => ({ Image: {} }))
-vi.mock('expo-image-picker', () => ({ launchImageLibraryAsync: mocks.library, launchCameraAsync: mocks.camera, requestCameraPermissionsAsync: mocks.permission }))
+const memory = vi.hoisted(() => ({
+  entries: {},
+  pendingCamera: undefined as { key: string; id: string } | undefined,
+}))
+const mocks = vi.hoisted(() => ({ pending: vi.fn(), library: vi.fn(), camera: vi.fn(), permission: vi.fn(), document: vi.fn(), alert: vi.fn() }))
+vi.mock('react', () => ({ useState: (value: unknown) => [value, vi.fn()], useRef: (current: unknown) => ({ current }), useEffect: (effect: () => void) => effect() }))
+vi.mock('react-native', () => ({ Image: {}, Platform: { OS: 'android' }, AppState: { addEventListener: vi.fn(() => ({remove: vi.fn()})) } }))
+vi.mock('expo-crypto', () => ({ randomUUID: () => 'camera-operation' }))
+vi.mock('expo-image-picker', () => ({ getPendingResultAsync: mocks.pending, launchImageLibraryAsync: mocks.library, launchCameraAsync: mocks.camera, requestCameraPermissionsAsync: mocks.permission }))
 vi.mock('expo-document-picker', () => ({ getDocumentAsync: mocks.document }))
 vi.mock('expo-file-system', () => ({ File: class { size = 1024 } }))
 vi.mock('../src/ui/alert', () => ({ Alert: { alert: mocks.alert } }))
-vi.mock('../src/services/browse-memory', () => ({ useBrowseMemory: { getState: () => ({ entries: {} }) } }))
+vi.mock('../src/services/browse-memory', () => ({
+  useBrowseMemory: Object.assign((select: (state: typeof memory) => unknown) => select(memory), {
+    getState: () => memory, setState: (patch: Partial<typeof memory>) => Object.assign(memory, patch),
+  }),
+  hydrateBrowseMemory: vi.fn(), flushBrowseMemory: vi.fn(),
+  browseKey: (scope: string, id: string) => JSON.stringify([scope, id]), browseScope: () => 'host-a',
+}))
 vi.mock('../src/state/store', () => ({ useAppStore: { getState: () => ({
   selectedSession: { sessionId: 's1' }, connection: { stats: { mode: 'relay' } },
 }) } }))
 import { useChatAttachments } from '../src/screens/chat/use-chat-attachments'
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => { vi.clearAllMocks(); memory.pendingCamera = undefined; mocks.pending.mockResolvedValue(null) })
 
-function picker(backend = 'harness') {
+function picker(backend = 'harness', sessionGenerationRef = { current: 0 }) {
   const setImages = vi.fn()
   const files: unknown[] = []
   const attachments = useChatAttachments({
     session: { sessionId: 's1', backend } as RemoteSession,
-    memoryKey: 's1', images: [], setImages, stagedFiles: [],
+    memoryKey: JSON.stringify(['host-a', 's1']), images: [], setImages, stagedFiles: [],
     setStagedFiles: update => { files.push(...(typeof update === 'function' ? update([]) : update)) },
-    sessionGenerationRef: { current: 0 },
+    sessionGenerationRef,
   })
   return { ...attachments, files, setImages }
 }
@@ -107,4 +118,31 @@ it('uses accurate offline image fallback: allows hermes, kimi, and antigravity d
   expect(mocks.library).toHaveBeenCalledWith(expect.objectContaining({ base64: false }))
   expect(cursorResult.setImages).not.toHaveBeenCalled()
   expect(cursorResult.files).toEqual([expect.objectContaining({ name: 'photo.jpg', mimeType: 'image/jpeg' })])
+})
+
+it('restores an orphaned camera result only for its original host and session', async () => {
+  const photo = { uri: 'file:///camera.jpg', type: 'image', base64: '/9j/AAAA', width: 20, height: 20 }
+  memory.pendingCamera = { key: JSON.stringify(['host-b', 's1']), id: 'previous-launch' }
+  picker('codex')
+  expect(mocks.pending).not.toHaveBeenCalled()
+  memory.pendingCamera = { key: JSON.stringify(['host-a', 's1']), id: 'previous-launch' }
+  mocks.pending.mockResolvedValue({ canceled: false, assets: [photo] })
+  const restored = picker('codex')
+  await vi.waitFor(() => expect(restored.setImages).toHaveBeenCalledTimes(1))
+  expect(memory.pendingCamera).toBeUndefined()
+})
+
+it('keeps a camera photo when reconnect replaces the connection during capture', async () => {
+  const generation = { current: 1 }
+  mocks.permission.mockResolvedValue({ granted: true })
+  mocks.camera.mockImplementationOnce(() => {
+    generation.current++
+    return Promise.resolve({ canceled: false, assets: [
+      { uri: 'file:///camera.jpg', type: 'image', base64: '/9j/AAAA', width: 20, height: 20 },
+    ] })
+  })
+  const result = picker('codex', generation)
+  await result.takePhoto()
+  expect(result.setImages).toHaveBeenCalledWith([expect.objectContaining({ uri: 'file:///camera.jpg' })])
+  expect(memory.pendingCamera).toBeUndefined()
 })

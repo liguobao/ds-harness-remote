@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { RtcConnectError, RtcDataChannelTransport } from '@dsh-remote/webrtc'
 import { expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { buildExternalNativeRtcFactory, isUsableExternalNode } from '../src/native-rtc-helper.js'
+import { buildExternalNativeRtcFactory, isUsableExternalNode, type ExternalNativeCrashEvent } from '../src/native-rtc-helper.js'
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
@@ -182,3 +183,137 @@ it('reports failed state without unhandled rejections when external RTC helper e
     },
   ])
 })
+
+it('propagates native DataChannel send errors back to the Host while the helper stays alive', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dsh-rtc-send-error-'))
+  const moduleDirectory = join(directory, 'node_modules', '@roamhq', 'wrtc')
+  mkdirSync(moduleDirectory, { recursive: true })
+  const entry = join(directory, 'entry.js')
+  writeFileSync(entry, '')
+
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+
+  try {
+    await runScenarios([
+      {
+        name: 'direct ExternalNativeDataChannel isolates send error to the failing channel while helper stays alive',
+        run: async () => {
+          writeFileSync(join(moduleDirectory, 'index.js'), `
+            exports.RTCPeerConnection = class SendErrorPeerConnection {
+              connectionState = 'new';
+              iceConnectionState = 'new';
+              iceGatheringState = 'new';
+              signalingState = 'stable';
+              createDataChannel(label, options) {
+                return {
+                  label,
+                  ordered: options?.ordered ?? true,
+                  readyState: 'open',
+                  bufferedAmount: 0,
+                  binaryType: 'arraybuffer',
+                  send() {
+                    if (label === 'broken') throw new Error('native send failed');
+                  },
+                  close() {},
+                };
+              }
+              async getStats() { return []; }
+              close() {}
+            };
+          `)
+          const crashes: ExternalNativeCrashEvent[] = []
+          const factory = buildExternalNativeRtcFactory(process.execPath, entry, {
+            onUnexpectedCrash: event => crashes.push(event),
+          })
+          const pc = factory.create({})
+          const okChannel = pc.createDataChannel('ok')
+          const brokenChannel = pc.createDataChannel('broken')
+          let okErrors = 0
+          let brokenErrors = 0
+          okChannel.onerror = () => { okErrors += 1 }
+          brokenChannel.onerror = () => { brokenErrors += 1 }
+
+          brokenChannel.send(new Uint8Array([1, 2, 3]).buffer)
+          okChannel.send('hello')
+
+          await waitFor(() => brokenErrors === 1, 'broken channel error')
+          await expect(pc.getStats()).resolves.toEqual([])
+          expect(okErrors).toBe(0)
+          expect(crashes).toEqual([])
+          expect(pc.connectionState).not.toBe('failed')
+          pc.close()
+          await new Promise(resolve => setTimeout(resolve, 50))
+          expect(unhandled).toEqual([])
+        },
+      },
+      {
+        name: 'Host RtcDataChannelTransport observes responder DataChannel send failure while helper stays alive',
+        run: async () => {
+          writeFileSync(join(moduleDirectory, 'index.js'), `
+            exports.RTCPeerConnection = class ResponderSendErrorPeerConnection {
+              connectionState = 'connected';
+              iceConnectionState = 'connected';
+              iceGatheringState = 'complete';
+              signalingState = 'stable';
+              ondatachannel = null;
+              async setRemoteDescription() {
+                const channel = {
+                  label: 'dsh',
+                  ordered: true,
+                  readyState: 'open',
+                  bufferedAmount: 0,
+                  binaryType: 'arraybuffer',
+                  send() {
+                    throw new Error('native responder send failed');
+                  },
+                  close() {},
+                };
+                this.ondatachannel?.({ channel });
+              }
+              async createAnswer() { return { type: 'answer', sdp: 'v=0' }; }
+              async setLocalDescription() {}
+              async getStats() { return []; }
+              close() {}
+            };
+          `)
+          const crashes: ExternalNativeCrashEvent[] = []
+          const factory = buildExternalNativeRtcFactory(process.execPath, entry, {
+            onUnexpectedCrash: event => crashes.push(event),
+          })
+          const transport = new RtcDataChannelTransport({
+            role: 'responder',
+            factory,
+            onSignal: () => undefined,
+            negotiateTimeoutMs: 5_000,
+          })
+          const errors: Error[] = []
+          transport.onError(error => errors.push(error))
+
+          const connecting = transport.connect()
+          transport.handleSignal({ type: 'offer', sdp: 'v=0' })
+          await connecting
+
+          await transport.send(new TextEncoder().encode('host-frame'))
+          await waitFor(() => errors.length === 1, 'transport send error')
+
+          expect(errors[0]).toBeInstanceOf(RtcConnectError)
+          expect((errors[0] as RtcConnectError).code).toBe('RTC_FAILED')
+          expect(crashes).toEqual([])
+          await expect(transport.connectionDetails()).resolves.toMatchObject({
+            connectionState: 'connected',
+            dataChannelState: 'open',
+          })
+
+          await transport.close()
+          await new Promise(resolve => setTimeout(resolve, 50))
+          expect(unhandled).toEqual([])
+        },
+      },
+    ])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+    rmSync(directory, { recursive: true, force: true })
+  }
+}, 15_000)

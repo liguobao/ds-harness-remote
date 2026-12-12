@@ -1,3 +1,4 @@
+import type { SessionListArchivedFilter } from '@dsh-remote/protocol'
 import { RpcError } from './safe-error.js'
 import type { LocalTypertGateway, TypertRpcResult } from './typert-gateway-contract.js'
 
@@ -5,6 +6,22 @@ export const DEFAULT_SESSION_LIST_CACHE_TTL_MS = 30_000
 export const DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS = 60_000
 
 export type SessionListCacheStatus = 'hit' | 'coalesced' | 'miss'
+export type ReadArchivedSessionIds = () => readonly string[] | undefined
+
+export function readArchivedSessionIdsSafe(reader?: ReadArchivedSessionIds): readonly string[] | undefined {
+  if (reader === undefined) return undefined
+  try {
+    const ids = reader()
+    return Array.isArray(ids) ? ids : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export interface FilterSessionListOptions {
+  archivedSessionIds?: readonly string[]
+  archivedFilter?: SessionListArchivedFilter
+}
 
 export interface SessionListLookupResult {
   result: TypertRpcResult
@@ -19,14 +36,20 @@ export interface HostSessionListCacheOptions {
   scanTimeoutMs?: number
   now?: () => number
   monotonicNow?: () => number
+  readArchivedSessionIds?: ReadArchivedSessionIds
+}
+
+interface SessionListProjectionEntry {
+  result: TypertRpcResult
+  returnedCount: number
 }
 
 interface SessionListScanOutcome {
-  filteredResult: TypertRpcResult
+  sanitizedResult: TypertRpcResult
   workspaceRoots: ReadonlyMap<string, string>
   scannedCount: number
-  returnedCount: number
   scanDurationMs: number
+  projections: Map<string, SessionListProjectionEntry>
 }
 
 interface CachedSessionList extends SessionListScanOutcome {
@@ -132,13 +155,21 @@ function filterSessionProjections(session: unknown): unknown {
   }
 }
 
-function trimSessionCatalogRows(endpoint: string | undefined, items: unknown[]): unknown[] {
+function trimSessionCatalogRows(
+  endpoint: string | undefined,
+  items: unknown[],
+  archivedSet?: ReadonlySet<string>,
+): unknown[] {
   if (endpoint !== 'session/list' || items.length <= SESSION_LIST_ROW_BUDGET) return items
   const roots = items.filter(isListableRemoteSession)
   const kept = roots.length > 0 ? roots : items
-  return kept.length <= SESSION_LIST_ROW_BUDGET
-    ? kept
-    : kept.slice().sort((left, right) => updatedAtOf(right) - updatedAtOf(left)).slice(0, SESSION_LIST_ROW_BUDGET)
+  if (kept.length <= SESSION_LIST_ROW_BUDGET) return kept
+  return kept.slice().sort((left, right) => {
+    const leftArchived = isArchivedRow(left, archivedSet) ? 1 : 0
+    const rightArchived = isArchivedRow(right, archivedSet) ? 1 : 0
+    if (leftArchived !== rightArchived) return leftArchived - rightArchived
+    return updatedAtOf(right) - updatedAtOf(left)
+  }).slice(0, SESSION_LIST_ROW_BUDGET)
 }
 
 function isListableRemoteSession(session: unknown): boolean {
@@ -147,6 +178,143 @@ function isListableRemoteSession(session: unknown): boolean {
 
 function updatedAtOf(session: unknown): number {
   return isRecord(session) && typeof session.updatedAt === 'number' ? session.updatedAt : 0
+}
+
+function normalizeArchivedSet(archivedSessionIds?: readonly string[]): Set<string> {
+  if (archivedSessionIds === undefined || archivedSessionIds.length === 0) return new Set()
+  const set = new Set<string>()
+  for (const id of archivedSessionIds) {
+    if (typeof id === 'string' && id.length > 0) set.add(id)
+  }
+  return set
+}
+
+function isArchivedRow(session: unknown, archivedSet?: ReadonlySet<string>): boolean {
+  return isRecord(session)
+    && typeof session.sessionId === 'string'
+    && archivedSet !== undefined
+    && archivedSet.has(session.sessionId)
+}
+
+function collectArchivedAndSubagentIds(items: unknown[], archivedSet: ReadonlySet<string>): Set<string> {
+  const result = new Set<string>()
+  if (archivedSet.size === 0) return result
+  const rowById = new Map<string, Record<string, unknown>>()
+  for (const item of items) {
+    if (isRecord(item) && typeof item.sessionId === 'string' && item.sessionId.length > 0 && !rowById.has(item.sessionId)) {
+      rowById.set(item.sessionId, item)
+    }
+  }
+  for (const item of items) {
+    if (!isRecord(item) || typeof item.sessionId !== 'string' || item.sessionId.length === 0) continue
+    if (archivedSet.has(item.sessionId)) {
+      result.add(item.sessionId)
+      continue
+    }
+    if (item.origin !== 'subagent') continue
+    const visited = new Set<string>([item.sessionId])
+    let cursor = typeof item.parentSessionId === 'string' ? item.parentSessionId : undefined
+    while (cursor !== undefined && cursor.length > 0 && !visited.has(cursor)) {
+      visited.add(cursor)
+      if (archivedSet.has(cursor)) {
+        result.add(item.sessionId)
+        break
+      }
+      const parent = rowById.get(cursor)
+      if (parent === undefined || parent.origin !== 'subagent') break
+      cursor = typeof parent.parentSessionId === 'string' ? parent.parentSessionId : undefined
+    }
+  }
+  return result
+}
+
+function nonEmptyTitle(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim().length > 0 ? value : undefined
+}
+
+function extractArchivedTitle(session: Record<string, unknown>): string | undefined {
+  const topTitle = nonEmptyTitle(session.title)
+  if (topTitle !== undefined) return topTitle
+  const values = isRecord(session.projections) && isRecord(session.projections.values)
+    ? session.projections.values
+    : undefined
+  if (values === undefined) return undefined
+  const directTitle = nonEmptyTitle(values.title)
+  if (directTitle !== undefined) return directTitle
+  const metadataTitle = isRecord(values.sessionListMetadata) ? nonEmptyTitle(values.sessionListMetadata.title) : undefined
+  if (metadataTitle !== undefined) return metadataTitle
+  return nonEmptyTitle(values.sessionTitle)
+    ?? nonEmptyTitle(values.conversationTitle)
+    ?? nonEmptyTitle(values.label)
+    ?? nonEmptyTitle(values.name)
+}
+
+function stripArchivedSessionProjections(session: unknown): unknown {
+  if (!isRecord(session)) return session
+  const title = extractArchivedTitle(session)
+  const hasTitle = typeof session.title === 'string' && session.title !== ''
+  const hasProjections = isRecord(session.projections)
+  if (!hasProjections && (hasTitle || title === undefined)) return session
+  return {
+    ...session,
+    ...(!hasTitle && title !== undefined ? { title } : {}),
+    ...(hasProjections
+      ? {
+          projections: {
+            ...((session.projections as Record<string, unknown>).asOfSeq === undefined
+              ? {}
+              : { asOfSeq: (session.projections as Record<string, unknown>).asOfSeq }),
+            values: title === undefined ? {} : { title },
+          },
+        }
+      : {}),
+  }
+}
+
+function filterArchivedSessionRows(
+  endpoint: string | undefined,
+  items: unknown[],
+  options?: FilterSessionListOptions,
+  archivedSet?: ReadonlySet<string>,
+  archivedOrSubagentIds?: ReadonlySet<string>,
+): unknown[] {
+  if (endpoint !== 'session/list') return items
+  const archivedFilter = options?.archivedFilter ?? 'all'
+  if (archivedFilter === 'all') return items
+  if (options?.archivedSessionIds === undefined) {
+    return archivedFilter === 'archived' ? [] : items
+  }
+  const effectiveSet = archivedSet ?? normalizeArchivedSet(options.archivedSessionIds)
+  if (archivedFilter === 'archived') {
+    return items.filter(session => isArchivedRow(session, effectiveSet))
+  }
+  if (effectiveSet.size === 0) return items
+  const excluded = archivedOrSubagentIds ?? collectArchivedAndSubagentIds(items, effectiveSet)
+  return items.filter(item => !isRecord(item) || typeof item.sessionId !== 'string' || !excluded.has(item.sessionId))
+}
+
+function transformSessionListResult(result: TypertRpcResult, transform: (items: unknown[]) => unknown[]): TypertRpcResult {
+  if (!result || !result.ok) return result
+  if (isRecord(result.value)) {
+    let changed = false
+    const updated = { ...result.value }
+    if (Array.isArray(result.value.items)) {
+      updated.items = transform(result.value.items)
+      changed = true
+    }
+    if (Array.isArray(result.value.sessions)) {
+      updated.sessions = transform(result.value.sessions)
+      changed = true
+    }
+    if (changed) return { ...result, value: updated }
+  }
+  if (Array.isArray(result.value)) {
+    return {
+      ...result,
+      value: transform(result.value),
+    }
+  }
+  return result
 }
 
 /**
@@ -162,38 +330,65 @@ function withSessionRowTitle(session: unknown): unknown {
 }
 
 export function filterSessionListProjections(result: TypertRpcResult): TypertRpcResult
-export function filterSessionListProjections(endpoint: string, result: TypertRpcResult): TypertRpcResult
+export function filterSessionListProjections(
+  endpoint: string,
+  result: TypertRpcResult,
+  options?: FilterSessionListOptions,
+): TypertRpcResult
 export function filterSessionListProjections(
   resultOrEndpoint: TypertRpcResult | string,
   maybeResult?: TypertRpcResult,
+  options?: FilterSessionListOptions,
 ): TypertRpcResult {
   const endpoint = typeof resultOrEndpoint === 'string' ? resultOrEndpoint : undefined
   const result = endpoint === undefined ? resultOrEndpoint as TypertRpcResult : maybeResult!
   if (endpoint !== undefined && endpoint !== 'session/list' && endpoint !== 'session/search') return result
-  if (!result || !result.ok) return result
-  const filterList = (items: unknown[]): unknown[] => trimSessionCatalogRows(endpoint, items)
+  const archivedSet = options?.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
+  return transformSessionListResult(result, items => {
+    const archivedOrSubagentIds = endpoint === 'session/list' && archivedSet !== undefined && archivedSet.size > 0
+      ? collectArchivedAndSubagentIds(items, archivedSet)
+      : undefined
+    const filtered = trimSessionCatalogRows(
+      endpoint,
+      filterArchivedSessionRows(endpoint, items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet,
+    )
+      .map(filterSessionProjections)
+      .map(withSessionRowTitle)
+    return archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
+      ? filtered.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
+          ? stripArchivedSessionProjections(item)
+          : item)
+      : filtered
+  })
+}
+
+function sanitizeSessionListResult(result: TypertRpcResult): TypertRpcResult {
+  return transformSessionListResult(result, items => items
     .map(filterSessionProjections)
-    .map(withSessionRowTitle)
-  if (isRecord(result.value)) {
-    let changed = false
-    const updated = { ...result.value }
-    if (Array.isArray(result.value.items)) {
-      updated.items = filterList(result.value.items)
-      changed = true
-    }
-    if (Array.isArray(result.value.sessions)) {
-      updated.sessions = filterList(result.value.sessions)
-      changed = true
-    }
-    if (changed) return { ...result, value: updated }
-  }
-  if (Array.isArray(result.value)) {
-    return {
-      ...result,
-      value: filterList(result.value),
-    }
-  }
-  return result
+    .map(withSessionRowTitle))
+}
+
+function projectSessionListResult(
+  sanitizedResult: TypertRpcResult,
+  options?: FilterSessionListOptions,
+): TypertRpcResult {
+  const archivedSet = options?.archivedSessionIds === undefined ? undefined : normalizeArchivedSet(options.archivedSessionIds)
+  return transformSessionListResult(sanitizedResult, items => {
+    const archivedOrSubagentIds = archivedSet !== undefined && archivedSet.size > 0
+      ? collectArchivedAndSubagentIds(items, archivedSet)
+      : undefined
+    const projected = trimSessionCatalogRows(
+      'session/list',
+      filterArchivedSessionRows('session/list', items, options, archivedSet, archivedOrSubagentIds),
+      archivedSet,
+    )
+    return archivedOrSubagentIds !== undefined && archivedOrSubagentIds.size > 0
+      ? projected.map(item => isRecord(item) && typeof item.sessionId === 'string' && archivedOrSubagentIds.has(item.sessionId)
+          ? stripArchivedSessionProjections(item)
+          : item)
+      : projected
+  })
 }
 
 function extractSessionRows(result: TypertRpcResult): unknown[] {
@@ -244,6 +439,7 @@ export class HostSessionListCache {
   private readonly scanTimeoutMs: number
   private readonly now: () => number
   private readonly monotonicNow: () => number
+  private readonly readArchivedSessionIds?: ReadArchivedSessionIds
   private readonly lifetime = new AbortController()
   private readonly activeScans = new Set<InFlightSessionListScan>()
   private scanGateway?: LocalTypertGateway
@@ -262,9 +458,14 @@ export class HostSessionListCache {
     this.scanTimeoutMs = options.scanTimeoutMs ?? DEFAULT_SESSION_LIST_SCAN_TIMEOUT_MS
     this.now = options.now ?? (() => Date.now())
     this.monotonicNow = options.monotonicNow ?? (() => performance.now())
+    this.readArchivedSessionIds = options.readArchivedSessionIds
   }
 
-  async get(payload: unknown, signal: AbortSignal): Promise<SessionListLookupResult> {
+  async get(
+    payload: unknown,
+    signal: AbortSignal,
+    archivedFilter: SessionListArchivedFilter = 'all',
+  ): Promise<SessionListLookupResult> {
     signal.throwIfAborted()
     if (this.closed) {
       throw new DOMException('The session list cache is closed.', 'AbortError')
@@ -275,11 +476,12 @@ export class HostSessionListCache {
     }
     const cached = this.readValidCache(key)
     if (cached !== undefined) {
+      const projected = this.projectOutcome(cached, archivedFilter)
       return {
-        result: cached.filteredResult,
+        result: projected.result,
         cache: 'hit',
         scannedCount: cached.scannedCount,
-        returnedCount: cached.returnedCount,
+        returnedCount: projected.returnedCount,
         scanDurationMs: 0,
       }
     }
@@ -290,11 +492,12 @@ export class HostSessionListCache {
         this.extendScanTimeout(existing)
         try {
           const outcome = await waitWithSignal(existing.promise, waiter.signal)
+          const projected = this.projectOutcome(outcome, archivedFilter)
           return {
-            result: outcome.filteredResult,
+            result: projected.result,
             cache: 'coalesced',
             scannedCount: outcome.scannedCount,
-            returnedCount: outcome.returnedCount,
+            returnedCount: projected.returnedCount,
             scanDurationMs: outcome.scanDurationMs,
           }
         } catch (error) {
@@ -303,11 +506,12 @@ export class HostSessionListCache {
           }
           const refreshed = this.readValidCache(key)
           if (refreshed !== undefined) {
+            const projected = this.projectOutcome(refreshed, archivedFilter)
             return {
-              result: refreshed.filteredResult,
+              result: projected.result,
               cache: 'hit',
               scannedCount: refreshed.scannedCount,
-              returnedCount: refreshed.returnedCount,
+              returnedCount: projected.returnedCount,
               scanDurationMs: 0,
             }
           }
@@ -320,21 +524,23 @@ export class HostSessionListCache {
       if (nextExisting !== undefined) {
         this.extendScanTimeout(nextExisting)
         const outcome = await waitWithSignal(nextExisting.promise, waiter.signal)
+        const projected = this.projectOutcome(outcome, archivedFilter)
         return {
-          result: outcome.filteredResult,
+          result: projected.result,
           cache: 'coalesced',
           scannedCount: outcome.scannedCount,
-          returnedCount: outcome.returnedCount,
+          returnedCount: projected.returnedCount,
           scanDurationMs: outcome.scanDurationMs,
         }
       }
       const scan = this.startScan(key, payload)
       const outcome = await waitWithSignal(scan.promise, waiter.signal)
+      const projected = this.projectOutcome(outcome, archivedFilter)
       return {
-        result: outcome.filteredResult,
+        result: projected.result,
         cache: 'miss',
         scannedCount: outcome.scannedCount,
-        returnedCount: outcome.returnedCount,
+        returnedCount: projected.returnedCount,
         scanDurationMs: outcome.scanDurationMs,
       }
     } finally {
@@ -358,7 +564,7 @@ export class HostSessionListCache {
         try {
           const outcome = await waitWithSignal(existing.promise, waiter.signal)
           signal.throwIfAborted()
-          if (existing.key === '_request' || outcome.filteredResult.ok === true) {
+          if (existing.key === '_request' || outcome.sanitizedResult.ok === true) {
             return outcome.workspaceRoots.get(sessionId)
           }
         } catch (error) {
@@ -412,6 +618,28 @@ export class HostSessionListCache {
     this.ownedPeer = undefined
     this.scanGateway = undefined
     await peer?.dispose?.().catch(() => undefined)
+  }
+
+  private projectOutcome(
+    outcome: SessionListScanOutcome,
+    archivedFilter: SessionListArchivedFilter,
+  ): SessionListProjectionEntry {
+    const archivedSessionIds = readArchivedSessionIdsSafe(this.readArchivedSessionIds)
+    const projectionKey = archivedSessionIds === undefined
+      ? `${archivedFilter}:undefined`
+      : `${archivedFilter}:${archivedSessionIds.length}:${archivedSessionIds.join('\u0000')}`
+    const hit = outcome.projections.get(projectionKey)
+    if (hit !== undefined) return hit
+    const result = projectSessionListResult(outcome.sanitizedResult, { archivedSessionIds, archivedFilter })
+    const entry: SessionListProjectionEntry = {
+      result,
+      returnedCount: countSessionListRows(result),
+    }
+    if (outcome.projections.size >= 8) {
+      outcome.projections.clear()
+    }
+    outcome.projections.set(projectionKey, entry)
+    return entry
   }
 
   private readValidCache(key: DefaultSessionListPayloadKey): CachedSessionList | undefined {
@@ -501,14 +729,13 @@ export class HostSessionListCache {
       const rawRows = extractSessionRows(rawResult)
       const scannedCount = rawRows.length
       const workspaceRoots = buildWorkspaceRoots(rawRows)
-      const filteredResult = filterSessionListProjections('session/list', rawResult)
-      const returnedCount = countSessionListRows(filteredResult)
+      const sanitizedResult = sanitizeSessionListResult(rawResult)
       const outcome: SessionListScanOutcome = {
-        filteredResult,
+        sanitizedResult,
         workspaceRoots,
         scannedCount,
-        returnedCount,
         scanDurationMs,
+        projections: new Map(),
       }
       if (!this.closed && rawResult.ok === true && scanEpoch > this.minValidEpoch && this.ttlMs > 0) {
         this.cached.set(key, {

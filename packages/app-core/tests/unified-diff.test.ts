@@ -285,6 +285,133 @@ describe('parseUnifiedDiff', () => {
       },
     ])
   })
+
+  it('preserves edge cases for combined merge diffs, empty context lines, hunk boundaries, binary patch skipping, and CRLF input', async () => {
+    await runScenarios([
+      {
+        name: 'diff --combined handles parent deletions, empty context lines, and meta markers',
+        run: () => {
+          const diff = [
+            'diff --combined merged.ts',
+            'index aaa,bbb..ccc',
+            '--- a/merged.ts',
+            '+++ b/merged.ts',
+            '@@@ -1,3 -1,3 +1,3 @@@ function merge()',
+            '  keep1',
+            '- removedFromParent1',
+            ' -removedFromParent2',
+            '',
+            '++addedBoth',
+            '\\ No newline at end of file',
+          ].join('\n')
+
+          const files = parseUnifiedDiff(diff)
+          expect(files).toHaveLength(1)
+          const file = files[0]!
+          expect(file.path).toBe('merged.ts')
+          expect(file.additions).toBe(1)
+          expect(file.deletions).toBe(2)
+          expect(file.hunks).toHaveLength(1)
+          expect(file.hunks[0]!.context).toBe('function merge()')
+          expect(file.hunks[0]!.lines).toEqual([
+            { kind: 'context', content: 'keep1', oldLine: 1, newLine: 1 },
+            { kind: 'del', content: 'removedFromParent1', oldLine: 2 },
+            { kind: 'del', content: 'removedFromParent2' },
+            { kind: 'context', content: '', oldLine: 3, newLine: 2 },
+            { kind: 'add', content: 'addedBoth', newLine: 3 },
+            { kind: 'meta', content: '\\ No newline at end of file' },
+          ])
+        },
+      },
+      {
+        name: 'standard hunk preserves empty context lines and treats +++ inside active hunk as addition while respecting completed hunk boundaries',
+        run: () => {
+          const diff = [
+            'diff --git a/doc.md b/doc.md',
+            '--- a/doc.md',
+            '+++ b/doc.md',
+            '@@ -1,2 +1,3 @@',
+            ' intro',
+            '+++ added banner',
+            '',
+            'Binary files /dev/null and b/assets/new.bin differ',
+          ].join('\n')
+
+          const files = parseUnifiedDiff(diff)
+          expect(files).toHaveLength(2)
+          expect(files[0]!.hunks[0]!.lines).toEqual([
+            { kind: 'context', content: 'intro', oldLine: 1, newLine: 1 },
+            { kind: 'add', content: '++ added banner', newLine: 2 },
+            { kind: 'context', content: '', oldLine: 2, newLine: 3 },
+          ])
+          expect(files[1]).toMatchObject({
+            path: 'assets/new.bin',
+            isBinary: true,
+            isNew: true,
+            hunks: [],
+          })
+        },
+      },
+      {
+        name: 'GIT binary patch skips metadata-like payload lines until next file header resets binary mode',
+        run: () => {
+          const diff = [
+            'diff --git a/blob.bin b/blob.bin',
+            'GIT binary patch',
+            'new file mode 100644',
+            'rename from fake.bin',
+            '+++ b/ignored.bin',
+            '--- a/after.txt',
+            '+++ b/after.txt',
+            '@@ -1 +1 @@',
+            '-old',
+            '+new',
+          ].join('\n')
+
+          const files = parseUnifiedDiff(diff)
+          expect(files).toHaveLength(2)
+          expect(files[0]).toMatchObject({
+            path: 'blob.bin',
+            isBinary: true,
+            isNew: false,
+            isRenamed: false,
+            hunks: [],
+          })
+          expect(files[1]).toMatchObject({
+            path: 'after.txt',
+            isBinary: false,
+            additions: 1,
+            deletions: 1,
+          })
+          expect(files[1]!.hunks[0]!.lines).toEqual([
+            { kind: 'del', content: 'old', oldLine: 1 },
+            { kind: 'add', content: 'new', newLine: 1 },
+          ])
+        },
+      },
+      {
+        name: 'handles empty input and CRLF line endings',
+        run: () => {
+          expect(parseUnifiedDiff('')).toEqual([])
+          const crlfDiff = [
+            'diff --git a/crlf.txt b/crlf.txt',
+            '--- a/crlf.txt',
+            '+++ b/crlf.txt',
+            '@@ -1 +1 @@',
+            '-a',
+            '+b',
+            '',
+          ].join('\r\n')
+          const files = parseUnifiedDiff(crlfDiff)
+          expect(files).toHaveLength(1)
+          expect(files[0]!.hunks[0]!.lines).toEqual([
+            { kind: 'del', content: 'a', oldLine: 1 },
+            { kind: 'add', content: 'b', newLine: 1 },
+          ])
+        },
+      },
+    ])
+  })
 })
 
 describe('hunkQuoteRange', () => {

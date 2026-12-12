@@ -15,6 +15,7 @@ import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
 import { CodeBlockView, type CodeBlockSearchHighlight } from './code-block'
+import { SelectableText } from './selectable-text'
 import { PresentedFileGroup } from './file-card'
 import { QuotePreview } from './quote-preview'
 import { DshLinkIcon, classifyDshLinkPath, type DshLinkIconKind } from './dsh-icons'
@@ -240,17 +241,33 @@ export const NativeMarkdown = memo(function NativeMarkdown({
 export interface BlockParseCache {
   text: string
   nodes: MarkdownNode[]
-  /** Char offset of the last top-level block's first line inside `text` (-1 when unknown). */
+  /** Number of leading top-level blocks frozen ahead of the re-parsed tail. */
+  closedCount: number
+  /** Char offset of the first re-parsed tail block's line inside `text` (-1 when unknown). */
   tailStart: number
-  /** Key of the last top-level block; suffix re-parses continue numbering from it. */
+  /** Key of the first re-parsed tail block; suffix re-parses continue numbering from it. */
   tailKey: number
+  /** True when the parsed prefix defined at least one link reference definition. */
+  hasLinkRefDefs: boolean
+  /** True when a closed non-code, non-math prefix block contains `$$` or `\[`. */
+  hasUnclosedMathOpener: boolean
+}
+
+interface MarkdownParseEnv {
+  references?: Record<string, unknown>
+}
+
+interface ParsedBlocksCacheEntry {
+  nodes: MarkdownNode[]
+  hasLinkRefDefs: boolean
+  hasUnclosedMathOpener: boolean
 }
 
 export const MAX_MARKDOWN_CACHE_ENTRIES = 192
 export const MAX_MARKDOWN_CACHE_TEXT_LEN = 32_768
-const parsedBlocksCache = new Map<string, MarkdownNode[]>()
+const parsedBlocksCache = new Map<string, ParsedBlocksCacheEntry>()
 
-function readParsedBlocksCache(text: string): MarkdownNode[] | undefined {
+function readParsedBlocksCache(text: string): ParsedBlocksCacheEntry | undefined {
   const cached = parsedBlocksCache.get(text)
   if (cached === undefined) return undefined
   parsedBlocksCache.delete(text)
@@ -258,7 +275,7 @@ function readParsedBlocksCache(text: string): MarkdownNode[] | undefined {
   return cached
 }
 
-function writeParsedBlocksCache(text: string, nodes: MarkdownNode[]): void {
+function writeParsedBlocksCache(text: string, entry: ParsedBlocksCacheEntry): void {
   if (text.length > MAX_MARKDOWN_CACHE_TEXT_LEN) return
   if (parsedBlocksCache.has(text)) {
     parsedBlocksCache.delete(text)
@@ -266,15 +283,21 @@ function writeParsedBlocksCache(text: string, nodes: MarkdownNode[]): void {
     const oldest = parsedBlocksCache.keys().next().value
     if (oldest !== undefined) parsedBlocksCache.delete(oldest)
   }
-  parsedBlocksCache.set(text, nodes)
+  parsedBlocksCache.set(text, entry)
 }
 
-/**
- * Reference definitions can change earlier blocks, including when first added
- * in the tail. Their marker also covers indented/nested and multiline labels;
- * conservatively reparse the whole message whenever it occurs.
- */
-const LINK_REF_DEFINITION = /\]:/u
+function hasEnvReferences(env: MarkdownParseEnv): boolean {
+  const refs = env.references
+  if (refs === undefined) return false
+  for (const key in refs) {
+    if (Object.prototype.hasOwnProperty.call(refs, key)) return true
+  }
+  return false
+}
+
+function containsMathBlockOpener(text: string): boolean {
+  return text.includes('$$') || text.includes('\\[')
+}
 
 function lineStartsOf(text: string): number[] {
   const starts = [0]
@@ -284,56 +307,132 @@ function lineStartsOf(text: string): number[] {
   return starts
 }
 
-function tailStartOf(source: string, nodes: MarkdownNode[], base: number): number {
-  const last = nodes.at(-1)
-  const line = last?.token.map?.[0]
-  if (last === undefined || line === undefined) return -1
-  if (line === 0) return base
-  return base + (lineStartsOf(source)[line] ?? -1)
+function closedBlocksHaveMathOpener(
+  source: string,
+  nodes: MarkdownNode[],
+  closedCount: number,
+  lineStarts?: number[],
+): boolean {
+  if (closedCount <= 0) return false
+  let starts = lineStarts
+  for (let i = 0; i < closedCount; i += 1) {
+    const node = nodes[i]!
+    const type = node.token.type
+    if (type === 'fence' || type === 'code_block' || type === 'math_block') continue
+    const map = node.token.map
+    if (map == null) {
+      if (containsMathBlockOpener(extractBlockText(node))) return true
+      continue
+    }
+    starts ??= lineStartsOf(source)
+    const startOffset = starts[map[0]] ?? 0
+    const endOffset = starts[map[1]] ?? source.length
+    if (containsMathBlockOpener(source.slice(startOffset, endOffset))) return true
+  }
+  return false
+}
+
+function tailBoundaryOf(
+  source: string,
+  nodes: MarkdownNode[],
+  base: number,
+  lineStarts?: number[],
+): { closedCount: number; tailStart: number; tailKey: number } {
+  if (nodes.length === 0) return { closedCount: 0, tailStart: -1, tailKey: -1 }
+  let tailIndex = nodes.length - 1
+  while (tailIndex > 0) {
+    const currStart = nodes[tailIndex]?.token.map?.[0]
+    const prevEnd = nodes[tailIndex - 1]?.token.map?.[1]
+    if (currStart === undefined || prevEnd === undefined) {
+      return { closedCount: 0, tailStart: -1, tailKey: -1 }
+    }
+    if (currStart > prevEnd) break
+    tailIndex -= 1
+  }
+  const tailNode = nodes[tailIndex]!
+  const line = tailNode.token.map?.[0]
+  if (line === undefined) return { closedCount: 0, tailStart: -1, tailKey: -1 }
+  const tailStart = line === 0
+    ? base
+    : (() => {
+        const offset = (lineStarts ?? lineStartsOf(source))[line]
+        return offset === undefined ? -1 : base + offset
+      })()
+  return { closedCount: tailIndex, tailStart, tailKey: tailNode.key }
 }
 
 /**
  * Block-parse `text`, reusing the previous parse when the change is a pure
- * append. Block parsing is line-deterministic, so every top-level block before
- * the last one is already closed and byte-identical; only the last block (which
- * the append may extend) plus the new tail are re-parsed, with keys identical
- * to what a full parse would produce. Edits, shrunken text, or prefixes with
- * link reference definitions fall back to a full parse.
+ * append. Top-level blocks separated from the tail by an unconsumed blank line
+ * are already closed and byte-identical; only the trailing unseparated blocks
+ * (which the append may extend or merge back into) plus the new tail are
+ * re-parsed, with keys identical to what a full parse would produce. Edits,
+ * shrunken text, link reference definitions, or unclosed display math openers
+ * fall back to a full parse.
  */
 function parseBlocks(cacheRef: { current: BlockParseCache | undefined }, text: string): MarkdownNode[] {
   const cache = cacheRef.current
   if (cache !== undefined && cache.text === text) return cache.nodes
-  if (cache !== undefined && cache.tailStart >= 0 && cache.tailKey >= 0
-    && text.length > cache.text.length && text.startsWith(cache.text)
-    && !LINK_REF_DEFINITION.test(text)
-    // An unfinished display formula can span previously parsed paragraphs.
-    && !/\$\$|\\\[/u.test(text)) {
+  const isStreamingAppend = cache !== undefined && text.length > cache.text.length && text.startsWith(cache.text)
+  if (isStreamingAppend && cache.closedCount > 0 && cache.tailStart >= 0 && cache.tailKey >= 0
+    && !cache.hasLinkRefDefs && !cache.hasUnclosedMathOpener) {
     const suffix = text.slice(cache.tailStart)
-    const suffixNodes = markdownTree(parser.parse(suffix, {}), cache.tailKey)
-    const nodes = [...cache.nodes.slice(0, -1), ...suffixNodes]
-    cacheRef.current = {
-      text,
-      nodes,
-      tailStart: tailStartOf(suffix, suffixNodes, cache.tailStart),
-      tailKey: suffixNodes.at(-1)?.key ?? cache.tailKey,
+    const suffixEnv: MarkdownParseEnv = {}
+    const suffixNodes = markdownTree(parser.parse(suffix, suffixEnv), cache.tailKey)
+    if (suffixNodes.length > 0 && !hasEnvReferences(suffixEnv)) {
+      const suffixLineStarts = suffixNodes.length > 1 || (suffixNodes.at(-1)?.token.map?.[0] ?? 0) > 0
+        ? lineStartsOf(suffix)
+        : undefined
+      const suffixTail = tailBoundaryOf(suffix, suffixNodes, cache.tailStart, suffixLineStarts)
+      const nodes = [...cache.nodes.slice(0, cache.closedCount), ...suffixNodes]
+      cacheRef.current = {
+        text,
+        nodes,
+        closedCount: cache.closedCount + suffixTail.closedCount,
+        tailStart: suffixTail.tailStart,
+        tailKey: suffixTail.tailKey,
+        hasLinkRefDefs: false,
+        hasUnclosedMathOpener: closedBlocksHaveMathOpener(suffix, suffixNodes, suffixTail.closedCount, suffixLineStarts),
+      }
+      return nodes
     }
-    return nodes
   }
   if (text.length <= MAX_MARKDOWN_CACHE_TEXT_LEN) {
     const cached = readParsedBlocksCache(text)
     if (cached !== undefined) {
+      const tail = tailBoundaryOf(text, cached.nodes, 0)
       cacheRef.current = {
         text,
-        nodes: cached,
-        tailStart: tailStartOf(text, cached, 0),
-        tailKey: cached.at(-1)?.key ?? -1,
+        nodes: cached.nodes,
+        closedCount: tail.closedCount,
+        tailStart: tail.tailStart,
+        tailKey: tail.tailKey,
+        hasLinkRefDefs: cached.hasLinkRefDefs,
+        hasUnclosedMathOpener: cached.hasUnclosedMathOpener,
       }
-      return cached
+      return cached.nodes
     }
   }
-  const nodes = markdownTree(parser.parse(text, {}))
-  writeParsedBlocksCache(text, nodes)
-  cacheRef.current = { text, nodes, tailStart: tailStartOf(text, nodes, 0), tailKey: nodes.at(-1)?.key ?? -1 }
+  const env: MarkdownParseEnv = {}
+  const nodes = markdownTree(parser.parse(text, env))
+  const lineStarts = nodes.length > 1 || (nodes.at(-1)?.token.map?.[0] ?? 0) > 0
+    ? lineStartsOf(text)
+    : undefined
+  const tail = tailBoundaryOf(text, nodes, 0, lineStarts)
+  const hasLinkRefDefs = hasEnvReferences(env)
+  const hasUnclosedMathOpener = closedBlocksHaveMathOpener(text, nodes, tail.closedCount, lineStarts)
+  if (!isStreamingAppend) {
+    writeParsedBlocksCache(text, { nodes, hasLinkRefDefs, hasUnclosedMathOpener })
+  }
+  cacheRef.current = {
+    text,
+    nodes,
+    closedCount: tail.closedCount,
+    tailStart: tail.tailStart,
+    tailKey: tail.tailKey,
+    hasLinkRefDefs,
+    hasUnclosedMathOpener,
+  }
   return nodes
 }
 
@@ -341,7 +440,7 @@ export function parseMarkdownBlocks(
   text: string,
   cacheRef: { current: BlockParseCache | undefined } = { current: undefined },
 ): MarkdownNode[] {
-  return parseBlocks(cacheRef, text.replace(/\r\n?/g, '\n'))
+  return parseBlocks(cacheRef, text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text)
 }
 
 /**
@@ -469,6 +568,13 @@ type MarkdownStyles = ReturnType<typeof createStyles>
 function extractBlockText(node: MarkdownNode): string {
   if (node.token.content) return node.token.content
   return node.children.map(extractBlockText).filter(Boolean).join('\n')
+}
+
+function selectableBlockText(node: MarkdownNode): string {
+  if (node.token.type === 'inline' && node.token.children) {
+    return node.token.children.map(token => token.type === 'softbreak' || token.type === 'hardbreak' ? '\n' : token.content).join('')
+  }
+  return node.children.length > 0 ? node.children.map(selectableBlockText).join('\n') : node.token.content
 }
 
 /** Fullwidth/CJK code units measure ~1 em; other units ~0.55 em at body size. */
@@ -629,9 +735,9 @@ const MarkdownTable = memo(function MarkdownTable({
                   key={cell.key}
                   style={[styles.tableCell, { width: (plan[column] ?? minCellWidth) * fillScale }, isHeader && styles.tableHeader]}
                 >
-                  <Text style={isHeader ? styles.tableHeaderText : styles.tableText}>
+                  <SelectableText selectionText={selectableBlockText(cell)} style={isHeader ? styles.tableHeaderText : styles.tableText}>
                     {renderInlineChildren(cell.children, styles, colors, onLinkPress, cellSearch)}
-                  </Text>
+                  </SelectableText>
                 </View>
               )
             })}
@@ -653,17 +759,17 @@ function renderBlock(
   const { token, key, children } = node
   if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
   if (token.type === 'paragraph_open') {
-    return <Text key={key} selectable style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</Text>
+    return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</SelectableText>
   }
   if (token.type === 'heading_open') {
     return (
-      <Text
+      <SelectableText
         key={key}
-        selectable
+        selectionText={selectableBlockText(node)}
         style={[styles.heading, isFirstBlock && styles.firstHeading, headingStyle(token.tag, styles)]}
       >
         {renderInlineChildren(children, styles, colors, onLinkPress, search)}
-      </Text>
+      </SelectableText>
     )
   }
   if (token.type === 'fence' || token.type === 'code_block') {
@@ -726,9 +832,9 @@ function renderBlock(
   }
   if (token.type === 'hr') return <View key={key} style={styles.rule} />
   if (token.type === 'table_open') return renderTable(node, styles, colors, onLinkPress, search)
-  if (token.type === 'inline') return <Text key={key} selectable style={styles.paragraph}>{renderInline(token.children ?? [], styles, `block:${key}`, onLinkPress, search)}</Text>
+  if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, `block:${key}`, onLinkPress, search)}</SelectableText>
   if (children.length > 0) return <View key={key}>{children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
-  if (token.content.length > 0) return <Text key={key} selectable style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</Text>
+  if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</SelectableText>
   return null
 }
 

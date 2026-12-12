@@ -84,7 +84,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
             <Text style={styles.title} numberOfLines={1}>{strings.remoteHosts.switchTitle}</Text>
             <View style={styles.headerActions}>
               {refreshing
-                ? <ActivityIndicator size='small' color={colors.primary} style={{ marginHorizontal: 8 }} />
+                ? <ActivityIndicator size='small' color={colors.muted} style={{ marginHorizontal: 8 }} />
                 : <IconButton label={strings.common.refresh} icon={RefreshCw} disabled={busy} onPress={() => void refreshDevices()} />}
               <IconButton label={strings.common.close} icon={X} onPress={dismiss} />
             </View>
@@ -154,7 +154,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
                               <View style={styles.trailingGroup}>
                                 <View style={styles.statusLine}>
                                   <View style={[styles.statusDot, { backgroundColor: status.dot }]} />
-                                  <Text numberOfLines={1} style={[styles.statusText, isConnected && { color: colors.primary }]}>{status.label}</Text>
+                                  <Text numberOfLines={1} style={styles.statusText}>{status.label}</Text>
                                   <View style={styles.checkSlot}>
                                     {isConnected ? <Check size={19} color={colors.primary} strokeWidth={2.2} /> : null}
                                   </View>

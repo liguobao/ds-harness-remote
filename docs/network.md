@@ -162,6 +162,12 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 
 这套自动降级主要覆盖**连接建立阶段**。已建立连接在 Wi-Fi/移动网络切换、休眠唤醒或 DataChannel 关闭后的无缝迁移仍在完善；当前安全行为是关闭受影响的 Remote connection，再新建 transport 与 Noise channel，而不是在结果未知时把同一个 mutation 静默重发到另一条路径。
 
+### Node WebRTC 运行时回退
+
+默认配置下，Host 在独立 Node 子进程中运行原生 WebRTC。子进程异常崩溃后，当前连接失败，同一插件实例的后续连接使用 werift，包括已缓存的连接工厂。正常关闭不会触发切换。若仅原生 DataChannel 发送抛错，Host 关闭受影响的连接，不重发数据，也不禁用原生后端。
+
+非 glibc Linux 默认使用 werift。可设置 `DSH_REMOTE_WEBRTC_BACKEND=werift` 强制使用它。显式选择 `native-inprocess` 时，进程内原生后端不具备子进程崩溃隔离能力。
+
 ## 6. 防火墙、NAT 与代理
 
 ### 最低网络要求
@@ -173,6 +179,8 @@ Relay 通过分配的 WSS data endpoint 转发 Base64URL 编码的 Noise ciphert
 允许 WebRTC/ICE 使用 UDP，并允许访问 Server 返回的 STUN/TURN 地址，可以提高 LAN、P2P 或 TURN 成功率。具体端口由部署侧 ICE 配置决定，本仓库不写死公网 TURN 地址或端口。
 
 ### 严格企业网络
+
+Node Host 的控制连接和 Relay 数据连接按目标协议读取 `HTTP_PROXY`（WS）或 `HTTPS_PROXY`（WSS），支持小写变量和 `NO_PROXY` 例外。
 
 只允许 HTTP 代理、TLS inspection 或限制 UDP 的网络可能使 WebRTC 失败。此时客户端应降级到 WSS Relay；代理、证书和系统休眠/唤醒行为仍需要按各平台做真实环境验证。
 

@@ -4,6 +4,7 @@ import {
   type AttentionRpcTransport,
 } from '@dsh-remote/client-core'
 import {
+  MAX_ATTENTION_ITEMS,
   MAX_ATTENTION_TITLE_CHARS,
   type AttentionDigest,
   type AttentionFollowEvent,
@@ -34,10 +35,20 @@ import {
   selectAttentionCounts,
   selectAttentionGroups,
   selectCrossHostAttentionCounts,
+  totalAttentionDigestCount,
   useAttentionStore,
+  type HostAttentionOverview,
 } from '../src/state/attention-store'
 import type { BotState } from '../src/services/bot-catalog'
 import { strings } from '../src/locales/i18n'
+import {
+  buildDigestBreakdownDescriptors,
+  buildSortedHostEntries,
+  computeNextCountdownDelayMs,
+  formatDetachedCountdown,
+  resolvePillPriority,
+  resolveRemoteHintKind,
+} from '../src/screens/attention-inbox/model'
 import type { RemoteDevice } from '../src/types'
 
 const VALID_TOKEN = '0123456789abcdef0123456789abcdef'
@@ -797,6 +808,28 @@ describe('live-surface unified bridge', () => {
     await controller.dispose()
   })
 
+  it('keeps the iOS activity scoped to the leading task and each alert to its own workspace', async () => {
+    const update = vi.fn()
+    const controller = createLiveSurfaceController({ getReactNative: () => ({
+      Platform: { OS: 'ios' }, NativeModules: { DshRemoteLiveActivity: { update } },
+    }) })
+    const running = makeItem({ id: 'r', sessionId: 's1', status: 'running' })
+    const done = makeItem({ id: 'd', sessionId: 's2', status: 'completed_unread', workspaceLabel: 'C:\\private\\Beta' })
+    const snapshot = {
+      hostId: 'host-1', connected: true, appState: 'background', notificationsEnabled: true,
+      activeSessionId: 's2', items: [done, running], digest: null,
+      workspaces: [{ workspaceId: 'w1', title: '', path: '/private/Alpha', sessionIds: ['s1'], createdAt: '', updatedAt: '' }],
+    }
+    await controller.sync(snapshot)
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ workspaceLabel: 'Alpha' }), expect.stringMatching(/^Beta/))
+    await controller.sync({ ...snapshot, items: [done] })
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: 'Beta' }), null)
+    await controller.sync({ ...snapshot, items: [{ ...done, workspaceLabel: undefined }] })
+    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ workspaceLabel: undefined }), null)
+    expect(update).toHaveBeenCalledTimes(3)
+    await controller.dispose()
+  })
+
   it('guards iOS Live Activity safely when native module is absent and invokes it when linked', async () => {
     const foreground: LiveSurfaceForegroundBridge = {
       notifyTask: vi.fn(),
@@ -1153,5 +1186,683 @@ describe('attention platform differentiation and cross-host switching state', ()
       label: 'toString',
       shortBadge: 'T',
     })
+  })
+})
+
+function makeEmptyBotState(overrides: Partial<BotState> = {}): BotState {
+  return {
+    bots: [],
+    rooms: [],
+    agents: [],
+    exchangeTurns: {},
+    btwCards: {},
+    btwSupported: false,
+    sideChats: {},
+    activity: {},
+    work: { bots: {}, rooms: {}, waiting: {}, turns: {}, steered: {} },
+    questions: {},
+    views: {},
+    closedCards: {},
+    imVia: {},
+    connectorRequests: {},
+    mailRequests: {},
+    approvals: [],
+    models: [],
+    ...overrides,
+  }
+}
+
+describe('legacy attention derivation pipeline', () => {
+  it('filters resolved or non-answerable DS-Bot approvals and resolves session/summary fallbacks', () => {
+    const botState = makeEmptyBotState({
+      bots: [{
+        id: 'bot-1',
+        sessionId: 'bot-sess-1',
+        name: 'Ops Bot',
+        role: 'Ops',
+        instructions: '',
+        model: 'ds',
+        effort: 'medium',
+        main: true,
+      }],
+      rooms: [{
+        id: 'room-1',
+        sessionId: 'room-sess-1',
+        name: 'Release Room',
+        members: ['bot-1'],
+        notice: '',
+        admin: 'bot-1',
+      }],
+      approvals: [
+        { id: 'skip-resolved-flag', botId: 'bot-1', resolved: true, updatedAt: 100 },
+        { id: 'skip-unanswerable', botId: 'bot-1', answerable: false, updatedAt: 100 },
+        { id: 'skip-resolved', botId: 'bot-1', status: 'resolved', updatedAt: 100 },
+        { id: 'skip-approved', botId: 'bot-1', status: 'approved', updatedAt: 100 },
+        { id: 'skip-rejected', botId: 'bot-1', status: 'rejected', updatedAt: 100 },
+        { id: 'skip-cancelled', botId: 'bot-1', status: 'cancelled', updatedAt: 100 },
+        { id: 'skip-no-session', botId: 'missing-bot', updatedAt: 100 },
+        { id: 'apr-room', roomId: 'room-1', botId: 'bot-1', reason: 'Deploy prod', updatedAt: 300 },
+        { botId: 'bot-1', tool: 'shell_exec', updatedAt: 200 },
+      ],
+    })
+
+    const derived = deriveLegacyAttentionItems({ botState, now: 1000 })
+    expect(derived).toEqual([
+      {
+        id: 'legacy:bot:approval:apr-room',
+        backend: 'ds-bot',
+        mode: 'bot',
+        sessionId: 'room-sess-1',
+        sessionTitle: 'Release Room',
+        status: 'waiting_approval',
+        summary: 'Deploy prod',
+        updatedAt: 300,
+      },
+      {
+        id: 'legacy:bot:approval:bot-sess-1',
+        backend: 'ds-bot',
+        mode: 'bot',
+        sessionId: 'bot-sess-1',
+        sessionTitle: 'Ops Bot',
+        status: 'waiting_approval',
+        summary: 'shell exec',
+        updatedAt: 200,
+      },
+    ])
+  })
+
+  it('preserves first-match-wins indexing and rooms.ownParts isolation between questions and titles/previews', () => {
+    const botState = makeEmptyBotState({
+      bots: [
+        {
+          id: 'dup-bot',
+          sessionId: 'bot-sess-first',
+          parts: ['shared-part'],
+          name: 'First Bot',
+          preview: 'First preview',
+          role: 'Analyst',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: true,
+        },
+        {
+          id: 'dup-bot',
+          sessionId: 'bot-sess-second',
+          parts: ['shared-part'],
+          name: 'Second Bot',
+          preview: 'Second preview',
+          role: 'Analyst',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room-1',
+          sessionId: 'room-sess-1',
+          parts: ['room-part-1'],
+          ownParts: ['room-own-part-1'],
+          name: 'Primary Room',
+          preview: 'Room preview text',
+          members: ['dup-bot'],
+          notice: '',
+          admin: 'dup-bot',
+        },
+      ],
+      questions: {
+        empty: {},
+        answered: { id: 'q-ans', answered: true, question: 'Ignore answered' },
+        dismissed: { id: 'q-dis', dismissed: true, question: 'Ignore dismissed' },
+        resolved: { id: 'q-res', resolved: true, question: 'Ignore resolved' },
+        'shared-part': { id: 'q-shared', prompt: 'Pick option?', updatedAt: 500 },
+        'room-own-part-1': { id: 'q-own', text: 'Own part question', updatedAt: 400 },
+      },
+    })
+
+    const derived = deriveLegacyAttentionItems({
+      botState,
+      sessions: [
+        { sessionId: 'room-own-part-1', backend: 'ds-bot', title: '', running: true, blank: false, updatedAt: 300 },
+      ],
+      now: 1000,
+    })
+
+    // shared-part resolves to first bot via first-match-wins
+    expect(derived.find(i => i.id === 'legacy:bot:question:q-shared')).toMatchObject({
+      sessionId: 'bot-sess-first',
+      sessionTitle: 'First Bot',
+      summary: 'Pick option?',
+    })
+    // rooms.ownParts does NOT remap question key to room.sessionId (stays 'room-own-part-1'),
+    // while botSessionTitle still resolves the room name via rooms.ownParts
+    expect(derived.find(i => i.id === 'legacy:bot:question:q-own')).toMatchObject({
+      sessionId: 'room-own-part-1',
+      sessionTitle: 'Primary Room',
+      summary: 'Own part question',
+    })
+    // Because q-own covered 'room-own-part-1' and botSessionIds includes ownParts,
+    // the agent session pass skips duplicating 'room-own-part-1' as running
+    expect(derived.filter(i => i.sessionId === 'room-own-part-1')).toHaveLength(1)
+
+    // Without a covering question, an ownParts session resolves both title and preview from the room
+    const ownPartRunning = deriveLegacyAttentionItems({
+      botState: makeEmptyBotState({ rooms: botState.rooms }),
+      sessions: [
+        { sessionId: 'room-own-part-1', backend: 'ds-bot', title: '', running: true, blank: false, updatedAt: 300 },
+      ],
+      now: 1000,
+    })
+    expect(ownPartRunning).toMatchObject([{
+      id: 'legacy:running:room-own-part-1',
+      sessionTitle: 'Primary Room',
+      summary: 'Room preview text',
+      status: 'running',
+    }])
+  })
+
+  it('deduplicates DS-Bot work across approvals, questions, work.bots, work.rooms, and sessions in precedence order', () => {
+    const botState = makeEmptyBotState({
+      bots: [
+        {
+          id: 'bot-covered',
+          sessionId: 'sess-covered',
+          name: 'Covered Bot',
+          preview: 'Covered preview',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: true,
+        },
+        {
+          id: 'bot-shared',
+          sessionId: 'sess-shared',
+          name: 'Bot Winner',
+          preview: 'Bot wins over room',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+        {
+          id: 'bot-idle',
+          sessionId: 'sess-idle',
+          name: 'Idle Bot',
+          role: 'Dev',
+          instructions: '',
+          model: 'ds',
+          effort: 'medium',
+          main: false,
+        },
+      ],
+      rooms: [
+        {
+          id: 'room-shared',
+          sessionId: 'sess-shared',
+          name: 'Room Loser',
+          preview: 'Room should be skipped',
+          members: ['bot-shared'],
+          notice: '',
+          admin: 'bot-shared',
+        },
+        {
+          id: 'room-active',
+          sessionId: 'sess-room-active',
+          name: 'Active Room',
+          preview: 'Room running',
+          members: ['bot-shared'],
+          notice: '',
+          admin: 'bot-shared',
+        },
+      ],
+      approvals: [
+        { id: 'apr-cov', botId: 'bot-covered', updatedAt: 600 },
+      ],
+      work: {
+        bots: {
+          'bot-covered': { running: true, updatedAt: 700 },
+          'bot-shared': { status: 'working', updatedAt: 500 },
+          'bot-idle': { status: 'idle', running: false, active: false },
+        },
+        rooms: {
+          'room-shared': { running: true, updatedAt: 800 },
+          'room-active': true,
+        },
+        waiting: {},
+        turns: {},
+        steered: {},
+      },
+    })
+
+    const derived = deriveLegacyAttentionItems({
+      botState,
+      sessions: [
+        { sessionId: 'sess-shared', backend: 'ds-bot', title: 'Should be skipped', running: true, blank: false, updatedAt: 900 },
+      ],
+      now: 1000,
+    })
+
+    expect(derived.map(i => ({ id: i.id, status: i.status, title: i.sessionTitle, summary: i.summary }))).toEqual([
+      { id: 'legacy:bot:approval:apr-cov', status: 'waiting_approval', title: 'Covered Bot', summary: undefined },
+      { id: 'legacy:bot:running:sess-room-active', status: 'running', title: 'Active Room', summary: 'Room running' },
+      { id: 'legacy:bot:running:sess-shared', status: 'running', title: 'Bot Winner', summary: 'Bot wins over room' },
+    ])
+  })
+
+  it('enforces agent status precedence, ackedIds suppression, and completedSessionIds', () => {
+    const derived = deriveLegacyAttentionItems({
+      sessions: [
+        { sessionId: 's-q-over-a', backend: 'codex', title: 'Question Wins', running: true, blank: false, updatedAt: 500 },
+        { sessionId: 's-a-over-r', backend: 'codex', title: 'Approval Wins', running: true, blank: false, updatedAt: 400 },
+        { sessionId: 's-fail-acked', backend: 'harness', title: 'Acked Fail', running: false, blank: false, updatedAt: 300 },
+        { sessionId: 's-done-acked', backend: 'harness', title: 'Acked Done', running: false, blank: false, updatedAt: 250 },
+        { sessionId: 's-done-local', backend: 'harness', title: 'Local Done', running: false, blank: false, updatedAt: 200 },
+      ],
+      sessionLifecycles: {
+        's-fail-acked': { seq: 1, running: false, finished: 'failed' },
+        's-done-acked': { seq: 2, running: false, finished: 'completed' },
+      },
+      completedSessionIds: new Set(['s-done-local']),
+      ackedIds: [
+        'legacy:failed:s-fail-acked',
+        'legacy:completed:s-done-acked',
+        // Acking an active question/approval ID must NOT suppress urgent items
+        'legacy:question:s-q-over-a:q1',
+      ],
+      messages: {
+        's-q-over-a': [
+          { id: 'a1', kind: 'approval', sessionId: 's-q-over-a', createdAt: 100, approvalId: 'a1', toolName: 'bash' },
+          { id: 'q1', kind: 'question', sessionId: 's-q-over-a', createdAt: 200, questions: [{ id: 'qi-1', question: 'Proceed?' }] },
+        ],
+        's-a-over-r': [
+          { id: 'a2', kind: 'approval', sessionId: 's-a-over-r', createdAt: 150, approvalId: 'a2', toolName: 'shell', reason: 'Run migrations' },
+        ],
+        's-done-local': [
+          { id: 'm1', kind: 'message', role: 'assistant', sessionId: 's-done-local', createdAt: 180, text: 'All checks passed' },
+          { id: 'm2', kind: 'message', role: 'assistant', sessionId: 's-done-local', createdAt: 190, text: '```ts\nconst x = 1\n```' },
+        ],
+      },
+      now: 1000,
+    })
+
+    expect(derived.map(i => ({ id: i.id, status: i.status, summary: i.summary }))).toEqual([
+      { id: 'legacy:question:s-q-over-a:q1', status: 'waiting_question', summary: 'Proceed?' },
+      { id: 'legacy:approval:s-a-over-r:a2', status: 'waiting_approval', summary: 'Run migrations' },
+      { id: 'legacy:completed:s-done-local', status: 'completed_unread', summary: 'All checks passed' },
+    ])
+  })
+
+  it('caps derived items at MAX_ATTENTION_ITEMS while preserving priority ordering', () => {
+    const total = MAX_ATTENTION_ITEMS + 10
+    const sessions = Array.from({ length: total }, (_, index) => ({
+      sessionId: `s-${index}`,
+      backend: 'harness' as const,
+      title: `Session ${index}`,
+      running: true,
+      blank: false,
+      updatedAt: 100 + index,
+    }))
+    const urgentSessionId = `s-0`
+    const derived = deriveLegacyAttentionItems({
+      sessions,
+      messages: {
+        [urgentSessionId]: [
+          { id: 'q-urgent', kind: 'question', sessionId: urgentSessionId, createdAt: 100, questions: [{ id: 'qi-urgent', question: 'Urgent?' }] },
+        ],
+      },
+      now: 10_000,
+    })
+
+    expect(derived).toHaveLength(MAX_ATTENTION_ITEMS)
+    expect(derived[0]).toMatchObject({
+      id: `legacy:question:${urgentSessionId}:q-urgent`,
+      status: 'waiting_question',
+    })
+  })
+})
+
+describe('attention-inbox model', () => {
+  function makeDevice(overrides: Partial<RemoteDevice> & Pick<RemoteDevice, 'deviceId' | 'name'>): RemoteDevice {
+    return {
+      platform: 'darwin',
+      identityKey: `key-${overrides.deviceId}`,
+      membershipId: `mem-${overrides.deviceId}`,
+      role: 'host',
+      online: true,
+      trusted: true,
+      ...overrides,
+    }
+  }
+
+  function makeOverview(overrides: Partial<HostAttentionOverview> = {}): HostAttentionOverview {
+    return {
+      deviceId: 'host-1',
+      isConnectedHost: false,
+      pendingApprovals: 0,
+      pendingQuestions: 0,
+      runningSessions: 0,
+      completedUnread: 0,
+      failedUnread: 0,
+      totalUrgent: 0,
+      totalActive: 0,
+      hasFailedSignal: false,
+      freshness: 'none',
+      items: [],
+      ...overrides,
+    }
+  }
+
+  describe('buildSortedHostEntries', () => {
+    it('enforces the 5-level host sort order and deduplicates by deviceId', () => {
+      const devices: RemoteDevice[] = [
+        makeDevice({ deviceId: 'offline-idle', name: 'Alpha Offline', online: false }),
+        makeDevice({
+          deviceId: 'online-active-low',
+          name: 'Beta Online',
+          online: true,
+          attentionDigest: makeDigest({ runningSessions: 1 }),
+        }),
+        makeDevice({
+          deviceId: 'online-active-high',
+          name: 'Gamma Online',
+          online: true,
+          attentionDigest: makeDigest({ runningSessions: 3 }),
+        }),
+        makeDevice({
+          deviceId: 'online-tie-b',
+          name: 'Zeta Tie',
+          online: true,
+          attentionDigest: makeDigest({ runningSessions: 2 }),
+        }),
+        makeDevice({
+          deviceId: 'online-tie-a',
+          name: 'Delta Tie',
+          online: true,
+          attentionDigest: makeDigest({ runningSessions: 2 }),
+        }),
+        makeDevice({
+          deviceId: 'offline-urgent',
+          name: 'Urgent Offline',
+          online: false,
+        }),
+        makeDevice({
+          deviceId: 'online-urgent',
+          name: 'Urgent Online',
+          online: true,
+          attentionDigest: makeDigest({ pendingQuestions: 1, urgentKind: 'question_needed', urgency: 'critical' }),
+        }),
+        makeDevice({ deviceId: 'connected-host', name: 'Zulu Connected', online: true }),
+        // Duplicate deviceId with different name must be ignored (first occurrence wins)
+        makeDevice({ deviceId: 'connected-host', name: 'Duplicate Connected', online: true }),
+      ]
+
+      const entries = buildSortedHostEntries({
+        devices,
+        connectedHostId: 'connected-host',
+        activeItems: [],
+        cachedByHost: {
+          'offline-urgent': {
+            hostId: 'offline-urgent',
+            items: [makeItem({ id: 'u1', sessionId: 's-u1', status: 'waiting_approval' })],
+            digest: null,
+            revision: 1,
+            supported: true,
+            syncedAt: 1_700_000_000_000,
+          },
+        },
+      })
+
+      expect(entries.map(e => e.device.deviceId)).toEqual([
+        'connected-host',
+        'online-urgent',
+        'offline-urgent',
+        'online-active-high',
+        'online-tie-a',
+        'online-tie-b',
+        'online-active-low',
+        'offline-idle',
+      ])
+      expect(entries[0]?.device.name).toBe('Zulu Connected')
+    })
+
+    it('falls back to selectedDevice when devices list is empty', () => {
+      const selected = makeDevice({ deviceId: 'solo', name: 'Solo Host' })
+      const entries = buildSortedHostEntries({
+        devices: [],
+        selectedDevice: selected,
+        connectedHostId: 'solo',
+        activeItems: [makeItem({ id: 'i1', sessionId: 's1', status: 'running' })],
+        cachedByHost: {},
+      })
+
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.device.deviceId).toBe('solo')
+      expect(entries[0]?.overview.isConnectedHost).toBe(true)
+      expect(entries[0]?.overview.runningSessions).toBe(1)
+
+      expect(buildSortedHostEntries({
+        devices: [],
+        activeItems: [],
+        cachedByHost: {},
+      })).toEqual([])
+    })
+  })
+
+  describe('formatDetachedCountdown', () => {
+    it('formats expired, seconds, minutes, exact hours, and hours+minutes boundaries', () => {
+      const now = 1_000_000
+      expect(formatDetachedCountdown(now - 5_000, now)).toBe('0s')
+      expect(formatDetachedCountdown(now, now)).toBe('0s')
+      expect(formatDetachedCountdown(now + 1, now)).toBe('1s')
+      expect(formatDetachedCountdown(now + 59_000, now)).toBe('59s')
+      expect(formatDetachedCountdown(now + 59_001, now)).toBe('1m')
+      expect(formatDetachedCountdown(now + 60_000, now)).toBe('1m')
+      expect(formatDetachedCountdown(now + 61_000, now)).toBe('2m')
+      expect(formatDetachedCountdown(now + 59 * 60_000, now)).toBe('59m')
+      expect(formatDetachedCountdown(now + 60 * 60_000, now)).toBe('1h')
+      expect(formatDetachedCountdown(now + (2 * 60 + 5) * 60_000, now)).toBe('2h 5m')
+    })
+  })
+
+  describe('computeNextCountdownDelayMs', () => {
+    it('returns undefined when expired and aligns delays at second and minute boundaries', () => {
+      const now = 1_000_000
+      expect(computeNextCountdownDelayMs(now, now)).toBeUndefined()
+      expect(computeNextCountdownDelayMs(now - 100, now)).toBeUndefined()
+
+      // Under or equal to 60s: tick on second boundaries with 250ms minimum floor
+      expect(computeNextCountdownDelayMs(now + 100, now)).toBe(250)
+      expect(computeNextCountdownDelayMs(now + 450, now)).toBe(450)
+      expect(computeNextCountdownDelayMs(now + 1_000, now)).toBe(1_000)
+      expect(computeNextCountdownDelayMs(now + 60_000, now)).toBe(1_000)
+
+      // Over 60s: tick on minute boundaries with 1000ms minimum floor
+      expect(computeNextCountdownDelayMs(now + 60_200, now)).toBe(1_000)
+      expect(computeNextCountdownDelayMs(now + 65_000, now)).toBe(5_000)
+      expect(computeNextCountdownDelayMs(now + 120_000, now)).toBe(60_000)
+    })
+  })
+
+  describe('buildDigestBreakdownDescriptors', () => {
+    it('returns empty for connected host or missing overview', () => {
+      expect(buildDigestBreakdownDescriptors(undefined, false)).toEqual([])
+      expect(buildDigestBreakdownDescriptors(makeOverview({ pendingApprovals: 2 }), true)).toEqual([])
+    })
+
+    it('emits non-zero breakdown descriptors in canonical order and distinguishes failed signal', () => {
+      expect(buildDigestBreakdownDescriptors(
+        makeOverview({
+          pendingApprovals: 2,
+          pendingQuestions: 1,
+          runningSessions: 3,
+          completedUnread: 4,
+          hasFailedSignal: false,
+        }),
+        false,
+      )).toEqual([
+        { key: 'approval', kind: 'approval', count: 2 },
+        { key: 'question', kind: 'question', count: 1 },
+        { key: 'running', kind: 'running', count: 3 },
+        { key: 'completed', kind: 'completed', count: 4 },
+      ])
+
+      expect(buildDigestBreakdownDescriptors(
+        makeOverview({
+          completedUnread: 2,
+          hasFailedSignal: true,
+        }),
+        false,
+      )).toEqual([
+        { key: 'completed', kind: 'failed', count: 2 },
+      ])
+    })
+  })
+
+  describe('resolveRemoteHintKind', () => {
+    const sampleItem = makeItem({ id: 'i1', sessionId: 's1', status: 'running' })
+
+    it('selects the right hint kind based on trust, online status, freshness, and cached items', () => {
+      expect(resolveRemoteHintKind(undefined, { trusted: true, online: true }, false)).toBe('none')
+      expect(resolveRemoteHintKind(makeOverview(), undefined, false)).toBe('none')
+      expect(resolveRemoteHintKind(makeOverview(), { trusted: true, online: true }, true)).toBe('none')
+
+      // Untrusted takes precedence over offline
+      expect(resolveRemoteHintKind(makeOverview(), { trusted: false, online: false }, false)).toBe('untrusted')
+      expect(resolveRemoteHintKind(makeOverview(), { trusted: true, online: false }, false)).toBe('offline')
+
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-cleared' }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('snapshot-cleared')
+
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-match', items: [sampleItem] }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('snapshot-recent')
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-match', items: [] }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('blind')
+
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-stale', items: [sampleItem] }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('snapshot-stale')
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-stale', items: [] }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('blind')
+
+      expect(resolveRemoteHintKind(
+        makeOverview({ freshness: 'digest-only' }),
+        { trusted: true, online: true },
+        false,
+      )).toBe('blind')
+    })
+  })
+
+  describe('resolvePillPriority', () => {
+    it('resolves severity precedence and displayCount across all states', () => {
+      expect(resolvePillPriority({
+        pendingApprovals: 0,
+        pendingQuestions: 0,
+        failedUnread: 0,
+        totalUrgent: 0,
+        totalActive: 0,
+      })).toEqual({ severity: 'idle', displayCount: 0, hasAny: false })
+
+      expect(resolvePillPriority({
+        pendingApprovals: 0,
+        pendingQuestions: 0,
+        failedUnread: 0,
+        totalUrgent: 0,
+        totalActive: 4,
+      })).toEqual({ severity: 'active', displayCount: 4, hasAny: true })
+
+      expect(resolvePillPriority({
+        pendingApprovals: 0,
+        pendingQuestions: 0,
+        failedUnread: 2,
+        totalUrgent: 0,
+        totalActive: 5,
+      })).toEqual({ severity: 'failed', displayCount: 2, hasAny: true })
+
+      expect(resolvePillPriority({
+        pendingApprovals: 0,
+        pendingQuestions: 3,
+        failedUnread: 2,
+        totalUrgent: 3,
+        totalActive: 7,
+      })).toEqual({ severity: 'question', displayCount: 3, hasAny: true })
+
+      expect(resolvePillPriority({
+        pendingApprovals: 1,
+        pendingQuestions: 3,
+        failedUnread: 2,
+        totalUrgent: 4,
+        totalActive: 8,
+      })).toEqual({ severity: 'approval', displayCount: 4, hasAny: true })
+    })
+  })
+})
+
+describe('attention digest count and host cache LRU boundaries', () => {
+  it('handles nullish digests and clamps negative counts in totalAttentionDigestCount', () => {
+    expect(totalAttentionDigestCount(undefined)).toBe(0)
+    expect(totalAttentionDigestCount(null)).toBe(0)
+    expect(totalAttentionDigestCount(makeDigest({
+      pendingApprovals: 2,
+      pendingQuestions: 1,
+      runningSessions: 3,
+      completedUnread: 4,
+    }))).toBe(10)
+    expect(totalAttentionDigestCount(makeDigest({
+      pendingApprovals: -5,
+      pendingQuestions: 2,
+      runningSessions: -1,
+      completedUnread: 3,
+    }))).toBe(5)
+  })
+
+  it('evicts the oldest synced hosts once cachedByHost exceeds 16 entries', async () => {
+    const store = useAttentionStore.getState()
+    for (let i = 1; i <= 18; i += 1) {
+      await store.attachConnection({
+        hostId: `host-${i}`,
+        generation: i,
+        advertisedSupported: false,
+        probeIfUnadvertised: false,
+      })
+      store.syncLegacyFallback({
+        sessions: [
+          {
+            sessionId: `sess-${i}`,
+            backend: 'harness',
+            title: `Session ${i}`,
+            running: true,
+            blank: false,
+            updatedAt: 1_000 + i,
+          },
+        ],
+        now: 10_000 + i,
+      })
+    }
+
+    const cached = useAttentionStore.getState().cachedByHost
+    const cachedIds = Object.keys(cached)
+    expect(cachedIds).toHaveLength(16)
+    expect(cached['host-1']).toBeUndefined()
+    expect(cached['host-2']).toBeUndefined()
+    expect(cached['host-3']?.syncedAt).toBe(10_003)
+    expect(cached['host-18']?.syncedAt).toBe(10_018)
   })
 })

@@ -2,6 +2,7 @@
 set +x
 set +a
 set -euo pipefail
+umask 077
 # Keep the one-use code out of every install/download subprocess environment.
 registration_token=${DSH_REMOTE_REGISTRATION_TOKEN-}
 export -n registration_token
@@ -42,6 +43,7 @@ if [[ "$os" = Linux ]]; then
 fi
 DSH_COMMAND=${DSH_COMMAND:-}
 DSH_PROFILE=${DSH_PROFILE:-}
+managed_runtime=''
 desktop_command=''
 if [[ "$os" = Darwin ]]; then
   for candidate in "$HOME/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh" '/Applications/DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh'; do
@@ -75,7 +77,12 @@ elif [[ "$os" = Linux ]]; then
   printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status || fail 'Node archive checksum mismatch.'
   mkdir "$runtime/node"
   tar -xzf "$archive" --strip-components=1 -C "$runtime/node"
-  PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$runtime/harness" --engine-strict "@deepseek-ai/dsh@$version" pnpm@9.15.4
+  # A DSH profile is a pnpm workspace whose node_modules records the store
+  # version of the pnpm that created it. Current DSH tooling uses pnpm 12; a
+  # different major (pnpm 9 writes a v3 store) makes later operations on the
+  # same profile fail with ERR_PNPM_UNEXPECTED_STORE.
+  PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$runtime/harness" --engine-strict "@deepseek-ai/dsh@$version" pnpm@12.25.1
+  managed_runtime=$runtime
   DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh
   [[ ! -e "$DSH_COMMAND" && ! -L "$DSH_COMMAND" ]] || fail 'Refusing to replace an existing runtime wrapper.'
   { printf '#!/usr/bin/env bash\n# ds-harness-remote managed private runtime\n'; printf 'export PATH=%q:"$PATH"\n' "$runtime/node/bin:$runtime/harness/node_modules/.bin"; printf 'exec %q "$@"\n' "$runtime/harness/node_modules/.bin/dsh"; } > "$DSH_COMMAND"
@@ -86,6 +93,29 @@ fi
 # plugin exec changes cwd; service ExecStart must also use an absolute executable.
 if [[ "$DSH_COMMAND" != /* ]]; then DSH_COMMAND="$(pwd -P)/$DSH_COMMAND"; fi
 [[ -f "$DSH_COMMAND" && -x "$DSH_COMMAND" ]] || fail 'DSH_COMMAND must resolve to an executable file.'
+# The managed wrapper may be selected through DSH_COMMAND, PATH or the install
+# root. When an older installer left it behind, its private runtime still
+# carries pnpm 9 and must be upgraded before any profile operation. A user's
+# own dsh (no marker) is left untouched.
+wrapper=''
+IFS= read -r -d '' wrapper < "$DSH_COMMAND" || :
+case "$wrapper" in
+  '#!'*$'\n# ds-harness-remote managed private runtime'$'\n'*)
+    for candidate in "$DSH_INSTALL_ROOT"/runtime.*/harness; do
+      [[ -d "$candidate" ]] || continue
+      case "$wrapper" in *"$candidate"/*) harness=$candidate; break ;; esac
+    done
+    if [[ -n "${harness:-}" ]]; then
+      runtime=${harness%/harness}
+      pnpm_major=$("$runtime/node/bin/node" -p 'require(process.argv[1]).version.split(".")[0]' "$harness/node_modules/pnpm/package.json" 2>/dev/null || :)
+      if [[ "$pnpm_major" != 12 ]]; then
+        PATH="$runtime/node/bin:$PATH" "$runtime/node/bin/npm" install --prefix "$harness" --engine-strict pnpm@12.25.1
+        say 'Upgraded the private runtime pnpm to 12.25.1.'
+      fi
+      managed_runtime=$runtime
+    fi
+    ;;
+esac
 if [[ -z "$DSH_PROFILE" ]]; then
   case "$DSH_COMMAND" in
     */runtime/cli/bin/dsh) DSH_PROFILE=desktop ;;
@@ -93,6 +123,43 @@ if [[ -z "$DSH_PROFILE" ]]; then
   esac
 fi
 [[ "$DSH_PROFILE" =~ ^[A-Za-z0-9_-]+$ ]] || fail 'Invalid DSH_PROFILE.'
+# A profile's node_modules records the pnpm that created it. pnpm 12 rejects a
+# modules directory left by pnpm 9 (v3 store or different hoist settings), so
+# rebuild such a profile once with the private runtime before the add below.
+if [[ -n "$managed_runtime" ]]; then
+  dsh_home=${DSH_HOME:-$HOME/.dsh}
+  profile_dir=$dsh_home/profiles/$DSH_PROFILE
+  if [[ "$dsh_home" = /* && -f "$profile_dir/node_modules/.modules.yaml" && -f "$profile_dir/package.json" ]]; then
+    profile_pnpm=''
+    store_dir=''
+    while IFS= read -r line; do
+      case "$line" in
+        packageManager:*pnpm@*) profile_pnpm=${line#*pnpm@}; profile_pnpm=${profile_pnpm%%.*} ;;
+        storeDir:*) store_dir=${line#storeDir: }; store_dir=${store_dir%%[[:space:]]*} ;;
+      esac
+    done < "$profile_dir/node_modules/.modules.yaml"
+    if [[ "$store_dir" = */v3 ]] || [[ "$profile_pnpm" =~ ^[0-9]+$ && "$profile_pnpm" -lt 12 ]]; then
+      say "Rebuilding the ${DSH_PROFILE} profile with the private runtime pnpm 12."
+      profile_backup=$profile_dir/node_modules.rebuild-$$
+      restore_profile() {
+        trap - INT TERM
+        [[ -d "$profile_backup" ]] || return 0
+        rm -rf "$profile_dir/node_modules"
+        mv "$profile_backup" "$profile_dir/node_modules"
+      }
+      trap 'restore_profile; exit 130' INT
+      trap 'restore_profile; exit 143' TERM
+      mv "$profile_dir/node_modules" "$profile_backup"
+      if PATH="$managed_runtime/node/bin:$PATH" "$managed_runtime/harness/node_modules/.bin/pnpm" --dir "$profile_dir" install --no-frozen-lockfile; then
+        trap - INT TERM
+        rm -rf "$profile_backup"
+      else
+        restore_profile
+        fail 'Rebuilding the profile failed; the previous node_modules was restored.'
+      fi
+    fi
+  fi
+fi
 REMOTE_VERSION=${REMOTE_VERSION:-latest}
 [[ "$REMOTE_VERSION" != -* && "$REMOTE_VERSION" != *[[:space:]]* ]] || fail 'Invalid REMOTE_VERSION.'
 # Optional companion: Intelligent UI renders natively in the Remote clients.
@@ -134,8 +201,14 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     }
     let st; try { st = fs.lstatSync(unitPath); } catch(e) { if(e.code !== 'ENOENT') throw e; }
     if (st && (!st.isFile() || st.isSymbolicLink() || !fs.readFileSync(unitPath, 'utf8').split('\n').includes(marker))) abort('Refusing unmanaged, symlinked or other-home systemd unit; inspect it, stop/disable it and migrate manually, or set DSH_REMOTE_AUTOSTART=0');
-    const fragment = execFileSync('systemctl', ['show', unit, '--property=FragmentPath', '--value'], {encoding:'utf8'}).trim();
-    if (fragment && (!st || fragment !== unitPath)) abort('Refusing another systemd unit with this name');
+    const result = spawnSync('systemctl', ['show', unit, '--property=LoadState,ActiveState,FragmentPath', '--all'], {encoding:'utf8'});
+    if (result.error || result.signal) abort('Could not inspect the systemd unit');
+    const properties = result.stdout.split('\n');
+    // "show" can exit nonzero for a unit that has never been installed.
+    const missing = properties.includes('LoadState=not-found') && properties.includes('ActiveState=inactive') && properties.includes('FragmentPath=');
+    if (!st && missing) return;
+    if (result.status !== 0 || !st || !properties.includes('LoadState=loaded') || !properties.includes('FragmentPath='+unitPath))
+      abort('Could not verify ownership of the systemd unit');
   }
   if (autostart === '1') checkOwner();
   if (mode === 'owner') return;
@@ -198,8 +271,10 @@ function abort(message) { const error = new Error(message); error.installerSafe 
       return true;
     });
     if (!shouldAuthorize) return;
-    // HostServerApi takes the credential lock when it saves tokens.
-    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token);
+    if(typeof store.requireNoCredentials !== 'function') abort('Remote version lacks guarded Host registration; upgrade Remote before using a registration Token.');
+    // Recheck absence under the API's lock and fence concurrent logins through token saving.
+    await new remote.HostServerApi(config.serverUrl, store).authorizeHostWithCode(identity, token, { requireMissingCredentials: true });
+    if (!await store.load(config.serverUrl, identity.deviceId)) abort('Host registration did not leave readable credentials for this Server and device.');
     process.stdout.write('Host registration completed.\n');
     return;
   }

@@ -88,6 +88,7 @@ export interface BotState {
     waiting: BotObject
     turns: BotObject
     steered: BotObject
+    delegations?: BotObject
     paused?: BotObject | BotObject[]
     canBackground?: BotObject
     activeRooms?: string[]
@@ -541,6 +542,7 @@ export function parseBotState(value: unknown): BotState {
       waiting: object(workObj.waiting),
       turns: object(workObj.turns),
       steered: object(workObj.steered),
+      ...(isBotObject(workObj.delegations) ? { delegations: workObj.delegations } : {}),
       ...(Array.isArray(workObj.paused)
         ? { paused: objects(workObj.paused) }
         : isBotObject(workObj.paused)
@@ -696,6 +698,7 @@ export function mergeBotStateDelta(previous: BotState, raw: unknown): BotState |
         waiting: object(nextWorkObj.waiting),
         turns: object(nextWorkObj.turns),
         steered: object(nextWorkObj.steered),
+        ...(isBotObject(nextWorkObj.delegations) ? { delegations: nextWorkObj.delegations } : {}),
         ...(Array.isArray(nextWorkObj.paused)
           ? { paused: objects(nextWorkObj.paused) }
           : isBotObject(nextWorkObj.paused)
@@ -825,7 +828,12 @@ export function formatBotSubmission(rawDraft: string, referenceMentions: readonl
 }
 
 /** Claim /btw and /side before normal sending; refusals never become queued prompts. */
-export function botMessageRequest(state: BotState, targetId: string, draft: string): { endpoint: BotOperation; payload: BotObject } {
+export function botMessageRequest(
+  state: BotState,
+  targetId: string,
+  draft: string,
+  mode: 'queue' | 'steer' = 'queue',
+): { endpoint: BotOperation; payload: BotObject } {
   const message = draft.trim()
   const bot = state.bots.find(entry => entry.id === targetId || entry.sessionId === targetId)
   const room = state.rooms.find(entry => entry.id === targetId || entry.sessionId === targetId)
@@ -844,7 +852,46 @@ export function botMessageRequest(state: BotState, targetId: string, draft: stri
     return { endpoint: 'btw', payload: { sessionId: bot.id, text: question } }
   }
   const resolvedTargetId = bot?.id ?? room?.id ?? targetId
-  return { endpoint: 'send', payload: { sessionId: resolvedTargetId, text: message } }
+  return {
+    endpoint: 'send',
+    payload: {
+      sessionId: resolvedTargetId,
+      text: message,
+      ...(mode === 'steer' ? { mode } : {}),
+    },
+  }
+}
+
+/** The opened Bot catalog entry is a snapshot; only the selected Harness
+ * session carries live inbox updates. Never borrow another session's queue. */
+export function botConversationInbox(sessionId: string, selected: RemoteSession | undefined): unknown {
+  if (selected?.sessionId !== sessionId || (selected.backend !== undefined && selected.backend !== 'harness')) return undefined
+  return selected.projections?.values?.inbox
+}
+
+/** Batch steering accepts only private-chat user rows. Other owned rows keep
+ * the Harness queue action; a failed/unknown mutation is never replayed. */
+export async function steerBotQueueItem({ sessionId, privateBot, inbox, id, rpcId, perform, updateQueue }: {
+  sessionId: string
+  privateBot: boolean
+  inbox: unknown
+  id: string
+  rpcId?: string
+  perform: (endpoint: BotOperation, payload: BotObject) => Promise<{ ok: boolean; value?: unknown }>
+  updateQueue: (id: string, rpcId?: string) => Promise<boolean>
+}): Promise<boolean> {
+  const row = objects(object(inbox)['next-turn']).find(item => item.id === id)
+  const kind = text(object(row?.source).kind)
+  if (kind !== 'user' && kind !== 'schedule' && kind !== 'user-question-reply') return false
+  if (!privateBot || kind !== 'user') return updateQueue(id, rpcId)
+  const request = botSteerQueueRequest(sessionId, [id])
+  const result = await perform(request.endpoint, request.payload)
+  return result.ok && Number(object(result.value).steered) > 0
+}
+
+/** Promote queued user rows into the running turn in one Host step, preserving FIFO order. */
+export function botSteerQueueRequest(sessionId: string, ids: readonly string[]): { endpoint: BotOperation; payload: BotObject } {
+  return { endpoint: 'bot-steer-queue', payload: { sessionId, ids: [...ids] } }
 }
 
 /**

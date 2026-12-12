@@ -1,4 +1,5 @@
 import {
+  MAX_ATTENTION_TITLE_CHARS,
   attentionTokenSchema,
   compareAttentionItems,
   type AttentionDigest,
@@ -20,11 +21,13 @@ import {
 import { resolveAttentionBackendIdentity } from '../lib/attention-backend'
 import { strings } from '../locales/i18n'
 import { normalizeAttentionTitle, selectAttentionCounts } from '../state/attention-store'
+import type { WorkspaceView } from '../types'
 import { foregroundService } from './foreground-service'
 
 export interface IosLiveActivityPayload {
   hostId: string
   hostName: string
+  workspaceLabel?: string
   attentionToken?: string
   phase?: string
   startedAtMs?: number
@@ -53,6 +56,7 @@ export interface LiveSurfaceSnapshot {
   notificationsEnabled: boolean
   activeSessionId?: string
   activeMode?: AttentionMode
+  workspaces?: readonly WorkspaceView[]
   items: readonly AttentionItem[]
   digest: AttentionDigest | null
   /** Optional filter for legacy fallback hosts (e.g. watched-session gating). */
@@ -206,7 +210,18 @@ export interface LiveSurfaceController {
   dispose(): Promise<void>
 }
 
-type IosAlert = { text: string; handled: boolean }
+type IosAlert = { item: AttentionItem; handled: boolean }
+
+function iosWorkspaceLabel(item: AttentionItem, workspaces: LiveSurfaceSnapshot['workspaces']) {
+  // Only the display name belongs on the lock screen, never a full path or opaque ID.
+  const name = (value?: string) => value?.trim().split(/[/\\]/).filter(Boolean).pop()?.trim()
+  const label = name(item.workspaceLabel)
+  if (label) return label
+  const workspace = workspaces?.find(row => item.workspaceId
+    ? row.workspaceId === item.workspaceId
+    : item.mode === 'agent' && row.sessionIds.includes(item.sessionId))
+  return (name(workspace?.title) || name(workspace?.path))?.slice(0, MAX_ATTENTION_TITLE_CHARS)
+}
 
 /**
  * Single owner of Android Live Task notifications, deduplicated Attention alerts,
@@ -306,7 +321,8 @@ export function createLiveSurfaceController(
           && (activeMode === undefined || activeMode === item.mode)
 
         if (ios) {
-          const alert = iosAlerts.get(key) ?? { text: statusTextForLiveItem(item.status), handled: false }
+          const alert = iosAlerts.get(key) ?? { item, handled: false }
+          alert.item = item
           if (!shouldUpdateIos || viewingThisSession || snapshot.shouldNotifyItem?.(item) === false) {
             alert.handled = true
           }
@@ -358,6 +374,7 @@ export function createLiveSurfaceController(
         const payload: IosLiveActivityPayload = {
           hostId,
           hostName: snapshot.hostName ?? hostId,
+          workspaceLabel: sorted[0] && iosWorkspaceLabel(sorted[0], snapshot.workspaces),
           pendingApprovals: Math.min(99, iosSummary.pendingApprovals),
           pendingQuestions: Math.min(99, iosSummary.pendingQuestions),
           runningSessions: Math.min(99, iosSummary.runningSessions),
@@ -374,7 +391,11 @@ export function createLiveSurfaceController(
           )
           if (iosActivity?.key === key && alerts.length === 0) return
           try {
-            await ios.update(payload, alerts[0]?.text ?? null)
+            // A new alert may belong to a different workspace than the ongoing activity.
+            const item = alerts[0]?.item
+            const workspace = item && iosWorkspaceLabel(item, snapshot.workspaces)
+            const alert = item ? [workspace, statusTextForLiveItem(item.status)].filter(Boolean).join(' · ') : null
+            await ios.update(payload, alert)
             iosActivity = { hostId, key }
             for (const alert of alerts) alert.handled = true
           } catch {

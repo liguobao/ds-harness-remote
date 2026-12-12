@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SerialSend } from '../src/serial-send.js'
-import { paceRelayFragments, waitForRelayCapacity } from '../src/websocket-backpressure.js'
+import { paceRelayFragments, RelaySendPacer, waitForRelayCapacity } from '../src/websocket-backpressure.js'
 
 describe('Relay backpressure and ordered encrypted sending', () => {
   it('serializes concurrent sends and bounds pending bytes', async () => {
@@ -13,6 +13,7 @@ describe('Relay backpressure and ordered encrypted sending', () => {
     await Promise.resolve(); expect(seen).toEqual([1])
     release(); await Promise.all([first, second]); expect(seen).toEqual([1, 2, 3])
   })
+
   it('paces large Relay fragments without delaying a direct leg', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'performance'] })
     try {
@@ -34,11 +35,123 @@ describe('Relay backpressure and ordered encrypted sending', () => {
     }
   })
 
+  it('preempts normal sends for high priority while preserving intra-priority FIFO, anti-starvation, and custom limits', async () => {
+    const queue = new SerialSend({ maxBytes: 1_000, maxCount: 6, maxConsecutiveHigh: 2 })
+    const order: string[] = []
+    let releaseActive!: () => void
+    const activeGate = new Promise<void>(resolve => { releaseActive = resolve })
+
+    const active = queue.run(200, async () => {
+      order.push('active')
+      await activeGate
+    }, 'normal')
+    await Promise.resolve()
+
+    const n1 = queue.run(100, async () => { order.push('normal-1') }, 'normal')
+    const n2 = queue.run(100, async () => { order.push('normal-2') }, 'normal')
+    const h1 = queue.run(100, async () => { order.push('high-1') }, 'high')
+    const h2 = queue.run(100, async () => { order.push('high-2') }, 'high')
+    const h3 = queue.run(100, async () => { order.push('high-3') }, 'high')
+
+    await expect(queue.run(500, async () => {}, 'high')).rejects.toThrow(/limit/)
+    await expect(queue.run(1, async () => {}, 'normal')).rejects.toThrow(/limit/)
+
+    releaseActive()
+    await Promise.all([active, n1, n2, h1, h2, h3])
+    expect(order).toEqual(['active', 'high-1', 'high-2', 'normal-1', 'high-3', 'normal-2'])
+  })
+
   it('waits for Relay capacity and fails closed on disconnect', async () => {
     const socket = { readyState: 1, bufferedAmount: 600_000 }
     const pending = waitForRelayCapacity(socket)
     socket.bufferedAmount = 0; await pending
     socket.readyState = 3
-    await expect(waitForRelayCapacity(socket)).rejects.toThrow(/closed/)
+    await expect(waitForRelayCapacity(socket)).rejects.toThrow(/Relay transport closed/)
+
+    // Even when bufferedAmount > highWaterBytes, closed socket fails immediately with Relay transport closed.
+    const closedHighSocket = { readyState: 3, bufferedAmount: 900_000 }
+    await expect(waitForRelayCapacity(closedHighSocket)).rejects.toThrow(/Relay transport closed/)
+  })
+
+  it('tolerates draining Relay buffers beyond 10s when making progress, and fails on stall or maxWait', async () => {
+    let nowMs = 0
+    const drainingSocket = { readyState: 1, bufferedAmount: 1_200_000 }
+    await waitForRelayCapacity(drainingSocket, {
+      stallTimeoutMs: 15_000,
+      maxWaitMs: 30_000,
+      pollIntervalMs: 1_000,
+      now: () => nowMs,
+      sleep: async ms => {
+        nowMs += ms
+        if (nowMs <= 20_000) {
+          drainingSocket.bufferedAmount = Math.max(0, drainingSocket.bufferedAmount - 50_000)
+        }
+      },
+    })
+    expect(nowMs).toBeGreaterThan(10_000)
+
+    let stallNow = 0
+    const stalledSocket = { readyState: 1, bufferedAmount: 900_000 }
+    await expect(waitForRelayCapacity(stalledSocket, {
+      stallTimeoutMs: 15_000,
+      maxWaitMs: 30_000,
+      pollIntervalMs: 5_000,
+      now: () => stallNow,
+      sleep: async ms => { stallNow += ms },
+    })).rejects.toThrow(/Relay consumer is too slow or disconnected/)
+
+    let maxNow = 0
+    const slowSocket = { readyState: 1, bufferedAmount: 900_000 }
+    await expect(waitForRelayCapacity(slowSocket, {
+      stallTimeoutMs: 15_000,
+      maxWaitMs: 30_000,
+      pollIntervalMs: 5_000,
+      now: () => maxNow,
+      sleep: async ms => {
+        maxNow += ms
+        slowSocket.bufferedAmount = Math.max(600_000, slowSocket.bufferedAmount - 1_000)
+      },
+    })).rejects.toThrow(/Relay consumer is too slow or disconnected/)
+  })
+
+  it('paces Relay sends smoothly above burst capacity and aborts immediately on close or liveness loss', async () => {
+    let clock = 0
+    const sleeps: number[] = []
+    const pacer = new RelaySendPacer({
+      burstBytes: 384 * 1024,
+      bytesPerSecond: 1024 * 1024,
+      now: () => clock,
+      sleep: async ms => {
+        sleeps.push(ms)
+        clock += ms
+      },
+    })
+
+    // Within burst budget -> zero sleep
+    await pacer.consume(128 * 1024)
+    await pacer.consume(256 * 1024)
+    expect(sleeps).toEqual([])
+
+    // Exhausted burst -> paces at 1 MiB/s
+    await pacer.consume(128 * 1024)
+    expect(sleeps.length).toBeGreaterThan(0)
+    expect(clock).toBeGreaterThanOrEqual(125)
+
+    // Liveness false throws immediately
+    await expect(pacer.consume(1024, () => false)).rejects.toThrow(/Relay transport closed/)
+
+    // Real timer close() wakes pending waiter immediately without leaking timers
+    vi.useFakeTimers()
+    try {
+      const livePacer = new RelaySendPacer({ burstBytes: 100, bytesPerSecond: 100 })
+      await livePacer.consume(100)
+      const pending = livePacer.consume(50)
+      expect(vi.getTimerCount()).toBe(1)
+      livePacer.close()
+      await expect(pending).rejects.toThrow(/Relay transport closed/)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

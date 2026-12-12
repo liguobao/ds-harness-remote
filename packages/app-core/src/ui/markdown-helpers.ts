@@ -237,7 +237,7 @@ export function createMarkdownStyles(
     code: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, includeFontPadding: false },
     blockquote: {
       borderLeftWidth: 3,
-      borderLeftColor: colors.primary,
+      borderLeftColor: colors.border,
       backgroundColor: colors.toolSurface ?? colors.surfaceStrong,
       paddingHorizontal: 12,
       paddingVertical: Math.max(8, Math.round(m.paragraphGap * 0.85)),
@@ -247,7 +247,7 @@ export function createMarkdownStyles(
     blockquoteContent: {
       marginBottom: -m.paragraphGap,
     },
-    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.primary, borderRadius: 6, marginVertical: m.listGap },
+    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.border, borderRadius: 6, marginVertical: m.listGap },
     calloutCard: { borderRadius: radius.md, borderWidth: 1, padding: 10, marginVertical: m.paragraphGap, alignSelf: 'stretch' },
     calloutHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
     calloutIconWrap: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },

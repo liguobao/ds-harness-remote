@@ -1,6 +1,7 @@
 import { extractHandoffOriginFromItems, formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet } from '../lib/handoff-preview'
 import { isSessionInTargetWorkspace } from '../lib/handoff-workspace'
+import { mergeHarnessActiveSessions, mergeHarnessArchivedSessions } from '../lib/workspace-sessions'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import { isSubagentSession } from '../lib/session-kind'
 import { isAbsoluteHostPath, isAcpManagedBackend } from '../lib/workspace-key'
@@ -13,6 +14,7 @@ import {
   codexPermissionPreset,
   codexPermissionPresetFromResponse,
   codexSession,
+  codexGoalFrame,
   codexThreadId,
   isCodexPermissionPreset,
   readCodexHistoryPage,
@@ -62,6 +64,7 @@ export function resolveAcpHistoryPage(
   sessionId: string,
   merged: import('../types').ChatItem[],
   details: { hasMore?: boolean; oldestSeq?: number },
+  visibleCount = ACP_PAGE_SIZE,
 ): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
   if (details.hasMore !== undefined) {
     acpOlderHistory.delete(sessionId)
@@ -72,14 +75,15 @@ export function resolveAcpHistoryPage(
       ...(hasMore ? { oldestLoadedSeq: details.oldestSeq } : {}),
     }
   }
-  return storeAcpPagedMessages(sessionId, merged)
+  return storeAcpPagedMessages(sessionId, merged, visibleCount)
 }
 
 export function storeAcpPagedMessages(
   sessionId: string,
   merged: import('../types').ChatItem[],
+  visibleCount = ACP_PAGE_SIZE,
 ): { tail: import('../types').ChatItem[]; historyHasMore: boolean; oldestLoadedSeq?: number } {
-  const splitAt = Math.max(0, merged.length - ACP_PAGE_SIZE)
+  const splitAt = Math.max(0, merged.length - Math.max(ACP_PAGE_SIZE, visibleCount))
   const older = merged.slice(0, splitAt)
   const tail = merged.slice(splitAt)
   if (older.length > 0) acpOlderHistory.set(sessionId, older)
@@ -96,7 +100,7 @@ export { acpClientForBackend, hasAcpBackendFor }
 
 /** Session actions use the store's single connection/session runtime. */
 export function createSessionActions({ get, set, runtime }: SessionAccess): Pick<AppState,
-  'refreshSessionStatus' | 'syncHarnessCatalog' | 'openSession' | 'forkChatMessage' | 'quoteChatMessage' | 'rateMessage' | 'createSession' | 'loadSessionHandoffItems' | 'handoffSession' | 'forkSession' | 'archiveSession' | 'unarchiveSession' | 'pinSession' | 'unpinSession' | 'renameSession' | 'selectModel' | 'selectPermission' | 'loadAgentPresets' | 'selectAgentPreset' | 'setAgentTeamEnabled' | 'loadOlderHistory'> {
+  'refreshSessionStatus' | 'syncHarnessCatalog' | 'loadArchivedSessions' | 'openSession' | 'forkChatMessage' | 'quoteChatMessage' | 'rateMessage' | 'createSession' | 'loadSessionHandoffItems' | 'handoffSession' | 'forkSession' | 'archiveSession' | 'unarchiveSession' | 'pinSession' | 'unpinSession' | 'renameSession' | 'selectModel' | 'selectPermission' | 'loadAgentPresets' | 'selectAgentPreset' | 'setAgentTeamEnabled' | 'loadOlderHistory'> {
   let modelSelectToken = 0
   let permissionSelectToken = 0
   let agentPresetLoadToken = 0
@@ -322,10 +326,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         }
       }
       set(currentState => ({
-        sessions: [
-          ...currentState.sessions.filter(item => !isHarnessBackend(item.backend)),
-          ...sessions,
-        ],
+        sessions: mergeHarnessActiveSessions(
+          currentState.sessions,
+          sessions,
+          currentState.archivedSessionIds ?? [],
+        ),
         busyAction: undefined,
         ...(workspace === undefined ? {} : {
           workspaces: currentState.workspaces.map(item => item.workspaceId === workspace.workspaceId
@@ -421,6 +426,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const metadataVersion = catalogMutationVersion(runtime.connection, 'harness')
         const [workspaces, rows] = await Promise.all([proxy.workspaceList(), proxy.sessionList()])
         if (!current() || metadataVersion !== catalogMutationVersion(runtime.connection, 'harness')) return
+        if (!workspaces || !Array.isArray(workspaces.items) || !Array.isArray(rows)) return
         set(state => {
           const byId = new Map(rows.map(item => [item.sessionId, item]))
           const marks: typeof state.sessionLifecycles = { ...state.sessionLifecycles }
@@ -441,7 +447,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }
           }
           const nonHarnessWorkspaces = state.workspaces.filter(item => (item.backend ?? 'harness') !== 'harness')
-          const nonHarnessSessions = state.sessions.filter(item => (item.backend ?? 'harness') !== 'harness')
           const selectedFresh = state.selectedSession === undefined
             ? undefined
             : byId.get(state.selectedSession.sessionId)
@@ -457,7 +462,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           return {
             sessionLifecycles: marks,
             workspaces: [...nonHarnessWorkspaces, ...workspaces.items],
-            sessions: [...nonHarnessSessions, ...rows],
+            sessions: mergeHarnessActiveSessions(
+              state.sessions,
+              rows,
+              workspaces.archivedSessionIds ?? state.archivedSessionIds ?? [],
+            ),
             archivedSessionIds: workspaces.archivedSessionIds,
             pinnedSessionIds: nextPinnedSessionIds,
             ...(selectedFresh === undefined ? {} : { selectedSession: selectedFresh }),
@@ -467,9 +476,77 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       } catch { /* background catalog sync is best-effort */ }
     },
 
+    async loadArchivedSessions() {
+      if (get().connection.phase !== 'connected') return
+      let proxy: ReturnType<typeof runtime.connection.requireProxy>
+      try {
+        proxy = runtime.connection.requireProxy()
+      } catch {
+        return
+      }
+      if ((proxy as { supportsSessionListArchiveFilter?: () => boolean }).supportsSessionListArchiveFilter?.() !== true) {
+        return
+      }
+      const archivedIds = get().archivedSessionIds ?? []
+      if (archivedIds.length === 0) return
+      const generation = runtime.connectionGeneration
+      const signature = [...archivedIds].sort().join('\0')
+      if (runtime.archivedSessionsLoadedGeneration === generation && runtime.archivedSessionsLoadedSignature === signature) {
+        return
+      }
+      if (runtime.archivedSessionsFlight !== undefined) {
+        return runtime.archivedSessionsFlight
+      }
+      const metadataVersion = catalogMutationVersion(runtime.connection, 'harness')
+      const deviceId = get().selectedDevice?.deviceId
+      const { config, identity } = get()
+      const isCurrent = () => generation === runtime.connectionGeneration
+        && get().config === config
+        && get().identity === identity
+        && get().connection.phase === 'connected'
+        && get().selectedDevice?.deviceId === deviceId
+        && (() => { try { return runtime.connection.requireProxy() === proxy } catch { return false } })()
+      let flight: Promise<void> | undefined
+      flight = (async () => {
+        set({ archivedSessionsLoading: true })
+        try {
+          const archivedRows = await proxy.sessionList({ archivedFilter: 'archived' })
+          if (!isCurrent()) return
+          if (metadataVersion !== catalogMutationVersion(runtime.connection, 'harness')
+            || signature !== [...(get().archivedSessionIds ?? [])].sort().join('\0')) return
+          runtime.archivedSessionsLoadedGeneration = generation
+          runtime.archivedSessionsLoadedSignature = signature
+          set(state => ({
+            sessions: mergeHarnessArchivedSessions(state.sessions, archivedRows, state.archivedSessionIds ?? []),
+            archivedSessionsLoading: false,
+          }))
+          persistCatalogState()
+        } catch {
+          if (isCurrent()) set({ archivedSessionsLoading: false })
+        } finally {
+          if (runtime.archivedSessionsFlight === flight) {
+            runtime.archivedSessionsFlight = undefined
+            if (isCurrent()) {
+              set({ archivedSessionsLoading: false })
+              // Archive mutations may have joined this flight. Discard its stale
+              // snapshot and refresh once for the new catalog, never replay a write.
+              if (metadataVersion !== catalogMutationVersion(runtime.connection, 'harness')
+                || signature !== [...(get().archivedSessionIds ?? [])].sort().join('\0')) {
+                runtime.archivedSessionsLoadedSignature = undefined
+                await get().loadArchivedSessions()
+              }
+            }
+          }
+        }
+      })()
+      runtime.archivedSessionsFlight = flight
+      return flight
+    },
+
     async openSession(session, options) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCodexFrames()
+      runtime.flushPendingCursorFrames()
       const compact = get().compactHistory
       const historyModeChanged = runtime.historyCompactMode !== undefined && runtime.historyCompactMode !== compact
       if (historyModeChanged) {
@@ -803,6 +880,15 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               codexReadySessionId: session.sessionId,
               ...(recovering && state.error === zhCN.runtime.codexUnavailable ? { error: undefined } : {}),
             }))
+            runtime.flushPendingCodexFrames()
+            const goalAtRead = runtime.activeCodexTimeline?.session.goal
+            void Promise.resolve().then(() => client.getGoal(threadId, readAbort.signal)).then(goal => {
+              runtime.flushPendingCodexFrames()
+              if (isCurrentCodexSession() && runtime.activeCodexStream === stream
+                && runtime.activeCodexTimeline?.session.goal === goalAtRead) {
+                get().handleCodexFrame(codexGoalFrame(threadId, goal))
+              }
+            }).catch(() => undefined)
             void runtime.refreshCodexModels(session.sessionId)
           }
           const loadAndApplyCodexSnapshot = async (recovering: boolean, activeCheck: () => boolean) => {
@@ -893,6 +979,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }),
           ])
           if (!current()) return
+          runtime.flushPendingCursorFrames()
           // Every native-catalog ACP backend serves `dsh/sessionHistory`: a read
           // that reports an idle turn with no events means the session has no
           // history yet, so its first prompt has no predecessor to reconcile
@@ -1136,7 +1223,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       set({ busyAction: `fork:${message.id}`, error: undefined })
       try {
         const result = await forkMessage(message, runtime.connection.requireProxy())
-        set({ sessions: result.sessions, workspaces: result.workspaces, busyAction: undefined })
+        set(state => ({
+          sessions: mergeHarnessActiveSessions(state.sessions ?? [], result.sessions, state.archivedSessionIds ?? []),
+          workspaces: [
+            ...(state.workspaces ?? []).filter(item => !isHarnessBackend(item.backend)),
+            ...result.workspaces,
+          ],
+          busyAction: undefined,
+        }))
         return await get().openSession(result.session)
       } catch (error) {
         set({ busyAction: undefined, error: friendlyError(error) })
@@ -1532,10 +1626,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const archivedSet = new Set(workspaceList.archivedSessionIds ?? [])
           const currentPinned = state.pinnedSessionIds ?? []
           return {
-            sessions: [
-              ...(state.sessions ?? []).filter(item => !isHarnessBackend(item.backend)),
-              ...sessions,
-            ],
+            sessions: mergeHarnessActiveSessions(
+              state.sessions ?? [],
+              sessions,
+              metadataCurrent ? (workspaceList.archivedSessionIds ?? []) : (state.archivedSessionIds ?? []),
+            ),
             workspaces: [
               ...(state.workspaces ?? []).filter(item => !isHarnessBackend(item.backend)),
               ...workspaceList.items,
@@ -1670,6 +1765,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         invalidateCatalogMetadata(runtime.connection, 'harness')
         set({ archivedSessionIds, busyAction: undefined })
         persistCatalogState()
+        if (!get().sessions.some(item => item.sessionId === sessionId) && generation === runtime.connectionGeneration) {
+          await get().syncHarnessCatalog()
+        }
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false
@@ -1779,6 +1877,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const proxy = runtime.connection.requireProxy()
         const result = await proxy.sessionRename(sessionId, trimmed)
         if (generation !== runtime.connectionGeneration) return false
+        invalidateCatalogMetadata(runtime.connection, 'harness')
         const updatedTitle = result?.title ?? trimmed
         set(state => ({
           busyAction: undefined,

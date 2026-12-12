@@ -5,6 +5,18 @@ import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from './virtual-values.js'
 
 const id = z.string().min(1).max(256)
 const cursor = z.string().min(1).max(4096).nullable().optional()
+const goalObjective = z.string().trim().min(1).max(64 * 1024)
+const goalStatus = z.enum(['active', 'paused', 'blocked', 'usageLimited', 'budgetLimited', 'complete'])
+export const codexThreadGoal = z.object({
+  threadId: id,
+  objective: z.string().max(64 * 1024),
+  status: goalStatus,
+  tokenBudget: z.number().int().nullable().optional(),
+  tokensUsed: z.number().int().nonnegative(),
+  timeUsedSeconds: z.number().int().nonnegative(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
 const textInput = z.object({
   type: z.literal('text'),
   text: z.string().min(1).max(256 * 1024),
@@ -101,6 +113,14 @@ const schemas = {
     permissionPreset: permissionPreset.optional(),
   }).strict(),
   'thread/name/set': z.object({ threadId: id, name: z.string().trim().min(1).max(256) }).strict(),
+  'thread/goal/get': z.object({ threadId: id }).strict(),
+  'thread/goal/set': z.object({
+    threadId: id,
+    objective: goalObjective.optional(),
+    status: z.enum(['active', 'paused']).optional(),
+    origin: z.literal('user'),
+  }).strict().refine(params => params.objective !== undefined || params.status !== undefined),
+  'thread/goal/clear': z.object({ threadId: id, origin: z.literal('user') }).strict(),
   'thread/archive': z.object({ threadId: id }).strict(),
   'thread/unarchive': z.object({ threadId: id }).strict(),
   'thread/unsubscribe': z.object({ threadId: id }).strict(),

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 
 const directories: string[] = []
 afterEach(async () => {
@@ -21,7 +22,7 @@ function gateway(dispatch: LocalTypertGateway['dispatch']): LocalTypertGateway {
 }
 
 async function fixture() {
-  const base = await mkdtemp(join(process.cwd(), '.dsh-workspace-reason-'))
+  const base = await createWorkspaceFixture('.dsh-workspace-reason-')
   directories.push(base)
   const root = join(base, 'root')
   const outside = join(base, 'outside')

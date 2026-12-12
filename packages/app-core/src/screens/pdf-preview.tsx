@@ -433,7 +433,7 @@ export function PdfPreview({
           <View style={[styles.overlay, { backgroundColor: colors.background }]}>
             {busy && (
               <>
-                <ActivityIndicator color={colors.primary} />
+                <ActivityIndicator color={colors.muted} />
                 <Text style={{ color: colors.muted }}>{t.tools.pdfLoading}</Text>
               </>
             )}

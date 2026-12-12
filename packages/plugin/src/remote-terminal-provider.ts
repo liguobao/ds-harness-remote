@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { userInfo } from 'node:os'
@@ -94,38 +94,146 @@ export async function discoverTerminalShells(provider?: HostSubprocessLike, sign
   return [...shells.values()]
 }
 
+/** Keep complete numbered config; disable only missing entries, without restoring filtered values. */
+function terminalEnv(env: Record<string, string>, filteredKeys = false): Record<string, string> {
+  const inherited = { ...process.env, ...env }
+  const rawCount = inherited.GIT_CONFIG_COUNT
+  if (rawCount === undefined || !/^\+?\d+$/.test(rawCount)) return env
+  const count = Number(rawCount)
+  if (!Number.isSafeInteger(count) || count <= 0) return env
+  // Harness scrubs ambient *KEY* names before explicit env overrides. Pipe
+  // spawning does not scrub. Never copy ambient keys around that policy.
+  const keys = filteredKeys ? env : inherited
+  // Bound iteration by available entries, even with an enormous inherited count.
+  if (count > Object.keys(keys).length) return { ...env, GIT_CONFIG_COUNT: '0' }
+  for (let index = 0; index < count; index++) {
+    if (keys[`GIT_CONFIG_KEY_${index}`] === undefined || inherited[`GIT_CONFIG_VALUE_${index}`] === undefined) {
+      return { ...env, GIT_CONFIG_COUNT: '0' }
+    }
+  }
+  return env
+}
+
+export interface PipeTerminalSpawnerHooks {
+  platform?: NodeJS.Platform
+  spawn?: typeof spawn
+  execFile?: typeof execFile
+}
+
+function destroyChildStreams(child: ChildProcessWithoutNullStreams): void {
+  child.stdin.destroy()
+  child.stdout.destroy()
+  child.stderr.destroy()
+}
+
+function terminatePosixTree(child: ChildProcessWithoutNullStreams, force: boolean): void {
+  const signal = force ? 'SIGKILL' : 'SIGTERM'
+  const pid = child.pid
+  if (pid !== undefined) {
+    try {
+      process.kill(-pid, signal)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        try { child.kill(signal) } catch { /* ignore */ }
+      }
+    }
+  } else {
+    try { child.kill(signal) } catch { /* ignore */ }
+  }
+  if (force) destroyChildStreams(child)
+}
+
 /** Compatibility fallback only: pipes cannot provide PTY resize or job control. */
-export function pipeTerminalSpawner(): RemoteTerminalSpawner {
+export function pipeTerminalSpawner(hooks?: PipeTerminalSpawnerHooks): RemoteTerminalSpawner {
+  const platform = hooks?.platform ?? process.platform
+  const runSpawn = hooks?.spawn ?? spawn
+  const runExecFile = hooks?.execFile ?? execFile
   return Object.assign(async (spec: RemoteTerminalSpec): Promise<RemoteTerminalProcess> => {
     spec.signal.throwIfAborted()
-    const child = spawn(spec.argv[0]!, spec.argv.slice(1), {
+    const child = runSpawn(spec.argv[0]!, spec.argv.slice(1), {
       cwd: spec.cwd, stdio: 'pipe', windowsHide: true,
-      env: { ...process.env, ...spec.env, TERM: spec.terminalType },
+      detached: platform !== 'win32',
+      env: { ...process.env, ...terminalEnv(spec.env), TERM: spec.terminalType },
     })
+    const ignoreStreamError = () => undefined
+    child.stdin.on('error', ignoreStreamError)
+    child.stdout.on('error', ignoreStreamError)
+    child.stderr.on('error', ignoreStreamError)
     const output = new PassThrough()
     output.setEncoding('utf8')
     child.stdout.pipe(output, { end: false })
     child.stderr.pipe(output, { end: false })
+    let closed = false
     const completed = new Promise<{ exitCode: number | null }>((resolve, reject) => {
-      child.once('error', error => { output.destroy(); reject(error) })
-      child.once('close', exitCode => { output.end(); resolve({ exitCode }) })
+      child.once('error', error => { closed = true; output.destroy(); reject(error) })
+      child.once('close', exitCode => { closed = true; output.end(); resolve({ exitCode }) })
     })
     void completed.catch(() => undefined)
-    const abort = () => { child.kill() }
+    let windowsKill: Promise<void> | undefined
+    const killWindowsTree = (): Promise<void> => {
+      const pid = child.pid
+      if (pid === undefined) {
+        try { child.kill() } catch { /* ignore */ }
+        return Promise.resolve()
+      }
+      if (windowsKill) return windowsKill
+      windowsKill = (async () => {
+        const failed = await new Promise<boolean>(resolve => {
+          runExecFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 5000 }, error => {
+            resolve(Boolean(error))
+          })
+        })
+        if (failed && !closed) {
+          try { child.kill() } catch { /* ignore */ }
+        }
+      })()
+      return windowsKill
+    }
+    const abort = () => {
+      if (closed) return
+      if (platform === 'win32') {
+        if (child.pid !== undefined) void killWindowsTree()
+      } else {
+        terminatePosixTree(child, false)
+      }
+    }
     spec.signal.addEventListener('abort', abort, { once: true })
     try {
       await new Promise<void>((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject) })
       spec.signal.throwIfAborted()
-    } catch (error) { child.kill(); throw error }
+    } catch (error) {
+      if (!closed) {
+        if (platform === 'win32') {
+          await killWindowsTree()
+          if (!closed) destroyChildStreams(child)
+        } else {
+          terminatePosixTree(child, true)
+        }
+      }
+      throw error
+    }
     finally { spec.signal.removeEventListener('abort', abort) }
     return {
       output: output as unknown as AsyncIterable<string>,
-      write: data => { child.stdin.write(data) }, resize: () => undefined,
+      write: data => {
+        if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed || child.stdin.writableEnded) return
+        child.stdin.write(data, ignoreStreamError)
+      },
+      resize: () => undefined,
       terminate: async () => {
-        child.kill()
-        const timer = setTimeout(() => { child.kill('SIGKILL') }, 1000)
+        if (closed) { await completed.catch(() => undefined); return }
+        if (platform === 'win32') {
+          await killWindowsTree()
+          if (closed) { await completed.catch(() => undefined); return }
+          const timer = setTimeout(() => { if (!closed) destroyChildStreams(child) }, 1000)
+          timer.unref()
+          try { await completed.catch(() => undefined) } finally { clearTimeout(timer) }
+          return
+        }
+        terminatePosixTree(child, false)
+        const timer = setTimeout(() => { if (!closed) terminatePosixTree(child, true) }, 1000)
         timer.unref()
-        try { await completed } finally { clearTimeout(timer) }
+        try { await completed.catch(() => undefined) } finally { clearTimeout(timer) }
       },
       completed,
     }
@@ -141,7 +249,8 @@ export function subprocessTerminalSpawner(subprocess: HostSubprocessLike): Remot
     spec.signal.addEventListener('abort', abort, { once: true })
     let handle: HostTerminalHandleLike
     try {
-      handle = await subprocess.spawnTerminal({ ...spec, signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
+      handle = await subprocess.spawnTerminal({ ...spec, env: terminalEnv(spec.env, true),
+        signal: allocation.signal, argv: [...spec.argv], shellActivity: true, graceMs: 1000 }) as HostTerminalHandleLike
     } finally {
       // A completed allocation belongs to the Host, not the request timeout or
       // the physical connection, including on older subprocess providers.

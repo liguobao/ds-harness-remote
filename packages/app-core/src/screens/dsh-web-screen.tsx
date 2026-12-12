@@ -214,7 +214,7 @@ export function DshWebScreen({ rpc, hostName, onClose, port }: {
                 mixedContentMode="never"
               />}
               {!loaded && <View style={[StyleSheet.absoluteFill, styles.loading, { backgroundColor: colors.background }]}>
-                <ActivityIndicator color={colors.primary} />
+                <ActivityIndicator color={colors.muted} />
                 <Text style={{ color: colors.muted }} accessibilityLiveRegion="polite">{loadingMessage}</Text>
               </View>}
             </View>}

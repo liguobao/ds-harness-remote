@@ -51,9 +51,19 @@ export interface AcpStream {
   close(): Promise<void>
 }
 
+const STRICT_CATALOG_BACKENDS = new Set<string>(['antigravity', 'pi', 'claude', 'hermes', 'kimi'])
+
 /** Shared Web/Android client for the generic Agent ACP domain in Remote. */
 export class AgentAcpClient {
-  constructor(private readonly core: RemoteClientCore, private readonly capabilities: readonly string[] = []) {}
+  private capabilities: readonly string[]
+
+  constructor(private readonly core: RemoteClientCore, capabilities: readonly string[] = []) {
+    this.capabilities = capabilities
+  }
+
+  updateCapabilities(capabilities: readonly string[]): void {
+    this.capabilities = capabilities
+  }
 
   supportsArchive(backend: string): boolean {
     return backend === 'opencode' && this.capabilities.includes('agent.acp.opencode.archive.v1')
@@ -219,13 +229,14 @@ export class AgentAcpClient {
     backend?: AcpAgentBackend,
     signal?: AbortSignal,
   ): Promise<Array<{ path: string; title?: string; sessionCount?: number }>> {
+    const strict = backend !== undefined && STRICT_CATALOG_BACKENDS.has(backend)
     const result = await this.call('dsh/workspaceList', {
       ...(backend === undefined ? {} : { backend }),
     }, signal).catch(error => {
-      if (backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') throw error
+      if (strict) throw error
       return []
     })
-    if ((backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') && !Array.isArray(result)) {
+    if (strict && !Array.isArray(result)) {
       throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP workspace catalog is invalid.')
     }
     return Array.isArray(result) ? result as Array<{ path: string; title?: string; sessionCount?: number }> : []
@@ -237,15 +248,16 @@ export class AgentAcpClient {
     limit?: number,
     signal?: AbortSignal,
   ): Promise<Array<{ conversationId: string; title: string; createdAt: number; updatedAt: number }>> {
+    const strict = backend !== undefined && STRICT_CATALOG_BACKENDS.has(backend)
     const result = await this.call('dsh/sessionList', {
       path,
       ...(backend === undefined ? {} : { backend }),
       ...(limit === undefined ? {} : { limit }),
     }, signal).catch(error => {
-      if (backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') throw error
+      if (strict) throw error
       return { items: [] }
     })
-    if ((backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') && (!isRecord(result) || !Array.isArray(result.items))) {
+    if (strict && (!isRecord(result) || !Array.isArray(result.items))) {
       throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP session catalog is invalid.')
     }
     return isRecord(result) && Array.isArray(result.items) ? result.items as Array<{

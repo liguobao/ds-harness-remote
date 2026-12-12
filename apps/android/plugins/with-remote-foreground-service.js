@@ -79,6 +79,48 @@ function withRemoteForegroundService(config) {
     } else {
       application['activity-alias'].push(aliasObj)
     }
+
+    // System share targets: ACTION_SEND / ACTION_SEND_MULTIPLE → MainActivity.
+    const activities = application.activity ?? []
+    const mainActivity = activities.find(item => item.$?.['android:name'] === '.MainActivity')
+      ?? activities.find(item => String(item.$?.['android:name'] ?? '').endsWith('.MainActivity'))
+    if (mainActivity === undefined) throw new Error('Android MainActivity manifest entry is missing')
+    // Keep a single task so warm shares arrive via onNewIntent.
+    mainActivity.$ = {
+      ...mainActivity.$,
+      'android:launchMode': 'singleTask',
+    }
+    mainActivity['intent-filter'] ??= []
+    const shareMimeTypes = ['text/*', 'image/*', 'audio/*', '*/*']
+    const shareFilters = [
+      {
+        action: [{ $: { 'android:name': 'android.intent.action.SEND' } }],
+        category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+        data: shareMimeTypes.map(mimeType => ({ $: { 'android:mimeType': mimeType } })),
+      },
+      {
+        action: [{ $: { 'android:name': 'android.intent.action.SEND_MULTIPLE' } }],
+        category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+        data: shareMimeTypes.map(mimeType => ({ $: { 'android:mimeType': mimeType } })),
+      },
+    ]
+    for (const filter of shareFilters) {
+      const actionName = filter.action[0].$['android:name']
+      const existing = mainActivity['intent-filter'].find(item =>
+        (item.action ?? []).some(action => action.$?.['android:name'] === actionName)
+        && (item.category ?? []).some(category => category.$?.['android:name'] === 'android.intent.category.DEFAULT')
+        && (item.data ?? []).some(data => data.$?.['android:mimeType'] === '*/*'))
+      if (existing === undefined) {
+        mainActivity['intent-filter'].push(filter)
+        continue
+      }
+      existing.data ??= []
+      for (const mimeType of shareMimeTypes) {
+        if (!(existing.data ?? []).some(data => data.$?.['android:mimeType'] === mimeType)) {
+          existing.data.push({ $: { 'android:mimeType': mimeType } })
+        }
+      }
+    }
     return config
   })
 

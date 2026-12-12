@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   imageMediaType,
   promptImageFromAsset,
@@ -9,7 +9,6 @@ import {
 import { foldHistory } from '../src/state/event-reducer'
 import type { RemoteSession } from '../src/types'
 import { createAcpSession } from '../src/services/cursor'
-import { clearAttachmentCache, resolveAttachmentUri } from '../src/services/attachment-cache'
 
 describe('chat images and attachment preview (Issue #159)', () => {
   it('sniffs image media type from canonical base64 prefixes', () => {
@@ -130,27 +129,5 @@ describe('chat images and attachment preview (Issue #159)', () => {
         },
       ])
     }
-  })
-
-  it('resolves attachments with LRU caching and clearing', async () => {
-    clearAttachmentCache()
-    const mockFetcher = vi.fn().mockResolvedValue({
-      attachment: { mediaType: 'image/jpeg' },
-      data: '/9j/4AAQSkZJRg==',
-    })
-
-    const uri1 = await resolveAttachmentUri('s1', 'att-1', mockFetcher)
-    expect(uri1).toBe('data:image/jpeg;base64,/9j/4AAQSkZJRg==')
-    expect(mockFetcher).toHaveBeenCalledTimes(1)
-
-    // Second call for same key returns cached promise without invoking fetcher again
-    const uri2 = await resolveAttachmentUri('s1', 'att-1', mockFetcher)
-    expect(uri2).toBe(uri1)
-    expect(mockFetcher).toHaveBeenCalledTimes(1)
-
-    // After clearAttachmentCache, next call refetches
-    clearAttachmentCache()
-    await resolveAttachmentUri('s1', 'att-1', mockFetcher)
-    expect(mockFetcher).toHaveBeenCalledTimes(2)
   })
 })

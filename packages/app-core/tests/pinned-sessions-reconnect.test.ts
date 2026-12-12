@@ -243,6 +243,7 @@ describe('pinned session persistence across Host reconnect (#627)', () => {
       sessionReadAbort: undefined,
       clearHarnessCatalogSync: vi.fn(),
       flushPendingMuxFrames: vi.fn(),
+      flushPendingCursorFrames: vi.fn(),
       clearPendingMuxFrames: vi.fn(),
       webRtcFallbackStreak: 0,
       offlineOnlySessionIds: new Set<string>(),

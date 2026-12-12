@@ -2,6 +2,7 @@ import {
   deriveCodexCwdWorkspaces,
   projectCodexThread,
   type CodexRemoteClient,
+  type CodexThreadGoal,
   type DisplayHistoryItem,
   type DisplaySession,
 } from '@dsh-remote/client-core'
@@ -221,6 +222,12 @@ export async function loadCodexModels(client: CodexRemoteClient, current?: Model
   }
 }
 
+export function codexGoalFrame(threadId: string, goal: CodexThreadGoal | null) {
+  return goal === null
+    ? { method: 'thread/goal/cleared', params: { threadId } }
+    : { method: 'thread/goal/updated', params: { threadId, goal } }
+}
+
 export function codexSession(
   display: DisplaySession,
   permissionPreset = CODEX_PERMISSION_DEFAULT,
@@ -245,6 +252,9 @@ export function codexSession(
           },
         }),
         codexStatus: display.status,
+        ...(display.goal === undefined ? {} : {
+          goal: display.goal === null ? null : { goal: { ...display.goal, phase: display.goal.status } },
+        }),
         permissions: codexPermissions(permissionPreset),
         imageLimits: codexImageLimits(),
       },

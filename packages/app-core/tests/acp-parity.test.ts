@@ -32,6 +32,8 @@ import { loadAcpDirectoryCatalog } from '../src/lib/workspace-key'
 import { applyCursorFrame, createAcpSession, createAcpWorkspace } from '../src/services/cursor'
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
+import { SessionRuntime } from '../src/state/session-runtime'
+import type { AppState, StoreAccess } from '../src/state/store-state'
 import type { ChatMessage, QuestionActivity, RemoteSession } from '../src/types'
 
 describe('Issue #469 ACP parity (app-core)', () => {
@@ -323,5 +325,262 @@ describe('Issue #469 ACP parity (app-core)', () => {
     expect(await actions.loadAgentPresets()).toBe(false)
     expect(state.agentPresetOptions).toBeUndefined()
     expect(state.error).toBeUndefined()
+  })
+})
+
+describe('ACP stream frame batching', () => {
+  function setupRuntime(session: RemoteSession) {
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: session,
+      sessions: [session],
+      messages: { [session.sessionId]: [] },
+    } as unknown as AppState
+    let setCalls = 0
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        setCalls++
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const eventActions = createSessionEventActions({ ...access, runtime })
+    access.set({ ...eventActions, refreshAntigravityCatalog: vi.fn() } as unknown as Partial<AppState>)
+    setCalls = 0
+    return {
+      runtime,
+      get: () => state,
+      set: access.set,
+      getSetCalls: () => setCalls,
+    }
+  }
+
+  it('coalesces streaming chunks over 100 ms into a single store update without console.info', async () => {
+    vi.useFakeTimers()
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    try {
+      const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-batch', cwd: '/tmp/repo' })
+      session.running = true
+      const { runtime, get, getSetCalls } = setupRuntime(session)
+      const handleSpy = vi.spyOn(get(), 'handleCursorFrames')
+      let receive!: (frame: any) => void
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        openStream: vi.fn(async (_id: string, onFrame: (frame: any) => void) => {
+          receive = onFrame
+          return { streamId: 's-batch', close: async () => undefined }
+        }),
+      } as any)
+
+      await runtime.ensureCursorStream(session)
+      const revisionBefore = runtime.acpFrameRevision
+
+      receive({ streamId: 's-batch', frame: { method: 'session/update', params: { sessionId: 'agy-batch', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'think ' } } } } })
+      receive({ streamId: 's-batch', frame: { method: 'session/update', params: { sessionId: 'agy-batch', update: { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'more' } } } } })
+      receive({ streamId: 's-batch', frame: { method: 'session/update', params: { sessionId: 'agy-batch', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello ' } } } } })
+      receive({ streamId: 's-batch', frame: { method: 'session/update', params: { sessionId: 'agy-batch', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'AGY' } } } } })
+
+      expect(runtime.acpFrameRevision).toBe(revisionBefore + 4)
+      expect(handleSpy).not.toHaveBeenCalled()
+      expect(getSetCalls()).toBe(0)
+
+      await vi.advanceTimersByTimeAsync(100)
+
+      expect(handleSpy).toHaveBeenCalledTimes(1)
+      expect(getSetCalls()).toBe(1)
+      expect(infoSpy).not.toHaveBeenCalled()
+      expect(get().messages[session.sessionId]).toEqual([
+        expect.objectContaining({
+          kind: 'message',
+          role: 'assistant',
+          reasoning: 'think more',
+          text: 'Hello AGY',
+          streaming: true,
+        }),
+      ])
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('flushes immediately at 250 queued frames, on idle-to-active transition, on terminal frames, and on approval requests', async () => {
+    vi.useFakeTimers()
+    try {
+      const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-flush', cwd: '/tmp/repo' })
+      session.running = false
+      const { runtime, get, getSetCalls } = setupRuntime(session)
+      const handleSpy = vi.spyOn(get(), 'handleCursorFrames')
+      let receive!: (frame: any) => void
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        openStream: vi.fn(async (_id: string, onFrame: (frame: any) => void) => {
+          receive = onFrame
+          return { streamId: 's-flush', close: async () => undefined }
+        }),
+      } as any)
+
+      await runtime.ensureCursorStream(session)
+
+      // 1) First active chunk on an idle session flushes synchronously to mark running: true.
+      receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'start ' } } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(1)
+      expect(get().selectedSession?.running).toBe(true)
+
+      // 2) Queue 249 chunks (deferred), then the 250th triggers immediate cap flush.
+      for (let i = 0; i < 249; i++) {
+        receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'a' } } } } })
+      }
+      expect(handleSpy).toHaveBeenCalledTimes(1)
+      receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'b' } } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(2)
+
+      // 3) Buffered chunk + approval request flushes synchronously together.
+      receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '!' } } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(2)
+      receive({ streamId: 's-flush', frame: { method: 'session/request_permission', params: { sessionId: 'agy-flush', requestHandle: 'req-1', toolCall: { title: 'Run' }, options: [{ optionId: 'once', kind: 'allow_once' }] } } })
+      expect(handleSpy).toHaveBeenCalledTimes(3)
+      expect(get().messages[session.sessionId]?.some(item => item.kind === 'approval' && item.approvalId === 'req-1')).toBe(true)
+
+      // 4) Buffered chunk + prompt_completed flushes synchronously and sets running: false.
+      receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' done' } } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(3)
+      receive({ streamId: 's-flush', frame: { method: 'session/update', params: { sessionId: 'agy-flush', update: { sessionUpdate: 'prompt_completed', stopReason: 'end_turn' } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(4)
+      expect(getSetCalls()).toBe(4)
+      expect(get().selectedSession?.running).toBe(false)
+      const assistantMessages = get().messages[session.sessionId]?.filter(item => item.kind === 'message') ?? []
+      expect(assistantMessages).toEqual([
+        expect.objectContaining({
+          text: `start ${'a'.repeat(249)}b!`,
+          streaming: false,
+        }),
+        expect.objectContaining({
+          text: ' done',
+          streaming: false,
+        }),
+      ])
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('drops queued frames on closeActiveCursorStream or session switch, and isolates malformed frames in a batch', async () => {
+    vi.useFakeTimers()
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const sessionA = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-a', cwd: '/tmp/repo' })
+      sessionA.running = true
+      const sessionB = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-b', cwd: '/tmp/repo' })
+      sessionB.running = true
+      const { runtime, get, set } = setupRuntime(sessionA)
+      const handleSpy = vi.spyOn(get(), 'handleCursorFrames')
+      let receive!: (frame: any) => void
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        openStream: vi.fn(async (_id: string, onFrame: (frame: any) => void) => {
+          receive = onFrame
+          return { streamId: 's-a', close: async () => undefined }
+        }),
+      } as any)
+
+      await runtime.ensureCursorStream(sessionA)
+      receive({ streamId: 's-a', frame: { method: 'session/update', params: { sessionId: 'agy-a', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ghost-close' } } } } })
+      await runtime.closeActiveCursorStream()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(handleSpy).not.toHaveBeenCalled()
+      expect(get().messages[sessionA.sessionId]).toEqual([])
+
+      // Re-open A, queue a frame, switch to B before 100 ms: B must not receive A's queued frame.
+      await runtime.ensureCursorStream(sessionA)
+      receive({ streamId: 's-a', frame: { method: 'session/update', params: { sessionId: 'agy-a', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ghost-switch' } } } } })
+      set({
+        selectedSession: sessionB,
+        sessions: [sessionA, sessionB],
+        messages: { [sessionA.sessionId]: [], [sessionB.sessionId]: [] },
+      })
+      await vi.advanceTimersByTimeAsync(100)
+      expect(handleSpy).not.toHaveBeenCalled()
+      expect(get().messages[sessionB.sessionId]).toEqual([])
+
+      // Malformed frame inside a batch warns method name only without dropping sibling frames.
+      const throwingFrame = {
+        streamId: 's-b',
+        get frame() {
+          return {
+            method: 'session/update',
+            get params() {
+              throw new Error('bad params')
+            },
+          }
+        },
+      }
+      expect(() => get().handleCursorFrames([
+        { streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok-1 ' } } } } },
+        throwingFrame as any,
+        { streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'ok-2' } } } } },
+      ])).not.toThrow()
+      expect(get().messages[sessionB.sessionId]).toEqual([
+        expect.objectContaining({ kind: 'message', text: 'ok-1 ok-2' }),
+      ])
+
+      // Test applyCursorFrame throw isolation directly inside set():
+      const proxyErrorFrame = {
+        streamId: 's-b',
+        frame: {
+          method: 'cursor/ask_question',
+          params: new Proxy({}, {
+            get(_t, prop) {
+              if (prop === 'sessionId') return 'agy-b'
+              if (prop === 'requestHandle') throw new Error('boom')
+              return undefined
+            },
+          }),
+        },
+      }
+      get().handleCursorFrames([
+        proxyErrorFrame as any,
+        { streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' ok-3' } } } } },
+      ])
+      expect(warnSpy).toHaveBeenCalledWith('acp frame dropped:', 'cursor/ask_question')
+      expect(get().messages[sessionB.sessionId]).toEqual([
+        expect.objectContaining({ kind: 'message', text: 'ok-1 ok-2 ok-3' }),
+      ])
+
+      // Null/non-object frame in both enqueueCursorFrame and handleCursorFrames must not throw.
+      expect(() => runtime.enqueueCursorFrame(sessionB.sessionId, { streamId: 's-b', frame: null } as any)).not.toThrow()
+      expect(() => runtime.flushPendingCursorFrames()).not.toThrow()
+      expect(warnSpy).toHaveBeenCalledWith('acp frame dropped:', 'unknown')
+
+      // Immediate flush triggers for cursor/ask_question, cursor/create_plan, and prompt_failed.
+      let receiveB!: (frame: any) => void
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        openStream: vi.fn(async (_id: string, onFrame: (frame: any) => void) => {
+          receiveB = onFrame
+          return { streamId: 's-b', close: async () => undefined }
+        }),
+      } as any)
+      await runtime.ensureCursorStream(sessionB)
+      handleSpy.mockClear()
+
+      receiveB({ streamId: 's-b', frame: { method: 'cursor/ask_question', params: { sessionId: 'agy-b', requestHandle: 'q-1', questions: [{ id: 'k1', question: 'Q?', options: [{ label: 'Yes' }] }] } } })
+      expect(handleSpy).toHaveBeenCalledTimes(1)
+      receiveB({ streamId: 's-b', frame: { method: 'cursor/create_plan', params: { sessionId: 'agy-b', requestHandle: 'p-1', plan: 'Step 1' } } })
+      expect(handleSpy).toHaveBeenCalledTimes(2)
+      receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', message: 'boom' } } } })
+      expect(handleSpy).toHaveBeenCalledTimes(3)
+      expect(get().selectedSession?.running).toBe(false)
+
+      // prompt_failed extracts sanitized update.error.message without overriding known localized codes.
+      receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', code: 'ANTIGRAVITY_UPSTREAM_ERROR', error: { message: 'Quota exceeded' } } } } })
+      expect(get().error).toBe('Quota exceeded')
+
+      receiveB({ streamId: 's-b', frame: { method: 'session/update', params: { sessionId: 'agy-b', update: { sessionUpdate: 'prompt_failed', code: 'ACP_PROCESS_LIMIT', error: { message: 'Should not override localized code error' } } } } })
+      expect(get().error).not.toBe('Should not override localized code error')
+      expect(get().error).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+      vi.restoreAllMocks()
+    }
   })
 })

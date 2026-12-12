@@ -337,6 +337,7 @@ export function startBrowseTracking(): () => void {
         return session ? taskPhase(state, session) : undefined
       },
       items: latestAttention.items,
+      workspaces: state.workspaces,
       digest: latestAttention.digest,
       shouldNotifyItem: latestAttention.supported
         ? undefined

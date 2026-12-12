@@ -4,11 +4,15 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   BOT_OPERATIONS,
   BotRemoteClient,
+  botConversationInbox,
   botMessageRequest,
+  botSteerQueueRequest,
+  steerBotQueueItem,
   canDeleteBot,
   formatBotSubmission,
   isScopedKnownBotSessionId,
   parseBotState,
+  mergeBotStateDelta,
   pausedWorksList,
   pendingBotRequests,
   trackScopedBotStateSessions,
@@ -510,6 +514,95 @@ describe('Android Bot client authority', () => {
     ] as const) {
       expect(BOT_OPERATIONS).toContain(op)
     }
+  })
+
+  it('routes queue and steer sends without a host version gate', () => {
+    expect(BOT_OPERATIONS).toContain('bot-steer-queue')
+    const state = parseBotState(botState())
+    expect(botMessageRequest(state, 'bot', 'keep going')).toEqual({
+      endpoint: 'send',
+      payload: { sessionId: 'bot', text: 'keep going' },
+    })
+    expect(botMessageRequest(state, 'bot', 'keep going', 'steer')).toEqual({
+      endpoint: 'send',
+      payload: { sessionId: 'bot', text: 'keep going', mode: 'steer' },
+    })
+    expect(botSteerQueueRequest('bot', ['q-1', 'q-2'])).toEqual({
+      endpoint: 'bot-steer-queue',
+      payload: { sessionId: 'bot', ids: ['q-1', 'q-2'] },
+    })
+  })
+
+  it('uses live inbox replacements and rejects cross-session queue actions', async () => {
+    const row = { id: 'q-1', source: { kind: 'user', rpcId: 'rpc-1' }, content: [{ type: 'text', text: 'queued' }] }
+    const liveInbox = { 'next-turn': [row] }
+    const opened = session('part-2', 'harness')
+    const live = { ...opened, projections: { values: { inbox: liveInbox } } }
+    expect(inboxQueuedItems(botConversationInbox('part-2', opened))).toEqual([])
+    expect(inboxQueuedItems(botConversationInbox('part-2', live))).toMatchObject([{ id: 'q-1', rpcId: 'rpc-1' }])
+    const settled = { ...live, projections: { values: { inbox: { 'next-turn': [] } } } }
+    expect(inboxQueuedItems(botConversationInbox('part-2', settled))).toEqual([])
+    await runScenarios([
+      { name: 'current session', selected: live, accepted: true },
+      { name: 'switched session', selected: { ...live, sessionId: 'part-other' }, accepted: false },
+      { name: 'closed session', selected: undefined, accepted: false },
+      { name: 'different backend', selected: { ...live, backend: 'codex' as const }, accepted: false },
+      { name: 'already consumed', selected: settled, accepted: false },
+    ].map(row => ({ name: row.name, run: async () => {
+      const perform = vi.fn(async () => ({ ok: true, value: { steered: 1 } }))
+      const updateQueue = vi.fn(async () => true)
+      await expect(steerBotQueueItem({
+        sessionId: 'part-2', privateBot: true, id: 'q-1',
+        inbox: botConversationInbox('part-2', row.selected), perform, updateQueue,
+      })).resolves.toBe(row.accepted)
+      expect(perform).toHaveBeenCalledTimes(row.accepted ? 1 : 0)
+      expect(updateQueue).not.toHaveBeenCalled()
+    } })))
+  })
+
+  it('keeps non-user queue steering on Harness and never replays a failed Bot mutation', async () => {
+    await runScenarios([
+      { name: 'private user', kind: 'user', privateBot: true, batch: true, accepted: true },
+      { name: 'schedule', kind: 'schedule', privateBot: true, batch: false, accepted: true },
+      { name: 'question reply', kind: 'user-question-reply', privateBot: true, batch: false, accepted: true },
+      { name: 'group user', kind: 'user', privateBot: false, batch: false, accepted: true },
+      { name: 'team relay denied', kind: 'bot', privateBot: true, batch: false, accepted: false },
+      { name: 'missing source denied', kind: undefined, privateBot: true, batch: false, accepted: false },
+    ].map(row => ({ name: row.name, run: async () => {
+      const perform = vi.fn(async () => ({ ok: true, value: { steered: 1 } }))
+      const updateQueue = vi.fn(async () => true)
+      const inbox = { 'next-turn': [{ id: 'q-1', source: { kind: row.kind } }] }
+      await expect(steerBotQueueItem({ sessionId: 'part-2', privateBot: row.privateBot, inbox, id: 'q-1', rpcId: 'rpc-1', perform, updateQueue })).resolves.toBe(row.accepted)
+      expect(perform).toHaveBeenCalledTimes(row.batch ? 1 : 0)
+      expect(updateQueue).toHaveBeenCalledTimes(row.accepted && !row.batch ? 1 : 0)
+      if (row.batch) expect(perform).toHaveBeenCalledWith('bot-steer-queue', { sessionId: 'part-2', ids: ['q-1'] })
+      if (row.accepted && !row.batch) expect(updateQueue).toHaveBeenCalledWith('q-1', 'rpc-1')
+    } })))
+    await runScenarios(['rejected', 'zero', 'fallback', 'timeout', 'removed'].map(outcome => ({ name: outcome, run: async () => {
+      const perform = vi.fn(async () => {
+        if (outcome === 'timeout') throw new Error('timeout')
+        return { ok: outcome !== 'rejected', value: { steered: 0, fallback: outcome === 'fallback' } }
+      })
+      const updateQueue = vi.fn(async () => true)
+      const pending = steerBotQueueItem({ sessionId: 'part-2', privateBot: true,
+        inbox: { 'next-turn': outcome === 'removed' ? [] : [{ id: 'q-1', source: { kind: 'user' } }] },
+        id: 'q-1', perform, updateQueue })
+      if (outcome === 'timeout') await expect(pending).rejects.toThrow('timeout')
+      else await expect(pending).resolves.toBe(false)
+      expect(perform).toHaveBeenCalledTimes(outcome === 'removed' ? 0 : 1)
+      expect(updateQueue).not.toHaveBeenCalled()
+    } })))
+  })
+
+  it('replaces delegation state from live updates and clears it for legacy hosts', () => {
+    const delegations = { room: [{ id: 'work-1', botId: 'bot', status: 'running' }] }
+    const initial = parseBotState({ ...botState(), revision: 1, liveKey: 'live-1', work: { delegations } })
+    expect(initial.work.delegations).toEqual(delegations)
+    const settled = { room: [{ id: 'work-1', botId: 'bot', status: 'done' }] }
+    const updated = mergeBotStateDelta(initial, { unchanged: true, revision: 1, liveKey: 'live-2', work: { delegations: settled } })!
+    expect(updated.work.delegations).toEqual(settled)
+    expect(mergeBotStateDelta(updated, { unchanged: true, revision: 1, liveKey: 'live-3', work: {} })!.work.delegations).toBeUndefined()
+    expect(parseBotState(botState()).work.delegations).toBeUndefined()
   })
 
   it('normalizes work.paused arrays from DS-Bot v0.4 and legacy paused maps', () => {

@@ -101,6 +101,36 @@ describe('Host WebSocket Origin gate (#353)', () => {
     }
   })
 
+  it('routes secure upgrades through HTTPS_PROXY and bypasses the proxy for NO_PROXY', async () => {
+    const proxy = createServer()
+    const tunnels: string[] = []
+    proxy.on('connect', (request, socket) => {
+      tunnels.push(request.url ?? '')
+      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+    })
+    await new Promise<void>(resolve => proxy.listen(0, '127.0.0.1', resolve))
+    const gate = await listenGate()
+    try {
+      const address = proxy.address()
+      if (!address || typeof address === 'string') throw new Error('Missing proxy port')
+      vi.stubEnv('https_proxy', undefined)
+      vi.stubEnv('HTTPS_PROXY', `http://127.0.0.1:${address.port}`)
+      vi.stubEnv('http_proxy', `http://127.0.0.1:${address.port}`)
+      vi.stubEnv('no_proxy', '127.0.0.1')
+      await onceError(createNodeWebSocket('wss://remote.invalid/relay'))
+      expect(tunnels).toEqual(['remote.invalid:443'])
+      const direct = createNodeWebSocket(gate.baseUrl.replace('http:', 'ws:'))
+      await onceOpen(direct)
+      direct.close()
+      await onceClose(direct)
+      expect(gate.upgrades).toHaveLength(1)
+    } finally {
+      vi.unstubAllEnvs()
+      await gate.close()
+      await new Promise<void>(resolve => proxy.close(() => resolve()))
+    }
+  })
+
   it('rejects an Origin-bearing upgrade the way a self-hosted Server rejects dsh web globals', async () => {
     const gate = await listenGate()
     const unhandled = trackUnhandled()
@@ -343,6 +373,7 @@ function hostConnection(
   } as unknown as HostServerApi
   const server = new HostServerConnection(
     {
+      modelShare: { enabled: true },
       terminal: { enabled: false },
       httpServerAllowlist: [],
       sidebar: { entry: 'standard' },

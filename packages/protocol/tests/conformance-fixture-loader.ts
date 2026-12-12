@@ -14,6 +14,8 @@ export type FixtureOperation =
   | 'parseRpcRequestPayload'
   | 'decodeBinaryWorkspaceFrame'
   | 'parseRpcErrorPayload'
+  | 'parseModelShareRequest'
+  | 'parseModelShareResponse'
   | 'encodeControlFrameWithLimits'
   | 'decodeControlFrameWithLimits'
   | 'decodeRelayDataFrameWithLimits'
@@ -53,6 +55,8 @@ const operations = new Set<FixtureOperation>([
   'parseRpcRequestPayload',
   'decodeBinaryWorkspaceFrame',
   'parseRpcErrorPayload',
+  'parseModelShareRequest',
+  'parseModelShareResponse',
   'encodeControlFrameWithLimits',
   'decodeControlFrameWithLimits',
   'decodeRelayDataFrameWithLimits',

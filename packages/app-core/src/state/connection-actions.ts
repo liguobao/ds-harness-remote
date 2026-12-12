@@ -1,5 +1,4 @@
-import { cursorNativeId, finalizeAssistantLive, foldAcpHistory, mergeAcpHistoryAndLive, readAcpHistory } from '../services/cursor'
-import { browseScope, saveSessionMessagesSnapshot, useBrowseMemory } from '../services/browse-memory'
+import { browseScope, useBrowseMemory } from '../services/browse-memory'
 import { friendlyError, isSessionAuthError } from '../lib/errors'
 import { initialProbeTransports, type PreferredTransport } from '../lib/network-route'
 import { invalidateCatalogMetadata, registerAcpBackendId } from '../lib/session-backend'
@@ -12,10 +11,8 @@ import { sessionFileStatCache } from '../services/file-stat-cache'
 import { proGateway } from '../lib/server-url'
 import { loadHostGateway, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
+import { reconcileAcpStream } from './acp-reconcile'
 import { reconcileActiveCodexSession } from './codex-reconcile'
-import { settleTurnItems } from './event-reducer'
-import { isPendingInteraction, isTerminalLocalMessage } from './message-helpers'
-import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { AppState } from './store-state'
 import { disconnected } from './store-state'
@@ -44,6 +41,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       ++runtime.sessionLoadGeneration
       runtime.sessionReadAbort?.abort()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       sessionFileStatCache.clear()
       const memory = useBrowseMemory.getState()
       const scope = browseScope({...get(), selectedDevice: device})
@@ -96,6 +94,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaces: sameHost ? state.workspaces : cached?.workspaces ?? [],
         sessions: sameHost ? state.sessions : cached?.sessions ?? [],
         archivedSessionIds: sameHost ? state.archivedSessionIds : cached?.archivedSessionIds ?? [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: sameHost ? state.pinnedSessionIds : cached?.pinnedSessionIds ?? [],
         sessionModels: undefined,
         error: undefined,
@@ -181,8 +180,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
               // Drop local stream handles so reconnect opens a fresh stream.
               void useAttentionStore.getState().detachConnection(generation)
               void runtime.closeActiveCodexStream(false)
+              runtime.flushPendingCursorFrames()
               void runtime.closeActiveCursorStream(false)
               runtime.clearHarnessCatalogSync()
+              runtime.clearArchivedSessionsState?.()
               if (get().connection.phase !== 'disconnected') {
                 ++runtime.connectionGeneration
                 ++runtime.sessionLoadGeneration
@@ -213,6 +214,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   agentPresetSelecting: false,
                   agentPresetLoading: false,
                   agentTeamToggling: false,
+                  archivedSessionsLoading: false,
                   busyAction: undefined,
                 })
               }
@@ -394,58 +396,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           // The live subscription is still open. Closing it via openSession drops
           // in-flight deltas, approvals and prompt_completed, and the reopen would
           // discard the already streamed reply. Reconcile read-only with Host truth.
-          const stream = runtime.activeCursorStream
-          const frameRevision = runtime.acpFrameRevision
-          const sessionGeneration = runtime.sessionLoadGeneration
-          const messagesAtRead = get().messages[selected.sessionId]
-          const acpClient = acpClientForBackend(runtime.connection, selected.backend)
-          const readOptions = acpClient.supportsHistoryPagination?.() ? { maxMessages: ACP_PAGE_SIZE } : undefined
-          void readAcpHistory(acpClient, cursorNativeId(selected), selected.backend, undefined, readOptions).then(details => {
-            // Settle only if Host explicitly ended the turn, nothing streamed or mutated
-            // messages while reading, and the stream/connection/session generation is unchanged.
-            if (details.running !== false || generation !== runtime.connectionGeneration || sessionGeneration !== runtime.sessionLoadGeneration
-              || stream !== runtime.activeCursorStream || frameRevision !== runtime.acpFrameRevision
-              || get().busyAction?.startsWith('session:') || get().busyAction === 'send-message'
-              || get().messages[selected.sessionId] !== messagesAtRead
-              || get().selectedSession?.sessionId !== selected.sessionId || get().connection.phase !== 'connected') return
-            const folded = foldAcpHistory(details.events, selected.sessionId)
-            const canPersistSnapshot = Boolean(get().config?.baseUrl && get().selectedDevice?.identityKey)
-            const memoryScope = browseScope(get())
-            set(state => {
-              const active = state.selectedSession
-              if (!active || active.sessionId !== selected.sessionId || state.messages[selected.sessionId] !== messagesAtRead) return {}
-              const updated = { ...active, running: false }
-              const existing = state.messages[selected.sessionId] ?? []
-              if (folded.length > 0) {
-                // Host confirmed the turn ended and no live frames arrived while reading,
-                // so the persisted transcript supersedes stale partial live/optimistic rows;
-                // retain only terminal local rows and approval/question cards absent from history.
-                const preserved = existing.filter(item =>
-                  isTerminalLocalMessage(item) || isPendingInteraction(item))
-                const merged = settleTurnItems(mergeAcpHistoryAndLive(folded, preserved))
-                const paged = resolveAcpHistoryPage(selected.sessionId, merged, details)
-                if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, paged.tail)
-                return {
-                  selectedSession: updated,
-                  sessions: state.sessions.map(item => item.sessionId === selected.sessionId ? updated : item),
-                  messages: { ...state.messages, [selected.sessionId]: paged.tail },
-                  historyTurnIncomplete: false,
-                  historyHasMore: paged.historyHasMore,
-                  oldestLoadedSeq: paged.oldestLoadedSeq,
-                }
-              }
-              // Backends without history replay (e.g. legacy Cursor) return empty events:
-              // settle the active live rows in place instead of dropping earlier messages.
-              const settled = settleTurnItems(finalizeAssistantLive(existing).map(item =>
-                item.kind === 'tool' && item.state === 'running' ? { ...item, state: 'finished' as const } : item))
-              if (canPersistSnapshot) saveSessionMessagesSnapshot(memoryScope, selected.sessionId, settled)
-              return {
-                selectedSession: updated,
-                sessions: state.sessions.map(item => item.sessionId === selected.sessionId ? updated : item),
-                messages: { ...state.messages, [selected.sessionId]: settled },
-              }
-            })
-          }).catch(() => undefined)
+          void reconcileAcpStream({ get, set, runtime }, selected).catch(() => undefined)
         }
         if (get().transportPreference === 'auto') {
           const nextPreferred: readonly string[] = await resolveAutomaticPreferredTransports().catch(() => [])
@@ -484,11 +435,13 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
 
     async disconnect() {
       runtime.flushPendingMuxFrames()
+      runtime.flushPendingCursorFrames()
       ++runtime.connectionGeneration
       ++runtime.sessionLoadGeneration
       runtime.reconnectFlight = undefined
       runtime.clearPendingMuxFrames()
       runtime.clearHarnessCatalogSync()
+      runtime.clearArchivedSessionsState?.()
       void useAttentionStore.getState().detachConnection()
       sessionFileStatCache.clear()
       await runtime.closeActiveCodexStream(false)
@@ -518,6 +471,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         workspaceCatalog: undefined,
         workspaces: [],
         archivedSessionIds: [],
+        archivedSessionsLoading: false,
         pinnedSessionIds: [],
         sessions: [],
         selectedSession: undefined,
@@ -544,10 +498,12 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
     setOffline() {
       if (get().connection.phase !== 'disconnected') {
         runtime.flushPendingMuxFrames()
+        runtime.flushPendingCursorFrames()
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
         runtime.clearPendingMuxFrames()
         runtime.clearHarnessCatalogSync()
+        runtime.clearArchivedSessionsState?.()
         void useAttentionStore.getState().detachConnection()
         sessionFileStatCache.clear()
         void runtime.closeActiveCodexStream(false)
@@ -559,6 +515,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
           codexAvailable: false,
+          archivedSessionsLoading: false,
           busyAction: undefined,
           permissionSelecting: false,
           modelSelecting: false,

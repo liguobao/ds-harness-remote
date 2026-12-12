@@ -73,6 +73,7 @@ export const ALLOWED_PLUGIN_FS_WRITE_FILES = new Map([
   ['packages/plugin/src/server-credentials.ts', 'local Host credentials & V2 refresh lock'],
   ['packages/plugin/src/host-pairing.ts', 'local Host pairing state'],
   ['packages/plugin/src/host-log-store.ts', 'local Host log store'],
+  ['packages/plugin/src/model-share/settings-store.ts', 'local model-sharing policy storage'],
   ['packages/plugin/src/acp/workspace-store.ts', 'local Host ACP workspace catalog'],
   ['packages/plugin/src/acp/backend-probe-cache.ts', 'local Host backend negative probe cache'],
   // AGENTS.md §4 remote write exceptions (#4 uses local HTTP; #6 delegates to Harness service)
@@ -97,7 +98,6 @@ export const ALLOWED_PLUGIN_CHILD_PROCESS_FILES = new Map([
   ['packages/plugin/src/acp.ts', 'ACP backend launcher'],
   ['packages/plugin/src/acp/windows-spawn.ts', 'Windows shim-free spawn wrapper'],
   ['packages/plugin/src/acp/backend-installer.ts', 'ACP backend binary version/path probe'],
-  ['packages/plugin/src/acp/adapters/antigravity/executor.ts', 'Antigravity ACP process executor'],
   ['packages/plugin/src/acp/adapters/antigravity/models.ts', 'Antigravity model catalog probe'],
   ['packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts', 'Antigravity sqlite3 CLI read fallback'],
   // Host runtime, terminal & network/RTC probes

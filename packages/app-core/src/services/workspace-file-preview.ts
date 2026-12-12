@@ -1,6 +1,6 @@
 import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
 import { connectionLog } from './connection-log'
-import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
+import { IMAGE_EXTENSION_TYPES, imagePreviewMetadata, matchesPreviewMime, previewThumbnail, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import type { SessionTools, WorkspaceFileStat } from './session-tools'
 import { decodeUtf8Bytes } from './utf8'
 
@@ -27,14 +27,7 @@ export interface WorkspacePreview {
   data: string
   mimeType: string
   missingFonts: string[]
-}
-
-const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
+  originalUri?: () => string
 }
 
 /** Types the Host converts through officeKit / officeToPdf; nothing else is sent for conversion. */
@@ -105,10 +98,11 @@ export async function loadWorkspacePreview(
   if (kind === 'office') return loadOfficePreview(tools, sessionId, path, signal)
   assertActive(signal)
   const bytes = await readBoundedBytes(tools, sessionId, path,
-    kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_PREVIEW_BYTES, signal)
-  return kind === 'image'
-    ? { data: bytesToBase64(bytes), mimeType: imagePreviewType(path, bytes), missingFonts: [] }
-    : { data: bytesToBase64(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
+    kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_DOWNLOAD_BYTES, signal)
+  if (kind === 'pdf') return { data: bytesToBase64(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
+  const result = await workspaceImagePreview(path, bytes)
+  assertActive(signal)
+  return result
 }
 
 async function loadOfficePreview(
@@ -262,26 +256,42 @@ function parseMissingFonts(value: unknown): string[] {
   return value.slice(0, MAX_MISSING_FONTS)
 }
 
-function imagePreviewType(path: string, bytes: Uint8Array): string {
+// Keep the encoder's temporary array bounded even for a full-size download.
+// Every non-final slice must end on a Base64 triplet boundary.
+function encodeImage(bytes: Uint8Array): string {
+  const stride = 3 * 64 * 1024
+  const parts: string[] = []
+  for (let offset = 0; offset < bytes.length; offset += stride) {
+    parts.push(bytesToBase64(bytes.subarray(offset, offset + stride)))
+  }
+  return parts.join('')
+}
+
+async function workspaceImagePreview(path: string, bytes: Uint8Array): Promise<WorkspacePreview> {
   const metadata = imagePreviewMetadata(bytes)
-  if (!metadata.ok) {
-    if (metadata.reason === 'too-large') {
-      throw sizeLimit('The image exceeds the preview decoding budget.', {
-        width: metadata.width,
-        height: metadata.height,
-        maxDimension: MAX_IMAGE_DIMENSION,
-        maxPixels: MAX_IMAGE_PIXELS,
-      })
-    }
+  if (!metadata.ok && metadata.reason !== 'too-large') {
     if (metadata.reason === 'invalid') throw invalid('The image header cannot be read reliably.')
     throw unsupported('The file does not contain a supported image.')
   }
   const extension = extensionOf(path)
-  if (extension === undefined) return metadata.mimeType
-  const expected = IMAGE_EXTENSION_TYPES[extension]
-  if (expected === undefined) throw unsupported('Only PNG, JPEG, GIF, and WebP images can be previewed.')
-  if (expected !== metadata.mimeType) throw unsupported('The image content does not match its file extension.')
-  return metadata.mimeType
+  const mimeType = extension === undefined ? metadata.mimeType : IMAGE_EXTENSION_TYPES[extension]
+  if (!mimeType || !matchesPreviewMime(metadata.mimeType, mimeType)) {
+    throw unsupported('The image content does not match its file extension.')
+  }
+  if (metadata.ok) return { data: encodeImage(bytes), mimeType, missingFonts: [] }
+  const data = await previewThumbnail(bytes, metadata.mimeType)
+  if (!data) {
+    throw sizeLimit('The image exceeds the preview decoding budget.', {
+      width: metadata.width,
+      height: metadata.height,
+      maxDimension: MAX_IMAGE_DIMENSION,
+      maxPixels: MAX_IMAGE_PIXELS,
+    })
+  }
+  return {
+    data, mimeType: 'image/jpeg', missingFonts: [],
+    originalUri: () => `data:${mimeType};base64,${encodeImage(bytes)}`,
+  }
 }
 
 function pdfPreviewType(path: string, bytes: Uint8Array): string {
@@ -424,11 +434,7 @@ export async function loadWorkspaceDownload(
 
 const SAFE_OPEN_MIME_TYPES: Readonly<Record<string, string>> = {
   pdf: 'application/pdf',
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  webp: 'image/webp',
-  gif: 'image/gif',
+  ...IMAGE_EXTENSION_TYPES,
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel',

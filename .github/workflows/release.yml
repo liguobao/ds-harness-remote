@@ -210,6 +210,9 @@ jobs:
           const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
           manifest.name = 'ds-remote'
           manifest.bin['ds-remote'] = manifest.bin['ds-harness-remote']
+          // The bundle patch imports the canonical package, which must resolve
+          // even when this alias is the only package the user installs.
+          manifest.dependencies['ds-harness-remote'] = manifest.version
           await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
           NODE
 

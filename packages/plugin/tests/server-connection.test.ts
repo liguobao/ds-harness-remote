@@ -1,21 +1,32 @@
 import { ControlLease } from '@dsh-remote/webrtc'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url } from '@dsh-remote/crypto'
-import { createControlFrame, createRpcRequest, decodeMessage, encodeMessage, type RemoteMessage } from '@dsh-remote/protocol'
+import { createControlFrame, createEvent, createRpcRequest, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec, type RemoteMessage } from '@dsh-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { ConnectionController } from '../src/connection-controller.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
 import type { SafeLogger } from '../src/logging.js'
 import { ServerApiError, HostServerApi } from '../src/server-api.js'
-import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs } from '../src/server-connection.js'
+import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs, ServerNoiseChannel } from '../src/server-connection.js'
+import { filterSessionListProjections } from '../src/session-list-cache.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import { RtcDataChannelTransport, type RtcPeerConnectionFactory } from '@dsh-remote/webrtc'
+import {
+  buildExternalNativeRtcFactory,
+  disableExternalNativeRtc,
+  isExternalNativeRtcDisabled,
+  resetExternalNativeRtcCacheForTests,
+} from '../src/native-rtc-helper.js'
+import {
+  loadWeriftFactory,
+  wrapNativeRuntimeFallbackFactory,
+} from '../src/werift-rtc.js'
 
 class FakeWebSocket {
   readyState = 0
@@ -639,10 +650,13 @@ describe('HostServerConnection', () => {
     expect(server.lastActivity()).toEqual(expect.any(Number))
 
     server.reconnect()
+    expect(server.isOnline()).toBe(false)
+    expect(server.lastError()).toBeUndefined()
     expect(sockets[0]!.readyState).toBe(3)
     await flush()
     expect(createWebSocket).toHaveBeenCalledTimes(2)
     expect(server.isReconnecting()).toBe(true)
+    expect(server.lastError()).toBeUndefined()
 
     sockets[1]!.open()
     sockets[1]!.receive(createControlFrame('hello.ack', helloAck('control-2')))
@@ -650,6 +664,33 @@ describe('HostServerConnection', () => {
     expect(server.isOnline()).toBe(true)
     expect(server.lastError()).toBeUndefined()
     await server.stop()
+  })
+
+  it('reports a real connection failure on the attempt after a manual reconnect', async () => {
+    const sockets: FakeWebSocket[] = []
+    const server = new HostServerConnection(config(),
+      { schemaVersion: 1, deviceId: 'manual-host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore,
+      { baseUrl: 'https://remote.test', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+        authenticate: async () => ({ accessToken: 'test-token' }) } as unknown as HostServerApi,
+      { close: async () => {} } as unknown as ConnectionController, logger(),
+      () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket })
+    try {
+      server.start()
+      await flush()
+      sockets[0]!.open()
+      sockets[0]!.receive(createControlFrame('hello.ack', helloAck('before-manual')))
+      await flush()
+      expect(server.isOnline()).toBe(true)
+      server.reconnect()
+      await flush()
+      expect(sockets).toHaveLength(2)
+      expect(server.lastError()).toBeUndefined()
+      sockets[1]!.close(1006, '')
+      await flush()
+      expect(server.isOnline()).toBe(false)
+      expect(server.lastError()).toBe('CONNECTION_FAILED')
+    } finally { await server.stop() }
   })
 
   it('recovers control authentication only within the authorized retry budget', async () => {
@@ -1499,6 +1540,7 @@ function helloAck(connectionSessionId: string) {
 
 function config(): ResolvedConfig {
   return {
+    modelShare: { enabled: true },
     terminal: { enabled: false },
     httpServerAllowlist: [],
     sidebar: { entry: 'standard' },
@@ -2501,7 +2543,7 @@ it('closes the draining WebRTC PeerConnection when the remote peer closes the dr
   }
 })
 
-it('attaches the assigned Relay data socket and ControlLease when handleRtcFailed falls back before transport.selected', async () => {
+it.each(['host', 'client'] as const)('logs one safe RTC fallback summary when the %s selects Relay', async selector => {
   const hostKeys = generateKeyPair(new Uint8Array(32).fill(83))
   const clientKeys = generateKeyPair(new Uint8Array(32).fill(84))
   const identity: HostIdentity = {
@@ -2534,6 +2576,12 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     closeConnection: vi.fn(async () => true),
     close: vi.fn(async () => undefined),
   } as unknown as ConnectionController
+  const log = logger()
+  const stats = new Map([
+    ['local', { id: 'local', type: 'local-candidate', candidateType: 'srflx', address: '203.0.113.10' }],
+    ['remote', { id: 'remote', type: 'remote-candidate', candidateType: 'relay', address: '198.51.100.20' }],
+    ['pair', { id: 'pair', type: 'candidate-pair', localCandidateId: 'local', remoteCandidateId: 'remote', state: 'failed' }],
+  ])
   const pc = {
     connectionState: 'new', iceConnectionState: 'new', iceGatheringState: 'new', signalingState: 'stable',
     onicecandidate: null, ondatachannel: null,
@@ -2544,7 +2592,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     createAnswer: async () => ({ type: 'answer' as const, sdp: 'v=0\r\nanswer' }),
     setLocalDescription: async () => undefined,
     addIceCandidate: async () => undefined,
-    getStats: async () => [],
+    getStats: vi.fn(async () => stats),
     close: vi.fn(),
   }
   const server = new HostServerConnection(
@@ -2562,7 +2610,7 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
       turnCredentials: vi.fn(async () => []),
     } as unknown as HostServerApi,
     connections,
-    logger(),
+    log,
     createWebSocket,
     async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory,
   )
@@ -2600,6 +2648,35 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
       sdp: 'v=0\r\noffer',
     }))
     await flush()
+    const rtc = (server as unknown as { tunnels: Map<string, { rtc?: RtcDataChannelTransport }> })
+      .tunnels.get('conn-rtc-fallback')?.rtc
+    expect(rtc).toBeDefined()
+    if (selector === 'host') {
+      const failure = vi.spyOn(server as unknown as {
+        handleRtcFailed: (...args: unknown[]) => Promise<void>
+      }, 'handleRtcFailed').mockResolvedValueOnce(undefined)
+      const closeHandler = [...(rtc as unknown as { closeHandlers: Set<() => void> }).closeHandlers][0]
+      expect(closeHandler).toBeDefined()
+      closeHandler!()
+      expect(failure.mock.calls[0]?.[2]).toMatchObject({ code: 'RTC_CLOSED' })
+      failure.mockRestore()
+    }
+    const originalDiagnostics = rtc!.diagnostics.bind(rtc)
+    vi.spyOn(rtc!, 'diagnostics').mockImplementation(() => ({
+      ...originalDiagnostics(),
+      ...(selector === 'host' ? {
+        connectionState: 'private.example',
+        iceConnectionState: '203.0.113.10',
+        iceGatheringState: 'credential=hidden',
+      } : {}),
+      selectedPath: {
+        transport: 'turn', mode: 'TURN', relayUrl: 'turn:private.example?credential=hidden',
+        localCandidateType: 'srflx', remoteCandidateType: 'relay',
+        localAddressScope: 'public', remoteAddressScope: 'public',
+        protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+        availableOutgoingBitrate: 1000,
+      },
+    }))
     // Handshake step 1 arrives while still negotiating; must stay buffered until relay.ready.
     control.receive(createControlFrame('secure.handshake', {
       connectionId: 'conn-rtc-fallback',
@@ -2610,21 +2687,62 @@ it('attaches the assigned Relay data socket and ControlLease when handleRtcFaile
     await flush()
     expect(accepted).toBeUndefined()
 
-    // WebRTC fails on Host BEFORE transport.selected(relay) arrives.
-    pc.iceConnectionState = 'failed'
-    pc.oniceconnectionstatechange?.()
-    await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
-    expect(accepted).toBeUndefined()
-
-    // Concurrent transport.selected(relay) while relay.ready is pending must deduplicate and not open a second dataSocket.
-    control.receive(createControlFrame('transport.selected', {
+    const selectRelay = () => control.receive(createControlFrame('transport.selected', {
       connectionId: 'conn-rtc-fallback',
       targetDeviceId: identity.deviceId,
       transport: 'relay',
     }))
+    if (selector === 'host') {
+      pc.iceGatheringState = 'complete'
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      expect(accepted).toBeUndefined()
+      selectRelay()
+    } else {
+      pc.iceGatheringState = 'gathering'
+      selectRelay()
+      await vi.waitFor(() => expect(dataSockets).toHaveLength(1))
+      pc.iceConnectionState = 'failed'
+      pc.oniceconnectionstatechange?.()
+    }
     await flush()
     expect(dataSockets).toHaveLength(1)
     expect(accepted).toBeUndefined()
+    const summaries = vi.mocked(log.warn).mock.calls.filter(([message]) =>
+      message === 'webrtc negotiation failed; falling back to relay'
+      || message === 'client selected relay during webrtc negotiation')
+    expect(summaries).toHaveLength(1)
+    expect(summaries[0]?.[1]).toMatchObject({
+      rtcOfferCountThisTunnel: 1,
+      rtcIceConnectionState: selector === 'host' ? 'unknown' : 'new',
+      rtcIceGatheringState: selector === 'host' ? 'unknown' : 'gathering',
+      rtcCandidateStatsCollected: selector === 'host',
+    })
+    expect(pc.getStats).toHaveBeenCalledTimes(selector === 'host' ? 1 : 0)
+    if (selector === 'host') {
+      expect(summaries[0]?.[1]).toMatchObject({
+        rtcCandidatePairCount: 1,
+        rtcCandidatePairLocalTypes: { srflx: 1 },
+        rtcCandidatePairRemoteTypes: { relay: 1 },
+      })
+      const debugFields = vi.mocked(log.debug).mock.calls.find(([message]) =>
+        message === 'webrtc negotiation failure diagnostics')?.[1]
+      expect(debugFields).toMatchObject({
+        rtcConnectionState: 'unknown',
+        rtcIceConnectionState: 'unknown',
+        rtcIceGatheringState: 'unknown',
+        rtcSelectedPath: {
+          transport: 'turn', mode: 'TURN', localCandidateType: 'srflx', remoteCandidateType: 'relay',
+          protocol: 'udp', relayProtocol: 'tcp', currentRoundTripTimeMs: 8,
+          availableOutgoingBitrate: 1000,
+        },
+      })
+      expect(JSON.stringify(debugFields)).not.toMatch(/private\.example|credential=hidden/)
+    } else {
+      expect(summaries[0]?.[1]).not.toHaveProperty('rtcCandidatePairCount')
+    }
+    expect(JSON.stringify(summaries)).not.toMatch(/203\.0\.113\.10|198\.51\.100\.20|fallback-ticket|access-token-value|private\.example/)
 
     const ds = dataSockets[0]!
     ds.open()
@@ -2738,5 +2856,757 @@ it('does not send connection.lease.request on a reconnecting Host socket before 
   } finally {
     initiator.destroy()
     await server.stop()
+  }
+})
+
+it('disconnects an authenticated peer when initial WebRTC DataChannel send fails asynchronously in native helper', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-rtc-send-fail',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const peer: TrustedPeer = {
+    deviceId: 'client-rtc-send-fail',
+    name: 'Phone',
+    platform: 'android',
+    publicKey: clientKeys.publicKey,
+    fingerprint: 'CLIENT',
+    trustedAt: 1,
+    membershipId: 'membership-rtc-send-fail',
+  }
+  const control = new FakeWebSocket()
+  let accepted: AuthenticatedPeerChannel | undefined
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => { accepted = channel }),
+    closeConnection: vi.fn(async () => true),
+    close: vi.fn(async () => undefined),
+  } as unknown as ConnectionController
+  let remoteChannel: {
+    label: string
+    ordered: boolean
+    readyState: 'connecting' | 'open' | 'closing' | 'closed'
+    bufferedAmount: number
+    binaryType: string
+    onopen: (() => void) | null
+    onmessage: ((event: { data: ArrayBuffer | string }) => void) | null
+    onclose: (() => void) | null
+    onerror: (() => void) | null
+    onbufferedamountlow: (() => void) | null
+    send: (data: ArrayBuffer | string) => void
+    close: () => void
+  } | undefined
+  const pc = {
+    connectionState: 'connected',
+    iceConnectionState: 'connected',
+    iceGatheringState: 'complete',
+    signalingState: 'stable',
+    onicecandidate: null,
+    ondatachannel: null as ((event: { channel: NonNullable<typeof remoteChannel> }) => void) | null,
+    onconnectionstatechange: null,
+    oniceconnectionstatechange: null,
+    onicegatheringstatechange: null,
+    async setRemoteDescription() {
+      remoteChannel = {
+        label: 'dsh',
+        ordered: true,
+        readyState: 'open',
+        bufferedAmount: 0,
+        binaryType: 'arraybuffer',
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        onbufferedamountlow: null,
+        send() {
+          queueMicrotask(() => {
+            remoteChannel?.onerror?.()
+          })
+        },
+        close: vi.fn(),
+      }
+      this.ondatachannel?.({ channel: remoteChannel })
+      remoteChannel.onopen?.()
+    },
+    async createAnswer() { return { type: 'answer' as const, sdp: 'v=0\r\nanswer' } },
+    async setLocalDescription() {},
+    async addIceCandidate() {},
+    async getStats() { return [] },
+    close: vi.fn(),
+  }
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: () => peer } as unknown as IdentityStore,
+    {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+      authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+      deviceFor: vi.fn(async () => ({
+        deviceId: peer.deviceId, name: peer.name, role: 'client', platform: peer.platform,
+        identityKey: peer.publicKey, membershipId: peer.membershipId!,
+      })),
+      turnCredentials: vi.fn(async () => []),
+    } as unknown as HostServerApi,
+    connections,
+    logger(),
+    () => control,
+    async () => ({ create: () => pc }) as unknown as RtcPeerConnectionFactory,
+  )
+  const clientNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-rtc-send-fail', identity.deviceId, peer.deviceId),
+  })
+  try {
+    server.start()
+    await flush()
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-rtc-send-fail'),
+      capabilities: ['transport.p2p', 'transport.relay'],
+    }))
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-rtc-send-fail',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['p2p', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0\r\noffer',
+    }))
+    await flush()
+    await vi.waitFor(() => expect(remoteChannel).toBeDefined())
+
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      transport: 'p2p',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-rtc-send-fail',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(clientNoise.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(accepted).toBeDefined())
+    const reply = control.sent.map(raw => JSON.parse(raw)).find(frame => frame.type === 'secure.handshake')
+    clientNoise.readHandshake(fromBase64UrlForTest(reply.payload.data))
+
+    await accepted!.send(createRpcRequest('harness.transport.describe', {}))
+    await vi.waitFor(() => expect(connections.closeConnection).toHaveBeenCalledWith('conn-rtc-send-fail', 'CONNECTION_FAILED'))
+    expect(pc.close).toHaveBeenCalled()
+  } finally {
+    clientNoise.destroy()
+    await server.stop()
+  }
+})
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+it('keeps Host alive, releases draining native helper on transport-switch crash (#670), and falls back to real werift on next connection', async () => {
+  if (process.platform === 'win32') return
+  resetExternalNativeRtcCacheForTests()
+  const sandboxDir = await mkdtemp(join(tmpdir(), 'dsh-switch-crash-'))
+  const previousPidLog = process.env.DSH_TEST_HELPER_PID_LOG
+  const pidLogPath = join(sandboxDir, 'helper-pids.log')
+  process.env.DSH_TEST_HELPER_PID_LOG = pidLogPath
+
+  const wrtcDir = join(sandboxDir, 'node_modules', '@roamhq', 'wrtc')
+  await mkdir(wrtcDir, { recursive: true })
+  await writeFile(join(sandboxDir, 'package.json'), '{"name":"switch-crash-fixture","private":true}\n', 'utf8')
+  await writeFile(
+    join(wrtcDir, 'index.js'),
+    `
+const fs = require('node:fs')
+const pidLog = process.env.DSH_TEST_HELPER_PID_LOG
+class FakeNativeDataChannel {
+  constructor(label, ordered) {
+    this.label = label
+    this.ordered = ordered
+    this.readyState = 'connecting'
+    this.bufferedAmount = 0
+    this.binaryType = 'arraybuffer'
+    this.onopen = null
+    this.onmessage = null
+    this.onclose = null
+    this.onerror = null
+  }
+  send() {}
+  close() {
+    if (this.readyState === 'closed') return
+    this.readyState = 'closed'
+    this.onclose && this.onclose()
+  }
+}
+class FakeNativePeerConnection {
+  constructor() {
+    fs.appendFileSync(pidLog, String(process.pid) + '\\n')
+    const count = fs.readFileSync(pidLog, 'utf8').trim().split('\\n').filter(Boolean).length
+    this.spawnIndex = count
+    this.connectionState = 'new'
+    this.iceConnectionState = 'new'
+    this.iceGatheringState = 'complete'
+    this.signalingState = 'stable'
+    this.onconnectionstatechange = null
+    this.oniceconnectionstatechange = null
+    this.onicegatheringstatechange = null
+    this.onicecandidate = null
+    this.ondatachannel = null
+    this.channels = []
+  }
+  async createAnswer() { return { type: 'answer', sdp: 'v=0\\r\\nanswer' } }
+  async setLocalDescription() {
+    this.signalingState = 'stable'
+    this.connectionState = 'connected'
+    this.iceConnectionState = 'connected'
+    this.onconnectionstatechange && this.onconnectionstatechange()
+    this.oniceconnectionstatechange && this.oniceconnectionstatechange()
+  }
+  async setRemoteDescription() {
+    this.signalingState = 'have-remote-offer'
+    const dc = new FakeNativeDataChannel('dsh', true)
+    this.channels.push(dc)
+    this.ondatachannel && this.ondatachannel({ channel: dc })
+    queueMicrotask(() => {
+      dc.readyState = 'open'
+      dc.onopen && dc.onopen()
+    })
+  }
+  async addIceCandidate() {}
+  async getStats() {
+    const isP2p = this.spawnIndex === 1
+    return new Map([
+      ['L1', { id: 'L1', type: 'local-candidate', candidateType: isP2p ? 'srflx' : 'host', address: isP2p ? '203.0.113.10' : '192.168.1.10' }],
+      ['R1', { id: 'R1', type: 'remote-candidate', candidateType: isP2p ? 'srflx' : 'host', address: isP2p ? '198.51.100.20' : '192.168.1.20' }],
+      ['P1', { id: 'P1', type: 'candidate-pair', localCandidateId: 'L1', remoteCandidateId: 'R1', state: 'succeeded', nominated: true }],
+      ['T1', { id: 'T1', type: 'transport', selectedCandidatePairId: 'P1' }],
+    ])
+  }
+  close() {
+    for (const ch of this.channels) ch.close()
+    this.connectionState = 'closed'
+    this.iceConnectionState = 'closed'
+    this.onconnectionstatechange && this.onconnectionstatechange()
+  }
+}
+exports.RTCPeerConnection = FakeNativePeerConnection
+`,
+    'utf8',
+  )
+
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(91))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(92))
+  const identity: HostIdentity = {
+    schemaVersion: 1,
+    deviceId: 'host-switch-crash',
+    name: 'Host',
+    fingerprint: 'HOST',
+    ...hostKeys,
+  }
+  const peer: TrustedPeer = {
+    deviceId: 'client-switch-crash',
+    name: 'Phone',
+    platform: 'android',
+    publicKey: clientKeys.publicKey,
+    fingerprint: 'CLIENT',
+    trustedAt: 1,
+    membershipId: 'membership-switch-crash',
+  }
+  const control = new FakeWebSocket()
+  const acceptedChannels = new Map<string, AuthenticatedPeerChannel>()
+  const closeConnection = vi.fn(async () => true)
+  const connections = {
+    accept: vi.fn(async (channel: AuthenticatedPeerChannel) => {
+      acceptedChannels.set(channel.security.connectionId, channel)
+    }),
+    closeConnection,
+    close: vi.fn(async () => undefined),
+  } as unknown as ConnectionController
+  const api = {
+    baseUrl: 'https://dsh.r2049.cn',
+    discoverHostGateway: async () => undefined,
+    forgetHostGateway: async () => {},
+    authenticate: vi.fn(async () => ({ accessToken: 'access-token-value' })),
+    deviceFor: vi.fn(async () => ({
+      deviceId: peer.deviceId,
+      name: peer.name,
+      role: 'client',
+      platform: peer.platform,
+      identityKey: peer.publicKey,
+      membershipId: peer.membershipId!,
+    })),
+    turnCredentials: vi.fn(async () => []),
+  } as unknown as HostServerApi
+
+  const crashEvents: number[] = []
+  const nativeFactory = buildExternalNativeRtcFactory(
+    process.execPath,
+    join(sandboxDir, 'package.json'),
+    {
+      onUnexpectedCrash: () => {
+        crashEvents.push(Date.now())
+        disableExternalNativeRtc()
+      },
+    },
+  )
+  const rtcFactory = wrapNativeRuntimeFallbackFactory(
+    nativeFactory,
+    {},
+    () => loadWeriftFactory(),
+  )
+  const server = new HostServerConnection(
+    { ...config(), forceRelay: false },
+    identity,
+    { trustedPeer: () => peer } as unknown as IdentityStore,
+    api,
+    connections,
+    logger(),
+    () => control,
+    async () => rtcFactory,
+  )
+
+  const noise1 = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-switch-crash', identity.deviceId, peer.deviceId),
+  })
+  const noise2 = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-after-crash', identity.deviceId, peer.deviceId),
+  })
+
+  let upgrader: ReturnType<NonNullable<AuthenticatedPeerChannel['createTransportUpgradeHost']>> | undefined
+  let client2Rtc: RtcDataChannelTransport | undefined
+  try {
+    server.start()
+    await vi.waitFor(() => expect(control.onopen).toBeTypeOf('function'))
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-switch-crash'),
+      capabilities: ['transport.lan', 'transport.p2p', 'transport.relay'],
+    }))
+    await vi.waitFor(() => expect(server.isOnline()).toBe(true))
+
+    // 1. Establish initial P2P connection via isolated native helper #1.
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-switch-crash',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['p2p', 'lan', 'relay'],
+    }))
+    await flush()
+    control.receive(createControlFrame('signal.offer', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      sdp: 'v=0\r\noffer',
+    }))
+    await vi.waitFor(async () => {
+      const pids = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean)
+      expect(pids).toHaveLength(1)
+    })
+    await vi.waitFor(() => {
+      const ans = control.sent.map(raw => JSON.parse(raw)).find(
+        frame => frame.type === 'signal.answer' && frame.payload?.connectionId === 'conn-switch-crash',
+      )
+      expect(ans).toBeDefined()
+    })
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      transport: 'p2p',
+    }))
+    await flush()
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-switch-crash',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(noise1.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(acceptedChannels.get('conn-switch-crash')).toBeDefined(), { timeout: 5_000 })
+    const reply1 = control.sent.map(raw => JSON.parse(raw)).find(
+      frame => frame.type === 'secure.handshake' && frame.payload?.connectionId === 'conn-switch-crash',
+    )
+    expect(reply1).toBeDefined()
+    noise1.readHandshake(fromBase64UrlForTest(reply1.payload.data))
+    const accepted1 = acceptedChannels.get('conn-switch-crash')!
+    expect(accepted1.mode).toBe('P2P')
+
+    // 2. Start #670 two-phase upgrade (P2P -> LAN via helper #2), activate LAN, leaving helper #1 draining.
+    upgrader = accepted1.createTransportUpgradeHost!(async () => undefined)
+    if (upgrader === undefined) throw new Error('Expected TransportUpgradeHost')
+    await upgrader.offer({ attemptId: 'att-switch-crash', sdp: 'v=0\r\noffer' })
+    const activated = await upgrader.activate({ attemptId: 'att-switch-crash', transport: 'lan' })
+    expect(activated).toMatchObject({ activated: true, mode: 'LAN' })
+
+    const pidsAfterActivate = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean).map(Number)
+    expect(pidsAfterActivate).toHaveLength(2)
+    const [helper1Pid, helper2Pid] = pidsAfterActivate as [number, number]
+    expect(isPidAlive(helper1Pid)).toBe(true)
+    expect(isPidAlive(helper2Pid)).toBe(true)
+
+    // Trigger in-flight Host frames after activate, then commit two-phase drain so helper #1 stays in drainingRtcs.
+    await accepted1.send(createRpcRequest('harness.transport.describe', { step: 'before-drain-1' }))
+    await accepted1.send(createRpcRequest('harness.transport.describe', { step: 'before-drain-2' }))
+    const drained = await upgrader.drain({ attemptId: 'att-switch-crash', previousLegEndCounter: 0 })
+    expect(drained).toMatchObject({ ok: true, drained: true })
+    expect(accepted1.mode).toBe('LAN')
+    expect(isPidAlive(helper1Pid)).toBe(true)
+
+    // Crash helper #2 while old helper #1 is still draining.
+    process.kill(helper2Pid, 'SIGKILL')
+
+    // 3. Host survives, drops the failed connection, disables native RTC, and releases draining helper #1.
+    await vi.waitFor(() => expect(closeConnection).toHaveBeenCalledWith('conn-switch-crash', 'CONNECTION_FAILED'), { timeout: 5_000 })
+    expect(server.isOnline()).toBe(true)
+    expect(isExternalNativeRtcDisabled()).toBe(true)
+    expect(crashEvents).toHaveLength(1)
+    await vi.waitFor(() => expect(isPidAlive(helper1Pid)).toBe(false), { timeout: 5_000 })
+    await upgrader.closeAll()
+
+    // 4. Subsequent connection establishes over real built-in werift without spawning any new native helper.
+    const clientWeriftFactory = await loadWeriftFactory()
+    expect(clientWeriftFactory).toBeDefined()
+    const client2Frames: Uint8Array[] = []
+    client2Rtc = new RtcDataChannelTransport({
+      role: 'initiator',
+      factory: clientWeriftFactory!,
+      negotiateTimeoutMs: 15_000,
+      onSignal: signal => {
+        if (signal.type === 'offer') {
+          control.receive(createControlFrame('signal.offer', {
+            connectionId: 'conn-after-crash',
+            targetDeviceId: identity.deviceId,
+            sdp: signal.sdp,
+          }))
+        } else if (signal.type === 'ice') {
+          control.receive(createControlFrame('signal.ice', {
+            connectionId: 'conn-after-crash',
+            targetDeviceId: identity.deviceId,
+            candidate: signal.candidate,
+          }))
+        }
+      },
+    })
+    client2Rtc.onMessage(frame => client2Frames.push(frame))
+    control.onSend = raw => {
+      const frame = raw as { type?: string; payload?: { connectionId?: string; sdp?: string; candidate?: unknown } }
+      if (frame.payload?.connectionId !== 'conn-after-crash') return
+      if (frame.type === 'signal.answer' && typeof frame.payload.sdp === 'string') {
+        client2Rtc?.handleSignal({ type: 'answer', sdp: frame.payload.sdp })
+      } else if (frame.type === 'signal.ice') {
+        client2Rtc?.handleSignal({ type: 'ice', candidate: (frame.payload.candidate ?? null) as never })
+      }
+    }
+
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-after-crash',
+      clientDeviceId: peer.deviceId,
+      clientIdentityKey: peer.publicKey,
+      authorization: 'account',
+      preferredTransports: ['lan', 'p2p', 'relay'],
+    }))
+    await client2Rtc.connect()
+
+    const selectedMode2 = client2Rtc.selectedTransport() ?? 'lan'
+    expect(['lan', 'p2p']).toContain(selectedMode2)
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-after-crash',
+      targetDeviceId: identity.deviceId,
+      transport: selectedMode2,
+    }))
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-after-crash',
+      targetDeviceId: identity.deviceId,
+      step: 1,
+      data: toBase64Url(noise2.writeHandshake()),
+    }))
+    await vi.waitFor(() => expect(acceptedChannels.get('conn-after-crash')).toBeDefined(), { timeout: 10_000 })
+    const reply2 = control.sent.map(raw => JSON.parse(raw)).find(
+      frame => frame.type === 'secure.handshake' && frame.payload?.connectionId === 'conn-after-crash',
+    )
+    expect(reply2).toBeDefined()
+    noise2.readHandshake(fromBase64UrlForTest(reply2.payload.data))
+
+    const accepted2 = acceptedChannels.get('conn-after-crash')!
+    expect(['LAN', 'P2P']).toContain(accepted2.mode)
+
+    const probeMsg = createRpcRequest('harness.transport.describe', { phase: 'werift-after-crash' })
+    await accepted2.send(probeMsg)
+    await vi.waitFor(() => expect(client2Frames).toHaveLength(1), { timeout: 10_000 })
+    expect(decodeMessage(noise2.decrypt(client2Frames[0]!))).toEqual(probeMsg)
+
+    const finalPids = (await readFile(pidLogPath, 'utf8')).trim().split('\n').filter(Boolean)
+    expect(finalPids).toHaveLength(2)
+  } finally {
+    control.onSend = undefined
+    if (previousPidLog === undefined) delete process.env.DSH_TEST_HELPER_PID_LOG
+    else process.env.DSH_TEST_HELPER_PID_LOG = previousPidLog
+    await client2Rtc?.close().catch(() => undefined)
+    await upgrader?.closeAll().catch(() => undefined)
+    noise1.destroy()
+    noise2.destroy()
+    await server.stop()
+    resetExternalNativeRtcCacheForTests()
+    await rm(sandboxDir, { recursive: true, force: true })
+  }
+}, 25_000)
+
+it('prioritizes interactive responses over queued large responses and reports secure channel closure instead of Control lease expired', async () => {
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(87))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(88))
+  const initiator = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-prio', 'host-prio', 'client-prio'),
+  })
+  const responder = new NoiseIkSession({
+    role: 'responder',
+    localPrivateKey: hostKeys.privateKey,
+    localPublicKey: hostKeys.publicKey,
+    remotePublicKey: clientKeys.publicKey,
+    prologue: createNoisePrologue('conn-prio', 'host-prio', 'client-prio'),
+  })
+  responder.readHandshake(initiator.writeHandshake())
+  initiator.readHandshake(responder.writeHandshake())
+
+  const incomingCodec = new SecureMessageCodec()
+  const deliveredOrder: string[] = []
+  let releaseFirstFrame!: () => void
+  let failNextFrame = false
+  let frameCount = 0
+  const lease = new ControlLease('conn-prio', 'ticket-prio', () => {}, () => {})
+  lease.start()
+
+  const channel = new ServerNoiseChannel(
+    {
+      connectionId: 'conn-prio',
+      membershipId: 'mem-prio',
+      peer: {
+        deviceId: 'client-prio',
+        name: 'Phone',
+        platform: 'android',
+        publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT',
+        trustedAt: 1,
+        membershipId: 'mem-prio',
+      },
+      preferredTransports: ['relay'],
+      noise: responder,
+      transport: 'relay',
+      lease,
+    } as never,
+    async ciphertext => {
+      frameCount += 1
+      if (frameCount === 1) {
+        await new Promise<void>(resolve => { releaseFirstFrame = resolve })
+      }
+      if (failNextFrame) {
+        throw new Error('Relay transport closed')
+      }
+      const plaintext = incomingCodec.decode(initiator.decrypt(ciphertext))
+      if (plaintext !== undefined) {
+        const msg = decodeMessage(plaintext)
+        const payload = msg.payload as { requestId?: string; data?: { seq?: number } }
+        if (msg.type === 'rpc.response' && typeof payload.requestId === 'string') {
+          deliveredOrder.push(payload.requestId)
+        } else if (msg.type === 'event') {
+          deliveredOrder.push(`event:${payload.data?.seq}`)
+        }
+      }
+    },
+    async () => {
+      lease.stop()
+    },
+    'Relay',
+  )
+
+  try {
+    const bigText = 'x'.repeat(64 * 1024)
+    // Start 1st large response (occupies active slot)
+    const r1 = channel.send(createRpcResponse('big-1', { text: bigText }))
+    await vi.waitFor(() => expect(frameCount).toBe(1))
+
+    // Queue 2 more large responses + 2 ordered events + 1 small interactive response
+    const r2 = channel.send(createRpcResponse('big-2', { text: bigText }))
+    const r3 = channel.send(createRpcResponse('big-3', { text: bigText }))
+    const ev1 = channel.send(createEvent('harness.remote.frame', { seq: 1, large: bigText }))
+    const ev2 = channel.send(createEvent('harness.remote.frame', { seq: 2 }))
+    const small = channel.send(createRpcResponse('prompt-ack', { ok: true }))
+
+    releaseFirstFrame()
+    await Promise.all([r1, r2, r3, ev1, ev2, small])
+
+    // Small interactive response and ordered events must overtake queued large rpc.responses
+    expect(deliveredOrder[0]).toBe('big-1')
+    expect(deliveredOrder.indexOf('prompt-ack')).toBeLessThan(deliveredOrder.indexOf('big-2'))
+    expect(deliveredOrder.indexOf('event:1')).toBeLessThan(deliveredOrder.indexOf('event:2'))
+    expect(deliveredOrder.indexOf('event:2')).toBeLessThan(deliveredOrder.indexOf('big-2'))
+
+    // Now test failure propagation when lease stops during channel close
+    frameCount = 0
+    const f1 = channel.send(createRpcResponse('fail-1', { ok: true }))
+    await vi.waitFor(() => expect(frameCount).toBe(1))
+    const f2 = channel.send(createRpcResponse('queued-after-fail', { ok: true }))
+    failNextFrame = true
+    releaseFirstFrame()
+
+    await expect(f1).rejects.toThrow(/Relay transport closed/)
+    await expect(f2).rejects.toThrow(/secure channel is closed/i)
+  } finally {
+    lease.stop()
+    initiator.destroy()
+    await channel.close().catch(() => undefined)
+  }
+})
+
+it('paces bursts of 4 concurrent large session/list responses over HostServerConnection Relay without leaking timers', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+  const hostKeys = generateKeyPair(new Uint8Array(32).fill(89))
+  const clientKeys = generateKeyPair(new Uint8Array(32).fill(90))
+  const control = new FakeWebSocket()
+  const data = new FakeWebSocket()
+  const createWebSocket = vi.fn((url: string) => (url.endsWith('/ws/v1/connect') ? control : data))
+  let accepted: AuthenticatedPeerChannel | undefined
+  const server = new HostServerConnection(
+    config(),
+    { schemaVersion: 1, deviceId: 'host-pace', name: 'Host', fingerprint: 'HOST', ...hostKeys },
+    {
+      trustedPeer: () => ({
+        deviceId: 'client-pace',
+        name: 'Phone',
+        platform: 'android',
+        publicKey: clientKeys.publicKey,
+        fingerprint: 'CLIENT',
+        trustedAt: 1,
+        membershipId: 'mem-pace',
+      }),
+    } as unknown as IdentityStore,
+    {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {},
+      discoverHostGateway: async () => undefined,
+      authenticate: vi.fn(async () => ({ accessToken: 'token' })),
+      deviceFor: vi.fn(async () => ({
+        deviceId: 'client-pace',
+        name: 'Phone',
+        role: 'client',
+        platform: 'android',
+        identityKey: clientKeys.publicKey,
+        membershipId: 'mem-pace',
+      })),
+    } as unknown as HostServerApi,
+    {
+      accept: vi.fn(async (ch: AuthenticatedPeerChannel) => { accepted = ch }),
+      closeConnection: vi.fn(async () => true),
+      close: vi.fn(async () => undefined),
+    } as unknown as ConnectionController,
+    logger(),
+    createWebSocket,
+  )
+  const clientNoise = new NoiseIkSession({
+    role: 'initiator',
+    localPrivateKey: clientKeys.privateKey,
+    localPublicKey: clientKeys.publicKey,
+    remotePublicKey: hostKeys.publicKey,
+    prologue: createNoisePrologue('conn-pace', 'host-pace', 'client-pace'),
+  })
+  try {
+    server.start()
+    await vi.advanceTimersByTimeAsync(0)
+    control.open()
+    control.receive(createControlFrame('hello.ack', {
+      ...helloAck('control-pace'),
+      capabilities: ['transport.relay', 'transport.relay.attach'],
+    }))
+    control.receive(createControlFrame('connect.incoming', {
+      connectionId: 'conn-pace',
+      clientDeviceId: 'client-pace',
+      clientIdentityKey: clientKeys.publicKey,
+      authorization: 'account',
+      preferredTransports: ['relay'],
+      relayEndpoint: 'wss://relay.example/ws',
+      relayTicket: 'dshrt.pace',
+      relayNodeId: 'relay-1',
+      relayEpoch: 1,
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    control.receive(createControlFrame('transport.selected', {
+      connectionId: 'conn-pace',
+      targetDeviceId: 'host-pace',
+      transport: 'relay',
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    data.open()
+    data.receive({ v: 1, id: 'ready', type: 'relay.ready', timestamp: Date.now(), payload: { connectionId: 'conn-pace', epoch: 1 } })
+    await vi.advanceTimersByTimeAsync(0)
+    control.receive(createControlFrame('secure.handshake', {
+      connectionId: 'conn-pace',
+      targetDeviceId: 'host-pace',
+      step: 1,
+      data: toBase64Url(clientNoise.writeHandshake()),
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(accepted).toBeDefined()
+
+    const handshake = JSON.parse(control.sent.find(raw => JSON.parse(raw).type === 'secure.handshake')!)
+    clientNoise.readHandshake(fromBase64UrlForTest(handshake.payload.data))
+    const items = Array.from({ length: 1_290 }, (_, i) => ({
+      sessionId: String(i), title: 'x'.repeat(400), updatedAt: i, running: false, blank: false,
+    }))
+    const result = filterSessionListProjections('session/list', { ok: true, value: { items } })
+    expect(result).toEqual({ ok: true, value: { items } })
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(512 * 1024)
+    const responses = [1, 2, 3, 4].map(idx => createRpcResponse(`list-${idx}`, result))
+    const sends = responses.map(response => accepted!.send(response))
+    await vi.advanceTimersByTimeAsync(0)
+    const initialBytes = data.sent.slice(1).reduce((sum, raw) => sum + Buffer.byteLength(raw, 'utf8'), 0)
+    expect(initialBytes).toBeGreaterThan(0)
+    expect(initialBytes).toBeLessThanOrEqual(384 * 1024)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    await Promise.all(sends)
+    const incoming = new SecureMessageCodec()
+    const decoded: RemoteMessage[] = []
+    for (const raw of data.sent) {
+      const frame = JSON.parse(raw)
+      if (frame.type !== 'relay') continue
+      const bytes = incoming.decode(clientNoise.decrypt(fromBase64UrlForTest(frame.payload.ciphertext)))
+      if (bytes !== undefined) decoded.push(decodeMessage(bytes))
+    }
+    expect(decoded).toEqual(responses)
+  } finally {
+    try {
+      clientNoise.destroy()
+      await server.stop()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   }
 })

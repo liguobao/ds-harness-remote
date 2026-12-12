@@ -211,7 +211,7 @@ export function IntelligentUiCard({ artifact, onSendPrompt }: { artifact: UiArti
   )
   return <View style={[styles.card, { borderColor: colors.border, backgroundColor: colors.surface }]}>
     <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.grouped }]}>
-      <Text style={[styles.titleIcon, { color: colors.primary }]}>◇</Text>
+      <Text style={[styles.titleIcon, { color: colors.muted }]}>◇</Text>
       <Text style={[styles.title, { color: colors.ink }]} numberOfLines={1}>
         {artifact.title || 'Intelligent UI'}
       </Text>

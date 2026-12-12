@@ -7,6 +7,20 @@ const update = (sessionId: string, value: Record<string, unknown>) => ({
   params: { sessionId, update: value },
 })
 
+it('preserves native ACP thoughts as reasoning before the answer', () => {
+  const events = acpHistoryEvents([
+    update('s', { sessionUpdate: 'agent_thought', content: 'first' }),
+    update('s', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ' second' } }),
+    update('s', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } }),
+  ], 's', 'antigravity')
+  expect(events).toContainEqual(expect.objectContaining({ event: expect.objectContaining({
+    type: 'assistant/message',
+    data: expect.objectContaining({ message: expect.objectContaining({ content: [
+      { type: 'reasoning', text: 'first second' }, { type: 'text', text: 'answer' },
+    ] }) }),
+  }) }))
+})
+
 function calls(events: unknown[]): Array<Record<string, unknown>> {
   return (events as Array<{ event: { type: string; data: Record<string, unknown> } }>)
     .filter(row => row.event.type === 'tool/call')
@@ -66,6 +80,27 @@ describe('ACP history tool calls keep their real arguments', () => {
     const results = (events as Array<{ event: { type: string; data: { message: { content: Array<{ content: unknown }> } } } }>)
       .filter(row => row.event.type === 'tool/result').map(row => row.event.data.message.content[0]!.content)
     expect(results).toEqual([[{ type: 'text', text: '2 matches' }]])
+  })
+
+  it('replays older bounded windows without renumbering or dropping turns at the page boundary', () => {
+    const replay = (beforeSeq: number) => {
+      const accumulator = new AcpHistoryAccumulator('s', 'antigravity', { maxBytes: 2000, hardMaxBytes: 20_000 }, beforeSeq)
+      for (let i = 0; i < 4; i++) {
+        accumulator.push(update('s', { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: String(i) } }))
+        accumulator.push(update('s', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'a'.repeat(3000) } }))
+      }
+      return accumulator.finish().events.map(value => (value as { event: { seq: number } }).event.seq)
+    }
+    let before = Number.MAX_SAFE_INTEGER
+    const pages: number[] = []
+    for (let i = 0; i < 4; i++) {
+      const page = replay(before)
+      expect(page.length).toBeGreaterThan(0)
+      expect(page.at(-1)!).toBeLessThan(before)
+      pages.unshift(...page)
+      before = page[0]!
+    }
+    expect(pages).toEqual(Array.from({length: pages.length}, (_, i) => i))
   })
 
   it('counts settled arguments toward the retention budget so older turns are evicted', () => {

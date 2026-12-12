@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { Connection } from './hostc/connection.js'
 import { TunnelError } from './hostc/api.js'
 import { CLOSE_REPLACED, CLOSE_SHUTDOWN } from './hostc/protocol/index.js'
+import { hostcPageCookie } from './dsh-web-page.js'
 import { RpcError } from './safe-error.js'
 import { ServerApiError, type DshWebRequest, type HostServerApi } from './server-api.js'
 
@@ -140,7 +141,7 @@ export class DshWebPeer {
       const lease: Lease = { id: allocation.sessionId, stop: new AbortController(), request: { ...input, leaseExpiresAt: allocation.leaseExpiresAt } }
       this.active = lease
       if (dial.protocol !== 'wss:' || dial.port || dial.href !== `wss://${dial.hostname}/api/tunnels/${lease.id}/connect`
-        || publicUrl.href !== `https://${lease.id}.${dial.hostname}/`
+        || publicUrl.protocol !== 'https:' || publicUrl.href !== publicUrl.origin + '/'
         || lease.request.leaseExpiresAt <= Date.now() || lease.request.leaseExpiresAt > maxLeaseExpiresAt) {
         throw new RpcError('TUNNEL_UNAVAILABLE', 'The Server returned an invalid tunnel.')
       }
@@ -152,7 +153,14 @@ export class DshWebPeer {
           if (lease.stop.signal.aborted || Date.now() >= lease.request.leaseExpiresAt) return
           return upstream.authorize(request, publicUrl)
         },
-        stripResponseHeaders: upstream.stripResponseHeaders,
+        stripResponseHeaders: headers => {
+          const filtered = upstream.stripResponseHeaders(headers)
+          if (port === undefined && filtered.some(([name, value]) =>
+            name.toLowerCase() === 'content-type' && /^text\/html(?:\s*;|$)/i.test(value))) {
+            filtered.push(['set-cookie', `${hostcPageCookie}; Path=/; Secure; SameSite=Strict`])
+          }
+          return filtered
+        },
         onRequest: () => undefined,
       }, connectSignal)
       await attachConnector(lease, connect, listenSignal)

@@ -80,6 +80,14 @@ function fixture() {
 }
 
 describe('Native Remote session tool boundaries', () => {
+  it('explains sidebar-only Codex targets before dispatch', async () => {
+    const f = fixture()
+    await expect(f.tools.run('remote_list_sessions', {
+      hostId: target.hostId, workspaceId: 'codex-workspace:project:demo', backend: 'codex',
+    }, signal())).rejects.toThrow('BACKEND_NOT_SUPPORTED_FOR_AGENT_TOOLS')
+    expect(f.invoke).not.toHaveBeenCalled()
+  })
+
   it('creates one worktree and registers its returned path once per operation key', async () => {
     const f = fixture()
     f.state.pluginRoute = true

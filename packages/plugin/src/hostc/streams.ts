@@ -78,6 +78,7 @@ class HttpStream implements Stream {
 	private request: http.ClientRequest | null = null;
 	private response: http.IncomingMessage | null = null;
 	private sendCredit = STREAM_WINDOW_BYTES;
+	private receiveCredit: number;
 	private wakeSender: (() => void) | null = null;
 	/** Request body window granted to the server, widened while it holds the upload back. */
 	private readonly window: GrowingWindow;
@@ -88,6 +89,7 @@ class HttpStream implements Stream {
 		this.context = context;
 		this.id = id;
 		this.open = open;
+		this.receiveCredit = open.body ? STREAM_WINDOW_BYTES : 0;
 		this.window = new GrowingWindow(context.windowBudget);
 	}
 
@@ -120,16 +122,24 @@ class HttpStream implements Stream {
 	receive(frame: Frame): void {
 		switch (frame.type) {
 			case FrameType.Data: {
+				if (this.requestEnded) {
+					throw new ProtocolError("unexpected DATA frame after HTTP request end");
+				}
 				const request = this.request;
 				const bytes = frame.payload.byteLength;
 				if (bytes === 0) {
 					return;
 				}
+				if (bytes > this.receiveCredit) {
+					throw new ProtocolError("HTTP request exceeded receive window");
+				}
+				this.receiveCredit -= bytes;
 				// Return the window once the bytes are handed to the local socket.
-				request?.write(frame.payload, () => {
-					if (!this.finished) {
+				request?.write(frame.payload, (error) => {
+					if (!error && !this.finished) {
 						const grant = bytes + this.window.delivered(bytes, request.writableLength === 0);
 						if (grant > 0) {
+							this.receiveCredit += grant;
 							this.context.send(FrameType.Window, this.id, encodeWindow(grant));
 						}
 					}
@@ -137,6 +147,12 @@ class HttpStream implements Stream {
 				return;
 			}
 			case FrameType.End:
+				if (frame.payload.byteLength !== 0) {
+					throw new ProtocolError("HTTP END frame must be empty");
+				}
+				if (this.requestEnded) {
+					throw new ProtocolError("duplicate HTTP END frame");
+				}
 				this.requestEnded = true;
 				this.request?.end();
 				return;
@@ -144,10 +160,15 @@ class HttpStream implements Stream {
 				this.abort();
 				this.finish(499);
 				return;
-			case FrameType.Window:
-				this.sendCredit += decodeWindow(frame.payload);
+			case FrameType.Window: {
+				const grant = decodeWindow(frame.payload);
+				if (grant > Number.MAX_SAFE_INTEGER - this.sendCredit) {
+					throw new ProtocolError("HTTP send window overflow");
+				}
+				this.sendCredit += grant;
 				this.wakeSender?.();
 				return;
+			}
 			default:
 				throw new ProtocolError(`unexpected frame type ${frame.type} for an HTTP stream`);
 		}

@@ -47,6 +47,15 @@ describe('chat-files utilities', () => {
       expect(isTextFile('video.mp4')).toBe(false)
       expect(isTextFile('file.bin', 'application/octet-stream')).toBe(false)
     })
+
+    it('keeps playlists as binary even when OEM labels them as text', () => {
+      expect(isTextFile('rec.m3u')).toBe(false)
+      expect(isTextFile('stream.m3u8')).toBe(false)
+      expect(isTextFile('rec.m3u', 'text/plain')).toBe(false)
+      expect(isTextFile('rec.m3u', 'text/uri-list')).toBe(false)
+      expect(isTextFile('playlist', 'audio/x-mpegurl')).toBe(false)
+      expect(isTextFile('playlist', 'application/vnd.apple.mpegurl')).toBe(false)
+    })
   })
 
   describe('isValidUtf8Text', () => {
@@ -323,6 +332,10 @@ describe('chat-files utilities', () => {
       expect(sanitizeUploadFileName('con.mp4')).toBe('file_con.mp4')
       expect(sanitizeUploadFileName(null, 'video/mp4', 'file:///cache/abc')).toBe('abc.mp4')
       expect(sanitizeUploadFileName('', 'video/mp4')).toBe('video.mp4')
+      expect(sanitizeUploadFileName('', 'audio/mp4')).toBe('audio.m4a')
+      expect(sanitizeUploadFileName('playlist', 'audio/x-mpegurl')).toBe('playlist.m3u')
+      expect(sanitizeUploadFileName('stream', 'application/vnd.apple.mpegurl')).toBe('stream.m3u8')
+      expect(sanitizeUploadFileName(null, 'audio/amr', 'file:///cache/rec')).toBe('rec.amr')
       const longName = '中'.repeat(120) + '.mp4'
       const sanitized = sanitizeUploadFileName(longName)
       expect(new TextEncoder().encode(sanitized).byteLength).toBeLessThanOrEqual(220)
