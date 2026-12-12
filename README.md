@@ -46,10 +46,19 @@ The DeepSeek Harness desktop edition is supported. Install the latest release:
 - No public listening port or public IP is required on the Harness Host. Connect from anywhere with internet access over a bidirectional end-to-end encrypted channel.
 - Prefer P2P connections, use TURN relay nodes worldwide, and fall back to multiple Server Relays when needed.
 - Access workspace files, read-only previews, remote terminals, and authorized local development-service previews through the native Harness sidebar.
-- Remote Tool context injection supports Host and workspace discovery, Harness session creation and management, history reading, waiting for execution, interruption requests, and authorized file transfers. [Details](packages/plugin/README.md#remote-agent-tools).
+- Remote Tool context injection supports Host and workspace discovery, Harness session creation and management, history reading, waiting for execution, interruption requests, and authorized file transfers. [Details](docs/remote-tools.md).
 - Alongside DeepSeek Harness, access native workspaces for Codex, Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent, and other tools through ACP integrations, with remote file browsing and terminals.
 - Clients are available across Android, iOS, Web, and native DSH.
 - Multiple clients can connect to the same Harness Host simultaneously, with RPC calls and streams isolated per connection.
+
+### Cross-device model sharing
+
+Use a model configured on your work computer in a local session on your laptop. Install the plugin on both computers, sign in to the same Remote account, and check that each computer can see the other in the device list.
+
+1. **Work computer** — Allow remote control. Open **Settings → Plugins → DS Harness Remote → Model sharing**, enable sharing, then select **Add model** and choose a model.
+2. **Laptop** — Under **Remote models** in the plugin settings, enable borrowing for your work computer. Open the model picker in your session and select **Device name / Model name** under **Remote Host**.
+
+Your work computer sends requests to the provider using its account quota. Provider credentials stay on that computer. [Setup and permissions (Chinese)](docs/model-sharing.md)
 
 ## Supported clients
 

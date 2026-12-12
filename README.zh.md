@@ -46,10 +46,19 @@ Harness 始终运行在工作电脑上，原有的工作区、工具和项目配
 - Harness 主机无需开放公网监听端口，无需公网IP，可以从任意可上网的地方，通过双向端到端加密链路安全连接。
 - 优先使用P2P网络，全球多TURN节点中转，极端情况下使用多Server Relay兜底，一切畅通无阻。
 - 通过 Harness 原生侧栏提供工作区文件、只读预览、远程终端和已授权本机开发服务预览。
-- Remote Tool 上下文注入，支持 发现主机与工作区、创建和管理 Harness 会话、读取历史、等待执行、请求中断及传输获准文件。[详情](packages/plugin/README.md#remote-agent-tools)
+- Remote Tool 上下文注入，支持 发现主机与工作区、创建和管理 Harness 会话、读取历史、等待执行、请求中断及传输获准文件。[详情](docs/remote-tools.md)
 - 除了支持DeepSeek Harness，同时通过ACP协议支持 Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent等工具的原生工作区，远程文件浏览、终端均可使用。
 - Android、iOS、Web、原生DSH 都有对应客户端，全平台可用。
 - 多个客户端可以同时连接同一个 Harness Host，RPC 与数据流按连接隔离。
+
+### 跨设备模型共享
+
+工作电脑上配好的模型，也能在笔记本的本地会话里使用。两台电脑都安装插件，登录同一个 Remote 账号，确认能在设备列表中看到对方。
+
+1. **工作电脑**：打开「允许被控」，进入「设置 → 插件 → DS Harness Remote → 模型共享」，启用共享，点击「添加模型」并选择要共享的模型。
+2. **笔记本**：在插件详情页的「远端模型」中开启对工作电脑的借用。在会话的模型选择器中展开 **Remote Host**，按「设备名 / 模型名」选择模型。
+
+工作电脑向模型服务商发送请求，消耗该电脑上配置的账号额度。服务商凭据只保存在工作电脑上。[查看配置与权限说明](docs/model-sharing.md)
 
 ## 支持的客户端
 
