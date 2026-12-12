@@ -131370,7 +131370,14 @@ var SESSION_PROJECTION_WHITELIST = /* @__PURE__ */ new Set([
   "view",
   "sessionStats",
   "tokenUsage",
-  "contextPressure"
+  "contextPressure",
+  // DSH 0.2.2-rc.4/0.3 moved the subagent roster out of `agentTeam.members`.
+  // Clients (DSH Go and the Remote clients) only read the direct children from
+  // the `session/list` rows, so these must not fall under the unknown-key cap:
+  // a handful of children with real labels already exceeds 4 KiB.
+  "subagentCatalog",
+  "subagentTiming",
+  "subagent"
 ]);
 var DANGEROUS_KEYS = /* @__PURE__ */ new Set(["__proto__", "prototype", "constructor"]);
 var MAX_WHITELIST_PROJECTION_BYTES = 64 * 1024;

@@ -2,10 +2,54 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import {
   defaultSessionListPayloadKey,
+  filterSessionListProjections,
   HostSessionListCache,
   isDefaultSessionListPayload,
 } from '../src/session-list-cache.js'
 import type { LocalTypertGateway, TypertRpcResult } from '../src/typert-gateway-contract.js'
+
+describe('filterSessionListProjections', () => {
+  type Values = Record<string, unknown>
+  const row = (values: Values) => ({ sessionId: 's1', updatedAt: 1, projections: { asOfSeq: 1, values } })
+  const readValues = (result: unknown): Values => {
+    const items = (result as { value: { items: Array<{ projections: { values: Values } }> } }).value.items
+    return items[0]!.projections.values
+  }
+
+  it('keeps the subagent roster projections that DSH 0.3 clients read from session/list rows', () => {
+    const catalog = Array.from({ length: 25 }, (_, i) => ({
+      id: `child-${i}`,
+      createdAt: i,
+      mode: 'continuable',
+      label: `child ${i}: ${'review the login fix '.repeat(5)}`.trim(),
+    }))
+    expect(Buffer.byteLength(JSON.stringify(catalog), 'utf8')).toBeGreaterThan(4096)
+    const values: Values = {
+      agentTeam: { enabled: true, tasks: [] },
+      subagentCatalog: catalog,
+      subagentTiming: { settledMs: 1000, lastTurnCompleted: true },
+      subagent: { mode: 'continuable', label: 'child', seq: 3 },
+      title: 'Lead',
+    }
+    const result = filterSessionListProjections('session/list', { ok: true, value: { items: [row(values)] } })
+    const kept = readValues(result)
+    expect(kept.subagentCatalog).toEqual(catalog)
+    expect(kept.subagentTiming).toEqual(values.subagentTiming)
+    expect(kept.subagent).toEqual(values.subagent)
+    expect(kept.title).toBe('Lead')
+  })
+
+  it('still drops unknown projections past their own 4 KiB cap', () => {
+    const values: Values = {
+      subagentCatalog: [{ id: 'child-0', createdAt: 0, mode: 'continuable', label: 'child' }],
+      unknownThing: 'x'.repeat(5000),
+    }
+    const result = filterSessionListProjections('session/list', { ok: true, value: { items: [row(values)] } })
+    const kept = readValues(result)
+    expect(kept.subagentCatalog).toEqual(values.subagentCatalog)
+    expect(kept).not.toHaveProperty('unknownThing')
+  })
+})
 
 describe('HostSessionListCache', () => {
   it('detects canonical default session/list payloads and bypasses scoped, request-alias, or probe payloads', () => {
