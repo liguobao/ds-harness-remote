@@ -38,6 +38,12 @@ LAN -> P2P -> TURN -> Relay
 
 Remote Server 负责账号授权、设备在线状态、连接协调、WebRTC signaling、短期 TURN credential 下发和 Relay 路由。本仓库另提供单账号最小 `apps/server`；完整多账号 Server、Remote Web 和 Admin 位于独立仓库。
 
+### 按 Host 发现网关
+
+Android、iOS 和 HarmonyOS 在官方服务上建立普通线路连接时，每次都向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。旧版普通线路缓存不会阻止切换。服务端返回 `lane=standard` 且包含 `gatewayId` 时，客户端校验同环境的 gw01 至 gw06、HTTPS 地址和 WSS 路径。没有 ID 时使用原普通入口。Pro 与自部署入口沿用已有缓存策略。
+
+控制 WebSocket 和本次连接的 TURN 请求使用选中的网关。登录、设备身份和令牌刷新始终使用配置的 Server。切换分配后，下一次建连会重新选路。旧客户端可通过已配置跨网关转发的原入口连接共享 Host。
+
 ## 2. 三个网络平面
 
 DSH Remote 把网络通信分为三个职责不同的平面。

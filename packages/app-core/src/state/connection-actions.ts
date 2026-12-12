@@ -8,7 +8,7 @@ import { resolveAutomaticPreferredTransports } from '../services/network-route'
 import { connectionLog } from '../services/connection-log'
 import { serverSession } from '../services/server-session'
 import { sessionFileStatCache } from '../services/file-stat-cache'
-import { proGateway } from '../lib/server-url'
+import { gatewayLane, proGateway } from '../lib/server-url'
 import { loadHostGateway, saveHostGateway, saveLastConnectedDeviceId } from '../services/storage'
 import { useAttentionStore } from './attention-store'
 import { reconcileAcpStream } from './acp-reconcile'
@@ -129,9 +129,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         const { api, credentials } = await serverSession.authenticate(config.baseUrl, identity)
         await gatewayWrite
         const stored = await loadHostGateway(routeKey).catch(() => null)
-        const gateway = stored === config.baseUrl || stored === proGateway(config.baseUrl)
+        // Hosted standard assignments can move between the primary and shared nodes.
+        const gateway = stored === proGateway(config.baseUrl)
           ? stored : await api.discoverHostGateway(device.deviceId)
-        connectionLog('connect', { phase: 'starting', lane: gateway === config.baseUrl ? 'primary' : 'pro' })
+        connectionLog('connect', { phase: 'starting', lane: gatewayLane(config.baseUrl, gateway) })
         const preference = get().transportPreference
         const requestedTransports: readonly PreferredTransport[] = preference === 'turn'
           ? ['turn', 'relay'] as const

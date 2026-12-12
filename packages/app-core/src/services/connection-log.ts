@@ -10,7 +10,7 @@ const safeWords = new Set(['auto', 'lan', 'p2p', 'turn', 'relay', 'starting', 's
   'gathering', 'complete', 'host', 'srflx', 'prflx', 'GET', 'POST', 'PATCH', 'DELETE',
   'tcp', 'udp', 'reassembly', 'message-handler', 'control-closed', 'webrtc-closed', 'timeout', 'network', 'control-close', 'control-error', 'invalid-control-frame',
   'transport-close', 'data-channel-close', 'decrypt', 'decode', 'dispatch', 'unknown',
-  'auth', 'devices', 'account', 'turn', 'routing', 'primary', 'pro', 'other', 'authorization', 'handshake', 'unavailable', 'Relay', 'TURN', 'P2P', 'LAN', 'activated', 'skipped-not-higher', 'rejected', 'aborted', 'reorder-gap-timeout', 'TimeoutError', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ZodError'])
+  'auth', 'devices', 'account', 'turn', 'routing', 'primary', 'pro', 'shared', 'other', 'authorization', 'handshake', 'unavailable', 'Relay', 'TURN', 'P2P', 'LAN', 'activated', 'skipped-not-higher', 'rejected', 'aborted', 'reorder-gap-timeout', 'TimeoutError', 'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'ZodError'])
 
 // Never stringify arbitrary errors, URLs, server responses, SDP or business data.
 function safeValue(value: unknown, depth = 0): unknown {

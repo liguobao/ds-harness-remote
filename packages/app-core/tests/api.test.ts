@@ -29,6 +29,37 @@ describe('Remote Server API compatibility', () => {
     ])
   })
 
+  it('only accepts a matching shared ID, HTTPS origin and WSS endpoint in the configured environment', async () => {
+    const primary = 'https://dsh.r2049.cn'
+    const route = (id: string) => ({
+      lane: 'standard', gatewayId: id, apiBaseUrl: `https://${id}.r2049.cn`, deviceWsUrl: `wss://${id}.r2049.cn/ws/v1/connect`,
+    })
+    for (const prefix of ['', 'test-']) {
+      for (let number = 1; number <= 6; number++) {
+        const id = 'gw0' + number
+        const body = { ...route(prefix + id), gatewayId: id }
+        const api = new RemoteServerApi(`https://${prefix}dsh.r2049.cn`, 'token', async () => jsonResponse(body))
+        expect(await api.discoverHostGateway('host')).toBe(body.apiBaseUrl)
+      }
+    }
+    const valid = route('gw01')
+    await runScenarios([
+      { base: primary, body: route('gw07') },
+      { base: primary, body: { ...valid, lane: 'pro' } },
+      { base: primary, body: { ...valid, gatewayId: 'gw02' } },
+      { base: primary, body: { ...valid, apiBaseUrl: valid.apiBaseUrl + '.invalid' } },
+      { base: primary, body: { ...valid, deviceWsUrl: valid.deviceWsUrl + '?other' } },
+      { base: 'https://test-dsh.r2049.cn', body: valid },
+      { base: 'https://self.example', body: valid },
+    ].map(({ base, body }) => ({
+      name: base + ' ' + JSON.stringify(body),
+      run: async () => {
+        const api = new RemoteServerApi(base, 'token', async () => jsonResponse(body))
+        await expect(api.discoverHostGateway('host')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      },
+    })))
+  })
+
   it('falls back for a missing discovery endpoint and propagates target errors', async () => {
     const base = 'https://self.example'
     const fetcher = vi.fn<typeof fetch>()

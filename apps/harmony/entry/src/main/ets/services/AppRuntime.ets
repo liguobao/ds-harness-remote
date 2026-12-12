@@ -974,7 +974,8 @@ export class AppRuntime {
       // 二者互不依赖（RelayTransport 只需要 deviceId，身份公钥是给 Noise 用的）。
       routeKey = JSON.stringify([config.baseUrl, config.email, identity.deviceId, deviceId]);
       const stored = this.store.loadHostGateway(routeKey);
-      usedCachedGateway = stored === config.baseUrl || stored === proGateway(config.baseUrl);
+      // Hosted standard assignments may move. Only reuse Pro or a self-hosted origin.
+      usedCachedGateway = stored === proGateway(config.baseUrl);
       const gatewayOrigin = usedCachedGateway
         ? stored : await (await this.ensureApi()).discoverHostGateway(deviceId);
       if (this.config !== config || !this.isCurrentConnectAttempt(attempt)) throw new Error('Connection cancelled');

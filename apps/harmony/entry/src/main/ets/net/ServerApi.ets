@@ -164,6 +164,12 @@ export function normalizeServerUrl(input: string): string {
   return `${scheme}://${hostPort}${pathPart}`;
 }
 
+function hostedPrefix(baseUrl: string): string | undefined {
+  if (baseUrl === 'https://dsh.r2049.cn' || baseUrl === 'https://pro.r2049.cn') return '';
+  if (baseUrl === 'https://test-dsh.r2049.cn' || baseUrl === 'https://test-pro.r2049.cn') return 'test-';
+  return undefined;
+}
+
 export function proGateway(baseUrl: string): string {
   if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn';
   if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn';
@@ -490,9 +496,18 @@ export class RemoteServerApi {
     }
     const route = JSON.parse(text) as Record<string, Object>;
     const lane = jsonStr(route, 'lane', '');
-    if (lane === 'standard') return this.baseUrl;
-    const peer = proGateway(this.baseUrl);
-    if (lane !== 'pro' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
+    const prefix = hostedPrefix(this.baseUrl);
+    const id = route['gatewayId'];
+    if (lane === 'standard' && id === undefined) {
+      return prefix === undefined ? this.baseUrl : `https://${prefix}dsh.r2049.cn`;
+    }
+    let peer: string = '';
+    if (lane === 'pro' && id === undefined) {
+      peer = proGateway(this.baseUrl);
+    } else if (lane === 'standard' && prefix !== undefined && typeof id === 'string' && /^gw0[1-6]$/.test(id)) {
+      peer = `https://${prefix}${id}.r2049.cn`;
+    }
+    if (peer === '' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
       throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
     }
     return peer;

@@ -56,6 +56,18 @@ export function normalizeServerUrl(input: string): string {
   return url.toString().replace(/\/$/, '')
 }
 
+export function hostedPrefix(baseUrl: string): string | undefined {
+  if (baseUrl === 'https://dsh.r2049.cn' || baseUrl === 'https://pro.r2049.cn') return ''
+  if (baseUrl === 'https://test-dsh.r2049.cn' || baseUrl === 'https://test-pro.r2049.cn') return 'test-'
+  return undefined
+}
+
+export function gatewayLane(baseUrl: string, gateway: string): string {
+  const prefix = hostedPrefix(baseUrl)
+  if (prefix === undefined || gateway === `https://${prefix}dsh.r2049.cn`) return 'primary'
+  return gateway === proGateway(baseUrl) ? 'pro' : 'shared'
+}
+
 export function proGateway(baseUrl: string): string {
   if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
   if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
