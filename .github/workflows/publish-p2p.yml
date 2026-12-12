@@ -36,12 +36,21 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir packages/p2p check
       - run: pnpm --dir packages/p2p test
+      # npm rejects an already published version even in a dry run.
+      - name: Assign a unique preview version on branches
+        if: github.ref_type == 'branch'
+        working-directory: packages/p2p
+        run: |
+          version=$(node -p "require('./package.json').version")
+          npm pkg set "version=$version-ci.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
       - run: node scripts/verify-packed-p2p.mjs
         env:
           P2P_PACK_DESTINATION: packages/p2p
       - name: Preview verified tarball
         working-directory: packages/p2p
-        run: npm publish ./*.tgz --access public --dry-run
+        run: |
+          if [ "$GITHUB_REF_TYPE" = branch ]; then export npm_config_tag=ci; fi
+          npm publish ./*.tgz --access public --dry-run
       - uses: actions/upload-artifact@v4
         if: github.ref_type == 'tag'
         with:
