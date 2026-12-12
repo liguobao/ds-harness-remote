@@ -29,7 +29,15 @@ function makeDeps(overrides: Partial<ChatImageSaveDeps> = {}): ChatImageSaveDeps
     writeCacheBase64: async (target, base64) => { files.set(target, base64) },
     readCacheBase64: async source => files.get(source) ?? '',
     deleteFile: async uri => { files.delete(uri) },
-    moveToDocument: async (tempUri, name) => { files.set(`document:${name}`, files.get(tempUri)!) },
+    exportOnIos: async (name, _destination, write) => {
+      const uri = `file:///cache/export/${name}`
+      try {
+        await write(uri)
+        return true
+      } finally {
+        files.delete(uri)
+      }
+    },
     sweepStaleCacheFiles: async () => undefined,
     uuid: () => `uuid-${++uuidCount}`,
     ...overrides,
@@ -159,12 +167,21 @@ describe('createChatImageSaver', () => {
     await expect(saver(PNG_DATA_URI)).rejects.toThrow('No save target available')
   })
 
-  it('moves the temp file into documents on iOS', async () => {
+  it.each(['photos', 'files', 'share'] as const)('exports the original image to iOS %s', async destination => {
     const deps = makeDeps({ platform: 'ios' })
-    const saver = createChatImageSaver(deps)
-    expect(await saver(PNG_DATA_URI, 'pic')).toBe('saved')
-    expect(deps.files.has('document:pic.png')).toBe(true)
-    expect(deps.files.size).toBe(1)
+    const exportOnIos = vi.fn<ChatImageSaveDeps['exportOnIos']>(async (name, _destination, write) => {
+      await write(name)
+      expect(deps.files.get(name)).toBe('iVBORw0KGgo=')
+      return true
+    })
+    const saver = createChatImageSaver({ ...deps, exportOnIos })
+    expect(await saver(PNG_DATA_URI, 'pic', destination)).toBe('saved')
+    expect(exportOnIos).toHaveBeenCalledWith('pic.png', destination, expect.any(Function), undefined)
+  })
+
+  it('reports cancellation from the iOS file picker', async () => {
+    const deps = makeDeps({ platform: 'ios', exportOnIos: async () => false })
+    expect(await createChatImageSaver(deps)(PNG_DATA_URI, undefined, 'files')).toBe('cancelled')
   })
 
   it('ignores concurrent re-entry while a save is running', async () => {

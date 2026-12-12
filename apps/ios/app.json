@@ -15,6 +15,7 @@
       "infoPlist": {
         "NSSupportsLiveActivities": true,
         "NSLocalNetworkUsageDescription": "DSH Remote connects to trusted Harness hosts on your local network.",
+        "NSPhotoLibraryAddUsageDescription": "Allow DSH Remote to save images you select to your photo library.",
         "NSCameraUsageDescription": "Allow DSH Remote to take photos that you choose to send in a conversation.",
         "NSMicrophoneUsageDescription": "DSH Remote does not capture or transmit audio. Microphone access is declared because the WebRTC peer-to-peer framework links the system microphone APIs.",
         "NSAppTransportSecurity": {
