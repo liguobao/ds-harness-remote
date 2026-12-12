@@ -43,3 +43,11 @@ OpenCode v1 native archive requires its authenticated private HTTP API. Pure std
 Credential locking targets Linux single-host local ext4/XFS. NFS, SMB and cross-host shared directories are unsupported. Windows Host lock recovery, native iOS, complete backend/approval flows and long network runs remain in [TODO](TODO.md). Stop every Harness process before upgrade or downgrade; see [migration and 0.6.3 downgrade instructions](plugin-integration.md).
 
 Core TUI checks cover session discovery, bidirectional messages, history, file preview/upload, terminal and App restart recovery. They do not cover every TUI command, real approval or other version combinations.
+## Remote peer compatibility matrix
+
+Remote keeps the current release and the two previous release tags interoperable for the control, Noise, Relay and Harness RPC paths. The supported peer claim is version-pair based, not a blanket range: a pair must either complete one read-only `session/list` round trip or fail with an explicit compatibility code instead of timing out or silently falling back.
+
+- `HostC -> Host` runs on Node with real `HostPluginRuntime`, `ClientConnection`, Server, Noise and Relay framing. `scripts/e2e/compat-matrix.ts` covers current/current, current/0.6.9, 0.6.9/current, 0.6.9/0.6.9, current/0.6.8, 0.6.8/current and 0.6.8/0.6.8.
+- `App -> Host` is a device tier. Run it on an Android emulator or device and report a skipped row when no device is attached; the App transport-core test is not a substitute for UI, native Noise/WebRTC, lifecycle or physical-network validation.
+- Any change to wire schemas, Noise, Relay, session dispatch or endpoint names must run the matrix and record the Server commit plus every tested row. A failed row needs a stable error code; a timeout is not a compatibility result.
+- The tested baseline is Remote `0.6.10` with `0.6.9` and `0.6.8`; see `scripts/e2e/README.md` for setup. This does not prove future releases automatically and does not replace Linux CI or real-device checks.
