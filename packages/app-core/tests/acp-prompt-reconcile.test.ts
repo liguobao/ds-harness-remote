@@ -28,8 +28,10 @@ describe('reconcileAcpCachedPrompts tail retention', () => {
       // Acknowledged against the persisted predecessor, still unanswered.
       item({ id: 'local:B1', role: 'user', text: 'B', acpPromptAfter: 'user-1', requestRpcId: 'B1' }),
     ]
-    const { confirmedIds, retainedIds } = reconcileAcpCachedPrompts(history, cached)
+    const { confirmedIds, retainedIds, supersededIds } = reconcileAcpCachedPrompts(history, cached)
     expect(confirmedIds.has('local:B1')).toBe(true)
+    expect(confirmedIds.has('local:stale')).toBe(false)
+    expect(supersededIds).toEqual(new Set(['local:stale']))
     // The confirmed successor proves the snapshot already passed X, so keeping
     // X as a tail would duplicate it on the next read.
     expect(retainedIds.has('local:stale')).toBe(false)

@@ -215,10 +215,12 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   history: ChatItem[]
   confirmedIds: Set<string>
   retainedIds: Set<string>
+  supersededIds: Set<string>
 } {
   const confirmedIds = new Set<string>()
   const retainedIds = new Set<string>()
-  if (!cached.some(item => item.id.startsWith('local:'))) return { history, confirmedIds, retainedIds }
+  const supersededIds = new Set<string>()
+  if (!cached.some(item => item.id.startsWith('local:'))) return { history, confirmedIds, retainedIds, supersededIds }
 
   const turns = (items: ChatItem[]) => {
     const result: Array<{ prompt: ChatMessage; index: number; reply: string; reasoning: string; toolId?: string; completed: boolean; replyIds: string[] }> = []
@@ -241,10 +243,14 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
     }
     return result
   }
-  const signature = (turn: ReturnType<typeof turns>[number]) => turn.reply || turn.reasoning || turn.toolId
-    ? JSON.stringify([turn.prompt.text, turn.prompt.images?.length ?? 0, turn.reply, turn.reply ? '' : turn.reasoning,
-      turn.reply || turn.reasoning ? '' : turn.toolId])
-    : undefined
+  const signature = (turn: ReturnType<typeof turns>[number]) => {
+    if (!turn.reply && !turn.reasoning && !turn.toolId) return undefined
+    // Replay can add trailing whitespace to a finished response. Normalize
+    // only the comparison key, never the prompt, partial reply or displayed text.
+    const reply = turn.completed ? turn.reply.trimEnd() || turn.reply : turn.reply
+    return JSON.stringify([turn.prompt.text, turn.prompt.images?.length ?? 0, reply, reply ? '' : turn.reasoning,
+      reply || turn.reasoning ? '' : turn.toolId])
+  }
   const samePrompt = (local: ChatMessage, saved: ChatMessage) => {
     const images = saved.images ?? []
     const sentImages = local.promptImages ?? []
@@ -272,6 +278,14 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   let lastMatchedIndex = -1
   const claimedHistoryPrompts = new Set<string>()
   const unmatchedTail: typeof historyTurns = []
+  // A later match places these completed turns before the live tail, even if
+  // pagination excluded them. They are not individual delivery confirmations.
+  const advanceHistory = (index: number) => {
+    if (index <= lastMatchedIndex) return
+    lastMatchedIndex = index
+    for (const turn of unmatchedTail) supersededIds.add(turn.prompt.id)
+    unmatchedTail.length = 0
+  }
   const nextCandidate = new Map<string, number>()
   for (const turn of cachedTurns) {
     const prompt = turn.prompt
@@ -281,8 +295,7 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       // user turn has exactly the same prompt and reply.
       const previous = historyTurnsById.get(prompt.id)
       if (previous && signature(previous) === key && previous.prompt.text === prompt.text) {
-        lastMatchedIndex = Math.max(lastMatchedIndex, previous.index)
-        unmatchedTail.length = 0
+        advanceHistory(previous.index)
       }
       continue
     }
@@ -302,11 +315,8 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
           : after === null && historyTurns[0]?.index === 0 ? historyTurns[0] : undefined
         if (next && (next !== historyTail || next.completed) && !claimedHistoryPrompts.has(next.prompt.id) && samePrompt(prompt, next.prompt)
           && !historyTurns.some(candidate => candidate.index > next.index && samePrompt(prompt, candidate.prompt))) {
-          lastMatchedIndex = Math.max(lastMatchedIndex, next.index)
+          advanceHistory(next.index)
           claimedHistoryPrompts.add(next.prompt.id)
-          // A confirmed successor proves the snapshot already reached past the
-          // locals buffered so far, so they are not a stale tail to retain.
-          unmatchedTail.length = 0
           confirmedIds.add(prompt.id)
         }
       }
@@ -325,9 +335,8 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       continue
     }
     nextCandidate.set(key, offset + 1)
-    lastMatchedIndex = match.index
+    advanceHistory(match.index)
     claimedHistoryPrompts.add(match.prompt.id)
-    unmatchedTail.length = 0
     confirmedIds.add(prompt.id)
   }
   const firstCachedTail = unmatchedTail[0]
@@ -355,7 +364,7 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       for (const id of turn.replyIds) retainedIds.add(id)
     }
   }
-  return { history, confirmedIds, retainedIds }
+  return { history, confirmedIds, retainedIds, supersededIds }
 }
 
 /**
