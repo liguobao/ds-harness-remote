@@ -66690,12 +66690,13 @@ var WebSocketStream = class {
     if (url2.host !== target3.host) {
       throw new Error("request path escapes the target");
     }
-    const requestHeaders = {};
+    const requestHeaders = /* @__PURE__ */ Object.create(null);
     for (const [name2, value] of toLocalRequestHeaders(this.open.headers, publicOrigin, target3)) {
       const lower = name2.toLowerCase();
       if (lower !== "host") {
         const previous = requestHeaders[lower];
-        requestHeaders[lower] = previous === void 0 ? value : `${previous}, ${value}`;
+        const separator = lower === "cookie" ? "; " : ", ";
+        requestHeaders[lower] = previous === void 0 ? value : `${previous}${separator}${value}`;
       }
     }
     const socket = new import_websocket.default(url2, this.open.websocket ?? [], {

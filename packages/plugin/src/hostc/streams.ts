@@ -277,12 +277,13 @@ class WebSocketStream implements Stream {
 		if (url.host !== target.host) {
 			throw new Error("request path escapes the target");
 		}
-		const requestHeaders: Record<string, string> = {};
+		const requestHeaders: Record<string, string> = Object.create(null) as Record<string, string>;
 		for (const [name, value] of toLocalRequestHeaders(this.open.headers, publicOrigin, target)) {
 			const lower = name.toLowerCase();
 			if (lower !== "host") {
 				const previous = requestHeaders[lower];
-				requestHeaders[lower] = previous === undefined ? value : `${previous}, ${value}`;
+				const separator = lower === "cookie" ? "; " : ", ";
+				requestHeaders[lower] = previous === undefined ? value : `${previous}${separator}${value}`;
 			}
 		}
 		const socket = new WebSocket(url, this.open.websocket ?? [], {
