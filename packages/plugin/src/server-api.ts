@@ -616,10 +616,21 @@ export class HostServerApi {
   async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
     this.bindIdentity(identity)
     const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached !== undefined) return cached === 'pro' ? this.proGatewayBaseUrl : undefined
-    const lane = await this.discoverGatewayLane('/api/v1/routing/host') ?? 'standard'
-    await this.store.saveGateway(this.baseUrl, identity.deviceId, lane).catch(() => undefined)
-    return lane === 'pro' ? this.proGatewayBaseUrl : undefined
+    if (cached === 'pro') return this.proGatewayBaseUrl
+    // A legacy "standard" entry cannot distinguish the primary from a shared
+    // instance. Resolve on each hosted dial so switches and failover take effect.
+    if (cached === 'standard' && this.hostedPrefix === undefined) return undefined
+    const route = await this.discoverGateway('/api/v1/routing/host')
+    if (route?.lane === 'pro' || this.hostedPrefix === undefined) {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, route?.lane ?? 'standard').catch(() => undefined)
+    }
+    return route?.origin
+  }
+
+  private get hostedPrefix(): string | undefined {
+    if (this.baseUrl === 'https://dsh.r2049.cn' || this.baseUrl === 'https://pro.r2049.cn') return ''
+    if (this.baseUrl === 'https://test-dsh.r2049.cn' || this.baseUrl === 'https://test-pro.r2049.cn') return 'test-'
+    return undefined
   }
 
   protected get proGatewayBaseUrl(): string {
@@ -628,8 +639,8 @@ export class HostServerApi {
     return this.baseUrl
   }
 
-  protected async discoverGatewayLane(path: string, signal?: AbortSignal): Promise<'standard' | 'pro' | undefined> {
-    let route: { lane?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
+  protected async discoverGateway(path: string, signal?: AbortSignal): Promise<{ lane: 'standard' | 'pro'; origin?: string } | undefined> {
+    let route: { lane?: unknown; gatewayId?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
     try {
       route = await this.request(path, { redirect: 'error', cache: 'no-store', signal })
     } catch (error) {
@@ -638,13 +649,16 @@ export class HostServerApi {
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
       throw error
     }
-    if (route?.lane === 'standard') return 'standard'
-    const peer = this.proGatewayBaseUrl
-    if (route?.lane !== 'pro' || route.apiBaseUrl !== peer ||
-        route.deviceWsUrl !== peer.replace(/^http/, 'ws') + '/ws/v1/connect') {
+    if (route?.lane === 'standard' && route.gatewayId === undefined) return { lane: 'standard' }
+    const prefix = this.hostedPrefix
+    const id = route?.gatewayId
+    const origin = route?.lane === 'pro' && id === undefined ? this.proGatewayBaseUrl
+      : route?.lane === 'standard' && prefix !== undefined && typeof id === 'string' && /^gw0[1-6]$/.test(id)
+        ? `https://${prefix}${id}.r2049.cn` : undefined
+    if (!origin || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, 'ws') + '/ws/v1/connect') {
       throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
     }
-    return 'pro'
+    return { lane: route.lane === 'pro' ? 'pro' : 'standard', origin }
   }
 
   forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
@@ -890,9 +904,9 @@ export class ClientServerApi extends HostServerApi {
   }
 
   async discoverPeerGateway(hostId: string, signal?: AbortSignal): Promise<string> {
-    const lane = await this.discoverGatewayLane('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
-    if (lane === 'pro') return this.proGatewayBaseUrl
-    if (lane === 'standard') {
+    const route = await this.discoverGateway('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
+    if (route?.origin) return route.origin
+    if (route?.lane === 'standard') {
       if (this.baseUrl === 'https://test-pro.r2049.cn') return 'https://test-dsh.r2049.cn'
       if (this.baseUrl === 'https://pro.r2049.cn') return 'https://dsh.r2049.cn'
     }

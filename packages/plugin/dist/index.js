@@ -76454,17 +76454,25 @@ var HostServerApi = class {
   async discoverHostGateway(identity3) {
     this.bindIdentity(identity3);
     const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
-    if (cached2 !== void 0) return cached2 === "pro" ? this.proGatewayBaseUrl : void 0;
-    const lane = await this.discoverGatewayLane("/api/v1/routing/host") ?? "standard";
-    await this.store.saveGateway(this.baseUrl, identity3.deviceId, lane).catch(() => void 0);
-    return lane === "pro" ? this.proGatewayBaseUrl : void 0;
+    if (cached2 === "pro") return this.proGatewayBaseUrl;
+    if (cached2 === "standard" && this.hostedPrefix === void 0) return void 0;
+    const route = await this.discoverGateway("/api/v1/routing/host");
+    if (route?.lane === "pro" || this.hostedPrefix === void 0) {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route?.lane ?? "standard").catch(() => void 0);
+    }
+    return route?.origin;
+  }
+  get hostedPrefix() {
+    if (this.baseUrl === "https://dsh.r2049.cn" || this.baseUrl === "https://pro.r2049.cn") return "";
+    if (this.baseUrl === "https://test-dsh.r2049.cn" || this.baseUrl === "https://test-pro.r2049.cn") return "test-";
+    return void 0;
   }
   get proGatewayBaseUrl() {
     if (this.baseUrl === "https://test-dsh.r2049.cn") return "https://test-pro.r2049.cn";
     if (this.baseUrl === "https://dsh.r2049.cn") return "https://pro.r2049.cn";
     return this.baseUrl;
   }
-  async discoverGatewayLane(path, signal) {
+  async discoverGateway(path, signal) {
     let route;
     try {
       route = await this.request(path, { redirect: "error", cache: "no-store", signal });
@@ -76472,12 +76480,14 @@ var HostServerApi = class {
       if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
       throw error62;
     }
-    if (route?.lane === "standard") return "standard";
-    const peer = this.proGatewayBaseUrl;
-    if (route?.lane !== "pro" || route.apiBaseUrl !== peer || route.deviceWsUrl !== peer.replace(/^http/, "ws") + "/ws/v1/connect") {
+    if (route?.lane === "standard" && route.gatewayId === void 0) return { lane: "standard" };
+    const prefix = this.hostedPrefix;
+    const id7 = route?.gatewayId;
+    const origin = route?.lane === "pro" && id7 === void 0 ? this.proGatewayBaseUrl : route?.lane === "standard" && prefix !== void 0 && typeof id7 === "string" && /^gw0[1-6]$/.test(id7) ? `https://${prefix}${id7}.r2049.cn` : void 0;
+    if (!origin || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, "ws") + "/ws/v1/connect") {
       throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
     }
-    return "pro";
+    return { lane: route.lane === "pro" ? "pro" : "standard", origin };
   }
   forgetHostGateway() {
     return this.store.forgetGateway();
@@ -76686,9 +76696,9 @@ var ClientServerApi = class extends HostServerApi {
     super(serverUrl, store, fetchImplementation, "client", httpServerAllowlist);
   }
   async discoverPeerGateway(hostId, signal) {
-    const lane = await this.discoverGatewayLane("/api/v1/routing/hosts/" + encodeURIComponent(hostId), signal);
-    if (lane === "pro") return this.proGatewayBaseUrl;
-    if (lane === "standard") {
+    const route = await this.discoverGateway("/api/v1/routing/hosts/" + encodeURIComponent(hostId), signal);
+    if (route?.origin) return route.origin;
+    if (route?.lane === "standard") {
       if (this.baseUrl === "https://test-pro.r2049.cn") return "https://test-dsh.r2049.cn";
       if (this.baseUrl === "https://pro.r2049.cn") return "https://dsh.r2049.cn";
     }

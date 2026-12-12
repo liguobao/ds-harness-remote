@@ -43,7 +43,7 @@ WebSocket: wss://{serverHost}/ws/v1/connect
 
 切换 Server 时，不得把旧 Server 的账号 token、设备 token、deviceId 或账号授权状态发送给新 Server。建议按规范化后的 `serverUrl` 隔离本地凭证和设备身份。
 
-Host 按主站地址和设备身份在本地持久化线路，无固定有效期。启动和普通断线重连优先复用有效缓存；Gateway 明确通知换线或握手失败后，下次连接向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`。普通线路和不支持该接口的旧 Server 沿用原地址；获分配 Pro 时，控制 WebSocket 和该连接的 TURN 凭据请求使用对应 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
+官方主站的 Host 在连接普通线路前向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`，忽略旧版仅标记为 `standard` 的缓存。Client 每次连接按目标 Host 查询 `GET /api/v1/routing/hosts/{id}`。普通线路未带 `gatewayId` 时沿用默认入口。带 ID 时仅接受当前环境的 gw01–gw06，严格匹配 HTTPS 地址和 WSS 的 `/ws/v1/connect` 路径。测试环境使用 test- 前缀。Pro 和自部署线路保留原缓存策略，明确换线或握手失败后重新发现。控制 WebSocket 和该连接的 TURN 凭据请求使用选中的 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
 
 ## 3. 账号登录
 
