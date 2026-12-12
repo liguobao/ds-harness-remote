@@ -53,7 +53,7 @@ interface NoiseVectorFile {
   vectors: NoiseVector[]
 }
 
-const vectorUrl = new URL('../../../fixtures/crypto/v1/noise-ik.json', import.meta.url)
+const vectorUrl = new URL('../../protocol/fixtures/crypto/v1/noise-ik.json', import.meta.url)
 const file = JSON.parse(await readFile(vectorUrl, 'utf8')) as NoiseVectorFile
 
 describe('Noise IK v1 golden vectors', () => {

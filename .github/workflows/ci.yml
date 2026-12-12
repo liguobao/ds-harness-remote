@@ -65,7 +65,7 @@ jobs:
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
             apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
-            fixtures/{crypto,pairing,protocol} patches package.json pnpm-lock.yaml \
+            patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
             ':(exclude,glob)**/*.md'; then
             echo "required=false" >> "$GITHUB_OUTPUT"
@@ -127,6 +127,10 @@ jobs:
           ios=false
           while IFS= read -r file_path; do
             case "$file_path" in
+              # Shared test vectors do not ship in native clients.
+              packages/protocol/fixtures/*)
+                continue
+                ;;
               .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/p2p/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
                 android=true
                 ios=true

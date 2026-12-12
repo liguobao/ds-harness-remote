@@ -180,10 +180,10 @@ void test('tracked files: rejects forbidden artifacts/secrets/out-of-scope dirs 
   const allowed = [
     'apps/ios/ios/Podfile.lock',
     'apps/server/.env.example',
-    'fixtures/crypto/certificate.pem',
+    'packages/protocol/fixtures/crypto/certificate.pem',
     'packages/plugin/dist-extra/index.js',
     'apps/server/data-example/state.json',
-    'fixtures/id_ed25519.pub',
+    'packages/protocol/fixtures/id_ed25519.pub',
   ];
   assertCases([
     ...forbidden.map((p) => [`rejects ${p}`, (s) => { s.trackedFiles.push(p); }, /tracked: forbidden/]),

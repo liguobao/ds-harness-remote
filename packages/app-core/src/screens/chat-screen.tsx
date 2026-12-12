@@ -1271,6 +1271,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     onScrollBeginDrag, onMomentumScrollBegin } = useChatScroll({
     session, messages, visibleMessages, visibleSections: chunkedSections, memoryScope, memoryKey,
     panelOpen, searchActive, historyLoadingOlder, busy, setTrajectory,
+    loadOlder: historyHasMore && connection.phase === 'connected' ? loadOlderHistory : undefined,
     drawerOpenRef, cancelScrollRef, onDrawerClosedRef,
   })
 

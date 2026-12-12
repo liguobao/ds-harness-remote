@@ -5,9 +5,9 @@
 <p align="center">
   <strong>English</strong>
   &nbsp;·&nbsp;
-  <a href="README.zh.md">中文</a>
+  <a href="docs/README.zh.md">中文</a>
   &nbsp;·&nbsp;
-  <a href="README.ja.md">日本語</a>
+  <a href="docs/README.ja.md">日本語</a>
 </p>
 
 <p align="center">
@@ -43,11 +43,12 @@ The DeepSeek Harness desktop edition is supported. Install the latest release:
 - Access your local Harness instance remotely from the web, a PC, or a mobile device: DSH first, with Codex, Cursor, and Antigravity support too.
 - DeepSeek Harness Desktop is ready to use after installation, with its native interface and no separate desktop conversation UI.
 - Create workspaces, configure models, and switch conversation models with the same smooth workflow as local use.
+- **[Cross-device model sharing](docs/model-sharing.md)** — Use models shared by a remote host over an end-to-end encrypted connection. Your Agent runs locally, and your conversation stays on your device. Share once, use everywhere.
 - No public listening port or public IP is required on the Harness Host. Connect from anywhere with internet access over a bidirectional end-to-end encrypted channel.
 - Prefer P2P connections, use TURN relay nodes worldwide, and fall back to multiple Server Relays when needed.
 - Access workspace files, read-only previews, remote terminals, and authorized local development-service previews through the native Harness sidebar.
-- Remote Tool context injection supports Host and workspace discovery, Harness session creation and management, history reading, waiting for execution, interruption requests, and authorized file transfers. [Details](packages/plugin/README.md#remote-agent-tools).
-- Alongside DeepSeek Harness, access native workspaces for Codex, Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent, and other tools through ACP integrations, with remote file browsing and terminals.
+- Harness loads [Remote Tools](docs/remote-tools.md) on demand. Your Agent can discover hosts and workspaces, create and manage Harness sessions, read history, wait for tasks, request interruptions, and transfer authorized files.
+- Open native workspaces for Codex via App Server and for Cursor, Google Antigravity, Pi, OpenCode, Claude Code, Harness Agent, and other tools via ACP. Browse files and use terminals remotely.
 - Clients are available across Android, iOS, Web, and native DSH.
 - Multiple clients can connect to the same Harness Host simultaneously, with RPC calls and streams isolated per connection.
 
@@ -86,9 +87,9 @@ Visit [https://dsh.r2049.cn](https://dsh.r2049.cn/), sign in, and obtain an inst
 
 ### Native Android client
 
-Keep conversations connected across multiple workspaces at once, and use **Bot mode**, powered by [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot).
-
 Download the latest APK from [GitHub Releases](https://github.com/liguobao/ds-harness-remote/releases/latest), and sign in to the same account to see your Hosts.
+
+Keep conversations connected across multiple workspaces at once, and use **Bot mode**, powered by [Fei2411/DS-Bot](https://github.com/Fei2411/DS-Bot).
 
 ## DSH Go — DeepSeek Harness in your pocket: run it locally on your phone or control your computer remotely.
 
@@ -103,7 +104,7 @@ After installing the ds-harness-remote plugin in DSH Go on your phone, you can a
 ## Quick start
 
 1. Open **Remote** from the DeepSeek Harness sidebar.
-2. Sign in with Zhihu, GitHub, or Google.
+2. Choose a sign-in method, such as Zhihu, GitHub, Google, or QQ.
 3. On another device, install the same plugin in DeepSeek Harness and sign in as described in steps 1–2. Alternatively, use Remote Web, iOS, Android, or DSH Go directly without installing a plugin.
 4. Select an online Host, then choose an existing workspace or browse remote directories to open one.
 
@@ -192,9 +193,6 @@ Remote negotiates paths in the order `LAN -> P2P -> TURN -> Relay`.
 
 When WebRTC is unavailable or cannot connect, it falls back to the encrypted WebSocket Relay.
 
-On non-musl platforms, the Host runs native WebRTC in an isolated Node subprocess by default (falling back to werift when unavailable) so in-place DSH plugin updates do not reload native addons inside the host process; Linux musl uses werift.
-Set `DSH_REMOTE_WEBRTC_BACKEND=werift` in the Host environment to use werift on all platforms, or `DSH_REMOTE_WEBRTC_BACKEND=native-inprocess` on non-Electron hosts to opt in to in-process native loading (not recommended when using hot updates).
-
 Every path carries the same Noise ciphertext and keeps the same Host/Client identity boundary.
 
 See [Network and transport](docs/network.md) for the topology, control and data planes, NAT behavior, fallback, reconnect semantics, and current validation status.
@@ -276,7 +274,7 @@ DS Bot is a bot plugin for DeepSeek Harness (dsh) that turns dsh into a bot. You
 - [Codex Remote technical notes](docs/codex-remote.md)
 - [ACP Remote / Agent adapter notes](docs/acp-remote.md)
 - [Documentation index](docs/README.md)
-- [Contributing guide](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh.md))
+- [Contributing guide](.github/CONTRIBUTING.md) ([简体中文](docs/CONTRIBUTING.zh.md))
 - [End-to-end encryption](docs/end-to-end-encryption.md)
 - [Network and transport](docs/network.md)
 - [Remote Protocol](docs/protocol.md)
@@ -315,7 +313,7 @@ No matter your background, your involvement is deeply valued:
 - **Testing & Cross-Platform**: Run the project across your devices (Desktop / Web / Android) and tell us how it feels in real environments.
 - **Code & Review**: Tackle open tasks, fix bugs, implement features, or help review community Pull Requests.
 
-Ready to get started? Read the [Contributing Guide](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh.md)) for environment setup, verification commands, and PR guidelines.
+Ready to get started? Read the [Contributing Guide](.github/CONTRIBUTING.md) ([简体中文](docs/CONTRIBUTING.zh.md)) for environment setup, verification commands, and PR guidelines.
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">

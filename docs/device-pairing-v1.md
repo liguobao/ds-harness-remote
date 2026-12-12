@@ -78,7 +78,7 @@ message = UTF8("POST\n" + exactPath + "\n" + bodyHash)
 
 `rootJsonText` 是实际发送 JSON 根对象的原始文本，保留内部空白、属性顺序和转义；排除根对象前后的空白。推荐只序列化一次、无外层空白、无 BOM，直接对该字符串签 MAC 并发送相同字节。不能先签一种序列化、再用网络库重新序列化。**这不是 JCS。**
 
-Node / Dart 可直接使用既有 X25519 实现，加 RFC 5869 HKDF-SHA256 和 HMAC-SHA256。不能把 X25519 误用为 Ed25519 签名密钥。本仓库固定互操作向量见 `fixtures/pairing/v1/proof.json`；独立 Server 同步维护 `clients/fixtures/pairing/v1/proof.json`。
+Node / Dart 可直接使用既有 X25519 实现，加 RFC 5869 HKDF-SHA256 和 HMAC-SHA256。不能把 X25519 误用为 Ed25519 签名密钥。本仓库固定互操作向量见 `packages/protocol/fixtures/pairing/v1/proof.json`；独立 Server 同步维护 `clients/fixtures/pairing/v1/proof.json`。
 
 证明绑定操作和请求内容；不单独签二维码秘密。状态操作的同请求重放没有额外权限；状态迁移、领取及最终提交通过数据库终态和幂等限制。
 
@@ -341,7 +341,7 @@ DSH Go 实现顺序：识别短格式并确认 origin → resolve → 校验并�
 
 DSH-Go 或其他手机客户端复用本篇协议，不再维护另一份 API、二维码和 proof 定义。接入按以下职责实现：
 
-- Server API 层校验二维码、响应及同源策略，对实际发送的原始 JSON 计算 proof；先在 Dart / 目标 runtime 执行 `fixtures/pairing/v1/proof.json` 的 mobile 向量。公开向量中的私钥不能用于真实设备。
+- Server API 层校验二维码、响应及同源策略，对实际发送的原始 JSON 计算 proof；先在 Dart / 目标 runtime 执行 `packages/protocol/fixtures/pairing/v1/proof.json` 的 mobile 向量。公开向量中的私钥不能用于真实设备。
 - 身份层按 Server origin 隔离 deviceId、X25519 私钥及凭据。重试、恢复和前后台切换不能更换身份；临时配对状态还须绑定 session 和操作代次。
 - 界面只在用户确认 origin、Host ID/完整公钥指纹后 claim。验证码保留前导零，不自动复制、分享、回填或替电脑调用 host/confirm；前后台预览保护不能妨碍无障碍访问。
 - 网络结果未知时保留原 claim 的准确请求字节。后台暂停轮询，恢复时先验证 origin、账号与操作代次；切服务器、取消或退出后，迟到响应不能写入新状态。

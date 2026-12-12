@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '../src/index.js'
 
 const fixture = JSON.parse(readFileSync(new URL(
-  '../../../fixtures/protocol/v1/workspace/binary-read.json', import.meta.url,
+  '../fixtures/protocol/v1/workspace/binary-read.json', import.meta.url,
 ), 'utf8'))
 const message = fixture.message
 message.payload.result.data = Uint8Array.from(message.payload.result.data)

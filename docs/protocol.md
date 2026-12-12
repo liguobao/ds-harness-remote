@@ -616,7 +616,7 @@ ACP `workspaceFiles/*` 只读调用收到 `RESPONSE_TOO_LARGE` 时可通过 ACP 
 
 每方向维护独立 nonce/counter。重复、过旧、认证失败、超限或连接不匹配 frame 必须关闭 secure channel。新业务连接重新执行 Noise 握手。长期连接的 rekey 阈值和最大生命周期仍待定义，见 [TODO](TODO.md)。
 
-`fixtures/crypto/v1/noise-ik.json` 固定双方 static key、ephemeral private key、prologue、握手消息、
+`packages/protocol/fixtures/crypto/v1/noise-ik.json` 固定双方 static key、ephemeral private key、prologue、握手消息、
 传输密文和 counter。其他实现必须产生相同的无填充 base64url 输出。
 这些输出是 protocol v1 的 compatibility baseline。实现或依赖升级不得直接重写该向量。
 有意改变 wire output 时必须发布新协议版本和新向量。
@@ -1348,7 +1348,7 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
   UTF-8 JSON 头和原始文件字节。JSON 头是去除 `result.data` 的普通 `rpc.response`，
   最多 4 KiB。原始负载至少 1 字节。共享编解码器允许已协商的原文件下载块最大 1 MiB，
   整图预览仍使用 512 KiB。整个响应仍由既有 Noise 加密和 48 KiB secure fragments
-  承载。固定向量见 [binary-read.json](../fixtures/protocol/v1/workspace/binary-read.json)。
+  承载。固定向量见 [binary-read.json](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json)。
 
 #### `workspace.download.binary.v1`
 
@@ -2168,7 +2168,7 @@ Control 和 RPC 的错误码字段均接受非空扩展字符串。子系统扩�
 
 ## 26. Conformance 测试
 
-共享[协议向量清单](../fixtures/protocol/v1/manifest.json)覆盖帧解析、版本与能力协商、凭据格式、大小限制、带内传输升级 RPC 名称和工作区二进制帧头校验。另有独立的 [Noise IK](../fixtures/crypto/v1/noise-ik.json)、[配对证明](../fixtures/pairing/v1/proof.json)、[二进制工作区响应](../fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
+共享[协议向量清单](../packages/protocol/fixtures/protocol/v1/manifest.json)覆盖帧解析、版本与能力协商、凭据格式、大小限制、带内传输升级 RPC 名称和工作区二进制帧头校验。另有独立的 [Noise IK](../packages/protocol/fixtures/crypto/v1/noise-ik.json)、[配对证明](../packages/protocol/fixtures/pairing/v1/proof.json)、[二进制工作区响应](../packages/protocol/fixtures/protocol/v1/workspace/binary-read.json) 与 [secure message 上限协商](../packages/protocol/fixtures/protocol/v1/negotiation/secure-message-limit.json) 向量。
 
 以下为实现相应能力时的 conformance 要求，涉及连接状态、授权与文件系统的行为还需用端点测试验证。
 

@@ -4,7 +4,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [项目介绍](../README.zh.md)（[English](../README.md)） | 功能、下载和快速开始 |
+| [项目介绍](README.zh.md)（[English](../README.md) · [日本語](README.ja.md)） | 功能、下载和快速开始 |
 | [插件安装](installation.zh.md)（[English](installation.md)） | profile、在线更新、CLI、Linux 服务与卸载 |
 | [TUI 组合包](../packages/tui/README.md) | 终端 profile 的 Remote Host 与账号入口 |
 | [版本兼容](compatibility.zh.md)（[English](compatibility.md)） | 当前基线、旧 Host 边界与平台限制 |
@@ -39,7 +39,7 @@
 
 ## 维护
 
-- [贡献指南](../CONTRIBUTING.zh.md)（[English](../CONTRIBUTING.md)）：环境准备、构建与验证命令、多语言同步、PR 与安全上报规范。
+- [贡献指南](CONTRIBUTING.zh.md)（[English](../.github/CONTRIBUTING.md)）：环境准备、构建与验证命令、多语言同步、PR 与安全上报规范。
 - [TODO](TODO.md) 只保留待办与已知限制；版本变更写入 [CHANGELOG](CHANGELOG.md)。
 - 当前版本和依赖以各包 manifest、lockfile 与源码为准；发布状态以正式 Release 为准。
 - 协议变化同步 `protocol.md`、共享 schema 与消费端，不另建重复契约。
