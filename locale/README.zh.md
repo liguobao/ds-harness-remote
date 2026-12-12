@@ -21,4 +21,4 @@
 
 [DSH Go](https://github.com/ccch1mneyyy/dsh-go) 是第三方 DeepSeek Harness Android 客户端，既可在手机本机运行 DSH，也可通过本插件远程连接电脑上的 DSH。
 
-[完整说明](https://github.com/liguobao/ds-harness-remote/blob/main/README.zh.md) · [自部署指南](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md) · [反馈问题](https://github.com/liguobao/ds-harness-remote/issues)
+[完整说明](https://github.com/liguobao/ds-harness-remote/blob/main/docs/README.zh.md) · [自部署指南](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md) · [反馈问题](https://github.com/liguobao/ds-harness-remote/issues)

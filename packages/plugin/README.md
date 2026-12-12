@@ -47,6 +47,6 @@ For dsh-TUI, install the matching [standalone TUI bundle](https://github.com/lig
 
 The host checks both account membership and the device identity it trusts locally. The remote terminal is enabled by default and runs as the host user independently of Agent approvals. You can disable it in **Remote** settings on the host.
 
-[中文说明](https://github.com/liguobao/ds-harness-remote/blob/main/README.zh.md) · [Installation](https://github.com/liguobao/ds-harness-remote/blob/main/docs/installation.md) · [Compatibility](https://github.com/liguobao/ds-harness-remote/blob/main/docs/compatibility.md) · [Remote Agent tools](https://github.com/liguobao/ds-harness-remote/blob/main/docs/remote-tools.md) · [Changelog](https://github.com/liguobao/ds-harness-remote/blob/main/docs/CHANGELOG.md)
+[中文说明](https://github.com/liguobao/ds-harness-remote/blob/main/docs/README.zh.md) · [Installation](https://github.com/liguobao/ds-harness-remote/blob/main/docs/installation.md) · [Compatibility](https://github.com/liguobao/ds-harness-remote/blob/main/docs/compatibility.md) · [Remote Agent tools](https://github.com/liguobao/ds-harness-remote/blob/main/docs/remote-tools.md) · [Changelog](https://github.com/liguobao/ds-harness-remote/blob/main/docs/CHANGELOG.md)
 
 This independent community project is not an official DeepSeek product. Licensed under the [MIT License](https://github.com/liguobao/ds-harness-remote/blob/main/LICENSE).

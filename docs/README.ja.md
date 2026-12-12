@@ -1,9 +1,9 @@
 <p align="center">
-  <img src="docs/images/hero-ja.png" alt="DeepSeek Harness Remote — 一度つなげば、どこからでも使える。" width="100%">
+  <img src="images/hero-ja.png" alt="DeepSeek Harness Remote — 一度つなげば、どこからでも使える。" width="100%">
 </p>
 
 <p align="center">
-  <a href="README.md">English</a>
+  <a href="../README.md">English</a>
   &nbsp;·&nbsp;
   <a href="README.zh.md">中文</a>
   &nbsp;·&nbsp;
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md"><img src="https://img.shields.io/badge/%E3%83%89%E3%82%AD%E3%83%A5%E3%83%A1%E3%83%B3%E3%83%88-blue?logo=googledocs&amp;logoColor=white" alt="ドキュメント"></a>
+  <a href="README.md"><img src="https://img.shields.io/badge/%E3%83%89%E3%82%AD%E3%83%A5%E3%83%A1%E3%83%B3%E3%83%88-blue?logo=googledocs&amp;logoColor=white" alt="ドキュメント"></a>
   <a href="https://dsh.r2049.cn/app"><img src="https://img.shields.io/badge/Web-4D6BFE?logo=googlechrome&amp;logoColor=white" alt="Web"></a>
   <a href="https://github.com/liguobao/ds-harness-remote/releases/latest"><img src="https://img.shields.io/badge/Android-3DDC84?logo=android&amp;logoColor=white" alt="Android"></a>
   <a href="https://github.com/liguobao/ds-harness-remote/issues/20"><img src="https://img.shields.io/badge/iOS-000000?logo=apple&amp;logoColor=white" alt="iOS"></a>
@@ -19,8 +19,8 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/ds-harness-remote"><img src="https://img.shields.io/npm/v/ds-harness-remote?color=CB3837&amp;logo=npm" alt="npm"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
-  <a href="apps/server/README.md"><img src="https://img.shields.io/badge/%E3%82%BB%E3%83%AB%E3%83%95%E3%83%9B%E3%82%B9%E3%83%86%E3%82%A3%E3%83%B3%E3%82%B0-Docker-2496ED?logo=docker&amp;logoColor=white" alt="セルフホスティング"></a>
+  <a href="../LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue" alt="License: MIT"></a>
+  <a href="../apps/server/README.md"><img src="https://img.shields.io/badge/%E3%82%BB%E3%83%AB%E3%83%95%E3%83%9B%E3%82%B9%E3%83%86%E3%82%A3%E3%83%B3%E3%82%B0-Docker-2496ED?logo=docker&amp;logoColor=white" alt="セルフホスティング"></a>
   <a href="https://dshfind.com/ja/plugins/liguobao/ds-harness-remote?ref=badge"><img src="https://dshfind.com/api/badge/liguobao/ds-harness-remote?metric=downloads&amp;lang=ja" alt="dshfind ダウンロード数"></a>
 </p>
 
@@ -43,11 +43,11 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 - Web、パソコン、モバイル端末からローカルの Harness にアクセスできます。DSH を中心に、Codex、Cursor、Antigravity にも対応しています。
 - DeepSeek Harness Desktop に対応し、インストール後すぐにネイティブ UI を利用できます。独自のデスクトップ会話 UI は追加しません。
 - ワークスペースの作成、モデルの設定、会話モデルの切り替えを、ローカルと同じ流れで行えます。
-- **[デバイス間のモデル共有](docs/model-sharing.md)**：エンドツーエンドで暗号化された接続を通じて、リモートホストが共有するモデルを利用できます。Agent と会話は手元の端末に残ります。一度共有すれば、どこからでも使えます。
+- **[デバイス間のモデル共有](model-sharing.md)**：エンドツーエンドで暗号化された接続を通じて、リモートホストが共有するモデルを利用できます。Agent と会話は手元の端末に残ります。一度共有すれば、どこからでも使えます。
 - Harness Host に公開待ち受けポートやパブリック IP は不要です。インターネット接続があれば、双方向のエンドツーエンド暗号化チャネルでどこからでも接続できます。
 - P2P 接続を優先し、世界各地の TURN 中継ノードを利用できます。必要に応じて複数の Server Relay にフォールバックします。
 - ネイティブの Harness サイドバーから、ワークスペースのファイル、読み取り専用プレビュー、リモートターミナル、許可されたローカル開発サービスのプレビューにアクセスできます。
-- Remote Tool のコンテキスト注入により、Host とワークスペースの検出、Harness セッションの作成・管理、履歴の読み取り、実行待機、中断要求、許可されたファイルの転送が可能です。[詳細](docs/remote-tools.md)。
+- Remote Tool のコンテキスト注入により、Host とワークスペースの検出、Harness セッションの作成・管理、履歴の読み取り、実行待機、中断要求、許可されたファイルの転送が可能です。[詳細](remote-tools.md)。
 - DeepSeek Harness に加え、ACP 連携を通じて Codex、Cursor、Google Antigravity、Pi、OpenCode、Claude Code、Harness Agent などのネイティブワークスペースを利用でき、リモートファイル閲覧やターミナルにも対応します。
 - Android、iOS、Web、ネイティブ DSH 向けのクライアントを提供しています。
 - 複数のクライアントから同じ Harness Host に同時接続でき、RPC 呼び出しとストリームは接続ごとに分離されます。
@@ -58,11 +58,11 @@ DeepSeek Harness デスクトップ版に対応しています。最新リリー
 | --- | --- | --- | --- |
 | DSH プラグイン | Remote サイドバー | 対応 | 他のデバイスを操作する側にも、操作される Host 側にも自由に使えます！ |
 | Web | ブラウザーページ | 対応 | [https://dsh.r2049.cn](https://dsh.r2049.cn) を開きます。ネイティブの Harness UI を再利用します |
-| Android | ネイティブアプリ | 対応 | [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) から APK をダウンロードできます。[Android ガイド](apps/android/README.md)を参照してください |
+| Android | ネイティブアプリ | 対応 | [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) から APK をダウンロードできます。[Android ガイド](../apps/android/README.md)を参照してください |
 | HarmonyOS | ネイティブアプリ | 対応済み | [Releases](https://github.com/liguobao/ds-harness-remote/releases/latest) からダウンロード |
 | DSH Go | ccch1mneyyy 氏の力作 | 対応済み | 詳細：[ccch1mneyyy/dsh-go: スマートフォンで直接実行したり、パソコン上の DSH をリモート操作したりできます。](https://github.com/ccch1mneyyy/dsh-go) |
 | iOS | TestFlight ベータ | ベータ | 一般公開はまだ行っていません。[Issue #20](https://github.com/liguobao/ds-harness-remote/issues/20) を参照してください |
-| dsh-TUI | 独立 Host バンドル + CLI | 主要な実機検証済み | 同じバージョンの `ds-harness-remote-tui` を導入。[検証範囲](docs/compatibility.md)を参照。Web サービスは自動作成されません |
+| dsh-TUI | 独立 Host バンドル + CLI | 主要な実機検証済み | 同じバージョンの `ds-harness-remote-tui` を導入。[検証範囲](compatibility.md)を参照。Web サービスは自動作成されません |
 | Linux | クラウドサーバー | 対応 | [公式サイト](https://dsh.r2049.cn/)にログインすると、ワンコマンドでインストールできます。 |
 
 複数のクライアントから同じ Host に同時接続できます。RPC 呼び出しとストリームは接続ごとに分離されます。
@@ -77,7 +77,7 @@ DeepSeek Harness Desktop の **Extensions / Plugin management** を開き、npm 
 
 インストール後に Desktop を再起動してください。公式の `dsh` ランチャーでも、`dsh plugin --profile desktop add -w ds-harness-remote` を実行してパッケージをインストールできます。
 
-DSH 0.2.2 以降では、npm からインストールしたプラグインのバージョン確認とワンクリック更新をプラグイン管理画面から行えます。ホットアップデートに失敗した場合、DSH は旧バージョンへの復元を試みます。GitHub／ローカル link からのインストールは、先に npm に切り替える必要があります。[オンライン更新の説明](docs/installation.md#online-updates-in-dsh-plugin-management)を参照してください。
+DSH 0.2.2 以降では、npm からインストールしたプラグインのバージョン確認とワンクリック更新をプラグイン管理画面から行えます。ホットアップデートに失敗した場合、DSH は旧バージョンへの復元を試みます。GitHub／ローカル link からのインストールは、先に npm に切り替える必要があります。[オンライン更新の説明](installation.md#online-updates-in-dsh-plugin-management)を参照してください。
 
 ### Linux ワンコマンドインストール
 
@@ -108,7 +108,7 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 
 デフォルトでは、本プロジェクトが運営する Server [https://dsh.r2049.cn](https://dsh.r2049.cn) を使用します。
 
-セルフホスティングには、このリポジトリの[最小構成 Server](apps/server/README.md) を利用できます。現在のバージョンには WebRTC の LAN/P2P/TURN 接続調整（TURN は別途 coturn のデプロイが必要）と暗号化 Relay Server が含まれますが、ホスト型 Remote Web の全機能は提供しません。
+セルフホスティングには、このリポジトリの[最小構成 Server](../apps/server/README.md) を利用できます。現在のバージョンには WebRTC の LAN/P2P/TURN 接続調整（TURN は別途 coturn のデプロイが必要）と暗号化 Relay Server が含まれますが、ホスト型 Remote Web の全機能は提供しません。
 
 ## スクリーンショット
 
@@ -117,7 +117,7 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 別のパソコンでオンラインの Host を選び、リモートワークスペースハブから DSH や各種 ACP ワークスペースを開きます。ネイティブの Harness UI でそのまま動作し、ヘッダーに接続先の Host や P2P エンドツーエンド暗号化ルート診断が表示されます。
 
 <p align="center">
-  <img src="docs/images/desktop-showcase-en.png" alt="P2P 暗号化ルート診断とマルチ Agent ワークスペース選択を備えたデスクトップ版リモート画面" width="100%">
+  <img src="images/desktop-showcase-en.png" alt="P2P 暗号化ルート診断とマルチ Agent ワークスペース選択を備えたデスクトップ版リモート画面" width="100%">
 </p>
 
 このパソコンから他の Host を操作できないようにするには、[https://dsh.r2049.cn/](https://dsh.r2049.cn/) のホスト一覧で「被操作専用（仅被控）」を有効にしてください。このデバイスからは同じアカウントの他のデバイスが見えなくなりますが、Web や他のクライアントからこのデバイスへのリモート接続は引き続き利用できます。
@@ -127,7 +127,7 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 ライト／ダークの両テーマに対応し、ドロワーからオンライン Host・ACP バックエンド・DS-Bot を切り替えられます。テキスト／画像プロンプト、モデル切替、ファイルカード表示、ネイティブ Git Diff レビュー、リモートターミナルに対応しています。
 
 <p align="center">
-  <img src="docs/images/mobile-showcase-en.png" alt="マルチ Host・ACP ドロワー、ファイル配信対応チャット、ネイティブ Git Diff レビューを備えた Android クライアント" width="100%">
+  <img src="images/mobile-showcase-en.png" alt="マルチ Host・ACP ドロワー、ファイル配信対応チャット、ネイティブ Git Diff レビューを備えた Android クライアント" width="100%">
 </p>
 
 モバイルの設定には、全体に適用される **Compact conversations**（会話のコンパクト表示）スイッチがあります。デフォルトは無効で、次に会話を開くときに反映されます。
@@ -167,7 +167,7 @@ Host はローカルの ACP 対応 Agent を起動し、ds-harness-remote を通
 
 Claude、Hermes、Kimi はファイルとターミナルへの直接アクセスにも対応し、Host のワークスペース境界とターミナル設定に従います。
 
-セットアップとアダプター開発については、[Agent ワークスペース連携ガイド](docs/acp-remote.md)を参照してください。
+セットアップとアダプター開発については、[Agent ワークスペース連携ガイド](acp-remote.md)を参照してください。
 
 Desktop／Android での Cursor、Claude、Hermes、Kimi、Pi、OpenCode、AGY のモデル選択には Host の実際のモデル一覧を使用し、Agent の ACP インターフェースに従います。
 
@@ -181,7 +181,7 @@ Harness の業務データはクライアントで暗号化され、選択した
 
 サービスは接続の調整と必要なネットワークメタデータの確認を行えますが、セッションメッセージ、プロンプト、ツール出力、ワークスペースのパス、リモートファイルの内容は読み取れません。
 
-ハンドシェイク、鍵のライフサイクル、可視メタデータ、リプレイ対策、セキュリティ上の制限は、[エンドツーエンド暗号化](docs/end-to-end-encryption.md)を参照してください。
+ハンドシェイク、鍵のライフサイクル、可視メタデータ、リプレイ対策、セキュリティ上の制限は、[エンドツーエンド暗号化](end-to-end-encryption.md)を参照してください。
 
 ## ネットワークと通信方式
 
@@ -196,14 +196,14 @@ Host の環境変数に `DSH_REMOTE_WEBRTC_BACKEND=werift` を設定するとす
 
 すべての経路で同じ Noise 暗号文を転送し、Host／Client の識別・認可の境界を維持します。
 
-構成、制御・データプレーン、NAT の動作、フォールバック、再接続の仕様、現在の検証状況は、[ネットワークと通信方式](docs/network.md)を参照してください。
+構成、制御・データプレーン、NAT の動作、フォールバック、再接続の仕様、現在の検証状況は、[ネットワークと通信方式](network.md)を参照してください。
 
 ## セキュリティ
 
 - LAN・P2P 接続では、接続調整の指示を除き、データは Server を経由しません。TURN はオープンソースの coturn サーバーを使用し、Relay モードは WebSocket で転送します。
 - セッションの通信はエンドツーエンドで暗号化されます。サービスは暗号文を中継し、セッションの平文やデバイスの秘密鍵を保存しません。
-- 同一アカウントのデバイスは追加確認なしで接続できます。詳細は[デバイスの信頼と権限](docs/end-to-end-encryption.md#2-设备身份与信任)を参照してください。
-- [Remote Tools の注入](docs/remote-tools.md)：オプションの `remote_*` セッションツールです。デフォルトで有効で、Remote の詳細設定から変更できます。
+- 同一アカウントのデバイスは追加確認なしで接続できます。詳細は[デバイスの信頼と権限](end-to-end-encryption.md#2-设备身份与信任)を参照してください。
+- [Remote Tools の注入](remote-tools.md)：オプションの `remote_*` セッションツールです。デフォルトで有効で、Remote の詳細設定から変更できます。
 - 対話型ターミナルは Host ローカルの `terminal.enabled` 設定を使用します（デフォルトは有効）。Agent の承認とは独立して、Host ユーザーの権限で動作します。
 - 汎用ツール RPC とリモートデスクトップは公開していません。
 - ワークスペース選択画面はフォルダーのみを一覧表示し、上限付きの読み取り専用ディレクトリメタデータを返します。
@@ -232,7 +232,7 @@ Remote プラグインをインストールしてログインした Harness イ�
 
 **対応する Harness のバージョンは？**
 
-現在の基準バージョンは `dsh-v0.2.3-alpha.4` です。`dsh-v0.2.1-rc.5` と `0.2.0` rc.2 / rc.1 は同じ公式 carrier 上で引き続き互換です。[互換性ガイド](docs/compatibility.md)を参照してください。
+現在の基準バージョンは `dsh-v0.2.3-alpha.4` です。`dsh-v0.2.1-rc.5` と `0.2.0` rc.2 / rc.1 は同じ公式 carrier 上で引き続き互換です。[互換性ガイド](compatibility.md)を参照してください。
 
 Host プラグイン、同梱の Remote クライアント、Android では、Harness `0.1.1-rc.2` の ApiProxy 対応を削除しました。公式の Typert Remote carrier を提供する Host を使用してください。ApiProxy のみを提供する Host や機能検出に対応しない旧 Host への接続は拒否され、フォールバックは行いません。
 
@@ -270,20 +270,20 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 
 ## ドキュメント
 
-- [プラグインガイド](packages/plugin/README.md)
-- [インストールガイド](docs/installation.md)
-- [Codex Remote 技術ノート](docs/codex-remote.md)
-- [ACP Remote / Agent アダプターノート](docs/acp-remote.md)
-- [ドキュメント一覧](docs/README.md)
-- [コントリビューションガイド](CONTRIBUTING.md)（[简体中文](CONTRIBUTING.zh.md)）
-- [エンドツーエンド暗号化](docs/end-to-end-encryption.md)
-- [ネットワークと通信方式](docs/network.md)
-- [Remote プロトコル](docs/protocol.md)
-- [開発状況とロードマップ](docs/TODO.md)
-- [変更履歴](docs/CHANGELOG.md)
-- [プライバシーポリシー](docs/PRIVACY.md)
-- [Android ガイド](apps/android/README.md)
-- 現在の開発基準は `dsh-v0.2.3-alpha.4` です。検証範囲は[互換性ガイド](docs/compatibility.md)に記載しています。
+- [プラグインガイド](../packages/plugin/README.md)
+- [インストールガイド](installation.md)
+- [Codex Remote 技術ノート](codex-remote.md)
+- [ACP Remote / Agent アダプターノート](acp-remote.md)
+- [ドキュメント一覧](README.md)
+- [コントリビューションガイド](../.github/CONTRIBUTING.md)（[简体中文](CONTRIBUTING.zh.md)）
+- [エンドツーエンド暗号化](end-to-end-encryption.md)
+- [ネットワークと通信方式](network.md)
+- [Remote プロトコル](protocol.md)
+- [開発状況とロードマップ](TODO.md)
+- [変更履歴](CHANGELOG.md)
+- [プライバシーポリシー](PRIVACY.md)
+- [Android ガイド](../apps/android/README.md)
+- 現在の開発基準は `dsh-v0.2.3-alpha.4` です。検証範囲は[互換性ガイド](compatibility.md)に記載しています。
 
 ## 関連リンク
 
@@ -314,7 +314,7 @@ DS Bot は DeepSeek Harness（dsh）を bot として利用できるようにす
 - **実機テストとフィードバック**：お使いの環境（Desktop / Web / Android）で動作を試し、実際の使用感を教えてください。
 - **コードの作成とレビュー**：バグ修正、新機能の実装、またはコミュニティから寄せられた Pull Request のレビュー。
 
-開発環境の準備、検証コマンド、PR の進め方については [コントリビューションガイド](CONTRIBUTING.md)（[简体中文](CONTRIBUTING.zh.md)）をご覧ください。
+開発環境の準備、検証コマンド、PR の進め方については [コントリビューションガイド](../.github/CONTRIBUTING.md)（[简体中文](CONTRIBUTING.zh.md)）をご覧ください。
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">
@@ -339,4 +339,4 @@ DeepSeek および関連する名称・商標は、それぞれの権利者に�
 
 ## ライセンス
 
-[MIT](packages/plugin/LICENSE)
+[MIT](../packages/plugin/LICENSE)

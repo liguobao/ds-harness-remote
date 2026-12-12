@@ -8,7 +8,7 @@
 
 连接默认优先尝试 WebRTC（LAN/P2P/TURN），失败后回落中继并完成 Noise 认证；Host 通告 `remote.transport.upgrade.v1` 时，尚在中继上的客户端再经已认证 RPC 在带内升级到 TURN/P2P/LAN 直连（见 [协议 §带内传输升级](protocol.md)）。升级失败保持中继数据面，不阻断会话；切换不重建 Noise 密钥、不重置流订阅。初始目录/历史读取与升级协商有界并行：Wi-Fi/有线最多等待 450 ms、蜂窝最多 250 ms 后回落中继。
 
-本客户端是独立实现，不代表与 Android、Codex 或 ACP 客户端完全等价。它不在手机上运行 Host，不改写 Host 的会话存储。协议以 [protocol.md](protocol.md)、共享包及 `fixtures/` 为准。
+本客户端是独立实现，不代表与 Android、Codex 或 ACP 客户端完全等价。它不在手机上运行 Host，不改写 Host 的会话存储。协议以 [protocol.md](protocol.md)、共享包及 `packages/protocol/fixtures/` 为准。
 
 鸿蒙原生 WebSocket 生成的 `Origin` 可能省略端口。自部署 Server 使用非默认端口时，鸿蒙客户端会在 `X-DSH-Native-Origin` 提供完整 origin。Server 仅在该值与配置完全一致，且系统生成的 `Origin` 仅省略端口时接受连接。请将 `DSH_SERVER_PUBLIC_URL` 配成设备使用的完整地址。
 

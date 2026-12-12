@@ -14,7 +14,7 @@
     "apps/ios/ios/**",
     "patches/**",
     "artifacts/**",
-    "fixtures/**"
+    "packages/protocol/fixtures/**"
   ],
   "rules": {
     "react/rules-of-hooks": "error",

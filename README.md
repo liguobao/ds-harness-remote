@@ -5,9 +5,9 @@
 <p align="center">
   <strong>English</strong>
   &nbsp;·&nbsp;
-  <a href="README.zh.md">中文</a>
+  <a href="docs/README.zh.md">中文</a>
   &nbsp;·&nbsp;
-  <a href="README.ja.md">日本語</a>
+  <a href="docs/README.ja.md">日本語</a>
 </p>
 
 <p align="center">
@@ -277,7 +277,7 @@ DS Bot is a bot plugin for DeepSeek Harness (dsh) that turns dsh into a bot. You
 - [Codex Remote technical notes](docs/codex-remote.md)
 - [ACP Remote / Agent adapter notes](docs/acp-remote.md)
 - [Documentation index](docs/README.md)
-- [Contributing guide](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh.md))
+- [Contributing guide](.github/CONTRIBUTING.md) ([简体中文](docs/CONTRIBUTING.zh.md))
 - [End-to-end encryption](docs/end-to-end-encryption.md)
 - [Network and transport](docs/network.md)
 - [Remote Protocol](docs/protocol.md)
@@ -316,7 +316,7 @@ No matter your background, your involvement is deeply valued:
 - **Testing & Cross-Platform**: Run the project across your devices (Desktop / Web / Android) and tell us how it feels in real environments.
 - **Code & Review**: Tackle open tasks, fix bugs, implement features, or help review community Pull Requests.
 
-Ready to get started? Read the [Contributing Guide](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh.md)) for environment setup, verification commands, and PR guidelines.
+Ready to get started? Read the [Contributing Guide](.github/CONTRIBUTING.md) ([简体中文](docs/CONTRIBUTING.zh.md)) for environment setup, verification commands, and PR guidelines.
 
 <p align="center">
   <a href="https://github.com/liguobao/ds-harness-remote/graphs/contributors">

@@ -28,7 +28,7 @@ OPTIONS = {
 SCHEMA = {"type": "object", "additionalProperties": False, "required": list(CHECKS),
           "properties": {s: {"type": "string", "enum": values} for s, values in OPTIONS.items()}}
 PROMPT = """Use the installed $dsh-e2e skill on haru, testing the exact checked-out HARU_TARGET_SHA.
-Before building, read AGENTS.md and CONTRIBUTING.zh.md. Select Node satisfying the
+Before building, read AGENTS.md and docs/CONTRIBUTING.zh.md. Select Node satisfying the
 checked-out packages/tui/package.json engines and pnpm from root packageManager;
 put both on PATH for every build and runtime command, not only the initial shell.
 In the isolated source checkout run pnpm install --frozen-lockfile, then

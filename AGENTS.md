@@ -1,10 +1,10 @@
 # Repository Guide for Agents
 
-全局硬约束与执行门禁。目录、构建与校验命令见 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)，专题见 [docs/README.md](docs/README.md)；清单、跟踪产物、locale 同步与静态隔离/白名单由 CI 门禁执行。
+全局硬约束与执行门禁。目录、构建与校验命令见 [CONTRIBUTING.zh.md](docs/CONTRIBUTING.zh.md)，专题见 [docs/README.md](docs/README.md)；清单、跟踪产物、locale 同步与静态隔离/白名单由 CI 门禁执行。
 
 ## 任务完成门禁
 
-按「理解约束 → 修改代码 → 本地验证 → 提交 → CI 验证 → 修复闭环」执行。验证命令复用 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md) 与 `.github/workflows/`，按影响范围选择最小充分验证，不要求每次全仓构建：
+按「理解约束 → 修改代码 → 本地验证 → 提交 → CI 验证 → 修复闭环」执行。验证命令复用 [CONTRIBUTING.zh.md](docs/CONTRIBUTING.zh.md) 与 `.github/workflows/`，按影响范围选择最小充分验证，不要求每次全仓构建：
 
 1. **改前核对**：按文末「修改前必读文档」先读对应专题规范，识别受影响的包、平台与依赖。
 2. **改后验证**：按影响范围执行契约检查、类型检查、相关测试、lint 与必要构建；涉及插件或共享包时确认生成产物同步更新；涉及移动端时区分 Node 单测与真实原生验证。
@@ -20,7 +20,7 @@
 
 ## 安全、加密、身份与权限不变量
 
-- **加密与零明文**：线协议以 [docs/protocol.md](docs/protocol.md)、`packages/protocol` 与 `fixtures/` 为准，变更同步 schema、`fixtures/` 与消费端。业务仅经 `Noise_IK_25519_ChaChaPoly_SHA256` 传输；明文、未知 `connection`、错 target、重放与 identity 不匹配均 fail-closed，Server membership 与 Host 本地 trusted peer 须同时成立。
+- **加密与零明文**：线协议以 [docs/protocol.md](docs/protocol.md)、`packages/protocol` 与 `packages/protocol/fixtures/` 为准，变更同步 schema、`packages/protocol/fixtures/` 与消费端。业务仅经 `Noise_IK_25519_ChaChaPoly_SHA256` 传输；明文、未知 `connection`、错 target、重放与 identity 不匹配均 fail-closed，Server membership 与 Host 本地 trusted peer 须同时成立。
 - **Server 盲转发**：`apps/server` 零解密盲转发，refresh 丢响应恢复不落明文 bearer、拒祖先且不撤现凭据。
 - **禁重放与脱敏**：`AdaptiveTransport` 仅重试精确 `4001 / CONNECTION_FAILED` 并重握 Noise；Client GET 遇 `401` 至多刷新一次，严禁重放 mutation、Prompt、审批或终端输入；`/compact` 遇 `unconfirmed` 与 `remote_download_file` 遇 `unknown` 禁重提。Token、私钥、配对码、二维码、Prompt、源码、隐私路径与工具/终端输出禁写日志。
 - **身份隔离与锁**：凭据按 Server origin 与 Host/Client 角色隔离，迁移禁静默覆盖或另建身份；V2 硬链接刷新锁不按时间抢锁（升/降级前停全部 Harness）；`4003` 停抢占；DSH-Go 配对限 Host `inbound-only` 禁建 Client。
@@ -35,7 +35,7 @@
 
 修改下列领域前，必须先阅读对应规范文档：
 
-- **线协议 / Schema / `fixtures/`**：[docs/protocol.md](docs/protocol.md)
+- **线协议 / Schema / `packages/protocol/fixtures/`**：[docs/protocol.md](docs/protocol.md)
 - **传输 / 网络 / 加密 / 控制面恢复 / DSH Web**：[docs/network.md](docs/network.md)、[docs/end-to-end-encryption.md](docs/end-to-end-encryption.md)、[docs/design/control-recovery.md](docs/design/control-recovery.md)、[docs/design/dsh-web-lan.md](docs/design/dsh-web-lan.md)、[docs/dsh-web-client.zh.md](docs/dsh-web-client.zh.md)
 - **Host 插件 / 路由白名单 / 受限写入 / 自升级 / `/compact` / 终端 / 会话传输 / Remote Tools**：[docs/design/plugin/functional-design.md](docs/design/plugin/functional-design.md)、[docs/session-transfer.md](docs/session-transfer.md)、[docs/remote-tools.md](docs/remote-tools.md)
 - **凭据 / 迁移 / V2 刷新锁 / 设备配对**：[docs/plugin-integration.md](docs/plugin-integration.md)、[docs/device-pairing-v1.md](docs/device-pairing-v1.md)

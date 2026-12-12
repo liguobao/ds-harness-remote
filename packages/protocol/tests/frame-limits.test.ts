@@ -381,7 +381,7 @@ describe('SecureMessageCodec round-trip integrity', () => {
 
 it('round-trips the secure message limit negotiation vector using the default envelope', () => {
   const fixture = JSON.parse(readFileSync(new URL(
-    '../../../fixtures/protocol/v1/negotiation/secure-message-limit.json', import.meta.url,
+    '../fixtures/protocol/v1/negotiation/secure-message-limit.json', import.meta.url,
   ), 'utf8'))
   expect(fixture.request.payload.params.maxMessageBytes).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
   expect(fixture.accepted.payload.result.maxMessageBytes).toBe(NEGOTIATED_SECURE_MESSAGE_BYTES)
