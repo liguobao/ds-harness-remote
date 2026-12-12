@@ -337,10 +337,12 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     const createdAt = typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) && item.createdAt > 0
       ? item.createdAt : 0
     const nativeTime = createdAt > 0 ? { nativeTime: createdAt } : {}
+    // Codex history uses the upstream item ID within each session bucket.
+    const id = item.nativeRef.itemId ?? item.id
     if (item.kind === 'message' && item.role !== undefined) {
       output.push({
         kind: 'message',
-        id: item.id,
+        id,
         sessionId: item.sessionId,
         role: item.role,
         text: item.text ?? '',
@@ -355,7 +357,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     }
     if (item.kind === 'status' && item.details?.type === 'reasoning') {
       output.push({
-        kind: 'message', id: item.id, sessionId: item.sessionId, role: 'assistant', text: '',
+        kind: 'message', id, sessionId: item.sessionId, role: 'assistant', text: '',
         ...(item.nativeRef.turnId === undefined ? {} : { replyGroup: item.nativeRef.turnId }),
         ...(item.nativeRef.turnId === undefined ? {} : { turn: item.nativeRef.turnId }),
         reasoning: item.text ?? '',
@@ -367,7 +369,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     }
     if (item.kind === 'error') {
       output.push({
-        kind: 'message', id: item.id, sessionId: item.sessionId, role: 'assistant',
+        kind: 'message', id, sessionId: item.sessionId, role: 'assistant',
         text: item.text ?? strings.chat.codexError, createdAt, ...nativeTime,
       })
       return
@@ -390,7 +392,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
     const text = item.text ?? item.details?.type?.toString() ?? strings.chat.codexOperation
     output.push({
       kind: 'tool',
-      id: item.id,
+      id,
       sessionId: item.sessionId,
       toolName: codexToolName(item),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
@@ -416,12 +418,30 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
   return output
 }
 
+/** Upgrade legacy mobile snapshots that kept both the stream row and the history row. */
+export function normalizeCachedCodexItems(items: ChatItem[]): ChatItem[] {
+  const canonical = new Map<string, ChatItem>()
+  let changed = false
+  for (const item of items) {
+    const prefix = `${item.sessionId}:${item.turn}:`
+    const legacyId = item.nativeSeq === undefined && (item.kind === 'message' || item.kind === 'tool')
+      && item.turn !== undefined && item.id.startsWith(prefix) && item.id.length > prefix.length
+    const id = legacyId ? item.id.slice(prefix.length) : item.id
+    const previous = canonical.get(id)
+    if (legacyId || previous !== undefined) changed = true
+    if (previous?.nativeSeq !== undefined && item.nativeSeq === undefined) continue
+    canonical.set(id, legacyId ? { ...item, id } : item)
+  }
+  return changed ? [...canonical.values()] : items
+}
+
 export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[] {
   if (live.length === 0) return current
-  let next = [...current]
+  const next = [...current]
   for (const rawItem of live) {
     let item = rawItem
-    if (item.kind === 'message' && item.role === 'user') {
+    const index = next.findIndex(value => value.id === item.id)
+    if (index < 0 && item.kind === 'message' && item.role === 'user') {
       const messageText = item.text
       // Text is the only echo correlation codex offers; prefer the same-text
       // candidate whose image presence matches so queued same-text sends do
@@ -446,16 +466,25 @@ export function mergeCodexLive(current: ChatItem[], live: ChatItem[]): ChatItem[
         next.splice(optimistic, 1)
       }
     }
-    const index = next.findIndex(value => value.id === item.id)
     if (index < 0) next.push(item.createdAt > 0 ? item : { ...item, createdAt: Date.now() })
     else {
       const previous = next[index]!
-      // Re-projecting the live timeline must retain both the first receipt time
-      // and any authoritative time already supplied by the history baseline.
+      if (previous.turnEnd !== undefined) continue
+      if (previous.nativeSeq !== undefined) {
+        // A subscription can replay only the tail of an item already in history.
+        if (previous.kind === 'message' && item.kind === 'message' && item.streaming
+          && (!item.text.startsWith(previous.text) || !(item.reasoning ?? '').startsWith(previous.reasoning ?? ''))) continue
+        if (previous.kind === 'tool' && previous.state !== 'running'
+          && item.kind === 'tool' && item.state === 'running') continue
+      }
       next[index] = preserveLocalOutcome(previous, {
         ...item,
-        createdAt: item.createdAt > 0 ? item.createdAt : previous.createdAt,
-        ...(item.nativeTime !== undefined || previous.nativeTime === undefined ? {} : { nativeTime: previous.nativeTime }),
+        createdAt: previous.nativeSeq !== undefined || item.createdAt <= 0 ? previous.createdAt : item.createdAt,
+        nativeTime: previous.nativeSeq !== undefined ? previous.nativeTime : item.nativeTime ?? previous.nativeTime,
+        nativeSeq: previous.nativeSeq,
+        nativeOrderSeq: previous.nativeOrderSeq,
+        nativeRevisionSeq: previous.nativeRevisionSeq,
+        turn: previous.nativeSeq !== undefined ? previous.turn : item.turn,
       })
     }
   }
@@ -466,14 +495,15 @@ function preserveLocalOutcome(current: ChatItem, incoming: ChatItem): ChatItem {
   if (current.kind === 'approval' && incoming.kind === 'approval' && current.outcome !== undefined) {
     return { ...incoming, outcome: current.outcome }
   }
-  if (
-    current.kind === 'message'
-    && incoming.kind === 'message'
-    && current.files !== undefined
-    && current.files.length > 0
-    && (incoming.files === undefined || incoming.files.length === 0)
-  ) {
-    return { ...incoming, files: current.files }
+  if (current.kind === 'message' && incoming.kind === 'message') {
+    return {
+      ...incoming,
+      ...(current.codexTurnId === undefined ? {} : { codexTurnId: current.codexTurnId }),
+      ...(current.nativeSeq === undefined ? {} : { replyGroup: current.replyGroup }),
+      ...(incoming.images === undefined || current.images?.some(image => image.attachmentId !== undefined)
+        ? { images: current.images ?? incoming.images } : {}),
+      ...((incoming.files?.length ?? 0) === 0 && current.files !== undefined ? { files: current.files } : {}),
+    }
   }
   return incoming
 }

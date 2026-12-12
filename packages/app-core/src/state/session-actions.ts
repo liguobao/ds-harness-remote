@@ -17,6 +17,7 @@ import {
   codexGoalFrame,
   codexThreadId,
   isCodexPermissionPreset,
+  normalizeCachedCodexItems,
   readCodexHistoryPage,
   readCodexSession,
   withCodexPermission,
@@ -564,9 +565,12 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const memoryScope = browseScope(get())
       const cachedSnapshot = canPersistSnapshot() ? getCachedSessionMessages(memoryScope, session.sessionId) : undefined
       const inMemoryMessages = get().messages[session.sessionId]
-      const preservedMessages = (inMemoryMessages && inMemoryMessages.length > 0)
+      const savedMessages = (inMemoryMessages && inMemoryMessages.length > 0)
         ? inMemoryMessages
         : (cachedSnapshot && cachedSnapshot.length > 0 ? cachedSnapshot : undefined)
+      const preservedMessages = session.backend === 'codex' && savedMessages !== undefined
+        ? normalizeCachedCodexItems(savedMessages)
+        : savedMessages
       const syncHandoffOrigin = (items: readonly ChatItem[] | undefined) => {
         if (!canPersistSnapshot() || items === undefined || items.length === 0) return
         const detected = extractHandoffOriginFromItems(items)
@@ -614,7 +618,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (runtime.browsePages.size > 32) runtime.browsePages.delete(runtime.browsePages.keys().next().value!)
       }
       const cachedPage = runtime.browsePages.get(pageKey(session.sessionId))
-      const cachedIds = new Set((get().messages[session.sessionId] ?? []).map(item => item.id))
+      const cachedItems = inMemoryMessages?.length ? preservedMessages ?? [] : []
+      const cachedIds = new Set(cachedItems.map(item => item.id))
       let contiguousCache = false
       const browseLive = (items: import('../types').ChatItem[], existing: import('../types').ChatItem[]) => {
         contiguousCache = items.some(item => cachedIds.has(item.id))
