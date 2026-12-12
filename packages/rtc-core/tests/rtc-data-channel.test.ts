@@ -1,4 +1,4 @@
-import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { runScenarios } from '../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import type {
   RtcDataChannel,

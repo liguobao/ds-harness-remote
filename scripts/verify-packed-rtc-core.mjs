@@ -11,6 +11,14 @@ const cwd = mkdtempSync(join(tmpdir(), 'rtc-core-consumer-'))
 const options = { cwd, stdio: 'inherit', timeout: 120_000 }
 
 try {
+  // Keep the independently runnable test suite on the shared scenario contract.
+  for (const file of ['test-scenarios.mjs', 'test-scenarios.d.mts']) {
+    assert.deepEqual(
+      readFileSync(new URL(`../packages/rtc-core/scripts/${file}`, import.meta.url)),
+      readFileSync(new URL(file, import.meta.url)),
+      `Sync packages/rtc-core/scripts/${file} with scripts/${file}`,
+    )
+  }
   execSync('npm pack --offline --silent', {
     ...options,
     cwd: new URL('../packages/rtc-core/', import.meta.url),

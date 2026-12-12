@@ -1,4 +1,4 @@
-import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
+import { runScenarios, scenarioName } from '../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   RTC_CHUNK_HEADER_BYTES,

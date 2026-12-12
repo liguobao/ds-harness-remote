@@ -6,9 +6,20 @@ It handles SDP negotiation, trickle ICE, message fragmentation and path diagnost
 
 ## Try a local build
 
-Run `npm pack` in `packages/rtc-core` after installing the development dependencies.
-The prepack step compiles the package. In a separate project, install the resulting
-tarball with `npm install /path/to/rtc-channel-core-<version>.tgz`.
+The entire `packages/rtc-core` directory can be copied into a separate project.
+Run these commands in the copy with Node.js and npm installed.
+
+```sh
+npm install
+npm run check
+npm test
+npm run build
+npm pack
+```
+
+Install the resulting tarball in the consuming project with
+`npm install /path/to/rtc-channel-core-<version>.tgz`. The tarball includes
+only compiled ESM, declarations, the manifest, README and license.
 
 ## Connect two peers
 
