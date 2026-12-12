@@ -2670,6 +2670,122 @@ describe('HarnessAlphaClient live session events and control changes', () => {
     ], cleanupContract1)
   })
 
+  it('reuses settled sessionList within 2s across hostDescribe and invalidates on expiry, mutations, forwarded session events, and close', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
+    const core = new ScriptedCore()
+    let listCalls = 0
+    const originalRpc = core.rpc.bind(core)
+    vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+      if (method === 'harness.remote.call' && (params as { endpoint?: string }).endpoint === 'session/list') {
+        listCalls += 1
+        return {
+          ok: true,
+          value: {
+            items: [{
+              sessionId: `session-${listCalls}`,
+              updatedAt: listCalls,
+              running: false,
+              blank: false,
+            }],
+          },
+        }
+      }
+      return await originalRpc(method, params)
+    })
+
+    const frames: Array<{ payload: Record<string, unknown> }> = []
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, frame => frames.push(frame))
+    client.start()
+    await vi.waitFor(() => expect(core.streamIdFor('$events')).toBeTruthy())
+
+    try {
+      // hostDescribe() triggers sessionList() once; immediate sessionList() within 2s reuses the settled result
+      await client.hostDescribe()
+      const reused = await client.sessionList()
+      expect(listCalls).toBe(1)
+      expect(reused.map(item => item.sessionId)).toEqual(['session-1'])
+
+      // Expiry after 2s triggers a fresh RPC
+      await vi.advanceTimersByTimeAsync(2_000)
+      const afterExpiry = await client.sessionList()
+      expect(listCalls).toBe(2)
+      expect(afterExpiry.map(item => item.sessionId)).toEqual(['session-2'])
+
+      // Mutations clear the settled reuse window immediately
+      await client.sessionRename('session-2', 'Renamed')
+      const afterRename = await client.sessionList()
+      expect(listCalls).toBe(3)
+      expect(afterRename.map(item => item.sessionId)).toEqual(['session-3'])
+
+      // Forwarded api-session/* events clear the settled reuse window immediately
+      const eventsStreamId = core.streamIdFor('$events')!
+      const eventCases: ReadonlyArray<readonly [string, unknown[]]> = [
+        ['api-session/added', [{ sessionId: 'added-1', updatedAt: 10, running: false, blank: false }]],
+        ['api-session/status', ['session-3', true]],
+        ['api-session/activity', ['session-3', 999]],
+        ['api-session/removed', ['added-1']],
+      ]
+      for (const [index, [eventName, args]] of eventCases.entries()) {
+        core.emit({
+          event: 'harness.remote.frame',
+          data: {
+            streamId: eventsStreamId,
+            hasValue: true,
+            value: { type: 'emit', event: eventName, args },
+          },
+        })
+        await vi.waitFor(() => expect(frames).toHaveLength(index + 1))
+        const nextList = await client.sessionList()
+        expect(listCalls).toBe(4 + index)
+        expect(nextList.map(item => item.sessionId)).toEqual([`session-${4 + index}`])
+      }
+
+      // close() clears settled cache so subsequent calls cannot return stale cached items
+      await client.close()
+      const afterClose = await client.sessionList()
+      expect(listCalls).toBe(8)
+      expect(afterClose.map(item => item.sessionId)).toEqual(['session-8'])
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('rejects stale cache writes when removal precedes the pending list response', async () => {
+    const core = new ScriptedCore()
+    const originalRpc = core.rpc.bind(core)
+    let release!: (value: unknown) => void
+    let calls = 0
+    vi.spyOn(core, 'rpc').mockImplementation(async (method, params) => {
+      if (method === 'harness.remote.call' && (params as { endpoint?: string }).endpoint === 'session/list') {
+        if (++calls === 1) return await new Promise(resolve => { release = resolve })
+        return { ok: true, value: { items: [] } }
+      }
+      return await originalRpc(method, params)
+    })
+    const onFrame = vi.fn()
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, onFrame)
+    client.start()
+    try {
+      await vi.waitFor(() => expect(core.streamIdFor('$events')).toBeTruthy())
+      const pending = client.sessionList()
+      core.emit({
+        event: 'harness.remote.frame',
+        data: {
+          streamId: core.streamIdFor('$events'), hasValue: true,
+          value: { type: 'emit', event: 'api-session/removed', args: ['a'] },
+        },
+      })
+      await vi.waitFor(() => expect(onFrame).toHaveBeenCalled())
+      release({ ok: true, value: { items: [{ sessionId: 'a', updatedAt: 1, running: false, blank: false }] } })
+      await pending
+      await expect(client.sessionList()).resolves.toEqual([])
+      await expect(client.hostDescribe()).resolves.toMatchObject({ attachedSessions: 0 })
+      expect(calls).toBe(2)
+    } finally {
+      await client.close()
+    }
+  })
+
   it('gates sessionList archivedFilter on remote.session.list.archive-filter.v1 and isolates concurrent active/archived requests', async () => {
     await runScenarios([
       {
@@ -2735,6 +2851,9 @@ describe('HarnessAlphaClient live session events and control changes', () => {
           releaseArchived({ ok: true, value: { items: [{ sessionId: 's-archived', updatedAt: 1, running: false, blank: false }] } })
           await expect(activePromise).resolves.toMatchObject([{ sessionId: 's-active' }])
           await expect(archivedPromise).resolves.toMatchObject([{ sessionId: 's-archived' }])
+          await expect(capableClient.sessionList()).resolves.toMatchObject([{ sessionId: 's-active' }])
+          await expect(capableClient.sessionList({ archivedFilter: 'archived' })).resolves.toMatchObject([{ sessionId: 's-archived' }])
+          expect(capableRpc).toHaveBeenCalledTimes(2)
         },
       },
     ], cleanupContract1)

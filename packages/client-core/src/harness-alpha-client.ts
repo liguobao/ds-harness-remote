@@ -348,6 +348,7 @@ type SessionFollowHandle = StreamHandle & {
 const LEGACY_AGENT_PRESET = 'code'
 const LEGACY_AGENT_PRESET_TARGET = 'ptc'
 const SESSION_LIST_COALESCE_WINDOW_MS = 5_000
+const SESSION_LIST_SETTLED_REUSE_MS = 2_000
 
 export class HarnessAlphaClient {
   readonly mode = 'remote' as const
@@ -365,6 +366,10 @@ export class HarnessAlphaClient {
   private sessionListEpoch = 0
   private sessionListSeq = 0
   private readonly latestAppliedSessionListSeqByFilter = new Map<SessionListArchivedFilter, number>()
+  private readonly settledSessionLists = new Map<SessionListArchivedFilter, {
+    settledAt: number
+    items: HarnessRemoteSession[]
+  }>()
   private readonly pendingSessionLists = new Map<SessionListArchivedFilter, {
     epoch: number
     seq: number
@@ -423,6 +428,7 @@ export class HarnessAlphaClient {
   private invalidateSessionListInFlight(): void {
     this.sessionListEpoch += 1
     this.pendingSessionLists.clear()
+    this.settledSessionLists.clear()
   }
 
   supportsSessionListArchiveFilter(): boolean {
@@ -434,6 +440,10 @@ export class HarnessAlphaClient {
       ? (options?.archivedFilter ?? 'active')
       : undefined
     const filterKey: SessionListArchivedFilter = wireArchivedFilter ?? 'active'
+    const settled = this.settledSessionLists.get(filterKey)
+    if (settled !== undefined && performance.now() - settled.settledAt < SESSION_LIST_SETTLED_REUSE_MS) {
+      return [...settled.items]
+    }
     const existing = this.pendingSessionLists.get(filterKey)
     if (existing !== undefined && (performance.now() - existing.startedAt) < SESSION_LIST_COALESCE_WINDOW_MS) {
       return [...await existing.promise]
@@ -464,6 +474,7 @@ export class HarnessAlphaClient {
       const latestAppliedSeq = this.latestAppliedSessionListSeqByFilter.get(filterKey) ?? 0
       if (this.sessionListEpoch === epoch && seq >= latestAppliedSeq) {
         this.latestAppliedSessionListSeqByFilter.set(filterKey, seq)
+        this.settledSessionLists.set(filterKey, { settledAt: performance.now(), items })
         this.hasLoadedSessionList = true
         for (const item of items) this.sessionsCache.set(item.sessionId, item)
       }
@@ -1489,6 +1500,7 @@ export class HarnessAlphaClient {
       case 'api-session/added': {
         const session = normalizeSession(args[0])
         if (session === undefined) return
+        this.invalidateSessionListInFlight()
         const known = this.sessionsCache.has(session.sessionId)
         this.sessionsCache.set(session.sessionId, session)
         this.emitFrame({ rpcId: '', payload: { type: 'session/added', session, known } })
@@ -1497,6 +1509,7 @@ export class HarnessAlphaClient {
       case 'api-session/removed': {
         const sessionId = args[0]
         if (typeof sessionId !== 'string' || sessionId.length === 0) return
+        this.invalidateSessionListInFlight()
         const existed = this.sessionsCache.delete(sessionId)
         this.emitFrame({ rpcId: '', payload: { type: 'session/removed', sessionId, existed } })
         return
@@ -1505,6 +1518,7 @@ export class HarnessAlphaClient {
         const sessionId = args[0]
         const running = args[1]
         if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof running !== 'boolean') return
+        this.invalidateSessionListInFlight()
         const cached = this.sessionsCache.get(sessionId)
         if (cached !== undefined && cached.running !== running) {
           this.sessionsCache.set(sessionId, { ...cached, running })
@@ -1516,6 +1530,7 @@ export class HarnessAlphaClient {
         const sessionId = args[0]
         const updatedAt = args[1]
         if (typeof sessionId !== 'string' || sessionId.length === 0 || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return
+        this.invalidateSessionListInFlight()
         const cached = this.sessionsCache.get(sessionId)
         if (cached !== undefined && updatedAt > cached.updatedAt) {
           this.sessionsCache.set(sessionId, { ...cached, updatedAt })

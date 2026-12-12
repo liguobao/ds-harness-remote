@@ -9,6 +9,7 @@ import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-s
 import type { SafeLogger } from '../src/logging.js'
 import { ServerApiError, HostServerApi } from '../src/server-api.js'
 import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs, ServerNoiseChannel } from '../src/server-connection.js'
+import { filterSessionListProjections } from '../src/session-list-cache.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
@@ -3573,19 +3574,32 @@ it('paces bursts of 4 concurrent large session/list responses over HostServerCon
     await vi.advanceTimersByTimeAsync(0)
     expect(accepted).toBeDefined()
 
-    const payloadText = 'z'.repeat(240 * 1024)
-    const sends = [1, 2, 3, 4].map(idx =>
-      accepted!.send(createRpcResponse(`list-${idx}`, { text: payloadText })),
-    )
+    const handshake = JSON.parse(control.sent.find(raw => JSON.parse(raw).type === 'secure.handshake')!)
+    clientNoise.readHandshake(fromBase64UrlForTest(handshake.payload.data))
+    const items = Array.from({ length: 1_290 }, (_, i) => ({
+      sessionId: String(i), title: 'x'.repeat(400), updatedAt: i, running: false, blank: false,
+    }))
+    const result = filterSessionListProjections('session/list', { ok: true, value: { items } })
+    expect(result).toEqual({ ok: true, value: { items } })
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeGreaterThan(512 * 1024)
+    const responses = [1, 2, 3, 4].map(idx => createRpcResponse(`list-${idx}`, result))
+    const sends = responses.map(response => accepted!.send(response))
     await vi.advanceTimersByTimeAsync(0)
     const initialBytes = data.sent.slice(1).reduce((sum, raw) => sum + Buffer.byteLength(raw, 'utf8'), 0)
-    // Initial burst is bounded by the pacer rather than dumping all ~1.3+ MiB at t=0
-    expect(initialBytes).toBeLessThan(700 * 1024)
+    expect(initialBytes).toBeGreaterThan(0)
+    expect(initialBytes).toBeLessThanOrEqual(384 * 1024)
 
-    await vi.advanceTimersByTimeAsync(3_000)
+    await vi.advanceTimersByTimeAsync(5_000)
     await Promise.all(sends)
-    const relayFrames = data.sent.map(raw => JSON.parse(raw)).filter(frame => frame.type === 'relay')
-    expect(relayFrames.length).toBeGreaterThanOrEqual(20)
+    const incoming = new SecureMessageCodec()
+    const decoded: RemoteMessage[] = []
+    for (const raw of data.sent) {
+      const frame = JSON.parse(raw)
+      if (frame.type !== 'relay') continue
+      const bytes = incoming.decode(clientNoise.decrypt(fromBase64UrlForTest(frame.payload.ciphertext)))
+      if (bytes !== undefined) decoded.push(decodeMessage(bytes))
+    }
+    expect(decoded).toEqual(responses)
   } finally {
     try {
       clientNoise.destroy()
