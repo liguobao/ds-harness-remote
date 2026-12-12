@@ -64,7 +64,7 @@ jobs:
           if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
-            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,rtc-core,webrtc} \
+            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
             fixtures/{crypto,pairing,protocol} patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
             ':(exclude,glob)**/*.md'; then
@@ -127,7 +127,7 @@ jobs:
           ios=false
           while IFS= read -r file_path; do
             case "$file_path" in
-              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/rtc-core/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
+              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/p2p/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
                 android=true
                 ios=true
                 break
@@ -239,7 +239,7 @@ jobs:
           DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
 
       - name: Verify standalone RTC package
-        run: node scripts/verify-packed-rtc-core.mjs
+        run: node scripts/verify-packed-p2p.mjs
 
       - name: Verify packed Host WebRTC fallback and installation closure
         run: node scripts/verify-packed-webrtc.mjs

@@ -1,12 +1,12 @@
 {
-  "name": "rtc-channel-core",
+  "name": "@ds-harness-remote/p2p",
   "version": "0.1.0",
   "description": "Ordered binary WebRTC DataChannels with pluggable signaling, bounded chunking and ICE path diagnostics.",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/liguobao/ds-harness-remote.git",
-    "directory": "packages/rtc-core"
+    "directory": "packages/p2p"
   },
   "type": "module",
   "sideEffects": false,

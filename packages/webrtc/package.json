@@ -16,8 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dsh-remote/protocol": "workspace:*",
-    "rtc-channel-core": "workspace:*"
+    "@ds-harness-remote/p2p": "workspace:*",
+    "@dsh-remote/protocol": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

@@ -1,9 +1,9 @@
 import {
   RtcDataChannelTransport as CoreTransport,
   type RtcDataChannelTransportOptions as CoreOptions,
-} from 'rtc-channel-core'
+} from '@ds-harness-remote/p2p'
 
-export * from 'rtc-channel-core'
+export * from '@ds-harness-remote/p2p'
 export { RtcChunkCodec } from './rtc-chunking.js'
 
 // DSH v1 peers expect this label and reject single-fragment RTCH envelopes.

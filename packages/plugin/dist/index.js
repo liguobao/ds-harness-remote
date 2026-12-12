@@ -77367,7 +77367,7 @@ var BaseTransport = class {
   }
 };
 
-// packages/rtc-core/dist/rtc-adapter.js
+// packages/p2p/dist/rtc-adapter.js
 var RTC_DATA_CHANNEL_LABEL = "data";
 var RTC_DATA_CHANNEL_OPTIONS = { ordered: true };
 function browserRtcFactory(options = {}) {
@@ -77611,7 +77611,7 @@ function adaptDataChannel(raw, sendBinary) {
   };
 }
 
-// packages/rtc-core/dist/rtc-chunking.js
+// packages/p2p/dist/rtc-chunking.js
 var RTC_CHUNK_MAGIC = new Uint8Array([82, 84, 67, 72]);
 var RTC_CHUNK_HEADER_BYTES = 12;
 var RTC_CHUNK_PAYLOAD_BYTES = 8 * 1024;
@@ -77729,7 +77729,7 @@ function isChunk(frame) {
   return true;
 }
 
-// packages/rtc-core/dist/rtc-data-channel.js
+// packages/p2p/dist/rtc-data-channel.js
 var DEFAULT_NEGOTIATE_TIMEOUT_MS = 8e3;
 var SELECTED_PATH_RETRY_COUNT = 5;
 var SELECTED_PATH_RETRY_DELAY_MS = 50;
@@ -78504,7 +78504,7 @@ function sleep2(ms) {
   return new Promise((resolve13) => setTimeout(resolve13, ms));
 }
 
-// packages/rtc-core/dist/direct-preferred-race.js
+// packages/p2p/dist/direct-preferred-race.js
 var DirectPreferredRace = class {
   signal;
   windowMs;

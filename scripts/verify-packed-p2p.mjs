@@ -7,43 +7,43 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc')
-const cwd = mkdtempSync(join(tmpdir(), 'rtc-core-consumer-'))
+const cwd = mkdtempSync(join(tmpdir(), 'p2p-consumer-'))
 const options = { cwd, stdio: 'inherit', timeout: 120_000 }
 
 try {
   // Keep the independently runnable test suite on the shared scenario contract.
   for (const file of ['test-scenarios.mjs', 'test-scenarios.d.mts']) {
     assert.deepEqual(
-      readFileSync(new URL(`../packages/rtc-core/scripts/${file}`, import.meta.url)),
+      readFileSync(new URL(`../packages/p2p/scripts/${file}`, import.meta.url)),
       readFileSync(new URL(file, import.meta.url)),
-      `Sync packages/rtc-core/scripts/${file} with scripts/${file}`,
+      `Sync packages/p2p/scripts/${file} with scripts/${file}`,
     )
   }
   execSync('npm pack --offline --silent', {
     ...options,
-    cwd: new URL('../packages/rtc-core/', import.meta.url),
+    cwd: new URL('../packages/p2p/', import.meta.url),
     env: { ...process.env, npm_config_pack_destination: cwd },
   })
   const tarball = readdirSync(cwd).find(name => name.endsWith('.tgz'))
   assert.ok(tarball, 'npm pack did not produce a tarball')
   writeFileSync(join(cwd, 'package.json'), JSON.stringify({
     private: true,
-    dependencies: { 'rtc-channel-core': `file:${tarball}` },
+    dependencies: { '@ds-harness-remote/p2p': `file:${tarball}` },
   }))
   execSync('npm install --offline --ignore-scripts --no-audit --no-fund --omit=dev', options)
 
-  const installed = join(cwd, 'node_modules', 'rtc-channel-core')
+  const installed = join(cwd, 'node_modules', '@ds-harness-remote/p2p')
   assert.deepEqual(readdirSync(installed).sort(), ['LICENSE', 'README.md', 'dist', 'package.json'])
   const manifest = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8'))
-  assert.equal(manifest.name, 'rtc-channel-core')
+  assert.equal(manifest.name, '@ds-harness-remote/p2p')
   for (const field of ['dependencies', 'peerDependencies', 'optionalDependencies']) {
-    assert.deepEqual(manifest[field] ?? {}, {}, `rtc-channel-core must have no ${field}`)
+    assert.deepEqual(manifest[field] ?? {}, {}, `@ds-harness-remote/p2p must have no ${field}`)
   }
 
   writeFileSync(join(cwd, 'consumer.mts'), `
 import {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
-} from 'rtc-channel-core'
+} from '@ds-harness-remote/p2p'
 
 export function createPeer(onSignal: (signal: RtcSignal) => void) {
   return new RtcDataChannelTransport({ role: 'initiator', factory: browserRtcFactory(), onSignal })
@@ -59,7 +59,7 @@ if (frames.length !== 2 || messages.length !== 1 || received.length !== original
 `)
   execFileSync(process.execPath, [tsc, '--strict', '--module', 'NodeNext', '--target', 'ES2022', 'consumer.mts'], options)
   execFileSync(process.execPath, ['consumer.mjs'], options)
-  console.log('rtc-channel-core passed offline install, strict TypeScript and ESM round-trip checks.')
+  console.log('@ds-harness-remote/p2p passed offline install, strict TypeScript and ESM round-trip checks.')
 } finally {
   rmSync(cwd, { recursive: true, force: true })
 }
