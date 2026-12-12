@@ -24,6 +24,14 @@ export function messageClock(time?: number): string {
   return new Date(time).toLocaleTimeString(strings.time.locale, { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+/** Full local date and clock, for audit-style rows where every entry needs its day. */
+export function messageDateTime(time?: number): string {
+  if (time === undefined || !Number.isFinite(time) || time <= 0) return strings.messageActions.timeUnavailable
+  const date = new Date(time)
+  const day = date.toLocaleDateString(strings.time.locale, { year: 'numeric', month: 'long', day: 'numeric' })
+  return `${day} ${messageClock(time)}`
+}
+
 /** History without an upstream timestamp must not inherit the time it was loaded. */
 export function messageTime(item: ChatItemBase): number | undefined {
   if (item.nativeTime !== undefined && Number.isFinite(item.nativeTime) && item.nativeTime > 0) return item.nativeTime
