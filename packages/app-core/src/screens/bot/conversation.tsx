@@ -1,3 +1,4 @@
+import { reachedHistoryEdge } from '../chat/history-gesture'
 import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
@@ -161,6 +162,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
   const list = useRef<FlatList<BotChatRow>>(null)
   const atEnd = useRef(true)
   const scrolling = useRef(false)
+  const historyGesture = useRef<number | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
   const cancelFollowEnd = () => {
     if (scrollFrame.current !== undefined) {
@@ -304,7 +306,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     || (room !== undefined && (room.sessionId || room.id) !== session.sessionId)
     || state.readOnly !== undefined
   const disabled = busy || inputDisabled || !connected || client === undefined
-  useEffect(() => { olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
+  useEffect(() => { historyGesture.current = null; olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
   useEffect(() => { mounted.current = true; request.current = new AbortController(); return () => { mounted.current = false; request.current.abort() } }, [session.sessionId])
   useEffect(() => {
     if (room === undefined || !active || !connected || client === undefined) {
@@ -950,9 +952,18 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       && room.ownParts?.[0] !== session.sessionId),
   )
   const showLoadOlder = hasMore || (hasEarlierParts && cursor !== null && client !== undefined)
+  const canLoadOlder = showLoadOlder && !olderLoading && !olderBusy && ready && connected
+  const loadPreviousPage = () => {
+    if (!canLoadOlder) return
+    historyGesture.current = null
+    atEnd.current = false
+    if (hasMore) void loadOlder()
+    else void earlierPage()
+  }
   const updateAtEnd = (nativeEvent: NativeScrollEvent) => {
     const { contentOffset, contentSize, layoutMeasurement } = nativeEvent
     atEnd.current = contentSize.height - contentOffset.y - layoutMeasurement.height < 90
+    if (scrolling.current && !atEnd.current && reachedHistoryEdge(historyGesture, contentOffset.y)) loadPreviousPage()
   }
   const finishScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     updateAtEnd(event.nativeEvent)
@@ -1106,10 +1117,15 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     )}
       contentContainerStyle={styles.conversation} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       onLayout={followEnd}
-      onScrollBeginDrag={() => { scrolling.current = true; cancelFollowEnd() }}
+      maintainVisibleContentPosition={olderLoading || olderBusy ? { minIndexForVisible: 1 } : undefined}
+      onScrollBeginDrag={event => {
+        historyGesture.current = event.nativeEvent.contentOffset.y
+        scrolling.current = true
+        cancelFollowEnd()
+      }}
       onScrollEndDrag={finishScroll}
       onMomentumScrollBegin={() => { scrolling.current = true; cancelFollowEnd() }}
-      onMomentumScrollEnd={finishScroll}
+      onMomentumScrollEnd={event => { finishScroll(event); historyGesture.current = null }}
       onScroll={event => { if (!scrolling.current) return; updateAtEnd(event.nativeEvent) }}
       scrollEventThrottle={32} onContentSizeChange={followEnd}
       ListEmptyComponent={null}
@@ -1119,12 +1135,8 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={s.bots.loadOlder}
-              disabled={olderLoading || olderBusy || !ready || !connected}
-              onPress={() => {
-                atEnd.current = false
-                if (hasMore) void loadOlder()
-                else void earlierPage()
-              }}
+              disabled={!canLoadOlder}
+              onPress={loadPreviousPage}
               style={({ pressed }) => [styles.earlierPill, pressed && { opacity: 0.72 }]}
             >
               <Text style={styles.earlierPillText}>{s.bots.loadOlder}</Text>

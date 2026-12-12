@@ -227,12 +227,13 @@ describe('chat scroll follow intent', () => {
     settle(render)
   }
 
-  function setup(sessionId: string, platform: 'android' | 'ios' = 'android') {
+  function setup(sessionId: string, platform: 'android' | 'ios' = 'android', count = 12) {
     ;(Platform as { OS: string }).OS = platform
     const session = makeSession(sessionId)
-    let messages = makeMessages(session.sessionId, 12)
+    let messages = makeMessages(session.sessionId, count)
     let visibleSections: DisplayChatSection[] = chatSections(messages)
     const setTrajectory = vi.fn()
+    const loadOlder = vi.fn(async () => {})
     const scrollToOffset = vi.fn()
     const responderScrollToEnd = vi.fn()
     let historyLoadingOlder = false
@@ -245,6 +246,7 @@ describe('chat scroll follow intent', () => {
       memoryKey: `scope:${session.sessionId}`,
       panelOpen: false,
       historyLoadingOlder,
+      loadOlder,
       busy: undefined,
       setTrajectory,
     })
@@ -279,6 +281,7 @@ describe('chat scroll follow intent', () => {
     const scrollCalls = () => scrollToOffset.mock.calls.length + responderScrollToEnd.mock.calls.length
     return {
       get state() { return state },
+      loadOlder,
       read: () => settle(render),
       render,
       appendMessage,
@@ -295,6 +298,40 @@ describe('chat scroll follow intent', () => {
       },
     }
   }
+
+  it.each(['android', 'ios'] as const)('loads one page per user gesture including momentum on %s', platform => {
+    const test = setup('page', platform, 2)
+    test.state.onListScroll(scrollEvent(0))
+    test.state.onScrollBeginDrag(scrollEvent(0))
+    test.state.onListDragEnd(scrollEvent(300))
+    expect(test.loadOlder).not.toHaveBeenCalled()
+
+    test.state.onScrollBeginDrag(scrollEvent(300))
+    test.state.onListDragEnd(scrollEvent(210))
+    test.state.onMomentumScrollBegin()
+    test.state.onListScroll(scrollEvent(120))
+    test.state.onListScroll(scrollEvent(40))
+    test.state.onListMomentumEnd(scrollEvent(0))
+    expect(test.loadOlder).toHaveBeenCalledTimes(1)
+
+    test.setHistoryLoadingOlder(true)
+    test.state.onScrollBeginDrag(scrollEvent(200))
+    test.state.onListDragEnd(scrollEvent(0))
+    expect(test.loadOlder).toHaveBeenCalledTimes(1)
+    test.setHistoryLoadingOlder(false)
+    test.state.onScrollBeginDrag(scrollEvent(200))
+    test.state.onListDragEnd(scrollEvent(0))
+    expect(test.loadOlder).toHaveBeenCalledTimes(2)
+  })
+
+  it('expands hidden local sections before requesting another history page', () => {
+    const test = setup('local-first')
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(120))
+    flushRafs()
+    expect(test.read().displaySections.length).toBeGreaterThan(2)
+    expect(test.loadOlder).not.toHaveBeenCalled()
+  })
 
   it('does not snap back after a slight upward drag inside the latest edge', () => {
     const test = setup('sess-up-small')

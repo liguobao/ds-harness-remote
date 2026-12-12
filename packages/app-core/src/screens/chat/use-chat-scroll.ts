@@ -3,6 +3,7 @@ import { FlatList, Keyboard, Platform, type LayoutChangeEvent, type NativeScroll
 import { updateBrowseEntry, useBrowseMemory } from '../../services/browse-memory'
 import { computeStreamingSignature, LATEST_EDGE_PX } from '../../state/message-helpers'
 import type { ChatItem, RemoteSession } from '../../types'
+import { reachedHistoryEdge } from './history-gesture'
 import { resolveInitialTailLimit, resolveReadingAnchorIndex, type DisplayChatSection } from './transcript-chunks'
 
 type Options = {
@@ -15,6 +16,7 @@ type Options = {
   panelOpen: boolean
   searchActive?: boolean
   historyLoadingOlder: boolean
+  loadOlder?: () => Promise<void>
   busy: string | undefined
   setTrajectory: (value: boolean) => void
   drawerOpenRef?: RefObject<boolean>
@@ -77,6 +79,7 @@ export function useChatScroll({
   panelOpen,
   searchActive = false,
   historyLoadingOlder,
+  loadOlder,
   busy,
   setTrajectory,
   drawerOpenRef,
@@ -104,6 +107,7 @@ export function useChatScroll({
   const programmaticScrollPendingRef = useRef(false)
   const programmaticScrollUntilRef = useRef(0)
   const bottomSettleRetriesRef = useRef(0)
+  const historyGesture = useRef<number | null>(null)
   const userScrollingRef = useRef(false)
   const dragStartOffsetRef = useRef<number | null>(null)
   const dragMovedUpRef = useRef(false)
@@ -428,6 +432,7 @@ export function useChatScroll({
   // re-asserts the end once the rows below finish re-measuring, which a single
   // scroll command cannot guarantee on a virtualized list.
   const jumpToLatest = useCallback(() => {
+    historyGesture.current = null
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
@@ -460,6 +465,7 @@ export function useChatScroll({
   // session window synchronously during render, so defer committing `windowState`
   // to `useEffect` to avoid a redundant synchronous pre-paint double-commit.
   useLayoutEffect(() => {
+    historyGesture.current = null
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     cancelPendingScroll()
@@ -842,6 +848,11 @@ export function useChatScroll({
         || (!userScrollingRef.current && !pinToBottomRef.current && !initialPinRef.current && !drawerOpenRef?.current))
     if (isTailSlicedRef.current && allowTopEdgeExpand && contentOffset.y <= topExpandThreshold) {
       expandTailWindow(false)
+    } else if (!isTailSlicedRef.current && userScrollingRef.current && !atEnd
+      && reachedHistoryEdge(historyGesture, contentOffset.y)
+      && loadOlder && !historyLoadingOlderRef.current && !busy?.startsWith('session:')
+      && !panelOpen && !searchActive && !drawerOpenRef?.current) {
+      void loadOlder()
     }
     syncLatestTurnIndicator(distanceFromEnd)
     if (atBottom) setNewContent(false)
@@ -858,7 +869,7 @@ export function useChatScroll({
         ...(effectiveAtBottom ? { seenAt: session.updatedAt } : {}),
       })
     }
-  }, [drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, releaseTailAnchor, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
+  }, [busy, loadOlder, panelOpen, searchActive, drawerOpenRef, expandTailWindow, isAutoScrollAllowed, memoryScope, releaseTailAnchor, scheduleScrollToBottom, session?.sessionId, session?.updatedAt, syncLatestTurnIndicator])
   useEffect(() => {
     if (contentBefore.current.key === memoryKey && contentBefore.current.version !== undefined
       && contentBefore.current.version !== lastContentVersion && !pinToBottomRef.current) setNewContent(true)
@@ -938,6 +949,7 @@ export function useChatScroll({
   const onListMomentumEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onListScroll(event)
     finishListScroll(event, true)
+    historyGesture.current = null
   }, [onListScroll, finishListScroll])
 
   const executeSearchScroll = useCallback((index: number, generation: number) => {
@@ -975,6 +987,7 @@ export function useChatScroll({
   }, [displaySections, executeSearchScroll, sessionId])
 
   const scrollToSectionKey = useCallback((sectionKey: string) => {
+    historyGesture.current = null
     const generation = ++scrollIntentGenerationRef.current
     cancelPendingScroll()
     cancelTailExpansion()
@@ -1033,6 +1046,7 @@ export function useChatScroll({
   }, [executeSearchScroll])
 
   const beginSendScroll = () => {
+    historyGesture.current = null
     const generation = ++scrollIntentGenerationRef.current
     pendingSearchTargetRef.current = undefined
     const previousPin = pinToBottomRef.current
@@ -1065,6 +1079,7 @@ export function useChatScroll({
   }
 
   const onScrollBeginDrag = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    historyGesture.current = event.nativeEvent.contentOffset.y
     scrollIntentGenerationRef.current++
     pendingSearchTargetRef.current = undefined
     programmaticScrollPendingRef.current = false
