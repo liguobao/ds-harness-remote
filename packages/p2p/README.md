@@ -33,13 +33,10 @@ import dsHarnessRemote from 'ds-harness-remote-p2p'
 const key = dsHarnessRemote.generateKey() // 只在一端生成一次
 ```
 
-**浏览器**　在前端项目中运行，按提示输入共享密钥。
+**浏览器**　直接使用应用提供的共享密钥 `key`。
 
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
-
-const key = prompt('粘贴共享密钥')?.trim()
-if (!key) throw new Error('缺少共享密钥')
 
 const peer = await dsHarnessRemote.connect({ key, onText: console.log })
 await peer.send('你好，我是浏览器')
