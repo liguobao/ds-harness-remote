@@ -94,7 +94,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           } else {
             failedError = acpPromptFailureMessage(session.backend, update)
           }
-        } else if (isAcpActiveUpdateKind(kind)) {
+        } else if (isAcpActiveUpdateKind(kind)
+          && !(kind === 'tool_call_update' && (update?.status === 'completed' || update?.status === 'failed'))) {
           runningState = true
         }
       } catch {

@@ -11,6 +11,7 @@ import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
 import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
+import { reconcileAcpStream } from './acp-reconcile'
 import type { StoreAccess } from './store-state'
 
 export interface SessionAccess extends StoreAccess {
@@ -98,6 +99,8 @@ export class SessionRuntime {
   private codexRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   private cursorStreamGeneration = 0
+  private acpCheckTimer?: ReturnType<typeof setTimeout>
+  private acpRead?: AbortController
   private readonly completedCodexTurns = new Set<string>()
   /** Sessions currently displaying an offline/connecting snapshot awaiting live open. */
   readonly offlineOnlySessionIds = new Set<string>()
@@ -323,7 +326,40 @@ export class SessionRuntime {
     if (notifyRemote && stream !== undefined) await stream.close().catch(() => undefined)
   }
 
+  private scheduleAcpCheck(attempt = 0): void {
+    if (this.acpCheckTimer !== undefined) clearTimeout(this.acpCheckTimer)
+    this.acpRead?.abort()
+    this.acpRead = undefined
+    const generation = this.cursorStreamGeneration
+    this.acpCheckTimer = setTimeout(() => {
+      this.acpCheckTimer = undefined
+      const state = this.store.get()
+      if (generation !== this.cursorStreamGeneration || !this.activeCursorStream
+        || !state.selectedSession || state.connection.phase !== 'connected') return
+      const retry = () => {
+        if (generation === this.cursorStreamGeneration
+          && this.acpCheckTimer === undefined && attempt < 2) this.scheduleAcpCheck(attempt + 1)
+      }
+      // A long initial history load can outlast the error retry budget.
+      // Defer without issuing another RPC until the active load finishes.
+      if (state.busyAction?.startsWith('session:') || state.busyAction === 'send-message') {
+        this.scheduleAcpCheck(attempt)
+        return
+      }
+      const read = new AbortController()
+      this.acpRead = read
+      void reconcileAcpStream({ ...this.store, runtime: this }, state.selectedSession, read.signal)
+        .catch(() => { if (!read.signal.aborted) retry() })
+        .finally(() => { if (this.acpRead === read) this.acpRead = undefined })
+    }, 4000)
+    this.acpCheckTimer.unref?.()
+  }
+
   clearCursorRecoveryTimer(): void {
+    if (this.acpCheckTimer !== undefined) clearTimeout(this.acpCheckTimer)
+    this.acpCheckTimer = undefined
+    this.acpRead?.abort()
+    this.acpRead = undefined
     if (this.cursorRecoveryTimer !== undefined) clearTimeout(this.cursorRecoveryTimer)
     this.cursorRecoveryTimer = undefined
   }
@@ -446,9 +482,14 @@ export class SessionRuntime {
       stream = await client.openStream(
         nativeId,
         frame => {
-          if (!current() || (openedStream === undefined && streamGeneration !== this.cursorStreamGeneration)) return
-          if (openedStream !== undefined && this.activeCursorStream === undefined) return
-          if (openedStream !== undefined && streamGeneration === this.cursorStreamGeneration) nextAttempt = 0
+          if (!current() || streamGeneration !== this.cursorStreamGeneration) return
+          if (openedStream !== undefined && this.activeCursorStream !== openedStream) return
+          if (openedStream !== undefined) nextAttempt = 0
+          // Only buffered output or external activity needs a quiet-period read.
+          // Metadata arriving later postpones that read instead of invalidating it.
+          const params = frame?.frame?.params as { update?: { sessionUpdate?: string } } | undefined
+          if (frame?.replayed || (frame?.hostTurnActive === false && isAcpActiveUpdateKind(params?.update?.sessionUpdate))
+            || this.acpCheckTimer !== undefined || this.acpRead !== undefined) this.scheduleAcpCheck()
           this.enqueueCursorFrame(session.sessionId, frame)
         },
         closed => {
@@ -477,6 +518,7 @@ export class SessionRuntime {
     }
     openedStream = stream
     this.activeCursorStream = stream
+    if (recoveryAttempt > 0 || this.acpCheckTimer !== undefined) this.scheduleAcpCheck()
     if (closedBeforeAssign !== undefined) {
       const pending = closedBeforeAssign
       closedBeforeAssign = undefined

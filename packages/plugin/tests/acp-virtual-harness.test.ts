@@ -2619,3 +2619,41 @@ it.each(['claude', 'hermes', 'kimi'] as const)('%s routes direct files and termi
       { backend, endpoint: 'terminal/follow', args: { agentId: scope, id: 'term', attachmentId: 'attachment' } })
   } finally { await target.close() }
 })
+it('preserves strictly monotonic seq across high-seq paginated hydration and live session/follow pushes', async () => {
+  let onFrame!: (frame: AgentAcpFrameData) => void
+  const client = {
+    ...fakeAcp(),
+    supportsHistoryPagination: () => true,
+    loadSessionDetails: vi.fn(async () => ({
+      events: [
+        { type: 'event', event: { type: 'user/message', seq: 500, time: 10, data: { id: 'u-500', role: 'user', content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' } } } },
+        { type: 'event', event: { type: 'assistant/message', seq: 501, time: 11, data: { turn: 1, message: { id: 'a-501', role: 'assistant', content: [{ type: 'text', text: 'prev' }] } } } },
+      ],
+      hasMore: true,
+      oldestSeq: 500,
+    })),
+    openStream: vi.fn(async (_sid: string, handler: typeof onFrame) => {
+      onFrame = handler
+      return { close: async () => undefined }
+    }),
+  }
+  const target = new AcpVirtualHarness(client, { deviceId: 'host', name: 'Host' }, 'antigravity')
+  const signal = new AbortController().signal
+  try {
+    const ws = await target.selectOrCreateWorkspace('/high-seq')
+    const sessionId = ws.sessionIds[0]!
+    const stream = await target.open('session/follow', { args: { request: { address: { kind: 'session', sessionId } } } }, signal)
+    const iterator = stream[Symbol.asyncIterator]()
+    const snap = (await iterator.next()).value as { type: string; cursor: number; records: Array<{ event: { seq: number } }> }
+    expect(snap).toMatchObject({ type: 'snapshot', cursor: 501 })
+
+    onFrame({ streamId: 's-1', frame: { method: 'session/update', params: { sessionId: 'remote-history', update: { sessionUpdate: 'agent_thought', content: { type: 'text', text: 'thinking' } } } } })
+    onFrame({ streamId: 's-1', frame: { method: 'session/update', params: { sessionId: 'remote-history', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } } } } })
+
+    expect((await iterator.next()).value).toMatchObject({ type: 'event', event: { type: 'turn/start', seq: 502 } })
+    expect((await iterator.next()).value).toMatchObject({ type: 'event', event: { type: 'step/start', seq: 503 } })
+    await iterator.return?.()
+  } finally {
+    await target.close()
+  }
+})

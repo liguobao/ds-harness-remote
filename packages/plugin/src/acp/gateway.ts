@@ -1960,7 +1960,7 @@ export class AcpRemoteGateway {
         continue
       }
       try {
-        await peer.publishInbound(sessionId, resolved)
+        await peer.publishInbound(sessionId, resolved, true)
       } catch (error) {
         if (isResponseTooLarge(error)) {
           this.logger.warn('Skipped oversized buffered ACP frame during replay', {
@@ -3380,6 +3380,9 @@ function isOversizedAcpFrame(
 ): boolean {
   return encodeMessage(createEvent('agent.acp.frame', {
     streamId: `session:${sessionId}`,
+    // Budget for the largest delivery envelope, including offline replay.
+    hostTurnActive: false,
+    replayed: true,
     frame,
   })).byteLength > maxBytes
 }

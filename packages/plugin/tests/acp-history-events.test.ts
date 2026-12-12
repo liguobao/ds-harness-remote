@@ -7,6 +7,20 @@ const update = (sessionId: string, value: Record<string, unknown>) => ({
   params: { sessionId, update: value },
 })
 
+it('preserves native ACP thoughts as reasoning before the answer', () => {
+  const events = acpHistoryEvents([
+    update('s', { sessionUpdate: 'agent_thought', content: 'first' }),
+    update('s', { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: ' second' } }),
+    update('s', { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'answer' } }),
+  ], 's', 'antigravity')
+  expect(events).toContainEqual(expect.objectContaining({ event: expect.objectContaining({
+    type: 'assistant/message',
+    data: expect.objectContaining({ message: expect.objectContaining({ content: [
+      { type: 'reasoning', text: 'first second' }, { type: 'text', text: 'answer' },
+    ] }) }),
+  }) }))
+})
+
 function calls(events: unknown[]): Array<Record<string, unknown>> {
   return (events as Array<{ event: { type: string; data: Record<string, unknown> } }>)
     .filter(row => row.event.type === 'tool/call')
