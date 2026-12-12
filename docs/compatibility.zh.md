@@ -5,14 +5,21 @@
 | 组件 | 范围 |
 | --- | --- |
 | Remote | 见[源码版本](../package.json)、[Android versionCode](../apps/android/app.json) 与 [iOS buildNumber](../apps/ios/app.json) |
-| Harness 开发基线 | 0.2.3-alpha.4，Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-alpha.1 源码运行时。npm 开发依赖仍锁定已发布的 0.2.3-alpha.4 |
+| Harness 开发基线 | 0.3.0-rc.1（Host / API / Gateway），Cordis 4.2.0，Schemastery 3.20.0，Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 及后续版本沿用官方 Typert / Session V3 路径，并在连接时校验 Gateway 能力；已验证 0.3.0-rc.1 的官方 Gateway、Session V3 与 Cordis 4.2.0 运行时。Client UI 类型使用 npm 已发布的 0.3.0-alpha.1。TUI 独立包未纳入本次 RC 验证：`dsh-session-stats`、`dsh-session-turn-outline`、`dsh-session-log-export`、`dsh-workspace-changes` 尚无 0.3.0-rc.1 npm 发布 |
 | 旧 Harness | 保留 0.2.2 RC、0.2.1-rc.5、0.2.0-rc.2 / rc.1 的官方 Typert / Session V3 路径 |
 | peer range | 接纳 0.2.1 / 0.2.2 / 0.2.3 与 0.3.0-alpha.1 及后续版本（无 DSH 版本上限）；范围接纳不等于每个版本均有运行时验收 |
 | TUI | 同版本独立 `ds-harness-remote-tui` 组合包；已验证 dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 的 Android 核心 Relay 链路 |
 | DS-Bot | 固定路由对齐 0.4.6（含 <0.4.6 旧版兼容端点）；0.4.5+ 主机的后台任务端点返回 `bot/unsupported`；覆盖命名接口不代表所有接口均完成手机端到端验证 |
 
-Harness 0.2.3-alpha.4 的 Web 和 Desktop 使用 React 19，Remote 复用 Harness 提供的 React 和插槽注册表。上表的跨设备 Relay 验收使用 0.2.2-rc.1。
+Harness 0.3.0-rc.1 的 Web 和 Desktop 使用 React 19，Remote 复用 Harness 提供的 React 和插槽注册表。上表的跨设备 Relay 验收仍以 0.2.2-rc.1 的历史记录为准。
+
+## 0.3.0-rc.1 变更评估
+
+- DSH RC 的发布差异主要集中在 Computer Use、app-cast 预览，以及移除实验性 `@deepseek-ai/dsh-client-ui-rewind`。Remote 未引用 rewind，CUA/app-cast 不进入本轮远程访问支持范围。
+- Cordis 4.2.0 与 Schemastery 3.20.0 进入开发基线；官方 Gateway 仍按连接能力发现授权，不因版本号匹配而放行。
+- DSH 内置的 `remote-connection` / Device Hub 面向同一 Host 的浏览器登录与设备管理，和本项目基于账户、Noise 与 WebRTC 的跨网络 P2P 设备模型不同。本轮不合并两套设备身份，避免远程退登、归属和凭据语义混淆。
+- TUI 的四个会话辅助包没有 RC 发布；本轮只声明 Web/Desktop Host 插件的 RC 支持，TUI 继续使用 0.2.3-alpha.4 基线。
 
 上传钩子在尚未探测到远程模式时遇到状态路由返回 HTTP 404 或 405，会将原请求交还本地上传实现。探测到远程模式后，control 失败会中止上传，直到明确切回本地模式。已发起的远程上传不会在本地重放。
 

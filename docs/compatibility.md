@@ -5,14 +5,21 @@
 | Component | Scope |
 | --- | --- |
 | Remote | See the [source version](../package.json), [Android versionCode](../apps/android/app.json) and [iOS buildNumber](../apps/ios/app.json) |
-| Harness development baseline | 0.2.3-alpha.4, Node.js `^24.22.3 || >=26.13.1` |
-| Harness 0.3+ | 0.3 and later versions use the official Typert / Session V3 path, subject to Gateway capability checks on connection. Validated against the 0.3.0-alpha.1 source runtime; npm development dependencies remain pinned to the published 0.2.3-alpha.4 |
+| Harness development baseline | 0.3.0-rc.1 (Host / API / Gateway), Cordis 4.2.0, Schemastery 3.20.0, Node.js `^24.22.3 || >=26.13.1` |
+| Harness 0.3+ | 0.3 and later versions use the official Typert / Session V3 path, subject to Gateway capability checks on connection. Validated against the 0.3.0-rc.1 official Gateway, Session V3 and Cordis 4.2.0 runtime. Client UI types use the published 0.3.0-alpha.1 because npm has no RC build for those packages. The separate TUI bundle is not part of this RC validation: `dsh-session-stats`, `dsh-session-turn-outline`, `dsh-session-log-export` and `dsh-workspace-changes` have no 0.3.0-rc.1 npm release |
 | Older Harness | Official Typert / Session V3 paths for 0.2.2 RCs, 0.2.1-rc.5 and 0.2.0-rc.2 / rc.1 |
 | Peer range | 0.2.1 / 0.2.2 / 0.2.3 and 0.3.0-alpha.1 or later, without a DSH upper version bound; range acceptance is not runtime validation of every version |
 | TUI | Matching standalone `ds-harness-remote-tui`; core Android Relay flow validated with dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 |
 | DS-Bot | Fixed named routes aligned with 0.4.6 (plus legacy compat for <0.4.6); background-task endpoints return `bot/unsupported` on 0.4.5+ Hosts; route coverage is not full mobile E2E coverage |
 
-Harness 0.2.3-alpha.4 uses React 19 for Web and Desktop. Remote uses the React and slot registry supplied by Harness. The cross-device Relay validation above used 0.2.2-rc.1.
+Harness 0.3.0-rc.1 uses React 19 for Web and Desktop. Remote uses the React and slot registry supplied by Harness. The cross-device Relay validation above remains historical 0.2.2-rc.1 evidence.
+
+## 0.3.0-rc.1 delta assessment
+
+- The RC delta is concentrated in Computer Use, app-cast previews, and removal of the experimental `@deepseek-ai/dsh-client-ui-rewind`. Remote does not reference rewind; CUA and app-cast are outside this remote-access support scope.
+- Cordis 4.2.0 and Schemastery 3.20.0 join the development baseline. Official Gateway authorization remains capability-driven at connection time; a matching version never grants access by itself.
+- DSH's built-in `remote-connection` / Device Hub covers browser sign-in and device management for the same Host. It is not the account-bound Noise/WebRTC P2P device model used here; this change does not merge the two identity models or their logout, ownership, and credential semantics.
+- Four DSH session helper packages have no RC npm release, so this change claims RC support for the Web/Desktop Host plugin only; TUI keeps the 0.2.3-alpha.4 baseline.
 
 If the upload status probe returns HTTP 404 or 405 before a remote mode is reported, the upload hook passes the original request to the local uploader. After remote mode is reported, control failures stop the upload until local mode is explicitly confirmed. Remote upload mutations are never replayed locally.
 

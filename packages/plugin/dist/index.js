@@ -68,7 +68,7 @@ var require_buffer_util = __commonJS({
     "use strict";
     var { EMPTY_BUFFER } = require_constants();
     var FastBuffer = Buffer[Symbol.species];
-    function concat3(list2, totalLength) {
+    function concat2(list2, totalLength) {
       if (list2.length === 0) return EMPTY_BUFFER;
       if (list2.length === 1) return list2[0];
       const target3 = Buffer.allocUnsafe(totalLength);
@@ -114,7 +114,7 @@ var require_buffer_util = __commonJS({
       return buf;
     }
     module.exports = {
-      concat: concat3,
+      concat: concat2,
       mask: _mask,
       toArrayBuffer: toArrayBuffer3,
       toBuffer,
@@ -783,7 +783,7 @@ var require_receiver = __commonJS({
       kStatusCode,
       kWebSocket
     } = require_constants();
-    var { concat: concat3, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
+    var { concat: concat2, toArrayBuffer: toArrayBuffer3, unmask } = require_buffer_util();
     var { isValidStatusCode, isValidUTF8 } = require_validation();
     var FastBuffer = Buffer[Symbol.species];
     var GET_INFO = 0;
@@ -1260,9 +1260,9 @@ var require_receiver = __commonJS({
         if (this._opcode === 2) {
           let data2;
           if (this._binaryType === "nodebuffer") {
-            data2 = concat3(fragments, messageLength);
+            data2 = concat2(fragments, messageLength);
           } else if (this._binaryType === "arraybuffer") {
-            data2 = toArrayBuffer3(concat3(fragments, messageLength));
+            data2 = toArrayBuffer3(concat2(fragments, messageLength));
           } else if (this._binaryType === "blob") {
             data2 = new Blob(fragments);
           } else {
@@ -1280,7 +1280,7 @@ var require_receiver = __commonJS({
             });
           }
         } else {
-          const buf = concat3(fragments, messageLength);
+          const buf = concat2(fragments, messageLength);
           if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
             const error62 = this.createError(
               Error,
@@ -69188,6 +69188,336 @@ _RistrettoPoint.ZERO = /* @__PURE__ */ (() => new _RistrettoPoint(ed25519.Point.
 _RistrettoPoint.Fp = /* @__PURE__ */ (() => Fp)();
 _RistrettoPoint.Fn = /* @__PURE__ */ (() => Fn)();
 
+// packages/crypto/dist/node-chacha-poly.js
+var CHACHA_POLY_TAG_BYTES = 16;
+var CHACHA_POLY_OPTIONS = { authTagLength: 16 };
+var MAX_NOISE_NONCE = 0xffffffffffffffffn;
+var SCRATCH_IV = new Uint8Array(12);
+var SCRATCH_IV_VIEW = new DataView(SCRATCH_IV.buffer);
+var NODE_CHACHA_VECTOR = {
+  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  nonce: "AAAAAAEAAAAAACAA",
+  nonceValue: (1n << 53n) + 1n,
+  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
+  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
+  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
+};
+var SELF_TEST_KEY = new Uint8Array(32);
+var SELF_TEST_AD = new Uint8Array([
+  68,
+  83,
+  72,
+  32,
+  110,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  67,
+  104,
+  97,
+  67,
+  104,
+  97,
+  80,
+  111,
+  108,
+  121,
+  32,
+  115,
+  101,
+  108,
+  102,
+  45,
+  116,
+  101,
+  115,
+  116
+]);
+var SELF_TEST_PLAINTEXT = new Uint8Array([
+  78,
+  97,
+  116,
+  105,
+  118,
+  101,
+  32,
+  112,
+  114,
+  111,
+  118,
+  105,
+  100,
+  101,
+  114,
+  32,
+  98,
+  121,
+  116,
+  101,
+  32,
+  99,
+  111,
+  109,
+  112,
+  97,
+  116,
+  105,
+  98,
+  105,
+  108,
+  105,
+  116,
+  121
+]);
+var SELF_TEST_EXPECTED = new Uint8Array([
+  86,
+  24,
+  140,
+  181,
+  53,
+  31,
+  174,
+  129,
+  144,
+  27,
+  229,
+  227,
+  191,
+  87,
+  87,
+  109,
+  61,
+  43,
+  245,
+  19,
+  88,
+  28,
+  173,
+  135,
+  11,
+  83,
+  253,
+  255,
+  134,
+  205,
+  26,
+  181,
+  123,
+  11,
+  211,
+  255,
+  168,
+  39,
+  43,
+  69,
+  23,
+  62,
+  234,
+  95,
+  48,
+  1,
+  0,
+  138,
+  23,
+  115
+]);
+function bytesEqual(left, right) {
+  if (left.byteLength !== right.byteLength)
+    return false;
+  let diff = 0;
+  for (let i = 0; i < left.byteLength; i += 1) {
+    diff |= left[i] ^ right[i];
+  }
+  return diff === 0;
+}
+function isNodeCryptoLike(value) {
+  if (typeof value !== "object" || value === null)
+    return false;
+  const candidate = value;
+  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
+}
+function loadDefaultNodeCrypto() {
+  const proc = globalThis.process;
+  if (typeof proc !== "object" || proc === null)
+    return void 0;
+  if (typeof proc.getBuiltinModule !== "function")
+    return void 0;
+  return proc.getBuiltinModule("node:crypto");
+}
+function writeNoiseNonce(nonce, iv, view) {
+  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
+    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
+  }
+  iv[0] = 0;
+  iv[1] = 0;
+  iv[2] = 0;
+  iv[3] = 0;
+  view.setBigUint64(4, nonce, true);
+  return iv;
+}
+function encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext) {
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+  out.set(tag, part1.byteLength + part2.byteLength);
+  return out;
+}
+function encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    cipher.setAAD(ad);
+  const part1 = cipher.update(plaintext);
+  const part2 = cipher.final();
+  const tag = cipher.getAuthTag();
+  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
+    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
+  }
+  out.set(part1, 0);
+  let offset2 = part1.byteLength;
+  if (part2.byteLength > 0) {
+    out.set(part2, offset2);
+    offset2 += part2.byteLength;
+  }
+  out.set(tag, offset2);
+}
+function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+}
+function decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  if (part2.byteLength === 0) {
+    return part1.byteOffset === 0 && part1.byteLength === part1.buffer.byteLength ? new Uint8Array(part1.buffer) : new Uint8Array(part1);
+  }
+  const out = new Uint8Array(part1.byteLength + part2.byteLength);
+  out.set(part1, 0);
+  out.set(part2, part1.byteLength);
+  return out;
+}
+function decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out) {
+  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
+    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
+  }
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
+  const body = ciphertext.subarray(0, tagOffset);
+  const tag = ciphertext.subarray(tagOffset);
+  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, CHACHA_POLY_OPTIONS);
+  if (ad.byteLength > 0)
+    decipher.setAAD(ad);
+  decipher.setAuthTag(tag);
+  const part1 = decipher.update(body);
+  const part2 = decipher.final();
+  out.set(part1, 0);
+  if (part2.byteLength > 0)
+    out.set(part2, part1.byteLength);
+}
+function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
+  const iv = writeNoiseNonce(nonce, SCRATCH_IV, SCRATCH_IV_VIEW);
+  return decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+}
+function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
+  let rawModule;
+  try {
+    rawModule = loader();
+  } catch {
+    return void 0;
+  }
+  if (!isNodeCryptoLike(rawModule))
+    return void 0;
+  const nodeCrypto = rawModule;
+  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
+  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
+  const encryptInto = (key, nonce, ad, plaintext, out) => encryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext, out);
+  const decryptInto = (key, nonce, ad, ciphertext, out) => decryptIntoWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext, out);
+  const encryptRawIv = (key, iv, ad, plaintext) => encryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, plaintext);
+  const decryptRawIv = (key, iv, ad, ciphertext) => decryptRawIvWithNodeCrypto(nodeCrypto, key, iv, ad, ciphertext);
+  const sha256Fn = typeof nodeCrypto.createHash === "function" ? (data2) => {
+    const digest = nodeCrypto.createHash("sha256").update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256Fn = typeof nodeCrypto.createHmac === "function" ? (key, data2) => {
+    const digest = nodeCrypto.createHmac("sha256", key).update(data2).digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  const hmacSha256ManyFn = typeof nodeCrypto.createHmac === "function" ? (key, parts) => {
+    const hmac3 = nodeCrypto.createHmac("sha256", key);
+    for (let i = 0; i < parts.length; i += 1)
+      hmac3.update(parts[i]);
+    const digest = hmac3.digest();
+    return new Uint8Array(digest.buffer, digest.byteOffset, digest.byteLength);
+  } : void 0;
+  try {
+    const nonce = NODE_CHACHA_VECTOR.nonceValue;
+    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
+    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
+      return void 0;
+    }
+    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
+    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
+      return void 0;
+    }
+    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
+    tampered[tampered.byteLength - 1] ^= 1;
+    let rejected = false;
+    try {
+      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
+    } catch {
+      rejected = true;
+    }
+    if (!rejected) {
+      return void 0;
+    }
+  } catch {
+    return void 0;
+  }
+  return {
+    encrypt,
+    decrypt,
+    encryptInto,
+    decryptInto,
+    encryptRawIv,
+    decryptRawIv,
+    sha256: sha256Fn,
+    hmacSha256: hmacSha256Fn,
+    hmacSha256Many: hmacSha256ManyFn
+  };
+}
+var initialized = false;
+var cachedCiphers;
+function getDefaultNodeChaChaCiphers() {
+  if (!initialized) {
+    initialized = true;
+    cachedCiphers = createNodeChaChaCiphers();
+  }
+  return cachedCiphers;
+}
+
 // node_modules/@lukeburns/clatterjs/dist/constants.js
 var MAX_KEY_LEN = 32;
 var MAX_TAG_LEN = 16;
@@ -73924,271 +74254,47 @@ function noiseIk() {
   ]]);
 }
 
-// packages/crypto/dist/node-chacha-poly.js
-var CHACHA_POLY_TAG_BYTES = 16;
-var MAX_NOISE_NONCE = 0xffffffffffffffffn;
-var NODE_CHACHA_VECTOR = {
-  key: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-  nonce: "AAAAAAEAAAAAACAA",
-  nonceValue: (1n << 53n) + 1n,
-  ad: "RFNIIG5hdGl2ZSBDaGFDaGFQb2x5IHNlbGYtdGVzdA",
-  plaintext: "TmF0aXZlIHByb3ZpZGVyIGJ5dGUgY29tcGF0aWJpbGl0eQ",
-  expected: "VhiMtTUfroGQG-Xjv1dXbT0r9RNYHK2HC1P9_4bNGrV7C9P_qCcrRRc-6l8wAQCKF3M"
-};
-var SELF_TEST_KEY = new Uint8Array(32);
-var SELF_TEST_AD = new Uint8Array([
-  68,
-  83,
-  72,
-  32,
-  110,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  67,
-  104,
-  97,
-  67,
-  104,
-  97,
-  80,
-  111,
-  108,
-  121,
-  32,
-  115,
-  101,
-  108,
-  102,
-  45,
-  116,
-  101,
-  115,
-  116
-]);
-var SELF_TEST_PLAINTEXT = new Uint8Array([
-  78,
-  97,
-  116,
-  105,
-  118,
-  101,
-  32,
-  112,
-  114,
-  111,
-  118,
-  105,
-  100,
-  101,
-  114,
-  32,
-  98,
-  121,
-  116,
-  101,
-  32,
-  99,
-  111,
-  109,
-  112,
-  97,
-  116,
-  105,
-  98,
-  105,
-  108,
-  105,
-  116,
-  121
-]);
-var SELF_TEST_EXPECTED = new Uint8Array([
-  86,
-  24,
-  140,
-  181,
-  53,
-  31,
-  174,
-  129,
-  144,
-  27,
-  229,
-  227,
-  191,
-  87,
-  87,
-  109,
-  61,
-  43,
-  245,
-  19,
-  88,
-  28,
-  173,
-  135,
-  11,
-  83,
-  253,
-  255,
-  134,
-  205,
-  26,
-  181,
-  123,
-  11,
-  211,
-  255,
-  168,
-  39,
-  43,
-  69,
-  23,
-  62,
-  234,
-  95,
-  48,
-  1,
-  0,
-  138,
-  23,
-  115
-]);
-function bytesEqual(left, right) {
-  if (left.byteLength !== right.byteLength)
-    return false;
-  let diff = 0;
-  for (let i = 0; i < left.byteLength; i += 1) {
-    diff |= left[i] ^ right[i];
-  }
-  return diff === 0;
-}
-function encodeNoiseNonce(nonce) {
-  if (nonce < 0n || nonce > MAX_NOISE_NONCE) {
-    throw new RangeError(`Noise nonce out of uint64 range: ${nonce}`);
-  }
-  const iv = new Uint8Array(12);
-  new DataView(iv.buffer).setBigUint64(4, nonce, true);
-  return iv;
-}
-function isNodeCryptoLike(value) {
-  if (typeof value !== "object" || value === null)
-    return false;
-  const candidate = value;
-  return typeof candidate.createCipheriv === "function" && typeof candidate.createDecipheriv === "function";
-}
-function loadDefaultNodeCrypto() {
-  const proc = globalThis.process;
-  if (typeof proc !== "object" || proc === null)
-    return void 0;
-  if (typeof proc.getBuiltinModule !== "function")
-    return void 0;
-  return proc.getBuiltinModule("node:crypto");
-}
-function encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext) {
-  const iv = encodeNoiseNonce(nonce);
-  const cipher = nodeCrypto.createCipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    cipher.setAAD(ad);
-  }
-  const part1 = cipher.update(plaintext);
-  const part2 = cipher.final();
-  const tag = cipher.getAuthTag();
-  if (tag.byteLength !== CHACHA_POLY_TAG_BYTES) {
-    throw new Error(`Unexpected ChaCha20-Poly1305 auth tag length: ${tag.byteLength}`);
-  }
-  const out = new Uint8Array(part1.byteLength + part2.byteLength + tag.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  out.set(tag, part1.byteLength + part2.byteLength);
-  return out;
-}
-function decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext) {
-  if (ciphertext.byteLength < CHACHA_POLY_TAG_BYTES) {
-    throw new RangeError(`ChaCha20-Poly1305 ciphertext too short: ${ciphertext.byteLength}`);
-  }
-  const iv = encodeNoiseNonce(nonce);
-  const tagOffset = ciphertext.byteLength - CHACHA_POLY_TAG_BYTES;
-  const body = ciphertext.subarray(0, tagOffset);
-  const tag = ciphertext.subarray(tagOffset);
-  const decipher = nodeCrypto.createDecipheriv("chacha20-poly1305", key, iv, {
-    authTagLength: CHACHA_POLY_TAG_BYTES
-  });
-  if (ad.byteLength > 0) {
-    decipher.setAAD(ad);
-  }
-  decipher.setAuthTag(tag);
-  const part1 = decipher.update(body);
-  const part2 = decipher.final();
-  const out = new Uint8Array(part1.byteLength + part2.byteLength);
-  out.set(part1, 0);
-  if (part2.byteLength > 0) {
-    out.set(part2, part1.byteLength);
-  }
-  return out;
-}
-function createNodeChaChaCiphers(loader = loadDefaultNodeCrypto) {
-  let rawModule;
-  try {
-    rawModule = loader();
-  } catch {
-    return void 0;
-  }
-  if (!isNodeCryptoLike(rawModule))
-    return void 0;
-  const nodeCrypto = rawModule;
-  const encrypt = (key, nonce, ad, plaintext) => encryptWithNodeCrypto(nodeCrypto, key, nonce, ad, plaintext);
-  const decrypt = (key, nonce, ad, ciphertext) => decryptWithNodeCrypto(nodeCrypto, key, nonce, ad, ciphertext);
-  try {
-    const nonce = NODE_CHACHA_VECTOR.nonceValue;
-    const encrypted = encrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_PLAINTEXT);
-    if (!bytesEqual(encrypted, SELF_TEST_EXPECTED)) {
-      return void 0;
-    }
-    const decrypted = decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, SELF_TEST_EXPECTED);
-    if (!bytesEqual(decrypted, SELF_TEST_PLAINTEXT)) {
-      return void 0;
-    }
-    const tampered = Uint8Array.from(SELF_TEST_EXPECTED);
-    tampered[tampered.byteLength - 1] ^= 1;
-    let rejected = false;
-    try {
-      decrypt(SELF_TEST_KEY, nonce, SELF_TEST_AD, tampered);
-    } catch {
-      rejected = true;
-    }
-    if (!rejected) {
-      return void 0;
-    }
-  } catch {
-    return void 0;
-  }
-  return { encrypt, decrypt };
-}
-var initialized = false;
-var cachedCiphers;
-function getDefaultNodeChaChaCiphers() {
-  if (!initialized) {
-    initialized = true;
-    cachedCiphers = createNodeChaChaCiphers();
-  }
-  return cachedCiphers;
-}
-function defaultNodeChaChaEncryptor() {
-  return getDefaultNodeChaChaCiphers()?.encrypt;
-}
-function defaultNodeChaChaDecryptor() {
-  return getDefaultNodeChaChaCiphers()?.decrypt;
-}
-
 // packages/crypto/dist/noise.js
+var NOISE_ONE = new Uint8Array([1]);
+var NOISE_TWO = new Uint8Array([2]);
+var NOISE_THREE = new Uint8Array([3]);
+var UTF8_ENCODER = new TextEncoder();
+var cachedNodeSha256Spec;
+function getDefaultNodeSha256Spec() {
+  if (cachedNodeSha256Spec !== void 0)
+    return cachedNodeSha256Spec;
+  const ciphers = getDefaultNodeChaChaCiphers();
+  if (!ciphers?.sha256 || !ciphers.hmacSha256 || !ciphers.hmacSha256Many) {
+    cachedNodeSha256Spec = sha256H;
+    return sha256H;
+  }
+  const { sha256: nativeSha256, hmacSha256, hmacSha256Many } = ciphers;
+  cachedNodeSha256Spec = {
+    name: sha256H.name,
+    hashLen: sha256H.hashLen,
+    blockLen: sha256H.blockLen,
+    hash: nativeSha256,
+    hmac: hmacSha256,
+    hmacMany: hmacSha256Many,
+    hkdf(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      return [out1, out2];
+    },
+    hkdf3(ck, ikm) {
+      const tempKey = hmacSha256(ck, ikm);
+      const out1 = hmacSha256(tempKey, NOISE_ONE);
+      const out2 = hmacSha256Many(tempKey, [out1, NOISE_TWO]);
+      const out3 = hmacSha256Many(tempKey, [out2, NOISE_THREE]);
+      return [out1, out2, out3];
+    },
+    newOutput() {
+      return new Uint8Array(32);
+    }
+  };
+  return cachedNodeSha256Spec;
+}
 var NOISE_IK_PROTOCOL = "Noise_IK_25519_ChaChaPoly_SHA256";
 var NoiseIkSession = class {
   handshake;
@@ -74200,42 +74306,57 @@ var NoiseIkSession = class {
     const localPublic = requireKey(options.localPublicKey, "local public key");
     this.expectedRemoteStatic = requireKey(options.remotePublicKey, "remote public key");
     const initiator = options.role === "initiator";
-    const encryptChaChaPoly = options.encryptChaChaPoly ?? defaultNodeChaChaEncryptor();
-    const decryptChaChaPoly = options.decryptChaChaPoly ?? defaultNodeChaChaDecryptor();
+    const defaultCiphers = !options.encryptChaChaPoly || !options.decryptChaChaPoly ? getDefaultNodeChaChaCiphers() : void 0;
+    const customEncrypt = options.encryptChaChaPoly;
+    const customDecrypt = options.decryptChaChaPoly;
+    const useFastNodeEncrypt = customEncrypt === void 0 && defaultCiphers !== void 0;
+    const useFastNodeDecrypt = customDecrypt === void 0 && defaultCiphers !== void 0;
+    const cipherSpec = customEncrypt || customDecrypt || useFastNodeEncrypt || useFastNodeDecrypt ? {
+      ...chachaPoly,
+      ...customEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          const encrypted = customEncrypt(key, nonce, ad, plaintext);
+          if (encrypted === void 0)
+            return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
+          if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(encrypted);
+        }
+      } : useFastNodeEncrypt ? {
+        encrypt(key, nonce, ad, plaintext, out) {
+          defaultCiphers.encryptInto(key, nonce, ad, plaintext, out);
+        }
+      } : {},
+      ...customDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          const decrypted = customDecrypt(key, nonce, ad, ciphertext);
+          if (decrypted === void 0)
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
+            throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
+          }
+          out.set(decrypted);
+        }
+      } : useFastNodeDecrypt ? {
+        decrypt(key, nonce, ad, ciphertext, out) {
+          if (ciphertext.byteLength < chachaPoly.tagLen) {
+            return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
+          }
+          defaultCiphers.decryptInto(key, nonce, ad, ciphertext, out);
+        }
+      } : {}
+    } : chachaPoly;
     this.handshake = new NqHandshake(noiseIk(), {
       prologue: Uint8Array.from(options.prologue),
       initiator,
       s: { secretKey: localPrivate, publicKey: localPublic },
       ...initiator ? { rs: Uint8Array.from(this.expectedRemoteStatic) } : {},
-      cipher: encryptChaChaPoly || decryptChaChaPoly ? {
-        ...chachaPoly,
-        ...encryptChaChaPoly ? {
-          encrypt(key, nonce, ad, plaintext, out) {
-            const encrypted = encryptChaChaPoly(key, nonce, ad, plaintext);
-            if (encrypted === void 0)
-              return chachaPoly.encrypt(key, nonce, ad, plaintext, out);
-            if (encrypted.byteLength !== plaintext.byteLength + chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_ENCRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(encrypted);
-          }
-        } : {},
-        ...decryptChaChaPoly ? {
-          decrypt(key, nonce, ad, ciphertext, out) {
-            if (ciphertext.byteLength < chachaPoly.tagLen) {
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            }
-            const decrypted = decryptChaChaPoly(key, nonce, ad, ciphertext);
-            if (decrypted === void 0)
-              return chachaPoly.decrypt(key, nonce, ad, ciphertext, out);
-            if (decrypted.byteLength !== ciphertext.byteLength - chachaPoly.tagLen) {
-              throw new NoiseSessionError("INVALID_DECRYPTION_OUTPUT", "ChaChaPoly accelerator returned an invalid length.");
-            }
-            out.set(decrypted);
-          }
-        } : {}
-      } : chachaPoly,
-      hash: sha256H,
+      cipher: cipherSpec,
+      hash: getDefaultNodeSha256Spec(),
       rng: options.random ?? randomBytes
     });
     if (this.handshake.getName() !== NOISE_IK_PROTOCOL) {
@@ -74335,10 +74456,10 @@ function createNoisePrologue(connectionId, hostDeviceId, clientDeviceId) {
     if (value.length === 0 || value.includes("\0"))
       throw new TypeError(`${name2} is not safe for a Noise prologue`);
   }
-  return new TextEncoder().encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
+  return UTF8_ENCODER.encode(`DSH-REMOTE\0v=1\0connection=${connectionId}\0host=${hostDeviceId}\0client=${clientDeviceId}`);
 }
 function requireKey(value, label) {
-  const key = fromBase64Url(value);
+  const key = fromBase64Url2(value);
   if (key.byteLength !== 32)
     throw new NoiseSessionError("INVALID_KEY", `${label} must be a 32-byte X25519 key.`);
   return Uint8Array.from(key);
@@ -74353,15 +74474,72 @@ function constantTimeEqual(left, right) {
 }
 
 // packages/crypto/dist/index.js
+var UTF8_ENCODER2 = new TextEncoder();
+var DEFAULT_AAD_STR = "dsh-remote-v1";
+var DEFAULT_AAD_BYTES = UTF8_ENCODER2.encode(DEFAULT_AAD_STR);
+var REMOTE_CHANNEL_BYTES = UTF8_ENCODER2.encode("remote-channel");
+function hasNativeBufferBase64Url2() {
+  return typeof Buffer === "function" && typeof Buffer.isEncoding === "function" && Buffer.isEncoding("base64url");
+}
+var HEX_UPPER = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0").toUpperCase());
 function generateKeyPair(privateKeyBytes) {
   const privateKey = privateKeyBytes ?? x25519.utils.randomPrivateKey();
   if (privateKey.byteLength !== 32)
     throw new Error("X25519 private keys must be 32 bytes");
   const publicKey = x25519.getPublicKey(privateKey);
   return {
-    privateKey: toBase64Url(privateKey),
-    publicKey: toBase64Url(publicKey)
+    privateKey: toBase64Url2(privateKey),
+    publicKey: toBase64Url2(publicKey)
   };
+}
+var BASE64URL_CHUNK_SIZE2 = 8192;
+var BASE64URL_PATTERN2 = /^[A-Za-z0-9_-]*$/;
+function toBase64Url2(bytes) {
+  if (hasNativeBufferBase64Url2()) {
+    return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64url");
+  }
+  if (typeof btoa === "function") {
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += BASE64URL_CHUNK_SIZE2) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + BASE64URL_CHUNK_SIZE2));
+    }
+    return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  }
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64").replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+function fromBase64Url2(value) {
+  const len = value.length;
+  if ((len & 3) === 1) {
+    throw new Error("Invalid base64url input");
+  }
+  if (hasNativeBufferBase64Url2()) {
+    if (len === 0)
+      return new Uint8Array(0);
+    const expectedLen = (len >>> 2) * 3 + ((len & 3) === 0 ? 0 : (len & 3) - 1);
+    if (Buffer.byteLength(value, "utf8") !== len || value.indexOf("+") !== -1 || value.indexOf("/") !== -1 || value.indexOf("=") !== -1) {
+      throw new Error("Invalid base64url input");
+    }
+    const buf2 = Buffer.from(value, "base64url");
+    if (buf2.byteLength !== expectedLen) {
+      throw new Error("Invalid base64url input");
+    }
+    return buf2.byteOffset === 0 && buf2.byteLength === buf2.buffer.byteLength ? new Uint8Array(buf2.buffer) : new Uint8Array(buf2);
+  }
+  if (!BASE64URL_PATTERN2.test(value)) {
+    throw new Error("Invalid base64url input");
+  }
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  if (typeof atob === "function") {
+    const binary = atob(padded);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  }
+  const buf = Buffer.from(padded, "base64");
+  return buf.byteOffset === 0 && buf.byteLength === buf.buffer.byteLength ? new Uint8Array(buf.buffer) : new Uint8Array(buf);
 }
 
 // packages/plugin/src/server-credentials.ts
@@ -76767,8 +76945,8 @@ function parseIceServer(value) {
 }
 function isIdentityKey(value) {
   try {
-    const decoded = fromBase64Url(value);
-    return decoded.length === 32 && toBase64Url(decoded) === value;
+    const decoded = fromBase64Url2(value);
+    return decoded.length === 32 && toBase64Url2(decoded) === value;
   } catch {
     return false;
   }
@@ -80282,6 +80460,69 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/chunked-transfer.js
+var utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+async function executeChunkedRpcTransfer(options) {
+  const { core, methods: methods2, transferId: transferId2, requestBytes, chunkBytes: chunkBytes2, maxBytes: maxBytes2, signal } = options;
+  if (requestBytes.byteLength === 0 || requestBytes.byteLength > maxBytes2) {
+    throw options.onRequestTooLarge();
+  }
+  const totalChunks = Math.ceil(requestBytes.byteLength / chunkBytes2);
+  const maxChunkB64Len = Math.ceil(chunkBytes2 / 3) * 4;
+  let opened = false;
+  try {
+    await core.rpc(methods2.open, {
+      transferId: transferId2,
+      totalBytes: requestBytes.byteLength,
+      totalChunks
+    }, signal);
+    opened = true;
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkBytes2;
+      const end = Math.min(start + chunkBytes2, requestBytes.byteLength);
+      await core.rpc(methods2.chunk, {
+        transferId: transferId2,
+        index,
+        data: bytesToBase64(requestBytes.subarray(start, end))
+      }, signal);
+    }
+    const commit = options.commitTimeoutMs === void 0 ? await core.rpc(methods2.commit, { transferId: transferId2 }, signal) : await core.rpc(methods2.commit, { transferId: transferId2 }, signal, options.commitTimeoutMs);
+    if (commit.kind === "inline")
+      return commit.response;
+    if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > maxBytes2 || commit.totalChunks !== Math.ceil(commit.totalBytes / chunkBytes2)) {
+      throw options.onInvalidDescriptor();
+    }
+    const response = new Uint8Array(commit.totalBytes);
+    let offset2 = 0;
+    for (let index = 0; index < commit.totalChunks; index += 1) {
+      const part = await core.rpc(methods2.read, { transferId: transferId2, index }, signal);
+      if (part.transferId !== transferId2 || part.index !== index) {
+        throw options.onInvalidChunk("ordering");
+      }
+      if (typeof part.data !== "string" || part.data.length > maxChunkB64Len) {
+        throw options.onInvalidChunk("encoding");
+      }
+      let chunk;
+      try {
+        chunk = options.canonicalBase64 ? base64ToBytes(part.data, { canonical: true }) : base64ToBytes(part.data);
+      } catch {
+        throw options.onInvalidChunk("encoding");
+      }
+      const expected = Math.min(chunkBytes2, commit.totalBytes - offset2);
+      if (chunk.byteLength !== expected) {
+        throw options.onInvalidChunk("size");
+      }
+      response.set(chunk, offset2);
+      offset2 += chunk.byteLength;
+    }
+    return JSON.parse(utf8Decoder.decode(response));
+  } finally {
+    if (!options.closeOnlyIfOpened || opened) {
+      await core.rpc(methods2.close, { transferId: transferId2 }).catch(() => void 0);
+    }
+  }
+}
+
 // packages/client-core/dist/codex-client.js
 var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 function parseCodexThreadGoal(value, threadId) {
@@ -80484,44 +80725,26 @@ var CodexRemoteClient = class {
     return this.callTransferred(new TextEncoder().encode(JSON.stringify(envelope)), signal);
   }
   async callTransferred(encoded, signal) {
-    if (encoded.byteLength === 0 || encoded.byteLength > MAX_CODEX_APP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit.");
-    }
-    const transferId2 = createCodexTransferId();
-    const totalChunks = Math.ceil(encoded.byteLength / CODEX_APP_TRANSFER_CHUNK_BYTES);
-    let opened = false;
-    try {
-      await this.core.rpc("codex.app.transfer.open", { transferId: transferId2, totalBytes: encoded.byteLength, totalChunks }, signal);
-      opened = true;
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * CODEX_APP_TRANSFER_CHUNK_BYTES;
-        const chunk = encoded.subarray(start, Math.min(start + CODEX_APP_TRANSFER_CHUNK_BYTES, encoded.byteLength));
-        await this.core.rpc("codex.app.transfer.chunk", { transferId: transferId2, index, data: bytesToBase64(chunk) }, signal);
-      }
-      const committed = await this.core.rpc("codex.app.transfer.commit", { transferId: transferId2 }, signal);
-      if (committed.kind === "inline")
-        return committed.response;
-      if (committed.transferId !== transferId2 || committed.totalBytes <= 0 || committed.totalBytes > MAX_CODEX_APP_TRANSFER_BYTES || committed.totalChunks !== Math.ceil(committed.totalBytes / CODEX_APP_TRANSFER_CHUNK_BYTES)) {
-        throw invalidResponse("transfer descriptor");
-      }
-      const response = new Uint8Array(committed.totalBytes);
-      let offset2 = 0;
-      for (let index = 0; index < committed.totalChunks; index += 1) {
-        const result = await this.core.rpc("codex.app.transfer.read", { transferId: transferId2, index }, signal);
-        if (result.transferId !== transferId2 || result.index !== index)
-          throw invalidResponse("transfer ordering");
-        const chunk = base64ToBytes2(result.data);
-        const expected = Math.min(CODEX_APP_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
-        if (chunk.byteLength !== expected)
-          throw invalidResponse("transfer chunk");
-        response.set(chunk, offset2);
-        offset2 += chunk.byteLength;
-      }
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(response));
-    } finally {
-      if (opened)
-        await this.core.rpc("codex.app.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "codex.app.transfer.open",
+        chunk: "codex.app.transfer.chunk",
+        commit: "codex.app.transfer.commit",
+        read: "codex.app.transfer.read",
+        close: "codex.app.transfer.close"
+      },
+      transferId: createCodexTransferId(),
+      requestBytes: encoded,
+      chunkBytes: CODEX_APP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_CODEX_APP_TRANSFER_BYTES,
+      canonicalBase64: true,
+      closeOnlyIfOpened: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("INVALID_MESSAGE", "The Codex request exceeds the transfer limit."),
+      onInvalidDescriptor: () => invalidResponse("transfer descriptor"),
+      onInvalidChunk: (reason) => invalidResponse(reason === "ordering" ? "transfer ordering" : reason === "encoding" ? "transfer data" : "transfer chunk")
+    });
   }
 };
 function hasImageInput(params) {
@@ -80922,9 +81145,6 @@ function normalizeTimestamp(value) {
     return 0;
   return value < 1e10 ? value * 1e3 : value;
 }
-function base64ToBytes2(value) {
-  return base64ToBytes(value, { canonical: true, createError: () => invalidResponse("transfer data") });
-}
 function invalidResponse(part) {
   return new RemoteGatewayError("INVALID_MESSAGE", `The Host returned an invalid Codex ${part}.`);
 }
@@ -81015,15 +81235,11 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi"]);
 var AgentAcpClient = class {
   core;
   capabilities;
   constructor(core, capabilities = []) {
     this.core = core;
-    this.capabilities = capabilities;
-  }
-  updateCapabilities(capabilities) {
     this.capabilities = capabilities;
   }
   supportsArchive(backend) {
@@ -81153,31 +81369,29 @@ var AgentAcpClient = class {
     }
   }
   async listWorkspaces(backend, signal) {
-    const strict = backend !== void 0 && STRICT_CATALOG_BACKENDS.has(backend);
     const result = await this.call("dsh/workspaceList", {
       ...backend === void 0 ? {} : { backend }
     }, signal).catch((error62) => {
-      if (strict)
+      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi")
         throw error62;
       return [];
     });
-    if (strict && !Array.isArray(result)) {
+    if ((backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi") && !Array.isArray(result)) {
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP workspace catalog is invalid.");
     }
     return Array.isArray(result) ? result : [];
   }
   async listSessions(path, backend, limit, signal) {
-    const strict = backend !== void 0 && STRICT_CATALOG_BACKENDS.has(backend);
     const result = await this.call("dsh/sessionList", {
       path,
       ...backend === void 0 ? {} : { backend },
       ...limit === void 0 ? {} : { limit }
     }, signal).catch((error62) => {
-      if (strict)
+      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi")
         throw error62;
       return { items: [] };
     });
-    if (strict && (!isRecord4(result) || !Array.isArray(result.items))) {
+    if ((backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi") && (!isRecord4(result) || !Array.isArray(result.items))) {
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session catalog is invalid.");
     }
     return isRecord4(result) && Array.isArray(result.items) ? result.items : [];
@@ -81363,49 +81577,26 @@ var AgentAcpClient = class {
     };
   }
   async transferCall(method, params, signal) {
-    const requestBytes = new TextEncoder().encode(JSON.stringify({ method, params }));
-    if (requestBytes.byteLength > MAX_AGENT_ACP_TRANSFER_BYTES) {
-      throw new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit.");
-    }
-    const transferId2 = createRemoteId();
-    const totalChunks = Math.ceil(requestBytes.byteLength / AGENT_ACP_TRANSFER_CHUNK_BYTES);
-    try {
-      await this.core.rpc("agent.acp.transfer.open", {
-        transferId: transferId2,
-        totalBytes: requestBytes.byteLength,
-        totalChunks
-      }, signal);
-      for (let index = 0; index < totalChunks; index += 1) {
-        const start = index * AGENT_ACP_TRANSFER_CHUNK_BYTES;
-        const end = Math.min(start + AGENT_ACP_TRANSFER_CHUNK_BYTES, requestBytes.byteLength);
-        await this.core.rpc("agent.acp.transfer.chunk", {
-          transferId: transferId2,
-          index,
-          data: bytesToCanonicalBase64(requestBytes.subarray(start, end))
-        }, signal);
-      }
-      const commit = await this.core.rpc("agent.acp.transfer.commit", { transferId: transferId2 }, signal, rpcTimeoutForMethod(method));
-      if (commit.kind === "inline")
-        return commit.response;
-      if (commit.kind !== "chunked" || commit.transferId !== transferId2 || !Number.isSafeInteger(commit.totalBytes) || commit.totalBytes < 1 || commit.totalBytes > MAX_AGENT_ACP_TRANSFER_BYTES || commit.totalChunks !== Math.ceil(commit.totalBytes / AGENT_ACP_TRANSFER_CHUNK_BYTES))
-        throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor.");
-      const chunks = [];
-      for (let index = 0; index < commit.totalChunks; index += 1) {
-        const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
-        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !CANONICAL_BASE64_RE.test(part.data)) {
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk.");
-        }
-        const chunk = canonicalBase64ToBytes(part.data);
-        const expected = Math.min(AGENT_ACP_TRANSFER_CHUNK_BYTES, commit.totalBytes - index * AGENT_ACP_TRANSFER_CHUNK_BYTES);
-        if (chunk.length !== expected)
-          throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk size or encoding.");
-        chunks.push(chunk);
-      }
-      const bytes = concat2(chunks, commit.totalBytes);
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
-    } finally {
-      await this.core.rpc("agent.acp.transfer.close", { transferId: transferId2 }).catch(() => void 0);
-    }
+    return executeChunkedRpcTransfer({
+      core: this.core,
+      methods: {
+        open: "agent.acp.transfer.open",
+        chunk: "agent.acp.transfer.chunk",
+        commit: "agent.acp.transfer.commit",
+        read: "agent.acp.transfer.read",
+        close: "agent.acp.transfer.close"
+      },
+      transferId: createRemoteId(),
+      requestBytes: new TextEncoder().encode(JSON.stringify({ method, params })),
+      chunkBytes: AGENT_ACP_TRANSFER_CHUNK_BYTES,
+      maxBytes: MAX_AGENT_ACP_TRANSFER_BYTES,
+      commitTimeoutMs: rpcTimeoutForMethod(method),
+      canonicalBase64: true,
+      signal,
+      onRequestTooLarge: () => new RemoteGatewayError("REQUEST_TOO_LARGE", "The ACP transfer request exceeds the bounded limit."),
+      onInvalidDescriptor: () => new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer descriptor."),
+      onInvalidChunk: (reason) => new RemoteGatewayError("INVALID_RESPONSE", reason === "size" ? "Invalid ACP transfer chunk size or encoding." : "Invalid ACP transfer chunk.")
+    });
   }
 };
 function rpcTimeoutForMethod(method) {
@@ -81437,30 +81628,6 @@ function frameMatchesSubscription(data2, streamId, sessionId) {
 }
 function sessionScopedStreamId(sessionId) {
   return `session:${sessionId}`;
-}
-function concat2(chunks, totalBytes) {
-  const output2 = new Uint8Array(totalBytes);
-  let offset2 = 0;
-  for (const chunk of chunks) {
-    output2.set(chunk, offset2);
-    offset2 += chunk.byteLength;
-  }
-  return output2;
-}
-var CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/;
-function bytesToCanonicalBase64(bytes) {
-  const parts = [];
-  for (let offset2 = 0; offset2 < bytes.length; offset2 += 32768) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset2, offset2 + 32768)));
-  }
-  return btoa(parts.join(""));
-}
-function canonicalBase64ToBytes(value) {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index += 1)
-    bytes[index] = binary.charCodeAt(index);
-  return bytes;
 }
 
 // packages/client-core/dist/index.js
@@ -92564,7 +92731,7 @@ var RemoteTypertGateway2 = class {
       if (result.transferId !== transferId2 || result.index !== index) {
         throw new Error("The remote Host returned an out-of-order Harness Remote transfer chunk.");
       }
-      const chunk = base64ToBytes3(result.data);
+      const chunk = base64ToBytes2(result.data);
       const expectedBytes = Math.min(HARNESS_API_TRANSFER_CHUNK_BYTES, committed.totalBytes - offset2);
       if (chunk.byteLength !== expectedBytes) {
         throw new Error("The remote Host returned an invalid Harness Remote transfer chunk.");
@@ -92667,7 +92834,7 @@ function remoteFailure(failure4) {
     details: failure4.details
   });
 }
-function base64ToBytes3(value) {
+function base64ToBytes2(value) {
   return base64ToBytes(value, {
     canonical: true,
     createError: (reason) => new Error(
@@ -92678,7 +92845,7 @@ function base64ToBytes3(value) {
 function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord10(value) || typeof value.data !== "string") return value;
-  return { ...value, data: base64ToBytes3(value.data) };
+  return { ...value, data: base64ToBytes2(value.data) };
 }
 function isCompleteWorkspaceRead(payload) {
   if (!isRecord10(payload) || !isRecord10(payload.args)) return false;
@@ -95553,7 +95720,7 @@ var IdentityStore = class {
     try {
       const record13 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
-      const regenerated = generateKeyPair(fromBase64Url(privateKey));
+      const regenerated = generateKeyPair(fromBase64Url2(privateKey));
       if (regenerated.publicKey !== record13.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
@@ -95608,7 +95775,7 @@ var IdentityStore = class {
     try {
       let record13 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
-      const regenerated = generateKeyPair(fromBase64Url(privateKey));
+      const regenerated = generateKeyPair(fromBase64Url2(privateKey));
       if (regenerated.publicKey !== record13.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
@@ -95935,7 +96102,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
     try {
       record13 = identitySchema.parse(JSON.parse(await readFile4(join6(directory, "device.json"), "utf8")));
       const key = (await readFile4(join6(directory, "device.key"), "utf8")).trim();
-      if (generateKeyPair(fromBase64Url(key)).publicKey !== record13.publicKey) {
+      if (generateKeyPair(fromBase64Url2(key)).publicKey !== record13.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
     } catch {
@@ -96198,7 +96365,7 @@ function serverStorageDirectory(root2, serverUrl, role2) {
   return join6(root2, "servers", scope3, role2);
 }
 function fingerprint2(publicKey) {
-  const compact = createHash5("sha256").update(fromBase64Url(publicKey)).digest("hex").slice(0, 12).toUpperCase();
+  const compact = createHash5("sha256").update(fromBase64Url2(publicKey)).digest("hex").slice(0, 12).toUpperCase();
   return compact.match(/.{1,4}/g).join(" ");
 }
 async function assertPrivateMode(path) {
@@ -96351,7 +96518,7 @@ async function hasVerifiedScopedIdentity(directory) {
           await assertPrivateMode(join6(roleDir, "device.key"));
           const record13 = identitySchema.parse(JSON.parse(await readFile4(join6(roleDir, "device.json"), "utf8")));
           const key = (await readFile4(join6(roleDir, "device.key"), "utf8")).trim();
-          if (generateKeyPair(fromBase64Url(key)).publicKey === record13.publicKey) return true;
+          if (generateKeyPair(fromBase64Url2(key)).publicKey === record13.publicKey) return true;
         } catch {
           continue;
         }
@@ -99215,41 +99382,6 @@ function assertNever2(value, context) {
   const rendered = JSON.stringify(value) ?? String(value);
   throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
 }
-function deepFreeze(value) {
-  const seen = /* @__PURE__ */ new WeakSet();
-  const pending = [{
-    kind: "visit",
-    node: value
-  }];
-  while (pending.length > 0) {
-    const task = pending.pop();
-    if (task === void 0) continue;
-    if (task.kind === "property") {
-      pending.push({
-        kind: "visit",
-        node: task.source[task.key]
-      });
-      continue;
-    }
-    const node2 = task.node;
-    if (node2 === null || typeof node2 !== "object") continue;
-    if (node2 instanceof AbortSignal) continue;
-    if (seen.has(node2)) continue;
-    seen.add(node2);
-    Object.freeze(node2);
-    const keys = Object.keys(node2);
-    for (let index = keys.length - 1; index >= 0; index--) {
-      const key = keys[index];
-      if (key === void 0) continue;
-      pending.push({
-        kind: "property",
-        source: node2,
-        key
-      });
-    }
-  }
-  return value;
-}
 
 // node_modules/@deepseek-ai/dsh-typert-protocol/lib/index.js
 var RemoteError = class extends HarnessError {
@@ -99394,6 +99526,663 @@ function sameInvocation(left, right) {
 }
 function validateName(subject, value) {
   if (!isTypertRemoteSegment(value)) throw new TypeError(`typert-protocol: ${subject} must contain only RPC endpoint segment characters`);
+}
+
+// node_modules/@deepseek-ai/dsh-util-values/lib/index.js
+var SIMPLE_ESCAPES2 = {
+  '"': '"',
+  "\\": "\\",
+  "/": "/",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "	"
+};
+var CONTENT_ESCAPE2 = /[\\\u0000-\u001f]/u;
+function isWhitespace2(c) {
+  return c === " " || c === "\n" || c === "\r" || c === "	";
+}
+function isHex2(c) {
+  return c >= "0" && c <= "9" || c >= "a" && c <= "f" || c >= "A" && c <= "F";
+}
+var PartialArguments3 = class PartialArguments4 {
+  /** The view of a call with no arguments available. */
+  static EMPTY = PartialArguments4.fromObject({});
+  /**
+  * View finished argument text without scanning it until a reader asks.
+  * @param text - the complete argument JSON text.
+  * @returns a sealed view.
+  */
+  static fromText(text) {
+    const view = new PartialArguments4();
+    view.append(text);
+    view.sealed = true;
+    return view;
+  }
+  /**
+  * View an already parsed argument payload, such as a PTC dispatch object.
+  * @param value - the parsed argument value.
+  * @returns a sealed view; a non-object payload has no fields.
+  */
+  static fromObject(value) {
+    const view = new PartialArguments4();
+    view.object = typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+    view.sealed = true;
+    return view;
+  }
+  /**
+  * The source: text so far or a parsed object, plus whether it can still grow.
+  * These are the only enumerable fields, so two views over the same source
+  * compare equal structurally however far each has been read.
+  */
+  chunks = [];
+  object;
+  sealed = false;
+  #ends = [];
+  #size = 0;
+  #consumed = 0;
+  #mode = "root";
+  #escape = false;
+  #keyStart = 0;
+  #keyEscaped = false;
+  #key = "";
+  #current = null;
+  #nestedEnds = [];
+  #nestedInString = false;
+  #invalidAt;
+  #invalidValue = false;
+  #entries = /* @__PURE__ */ new Map();
+  #order = [];
+  #reads = /* @__PURE__ */ new Map();
+  /** Whether this view rejects further appends; does not scan text or register reads. */
+  get isSealed() {
+    return this.sealed;
+  }
+  /** Whether indexing or a content read found invalid JSON; unread value contents are not validated. */
+  get invalid() {
+    this.scan();
+    return this.#mode === "invalid" || this.#invalidValue;
+  }
+  /**
+  * Retain streamed argument text without scanning or comparing observed answers.
+  * @param fragment - the text following every fragment appended before.
+  */
+  append(fragment) {
+    if (this.sealed) throw new Error("PartialArguments: cannot append to a sealed view");
+    if (fragment.length === 0) return;
+    this.chunks.push(fragment);
+    this.#size += fragment.length;
+    this.#ends.push(this.#size);
+  }
+  /**
+  * Reconcile a streamed prefix with authoritative complete text without joining the fragments.
+  * @param text - the final argument text, which replaces missing or conflicting deltas.
+  * @returns this view sealed with its caches retained when every character matches; otherwise a new sealed view.
+  */
+  settle(text) {
+    if (this.object !== void 0 || text.length !== this.#size) return PartialArguments4.fromText(text);
+    let offset2 = 0;
+    for (const chunk of this.chunks) {
+      if (!text.startsWith(chunk, offset2)) return PartialArguments4.fromText(text);
+      offset2 += chunk.length;
+    }
+    this.chunks = text.length === 0 ? [] : [text];
+    this.#ends = text.length === 0 ? [] : [text.length];
+    this.sealed = true;
+    return this;
+  }
+  /**
+  * Compare observed answers and advance their publication baseline. Unread views remain unscanned.
+  * @returns whether any observed answer changed since its first read or the preceding refresh.
+  */
+  refresh() {
+    if (this.#reads.size === 0) return false;
+    this.scan();
+    let changed = false;
+    let completions = false;
+    for (const read of this.#reads.values()) {
+      if (read.completion) {
+        completions = true;
+        continue;
+      }
+      changed = this.refreshRead(read) || changed;
+    }
+    if (completions) {
+      for (const read of this.#reads.values()) if (read.completion) changed = this.refreshRead(read) || changed;
+    }
+    if (this.sealed) this.#reads.clear();
+    return changed;
+  }
+  refreshRead(read) {
+    const now = read.answer();
+    if (Object.is(now, read.last)) return false;
+    read.last = now;
+    return true;
+  }
+  /**
+  * Check whether no further fields can arrive.
+  * @returns whether the outer object closed, indexing failed, or the view is sealed; unread values are not validated.
+  */
+  closed() {
+    return this.remember("closed", "", () => this.closedNow());
+  }
+  /**
+  * List discovered fields in first-appearance order.
+  * @returns top-level keys seen so far, in first-appearance order.
+  */
+  keys() {
+    return this.remember("keys", "", () => this.keysNow(), (keys) => keys.length);
+  }
+  /**
+  * Check whether a top-level field has appeared.
+  * @param key - argument name.
+  * @returns whether the field has appeared (a string opened or another value began).
+  */
+  has(key) {
+    return this.remember("has", key, () => this.hasNow(key));
+  }
+  /**
+  * Check whether a field's closing delimiter has arrived, without validating its contents.
+  * @param key - argument name.
+  * @returns whether its delimiter arrived and no content reader has reported an error for this value.
+  */
+  complete(key) {
+    return this.remember("complete", key, () => this.completeNow(key));
+  }
+  /**
+  * Read string length without materializing its text.
+  * @param key - argument name.
+  * @param options - change granularity for a streaming string.
+  * @returns decoded UTF-16 length of the string field so far; undefined when absent or not a string.
+  */
+  stringLength(key, options) {
+    const step = Math.max(1, Math.floor(options?.step ?? 1));
+    const offset2 = options?.offset ?? 0;
+    return this.remember(`length:${step}:${offset2}`, key, () => this.lengthNow(key), (length) => length === void 0 ? void 0 : Math.ceil((length + offset2) / step));
+  }
+  /**
+  * Check a string against a decoded UTF-16 length limit without materializing it.
+  * @param key - argument name.
+  * @param maxLength - decoded UTF-16 limit, floored to at least zero.
+  * @returns whether the string is longer than the limit; false when absent or not a string.
+  */
+  stringExceeds(key, maxLength) {
+    const limit = Math.max(0, Math.floor(maxLength));
+    return this.remember(`exceeds:${limit}`, key, () => (this.lengthNow(key, limit + 1) ?? 0) > limit);
+  }
+  /**
+  * Read a decoded string, including a streaming prefix.
+  * @param key - argument name.
+  * @returns the string field's decoded text so far; undefined when absent or not a string.
+  */
+  text(key) {
+    return this.remember("text", key, () => this.textNow(key));
+  }
+  /**
+  * Read at most the first decoded UTF-16 units of a string.
+  * @param key - argument name.
+  * @param maxLength - maximum decoded UTF-16 length, floored to at least one.
+  * @returns the bounded string prefix; undefined when absent or not a string.
+  */
+  textPrefix(key, maxLength) {
+    const limit = Math.max(1, Math.floor(maxLength));
+    return this.remember(`prefix:${limit}`, key, () => this.textPrefixNow(key, limit));
+  }
+  /**
+  * Read a completed non-string argument.
+  * @param key - argument name.
+  * @returns the parsed non-string value once it closed; undefined while open, absent, or a string.
+  */
+  value(key) {
+    return this.remember("value", key, () => this.valueNow(key));
+  }
+  /** Answer a question and, on a streaming view, remember it for change detection. */
+  remember(kind, key, read, comparison) {
+    this.scan();
+    const result = read();
+    if (!this.sealed) {
+      const id7 = `${kind}/${key}`;
+      if (!this.#reads.has(id7)) this.#reads.set(id7, {
+        completion: kind === "complete",
+        answer: comparison === void 0 ? read : () => comparison(read()),
+        last: comparison === void 0 ? result : comparison(result)
+      });
+    }
+    return result;
+  }
+  closedNow() {
+    return this.sealed || this.#mode === "closed" || this.#mode === "invalid";
+  }
+  keysNow() {
+    return this.object === void 0 ? this.#order : Object.keys(this.object);
+  }
+  hasNow(key) {
+    return this.object === void 0 ? this.#entries.has(key) : Object.hasOwn(this.object, key);
+  }
+  completeNow(key) {
+    if (this.object !== void 0) return Object.hasOwn(this.object, key);
+    const entry = this.#entries.get(key);
+    return entry !== void 0 && entry.end >= 0 && (entry.kind === "string" ? entry.invalidAt === void 0 : !entry.invalid);
+  }
+  lengthNow(key, limit = Number.POSITIVE_INFINITY) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field.length : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    if (entry.text !== void 0 && entry.text.at === entry.end) return entry.text.length;
+    const read = entry.length ??= {
+      at: entry.start,
+      length: 0,
+      text: ""
+    };
+    this.readString(entry, read, limit, false);
+    return read.length;
+  }
+  textNow(key) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    if (entry.text === void 0 && entry.end >= 0 && entry.needsDecoding && entry.invalidAt === void 0) {
+      let text;
+      try {
+        text = JSON.parse(`"${this.slice(entry.start, entry.end)}"`);
+      } catch (_error) {
+      }
+      if (text !== void 0) entry.text = {
+        at: entry.end,
+        length: text.length,
+        text
+      };
+    }
+    const read = entry.text ??= {
+      at: entry.start,
+      length: 0,
+      text: ""
+    };
+    this.readString(entry, read, Number.POSITIVE_INFINITY, true);
+    return read.text;
+  }
+  textPrefixNow(key, maxLength) {
+    if (this.object !== void 0) {
+      const field = Object.hasOwn(this.object, key) ? this.object[key] : void 0;
+      return typeof field === "string" ? field.slice(0, maxLength) : void 0;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "string") return void 0;
+    const prefixes = entry.prefixes ??= /* @__PURE__ */ new Map();
+    let read = prefixes.get(maxLength);
+    if (read === void 0) {
+      read = {
+        at: entry.start,
+        length: 0,
+        text: ""
+      };
+      prefixes.set(maxLength, read);
+    }
+    this.readString(entry, read, maxLength, true);
+    return read.text;
+  }
+  valueNow(key) {
+    if (this.object !== void 0) {
+      if (!Object.hasOwn(this.object, key)) return void 0;
+      const field = this.object[key];
+      return typeof field === "string" ? void 0 : field;
+    }
+    const entry = this.#entries.get(key);
+    if (entry?.kind !== "value" || entry.end < 0 || entry.invalid) return void 0;
+    if (entry.parsed === void 0) try {
+      entry.parsed = JSON.parse(this.slice(entry.start, entry.end));
+    } catch (_error) {
+      entry.invalid = true;
+      this.#invalidValue = true;
+    }
+    return entry.parsed;
+  }
+  chunkAt(at) {
+    let low = 0;
+    let high = this.#ends.length;
+    while (low < high) {
+      const mid = low + high >>> 1;
+      if (this.#ends[mid] <= at) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+  /** Materialize only a requested range, never the cumulative source. */
+  slice(start, end) {
+    if (start >= end) return "";
+    const first2 = this.chunkAt(start);
+    const last = this.chunkAt(end - 1);
+    const base = first2 === 0 ? 0 : this.#ends[first2 - 1];
+    if (first2 === last) return this.chunks[first2].slice(start - base, end - base);
+    const parts = [this.chunks[first2].slice(start - base)];
+    for (let i = first2 + 1; i < last; i++) parts.push(this.chunks[i]);
+    parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
+    return parts.join("");
+  }
+  readString(entry, read, limit, materialize) {
+    const end = Math.min(entry.end < 0 ? this.#consumed : entry.end, entry.invalidAt ?? Number.POSITIVE_INFINITY, this.#invalidAt ?? Number.POSITIVE_INFINITY);
+    if (!entry.needsDecoding) {
+      const length = Math.min(end - read.at, limit - read.length);
+      if (length <= 0) return;
+      if (materialize) read.text += this.slice(read.at, read.at + length);
+      read.at += length;
+      read.length += length;
+      return;
+    }
+    let chunkIndex = this.chunkAt(read.at);
+    while (read.at < end && read.length < limit) {
+      const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
+      const chunk = this.chunks[chunkIndex];
+      const remaining = chunk.slice(read.at - base, Math.min(chunk.length, end - base));
+      const boundary = remaining.search(CONTENT_ESCAPE2);
+      const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read.length);
+      if (length > 0) {
+        if (materialize) read.text += remaining.slice(0, length);
+        read.at += length;
+        read.length += length;
+        if (read.at === base + chunk.length) chunkIndex++;
+        continue;
+      }
+      const type = remaining.length > 1 ? remaining[1] : read.at + 1 < end ? this.chunks[chunkIndex + 1][0] : void 0;
+      let decoded;
+      let width = 2;
+      if (remaining[0] === "\\" && type === void 0 && entry.end < 0) return;
+      if (remaining[0] === "\\" && type === "u") {
+        const hex3 = this.slice(read.at + 2, Math.min(end, read.at + 6));
+        let valid = true;
+        for (let i = 0; i < hex3.length; i++) if (!isHex2(hex3[i])) valid = false;
+        if (valid) {
+          if (hex3.length < 4 && entry.end < 0) return;
+          if (hex3.length === 4) decoded = String.fromCharCode(Number.parseInt(hex3, 16));
+        }
+        width = 6;
+      } else if (remaining[0] === "\\" && type !== void 0) decoded = SIMPLE_ESCAPES2[type];
+      if (decoded === void 0) {
+        entry.invalidAt = read.at;
+        this.#invalidValue = true;
+        return;
+      }
+      if (materialize) read.text += decoded;
+      read.length++;
+      read.at += width;
+      while (chunkIndex < this.chunks.length && read.at >= this.#ends[chunkIndex]) chunkIndex++;
+    }
+  }
+  /** Locate new field ranges without decoding or parsing their contents. */
+  scan() {
+    if (this.object !== void 0 || this.#consumed === this.#size) return;
+    for (let i = this.chunkAt(this.#consumed); i < this.chunks.length && this.#invalidAt === void 0; i++) {
+      const pending = this.chunks[i];
+      const base = i === 0 ? 0 : this.#ends[i - 1];
+      for (let index = this.#consumed - base; index < pending.length && this.#mode !== "invalid"; index++) {
+        if (this.#mode === "string" || this.#mode === "nested" && this.#nestedInString) {
+          const end = this.stringBoundary(pending, index);
+          this.#consumed += end - index;
+          index = end;
+          if (index === pending.length) break;
+        }
+        this.step(pending[index], this.#consumed);
+        this.#consumed++;
+      }
+    }
+  }
+  /** Only raw quotes and their preceding backslash runs can terminate a string. */
+  stringBoundary(fragment, start) {
+    let at = start;
+    while (true) {
+      const quote = fragment.indexOf('"', at);
+      const end = quote < 0 ? fragment.length : quote;
+      if (this.#mode === "string") {
+        const entry = this.#current;
+        if (!entry.needsDecoding && CONTENT_ESCAPE2.test(fragment.slice(at, end))) entry.needsDecoding = true;
+      }
+      let slashStart = end;
+      while (slashStart > at && fragment[slashStart - 1] === "\\") slashStart--;
+      const escaped = (end - slashStart) % 2 === 1 !== (slashStart === at && this.#escape);
+      this.#escape = quote < 0 && escaped;
+      if (quote < 0 || !escaped) return end;
+      at = quote + 1;
+    }
+  }
+  step(c, at) {
+    switch (this.#mode) {
+      case "root":
+        if (isWhitespace2(c)) return;
+        if (c === "{") {
+          this.#mode = "key-or-end";
+          return;
+        }
+        this.fail();
+        return;
+      case "key-or-end":
+        if (isWhitespace2(c)) return;
+        if (c === "}") {
+          this.#mode = "closed";
+          return;
+        }
+        if (c === '"') {
+          this.beginKey(at);
+          return;
+        }
+        this.fail();
+        return;
+      case "key-only":
+        if (isWhitespace2(c)) return;
+        if (c === '"') {
+          this.beginKey(at);
+          return;
+        }
+        this.fail();
+        return;
+      case "key":
+        this.stepKey(c, at);
+        return;
+      case "colon":
+        if (isWhitespace2(c)) return;
+        if (c === ":") {
+          this.#mode = "value";
+          return;
+        }
+        this.fail();
+        return;
+      case "value":
+        this.beginValue(c, at);
+        return;
+      case "string": {
+        const entry = this.#current;
+        entry.end = at;
+        this.#current = null;
+        this.#mode = "comma-or-end";
+        return;
+      }
+      case "scalar":
+        this.stepScalar(c, at);
+        return;
+      case "nested":
+        this.stepNested(c, at);
+        return;
+      case "comma-or-end":
+        if (isWhitespace2(c)) return;
+        if (c === ",") {
+          this.#mode = "key-only";
+          return;
+        }
+        if (c === "}") {
+          this.#mode = "closed";
+          return;
+        }
+        this.fail();
+        return;
+      case "closed":
+        if (isWhitespace2(c)) return;
+        this.fail();
+        return;
+      /* v8 ignore next 2 -- scan() stops stepping once the view is invalid. */
+      case "invalid":
+        return;
+      /* v8 ignore next 2 -- Every scanner mode has a handler above. */
+      default:
+        assertNever3(this.#mode);
+    }
+  }
+  fail() {
+    this.#invalidAt = this.#consumed;
+    this.#mode = "invalid";
+    this.#current = null;
+  }
+  beginKey(at) {
+    this.#mode = "key";
+    this.#keyStart = at + 1;
+    this.#keyEscaped = false;
+    this.#escape = false;
+  }
+  stepKey(c, at) {
+    if (c < " ") {
+      this.fail();
+      return;
+    }
+    if (this.#escape) {
+      this.#escape = false;
+      return;
+    }
+    if (c === "\\") {
+      this.#escape = true;
+      this.#keyEscaped = true;
+      return;
+    }
+    if (c !== '"') return;
+    const raw = this.slice(this.#keyStart, at);
+    if (this.#keyEscaped) try {
+      this.#key = JSON.parse(`"${raw}"`);
+    } catch (_error) {
+      this.fail();
+      return;
+    }
+    else this.#key = raw;
+    this.#mode = "colon";
+  }
+  open(entry) {
+    if (!this.#entries.has(this.#key)) this.#order.push(this.#key);
+    this.#entries.set(this.#key, entry);
+    this.#current = entry;
+  }
+  beginValue(c, at) {
+    if (isWhitespace2(c)) return;
+    if (c === '"') {
+      this.open({
+        kind: "string",
+        start: at + 1,
+        end: -1,
+        needsDecoding: false,
+        invalidAt: void 0,
+        length: void 0,
+        text: void 0,
+        prefixes: void 0
+      });
+      this.#escape = false;
+      this.#mode = "string";
+      return;
+    }
+    if (c === "}" || c === "," || c === ":" || c === "]") {
+      this.fail();
+      return;
+    }
+    this.open({
+      kind: "value",
+      start: at,
+      end: -1,
+      parsed: void 0,
+      invalid: false
+    });
+    if (c === "{" || c === "[") {
+      this.#mode = "nested";
+      this.#nestedEnds = [c === "{" ? "}" : "]"];
+      this.#nestedInString = false;
+      this.#escape = false;
+      return;
+    }
+    this.#mode = "scalar";
+  }
+  stepScalar(c, at) {
+    if (c !== "," && c !== "}" && !isWhitespace2(c)) return;
+    this.closeValue(at);
+    this.#mode = c === "," ? "key-only" : c === "}" ? "closed" : "comma-or-end";
+  }
+  stepNested(c, at) {
+    if (this.#nestedInString) {
+      this.#nestedInString = false;
+      return;
+    }
+    if (c === '"') {
+      this.#nestedInString = true;
+      return;
+    }
+    if (c === "{" || c === "[") {
+      this.#nestedEnds.push(c === "{" ? "}" : "]");
+      return;
+    }
+    if (c === "}" || c === "]") {
+      if (this.#nestedEnds.pop() !== c) {
+        this.fail();
+        return;
+      }
+      if (this.#nestedEnds.length === 0) {
+        this.closeValue(at + 1);
+        this.#mode = "comma-or-end";
+      }
+    }
+  }
+  closeValue(end) {
+    const entry = this.#current;
+    entry.end = end;
+    this.#current = null;
+  }
+};
+function assertNever3(value, context) {
+  const rendered = JSON.stringify(value) ?? String(value);
+  throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
+}
+function deepFreeze(value) {
+  const seen = /* @__PURE__ */ new WeakSet();
+  const pending = [{
+    kind: "visit",
+    node: value
+  }];
+  while (pending.length > 0) {
+    const task = pending.pop();
+    if (task === void 0) continue;
+    if (task.kind === "property") {
+      pending.push({
+        kind: "visit",
+        node: task.source[task.key]
+      });
+      continue;
+    }
+    const node2 = task.node;
+    if (node2 === null || typeof node2 !== "object") continue;
+    if (node2 instanceof AbortSignal) continue;
+    if (seen.has(node2)) continue;
+    seen.add(node2);
+    Object.freeze(node2);
+    const keys = Object.keys(node2);
+    for (let index = keys.length - 1; index >= 0; index--) {
+      const key = keys[index];
+      if (key === void 0) continue;
+      pending.push({
+        kind: "property",
+        source: node2,
+        key
+      });
+    }
+  }
+  return value;
 }
 
 // node_modules/@deepseek-ai/dsh-brand/lib/index.js
@@ -99655,7 +100444,7 @@ function extension2(mediaType) {
     case "image/gif":
       return ".gif";
     default:
-      return assertNever2(mediaType, "image extension");
+      return assertNever3(mediaType, "image extension");
   }
 }
 function normalizedAccessText(ref, access6) {
@@ -121012,7 +121801,7 @@ var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
 ]);
 var BACKEND_STABLE_MS = 3e4;
 var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
-var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
 var ACP_DIRECTORY_ENTRY_LIMIT = 500;
 var MAX_BUFFERED_ACP_FRAMES = 200;
 var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
@@ -123331,7 +124120,7 @@ var AcpRemoteGateway = class {
     return isValidAcpBackendId(backend);
   }
   requiresCatalogCwd(backend) {
-    if (STRICT_CATALOG_BACKENDS2.has(backend)) return true;
+    if (STRICT_CATALOG_BACKENDS.has(backend)) return true;
     if (backend === "antigravity") return this.isNativeCatalogBackend("antigravity");
     return backend !== "cursor" && isValidAcpBackendId(backend);
   }
@@ -128670,7 +129459,7 @@ var HostServerConnection = class {
     await this.completeHandshake(tunnel, payload);
   }
   async completeHandshake(tunnel, payload) {
-    tunnel.noise.readHandshake(fromBase64Url(payload.data));
+    tunnel.noise.readHandshake(fromBase64Url2(payload.data));
     const reply = tunnel.noise.writeHandshake();
     if (!tunnel.noise.complete) throw new ControlConnectionError("SECURE_CHANNEL_FAILED", "Noise IK handshake did not complete.");
     const viaWebRtc = tunnel.rtc !== void 0 && (tunnel.transport === "lan" || tunnel.transport === "p2p" || tunnel.transport === "turn");
@@ -128785,7 +129574,7 @@ var HostServerConnection = class {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       step: 2,
-      data: toBase64Url(reply)
+      data: toBase64Url2(reply)
     });
     const leaseTicket = viaWebRtc ? tunnel.recoveryTicket : tunnel.transport === "relay" && tunnel.dataReady && tunnel.dataSocket?.readyState === 1 ? tunnel.relayRecoveryTicket : void 0;
     if (leaseTicket) {
@@ -128845,7 +129634,7 @@ var HostServerConnection = class {
       return;
     }
     try {
-      tunnel.channel.receive(payload.counter, fromBase64Url(payload.ciphertext));
+      tunnel.channel.receive(payload.counter, fromBase64Url2(payload.ciphertext));
     } catch (error62) {
       await tunnel.channel.close();
       throw new ControlConnectionError("SECURE_CHANNEL_FAILED", asError2(error62).message);
@@ -129186,7 +129975,7 @@ var HostServerConnection = class {
         connectionId: tunnel.connectionId,
         targetDeviceId: tunnel.peer.deviceId,
         counter,
-        ciphertext: toBase64Url(ciphertext)
+        ciphertext: toBase64Url2(ciphertext)
       }), this.controlFrameLimits));
       return;
     }
@@ -129195,7 +129984,7 @@ var HostServerConnection = class {
       connectionId: tunnel.connectionId,
       targetDeviceId: tunnel.peer.deviceId,
       counter,
-      ciphertext: toBase64Url(ciphertext)
+      ciphertext: toBase64Url2(ciphertext)
     });
   }
   async openDataSocket(tunnel) {

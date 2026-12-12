@@ -14,6 +14,7 @@
 
 ## Host、安装与兼容
 
+- [ ] DSH 0.3.0-rc.1 的 TUI 适配：等待 `dsh-session-stats`、`dsh-session-turn-outline`、`dsh-session-log-export` 与 `dsh-workspace-changes` 发布 RC 后升级 `packages/tui` 和 `packages/tui-plugin`，并用真实 dsh-TUI 验证；不要把 0.3.0-alpha.1 混入 RC 组合。
 - [ ] 核定旧 Harness 的维护期限，维护 peer range、开发基线与实际运行组合；不再按退役 alpha/rc 版本重复列待验收任务。
 - [ ] 当前 Desktop 的侧栏、插件更新页、设置、Remote Header、限时问答/补答与 Mods 回归；带路径前缀代理下验证 SSE 恢复。
 - [ ] 检查 headless / 自定义 profile 缺少 `$events` 时的 Desktop 提示与降级。独立 TUI 包已有服务装配与启动校验；真实审批、全部命令及其他 TUI 版本组合仍需覆盖。
