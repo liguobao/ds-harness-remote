@@ -345,6 +345,8 @@ function buildEnglish(): Map<string, string> {
   map.set('加载超时（Host 无响应）', 'Loading timed out (Host not responding)');
   map.set('需要审批', 'Approval needed');
   map.set('打开 App 处理', 'Open the app to handle it');
+  map.set('本轮已完成', 'Turn complete');
+  map.set('打开 App 查看回复', 'Open the app to view the reply');
   map.set('需要回答', 'Input needed');
   map.set('主机有新的提问，打开 App 处理', 'The host has a new question. Open the app to answer.');
   // —— 登录 / 设备页补漏 ——
