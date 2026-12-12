@@ -43,7 +43,7 @@ The DeepSeek Harness desktop edition is supported. Install the latest release:
 - Access your local Harness instance remotely from the web, a PC, or a mobile device: DSH first, with Codex, Cursor, and Antigravity support too.
 - DeepSeek Harness Desktop is ready to use after installation, with its native interface and no separate desktop conversation UI.
 - Create workspaces, configure models, and switch conversation models with the same smooth workflow as local use.
-- **[Cross-device model sharing](docs/model-sharing.md)** — Use models shared by another computer in a local session.
+- **[Cross-device model sharing](docs/model-sharing.md)** — Use models shared by a remote host over an end-to-end encrypted connection. Your Agent and conversation stay on your device. Share once, use anywhere.
 - No public listening port or public IP is required on the Harness Host. Connect from anywhere with internet access over a bidirectional end-to-end encrypted channel.
 - Prefer P2P connections, use TURN relay nodes worldwide, and fall back to multiple Server Relays when needed.
 - Access workspace files, read-only previews, remote terminals, and authorized local development-service previews through the native Harness sidebar.

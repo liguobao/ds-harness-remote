@@ -7,7 +7,7 @@
 ## 主要功能
 
 - 远程打开 Harness 工作区与会话，发送消息、切换模型、处理中断和审批。
-- **[跨设备模型共享](https://github.com/liguobao/ds-harness-remote/blob/main/docs/model-sharing.md)**：在本地会话中使用另一台电脑共享的模型。
+- **[跨设备模型共享](https://github.com/liguobao/ds-harness-remote/blob/main/docs/model-sharing.md)**：通过端到端加密连接，使用远程主机共享的模型，Agent 和对话留在本地。一次共享，随处可用。
 - 连接已配置的 CodeX、Claude Code、Pi、OpenCode 等工作区。
 - 浏览工作区文件、预览内容，并使用已启用的远程终端。
 - **P2P 网络直连优先**：设备之间直接传输数据，直连成功后会话数据无需经过中继服务器；主机无需公网 IP 或开放公网端口。
