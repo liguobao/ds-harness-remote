@@ -35,6 +35,7 @@ import {
   safeOpenMimeType,
   sanitizeOpenFileName,
   WORKSPACE_PREVIEW_TOO_LARGE,
+  type WorkspaceDownloadProgress,
 } from '../services/workspace-file-preview'
 
 export { safeOpenMimeType, sanitizeOpenFileName }
@@ -48,7 +49,7 @@ import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 
-const downloads = NativeModules.DshRemoteDownloads as {
+const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
   supported: boolean
   prepare(source: string, name: string): Promise<string>
   finish(uri: string, publish: boolean): Promise<void>
@@ -119,6 +120,7 @@ export function WorkspaceFileViewer({
   const [fileBytes, setFileBytes] = useState<number>()
   const [downloading, setDownloading] = useState(false)
   const [sharing, setSharing] = useState(false)
+  const [transferProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
   const [uncontrolledMenuOpen, setUncontrolledMenuOpen] = useState(false)
   const [uncontrolledRailOpen, setUncontrolledRailOpen] = useState(false)
   const downloadController = useRef<AbortController | undefined>(undefined)
@@ -176,6 +178,7 @@ export function WorkspaceFileViewer({
     setRailOpen(false)
     setDownloading(false)
     setSharing(false)
+    setTransferProgress(undefined)
     setSelectingText(false)
     return () => {
       downloadController.current?.abort()
@@ -245,22 +248,26 @@ export function WorkspaceFileViewer({
   const writeDownloadedTempFile = async (prefix: string, tempName: string, signal: AbortSignal): Promise<LocalFile> => {
     const temporary = new LocalFile(Paths.cache, `${prefix}${randomUUID()}-${tempName}`)
     temporary.create()
-    const handle = temporary.open()
     try {
-      await loadWorkspaceDownload(requireSessionTools(sessionId), sessionId, file, bytes => handle.writeBytes(bytes), signal)
+      const handle = temporary.open()
+      try {
+        await loadWorkspaceDownload(
+          requireSessionTools(sessionId), sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
+        )
+      } finally {
+        handle.close()
+      }
       return temporary
     } catch (error) {
       try {
         if (temporary.exists) temporary.delete()
       } catch {}
       throw error
-    } finally {
-      handle.close()
     }
   }
 
   const download = async () => {
-    if (tooLargeToSave || downloadController.current || sharing) return
+    if (tooLargeToSave || downloadController.current || shareController.current) return
     const controller = new AbortController()
     downloadController.current = controller
     setDownloading(true)
@@ -330,12 +337,13 @@ export function WorkspaceFileViewer({
       if (downloadController.current === controller) {
         downloadController.current = undefined
         setDownloading(false)
+        setTransferProgress(undefined)
       }
     }
   }
 
   const openExternalOrShare = async () => {
-    if (tooLargeToSave || shareController.current || downloading) return
+    if (tooLargeToSave || shareController.current || downloadController.current) return
     setMenuOpen(false)
     const controller = new AbortController()
     shareController.current = controller
@@ -350,6 +358,7 @@ export function WorkspaceFileViewer({
         const IntentLauncher = await import('expo-intent-launcher')
         const contentUri = await FileSystem.getContentUriAsync(temporary.uri)
         if (controller.signal.aborted) return
+        setTransferProgress(undefined)
         try {
           await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
             data: contentUri,
@@ -364,6 +373,7 @@ export function WorkspaceFileViewer({
         }
         return
       }
+      setTransferProgress(undefined)
       await Share.share({ url: temporary.uri, title: safeName })
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -381,6 +391,7 @@ export function WorkspaceFileViewer({
       if (shareController.current === controller) {
         shareController.current = undefined
         setSharing(false)
+        setTransferProgress(undefined)
       }
     }
   }
@@ -404,6 +415,10 @@ export function WorkspaceFileViewer({
   }
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
+  const unsupportedPreview = !loading && error === undefined && kind === 'unsupported'
+  const progress = transferProgress !== undefined && (
+    <FileTransferProgress {...transferProgress} />
+  )
   const headerBar = (
     <TopBar
       title={filename}
@@ -428,7 +443,7 @@ export function WorkspaceFileViewer({
         {headerHeight => (
           <View style={styles.body}>
             {loading && (
-              <View style={[styles.centerState, { paddingTop: headerHeight }]}>
+              <View style={[styles.flex, styles.centerState, { paddingTop: headerHeight }]}>
                 <ActivityIndicator color={colors.muted} />
                 <Text style={{ color: colors.muted }}>
                   {kind === 'office' ? t.tools.officeLoading : t.tools.previewLoading}
@@ -437,7 +452,7 @@ export function WorkspaceFileViewer({
             )}
 
             {!loading && error !== undefined && (
-              <View style={[styles.centerState, { paddingTop: headerHeight }]}>
+              <View style={[styles.flex, styles.centerState, { paddingTop: headerHeight }]}>
                 <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.danger }]}>
                   {error.message}
                 </Text>
@@ -445,8 +460,15 @@ export function WorkspaceFileViewer({
               </View>
             )}
 
-            {!loading && error === undefined && kind === 'unsupported' && (
-              <View style={[styles.centerState, { paddingTop: headerHeight }]}>
+            {unsupportedPreview && (
+              <ScrollView
+                style={styles.flex}
+                contentContainerStyle={[styles.centerState, {
+                  flexGrow: 1,
+                  paddingTop: headerHeight + spacing.md,
+                  paddingBottom: Math.max(spacing.xl, insets.bottom),
+                }]}
+              >
                 <DshFileTypeIcon path={file} size={42} />
                 <Text style={[styles.unsupportedTitle, { color: colors.ink }]} numberOfLines={2}>
                   {filename}
@@ -454,14 +476,24 @@ export function WorkspaceFileViewer({
                 <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
                   {tooLargeToSave ? t.tools.downloadTooLarge : t.tools.previewUnsupported}
                 </Text>
+                {Platform.OS === 'android' && (
+                  <Button
+                    label={t.tools.download}
+                    icon={Download}
+                    disabled={tooLargeToSave || sharing || downloading}
+                    loading={downloading && transferProgress === undefined}
+                    onPress={() => void download()}
+                  />
+                )}
+                {progress}
                 <Button
                   label={Platform.OS === 'ios' ? t.tools.shareFile : t.tools.openExternal}
                   variant="secondary"
                   disabled={tooLargeToSave || sharing || downloading}
-                  loading={sharing}
+                  loading={sharing && transferProgress === undefined}
                   onPress={() => void openExternalOrShare()}
                 />
-              </View>
+              </ScrollView>
             )}
 
             {!loading && error === undefined && text !== undefined && (
@@ -541,6 +573,14 @@ export function WorkspaceFileViewer({
                     />
                   </View>
                 )}
+              </View>
+            )}
+            {!unsupportedPreview && transferProgress !== undefined && (
+              <View style={[styles.progressFooter, {
+                backgroundColor: colors.background,
+                paddingBottom: Math.max(spacing.md, insets.bottom),
+              }]}>
+                {progress}
               </View>
             )}
           </View>
@@ -692,6 +732,34 @@ export function WorkspaceFileViewer({
   )
 }
 
+function FileTransferProgress({ receivedBytes, totalBytes }: WorkspaceDownloadProgress) {
+  const { colors } = useTheme()
+  const percent = totalBytes === undefined ? undefined
+    : totalBytes === 0 ? 100 : Math.floor(receivedBytes / totalBytes * 100)
+  const received = formatSubmittedFileSize(receivedBytes) ?? '0 B'
+  const total = totalBytes === undefined ? undefined : formatSubmittedFileSize(totalBytes) ?? '0 B'
+  const value = total === undefined ? received : `${received} / ${total}`
+  return (
+    <View
+      style={styles.progress}
+      accessibilityRole="progressbar"
+      accessibilityLabel={t.tools.downloading}
+      accessibilityValue={percent === undefined ? { text: value } : { min: 0, max: 100, now: percent }}
+    >
+      <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
+        {t.tools.downloading} {value}{percent === undefined ? '' : ` · ${percent}%`}
+      </Text>
+      {percent === undefined ? (
+        <ActivityIndicator size="small" color={colors.muted} />
+      ) : (
+        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
+          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.primary }} />
+        </View>
+      )}
+    </View>
+  )
+}
+
 export function FileViewerModal({
   visible,
   sessionId,
@@ -764,7 +832,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   body: { flex: 1 },
   centerState: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
@@ -782,6 +849,9 @@ const styles = StyleSheet.create({
     ...type.small,
     textAlign: 'center',
   },
+  progressFooter: { alignItems: 'center', padding: spacing.md },
+  progress: { width: '100%', maxWidth: 320, gap: spacing.xs },
+  progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
   textContainer: { flex: 1 },
   textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
   textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },

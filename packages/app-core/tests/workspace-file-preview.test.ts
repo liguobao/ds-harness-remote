@@ -803,12 +803,17 @@ describe('workspace download bounds', () => {
       return chunk(bytes.subarray(start, end), start, end === bytes.length, { bytes: bytes.length })
     })
     let written = 0
+    const progress = vi.fn(({ receivedBytes, totalBytes }) => {
+      expect(receivedBytes).toBe(written)
+      expect(totalBytes).toBe(bytes.byteLength)
+    })
     await loadWorkspaceDownload(tools, 'session', 'archive.apk', data => {
       expect(data.byteLength).toBeLessThanOrEqual(PREVIEW_CHUNK_BYTES)
       expect(data.every(value => value === 42)).toBe(true)
       written += data.byteLength
-    })
+    }, undefined, progress)
     expect(written).toBe(bytes.byteLength)
+    expect(progress).toHaveBeenCalledTimes(1 + Math.ceil(bytes.byteLength / PREVIEW_CHUNK_BYTES))
   })
 })
 
@@ -828,11 +833,15 @@ describe('workspace download interruption', () => {
           if (name === 'cancel') controller.abort()
           if (name === 'write-failure') throw failure
         })
-        const download = loadWorkspaceDownload(tools, 'session', IMAGE_PATH, write, controller.signal)
+        const progress = vi.fn()
+        const download = loadWorkspaceDownload(tools, 'session', IMAGE_PATH, write, controller.signal, progress)
         if (name === 'write-failure') await expect(download).rejects.toBe(failure)
         else await expect(download).rejects.toMatchObject({ code: name === 'cancel' ? 'RPC_ABORTED' : WORKSPACE_PREVIEW_CHANGED })
         expect(write).toHaveBeenCalledTimes(1)
         expect(mocks.readBytes).toHaveBeenCalledTimes(1)
+        expect(progress.mock.calls).toEqual(name === 'changed'
+          ? [[{ receivedBytes: 0, totalBytes: 2 }], [{ receivedBytes: 2, totalBytes: 2 }]]
+          : [[{ receivedBytes: 0, totalBytes: 2 }]])
       },
     })))
   })
