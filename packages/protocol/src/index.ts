@@ -1062,6 +1062,10 @@ export interface AgentAcpStreamCloseParams {
 }
 
 export interface AgentAcpFrameData {
+  /** Host-owned prompt state at delivery. External clients can still be active. */
+  hostTurnActive?: boolean
+  /** Delivered from the offline frame buffer, never a new prompt. */
+  replayed?: true
   streamId: string
   frame: {
     method: string

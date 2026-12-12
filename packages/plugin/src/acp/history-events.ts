@@ -131,8 +131,11 @@ export class AcpHistoryAccumulator {
     const update = params.update
     if (!update) return true
     const kind = update.sessionUpdate
-    if (kind === 'user_message_chunk' || kind === 'agent_message_chunk' || kind === 'agent_thought_chunk') {
-      const content = update.content
+    const thought = kind === 'agent_thought_chunk' || kind === 'agent_thought'
+    if (kind === 'user_message_chunk' || kind === 'agent_message_chunk' || thought) {
+      const content = thought && typeof update.content === 'string'
+        ? { type: 'text', text: update.content }
+        : update.content
       const isText = content?.type === 'text' && typeof content.text === 'string'
       const isImage = kind === 'user_message_chunk' && content?.type === 'image' && typeof content.mimeType === 'string' && typeof content.data === 'string'
       if (!isText && !isImage) return true
@@ -174,7 +177,7 @@ export class AcpHistoryAccumulator {
           this.pending.bytes += Buffer.byteLength(content.data, 'utf8') + Buffer.byteLength(content.mimeType, 'utf8') + 64
         }
       } else {
-        const type = kind === 'agent_thought_chunk' ? 'reasoning' : 'text'
+        const type = thought ? 'reasoning' : 'text'
         const previous = this.pending.content.at(-1)
         const textBytes = Buffer.byteLength(content.text, 'utf8')
         if (previous?.type === type && typeof previous.text === 'string') {

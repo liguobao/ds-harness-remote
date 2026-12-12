@@ -1377,6 +1377,8 @@ describe('AcpRemoteGateway', () => {
           )
           expect(peer).toBeDefined()
           await peer!.openStream({ streamId: 'stream-buffer', sessionId: 'sess-buffer' })
+          expect(frames.find(item => item.event === 'agent.acp.frame')?.data)
+            .toMatchObject({ replayed: true, hostTurnActive: false })
             await vi.waitFor(() => {
               expect(
                 frames.some((frame) => {
@@ -2023,6 +2025,8 @@ describe('AcpRemoteGateway', () => {
         event: 'agent.acp.frame',
         data: {
           streamId: 'session:sess-oversized',
+          replayed: true,
+          hostTurnActive: false,
           frame: {
             method: 'session/update',
             params: {

@@ -287,7 +287,7 @@ export class AcpPeerBridge {
     return { closed, transferId: params.transferId }
   }
 
-  async publishInbound(sessionId: string, frame: { method: string; params: unknown }): Promise<void> {
+  async publishInbound(sessionId: string, frame: { method: string; params: unknown }, replayed = false): Promise<void> {
     if (this.closed) throw new RpcError('ACP_CONNECTION_CLOSED', 'The ACP connection is closed.')
     const streamIds = [...this.streams.entries()]
       .filter(([id, entry]) => !this.toolControllers.has(id) && entry.sessionId === sessionId)
@@ -300,7 +300,11 @@ export class AcpPeerBridge {
     // Always address live frames by session id. Explicit stream ids are still
     // tracked for interest/backpressure, but Clients match session-scoped
     // delivery after reconnects when stream ids diverge.
-    const data: AgentAcpFrameData = { streamId: `session:${sessionId}`, frame }
+    const data: AgentAcpFrameData = {
+      streamId: `session:${sessionId}`, frame,
+      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
+      ...(replayed ? { replayed: true } : {}),
+    }
     if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > this.maxSecureMessageBytes()) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId)

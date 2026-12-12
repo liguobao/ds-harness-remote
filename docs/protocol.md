@@ -1526,6 +1526,8 @@ AGY 1.3.0 的 stream-json 不接受 image block，Host 将缓存目录加入 AGY
 用 text 内的受限引用让其 `view_file` 读取图片。缓存目录不作为 Workspace 暴露。
 Remote 将图片投影到原生 user/message 与 session/attachment，仅返回所属 Session 引用的图片；
 历史从该 AGY transcript 的引用恢复仍有效的附件，用户文案移除内部缓存引用。
+非工具 `agent.acp.frame` 可附带 Host 生成的 `replayed: true`（离线缓冲回放）与 `hostTurnActive: boolean`（投递时 Host 是否持有进行中的 Prompt）。外部客户端驱动的回合可能没有 Host Prompt，故 `false` 仅提示静默后只读核对历史，不能直接判定回合结束。旧 Host 缺省时沿用原有行为。客户端按订阅代次隔离回调，不跨订阅复用事件序号或重发输入。
+
 ACP transfer 不得接受 Client 提交的文件路径，不提供通用文件上传 RPC，也不写入项目目录。独立的工作区根目录上传仅通过 `workspace.upload.v1`，见 [Workspace upload](#workspace-upload)。权限类上游请求经 `agent.acp.respond` 回传，仅允许 `allow-once` / `reject-once` / `cancel`；禁止 `allow-always` 或其他持久授权。Host 按上游 `options[].kind` 的 `allow_once` / `reject_once` 映射本次请求真实 `optionId`（不可假设拒绝 ID 为 `reject-once`），仅接受唯一、有效的单次选项；`cancel` 取消待审批请求而不授权。权限回复不得附带任意 `result` 绕过映射。审批句柄绑定 Host 后端实例、会话与所有者连接，跨连接、重放、断线或重配后的旧句柄必须拒绝；无主或未知上游请求 fail closed，不向其他设备广播。Cursor 专属 plan/question 只保留明确的受限响应形状，不扩展通用 RPC。有序 `session/update` 与 `session/request_permission` 经 `agent.acp.frame` 下发；Host 生成的 requestHandle/sessionId/upstreamMethod 不得被上游字段覆盖。
 
 Web / Desktop 可在 Client 内存中把 ACP Workspace / Session 投影到原生 Harness UI，

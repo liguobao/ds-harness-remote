@@ -1,3 +1,4 @@
+import replayedFrame from '../../../fixtures/protocol/v1/acp/replayed-frame.json'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { AgentAcpClient } from '@dsh-remote/client-core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1283,8 +1284,8 @@ describe('session restore state machine', () => {
       const stale = name === 'stale history' || partial
       if (stale) acp.transferCall.mockResolvedValueOnce({ events: history.slice(0, 3) })
       expect(await useAppStore.getState().openSession(selected)).toBe(true)
-      const receive = acp.openStream.mock.calls[0]![1]
-      const update = (value: Record<string, unknown>) => receive({ streamId: 'acp-test',
+      // Each prompt rebinds the stream. Deliver to its current subscription.
+      const update = (value: Record<string, unknown>) => acp.openStream.mock.calls.at(-1)![1]({ streamId: 'acp-test',
         frame: { method: 'session/update', params: { sessionId: 'reopen', update: value } } })
 
       for (let turn = stale ? 2 : 1; turn <= 2; turn++) {
@@ -3202,6 +3203,69 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
       expect(acp.sessionModels).not.toHaveBeenCalled()
     } finally {
       delete (acp as Record<string, unknown>).loadSessionDetails
+    }
+  })
+
+  it('isolates reopened ACP subscriptions and reconciles external replay without losing older pages', async () => {
+    vi.useFakeTimers()
+    const selected: RemoteSession = { ...session, sessionId: 'antigravity:external', nativeId: 'external', backend: 'antigravity' }
+    const id = selected.sessionId
+    const history = {
+      events: [
+        entry('user/message', 800, { id: 'u', source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }] }),
+        entry('assistant/message', 801, { turn: 1, message: { id: 'a', content: [{ type: 'text', text: 'answer' }] } }),
+        entry('turn/end', 802, { turn: 1, reason: { kind: 'completed' } }),
+      ],
+      running: false, hasMore: true, oldestSeq: 800,
+    }
+    const loadSessionDetails = vi.fn(async () => history)
+    Object.assign(acp, { loadSessionDetails })
+    transport.hasAntigravity.mockReturnValue(true)
+    useAppStore.setState({ selectedSession: selected, sessions: [selected], messages: {} })
+    const texts = () => useAppStore.getState().messages[id]?.flatMap(item => item.kind === 'message' ? [item.text] : [])
+    try {
+      expect(await useAppStore.getState().openSession(selected)).toBe(true)
+      const [, oldFrame, close] = acp.openStream.mock.calls[0]!
+      const older: ChatItem = { kind: 'message', id: 'older', sessionId: id, nativeSeq: 740, role: 'user', text: 'older', createdAt: 1 }
+      useAppStore.setState(state => ({ historyHasMore: true, oldestLoadedSeq: 740,
+        messages: { [id]: [older, ...state.messages[id]!] } }))
+      close({ streamId: 'acp-test', reason: 'failed' })
+      await vi.advanceTimersByTimeAsync(1500)
+      const receive = acp.openStream.mock.calls[1]![1]
+      oldFrame(replayedFrame)
+      expect(useAppStore.getState().selectedSession?.running).toBe(false)
+      useAppStore.setState({ busyAction: 'session:antigravity:external' })
+      receive(replayedFrame)
+      expect(useAppStore.getState().selectedSession?.running).toBe(true)
+      await vi.advanceTimersByTimeAsync(16000)
+      expect(loadSessionDetails).toHaveBeenCalledTimes(1)
+      useAppStore.setState({ busyAction: undefined })
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(loadSessionDetails).toHaveBeenCalledTimes(2)
+      expect(texts()).toEqual(['older', 'question', 'answer'])
+      expect(useAppStore.getState().oldestLoadedSeq).toBe(740)
+      expect(useAppStore.getState().selectedSession?.running).toBe(false)
+
+      // A stale history read must not overwrite output that arrived after it began.
+      let resolve!: (value: typeof history) => void
+      loadSessionDetails.mockReturnValueOnce(new Promise(done => { resolve = done }))
+      const delta = (text: string) => receive({ hostTurnActive: false, streamId: 'session:external',
+        frame: { method: 'session/update', params: { sessionId: 'external',
+          update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } } })
+      delta('new')
+      await vi.advanceTimersByTimeAsync(4000)
+      delta(' text')
+      resolve(history)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(useAppStore.getState().selectedSession?.running).toBe(true)
+      await vi.advanceTimersByTimeAsync(4000)
+      expect(texts()).toEqual(['older', 'question', 'answer', 'new text'])
+      expect(useAppStore.getState().selectedSession?.running).toBe(false)
+      expect(acp.prompt).not.toHaveBeenCalled()
+    } finally {
+      await useAppStore.getState().setOffline()
+      delete (acp as Record<string, unknown>).loadSessionDetails
+      vi.useRealTimers()
     }
   })
 

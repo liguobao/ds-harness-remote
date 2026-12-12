@@ -84029,8 +84029,9 @@ var AcpHistoryAccumulator = class {
     const update = params.update;
     if (!update) return true;
     const kind = update.sessionUpdate;
-    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
-      const content = update.content;
+    const thought = kind === "agent_thought_chunk" || kind === "agent_thought";
+    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || thought) {
+      const content = thought && typeof update.content === "string" ? { type: "text", text: update.content } : update.content;
       const isText = content?.type === "text" && typeof content.text === "string";
       const isImage = kind === "user_message_chunk" && content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
       if (!isText && !isImage) return true;
@@ -84072,7 +84073,7 @@ var AcpHistoryAccumulator = class {
           this.pending.bytes += Buffer2.byteLength(content.data, "utf8") + Buffer2.byteLength(content.mimeType, "utf8") + 64;
         }
       } else {
-        const type = kind === "agent_thought_chunk" ? "reasoning" : "text";
+        const type = thought ? "reasoning" : "text";
         const previous = this.pending.content.at(-1);
         const textBytes = Buffer2.byteLength(content.text, "utf8");
         if (previous?.type === type && typeof previous.text === "string") {
@@ -84716,7 +84717,7 @@ var AcpLiveProjection = class {
       if (session2 !== void 0) session2.updatedAt = Date.now();
       return;
     }
-    if (kind === "agent_thought_chunk") {
+    if (kind === "agent_thought_chunk" || kind === "agent_thought") {
       const text = extractText(update);
       if (text === void 0 || text.length === 0) return;
       this.appendReasoningDelta(follow, text);
@@ -84952,7 +84953,9 @@ var AcpLiveProjection = class {
   }
   pushEvent(follow, type, data2) {
     const session2 = this.context.sessions.get(follow.sessionId);
-    const seq = session2 !== void 0 ? session2.events.length : follow.nextSeq++;
+    const lastSessionSeq = session2?.events.at(-1)?.event.seq ?? -1;
+    const seq = Math.max(follow.nextSeq, lastSessionSeq + 1);
+    follow.nextSeq = seq + 1;
     const event2 = {
       type,
       seq,
@@ -84968,7 +84971,7 @@ var AcpLiveProjection = class {
     for (const f of this.context.follows) {
       if (f.sessionId === follow.sessionId) {
         f.queue.push({ type: "event", event: event2 });
-        f.nextSeq = seq + 1;
+        f.nextSeq = Math.max(f.nextSeq, seq + 1);
       }
     }
     return seq;
@@ -121534,7 +121537,7 @@ var AcpPeerBridge = class {
     const closed = this.transfers.close(params.transferId) || controller !== void 0;
     return { closed, transferId: params.transferId };
   }
-  async publishInbound(sessionId, frame) {
+  async publishInbound(sessionId, frame, replayed = false) {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
     const streamIds = [...this.streams.entries()].filter(([id7, entry]) => !this.toolControllers.has(id7) && entry.sessionId === sessionId).map(([streamId]) => streamId);
     if (streamIds.length === 0) {
@@ -121542,7 +121545,12 @@ var AcpPeerBridge = class {
         method: frame.method
       });
     }
-    const data2 = { streamId: `session:${sessionId}`, frame };
+    const data2 = {
+      streamId: `session:${sessionId}`,
+      frame,
+      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
+      ...replayed ? { replayed: true } : {}
+    };
     if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
@@ -123434,7 +123442,7 @@ var AcpRemoteGateway = class {
         continue;
       }
       try {
-        await peer.publishInbound(sessionId, resolved);
+        await peer.publishInbound(sessionId, resolved, true);
       } catch (error62) {
         if (isResponseTooLarge(error62)) {
           this.logger.warn("Skipped oversized buffered ACP frame during replay", {
@@ -124650,6 +124658,9 @@ var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE",
 function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
   return encodeMessage(createEvent("agent.acp.frame", {
     streamId: `session:${sessionId}`,
+    // Budget for the largest delivery envelope, including offline replay.
+    hostTurnActive: false,
+    replayed: true,
     frame
   })).byteLength > maxBytes2;
 }
