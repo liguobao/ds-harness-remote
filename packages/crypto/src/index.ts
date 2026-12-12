@@ -4,6 +4,22 @@ import { randomBytes } from '@noble/ciphers/webcrypto'
 import { x25519 } from '@noble/curves/ed25519'
 import { hkdf } from '@noble/hashes/hkdf'
 import { sha256 } from '@noble/hashes/sha256'
+import { getDefaultNodeChaChaCiphers } from './node-chacha-poly.js'
+
+const UTF8_ENCODER = new TextEncoder()
+const DEFAULT_AAD_STR = 'dsh-remote-v1'
+const DEFAULT_AAD_BYTES = UTF8_ENCODER.encode(DEFAULT_AAD_STR)
+const REMOTE_CHANNEL_BYTES = UTF8_ENCODER.encode('remote-channel')
+function hasNativeBufferBase64Url(): boolean {
+  return typeof Buffer === 'function'
+    && typeof Buffer.isEncoding === 'function'
+    && Buffer.isEncoding('base64url')
+}
+const HEX_UPPER = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0').toUpperCase())
+
+function encodeAad(aad: string): Uint8Array {
+  return aad === DEFAULT_AAD_STR ? DEFAULT_AAD_BYTES : UTF8_ENCODER.encode(aad)
+}
 
 export interface KeyPair {
   publicKey: string
@@ -27,29 +43,45 @@ export function generateKeyPair(privateKeyBytes?: Uint8Array): KeyPair {
 
 export function deriveSharedKey(privateKey: string, peerPublicKey: string, salt = 'dsh-remote-v1'): Uint8Array {
   const shared = x25519.getSharedSecret(fromBase64Url(privateKey), fromBase64Url(peerPublicKey))
-  return hkdf(sha256, shared, new TextEncoder().encode(salt), new TextEncoder().encode('remote-channel'), 32)
+  return hkdf(sha256, shared, encodeAad(salt), REMOTE_CHANNEL_BYTES, 32)
 }
 
 export function encryptFrame(key: Uint8Array, plaintext: Uint8Array, aad = 'dsh-remote-v1'): EncryptedFrame {
   const nonce = randomBytes(12)
-  const cipher = chacha20poly1305(key, nonce, new TextEncoder().encode(aad))
+  const aadBytes = encodeAad(aad)
+  const nodeCiphers = getDefaultNodeChaChaCiphers()
+  const ciphertext = nodeCiphers
+    ? nodeCiphers.encryptRawIv(key, nonce, aadBytes, plaintext)
+    : chacha20poly1305(key, nonce, aadBytes).encrypt(plaintext)
   return {
     nonce: toBase64Url(nonce),
-    ciphertext: toBase64Url(cipher.encrypt(plaintext)),
+    ciphertext: toBase64Url(ciphertext),
   }
 }
 
 export function decryptFrame(key: Uint8Array, frame: EncryptedFrame, aad = 'dsh-remote-v1'): Uint8Array {
-  const cipher = chacha20poly1305(key, fromBase64Url(frame.nonce), new TextEncoder().encode(aad))
-  return cipher.decrypt(fromBase64Url(frame.ciphertext))
+  const nonce = fromBase64Url(frame.nonce)
+  const ciphertext = fromBase64Url(frame.ciphertext)
+  const aadBytes = encodeAad(aad)
+  const nodeCiphers = getDefaultNodeChaChaCiphers()
+  if (nodeCiphers && key.byteLength === 32 && nonce.byteLength === 12) {
+    return nodeCiphers.decryptRawIv(key, nonce, aadBytes, ciphertext)
+  }
+  return chacha20poly1305(key, nonce, aadBytes).decrypt(ciphertext)
 }
 
 export { fromBase64Url, toBase64Url } from '@dsh-remote/protocol/base64url'
 
 export function identityFingerprint(publicKey: string): string {
-  return Array.from(sha256(fromBase64Url(publicKey)).slice(0, 6), byte => byte.toString(16).padStart(2, '0'))
-    .join('')
-    .toUpperCase()
+  const raw = fromBase64Url(publicKey)
+  const nodeSha = getDefaultNodeChaChaCiphers()?.sha256
+  const digest = nodeSha ? nodeSha(raw) : sha256(raw)
+  return HEX_UPPER[digest[0]!]!
+    + HEX_UPPER[digest[1]!]!
+    + HEX_UPPER[digest[2]!]!
+    + HEX_UPPER[digest[3]!]!
+    + HEX_UPPER[digest[4]!]!
+    + HEX_UPPER[digest[5]!]!
 }
 
 export {

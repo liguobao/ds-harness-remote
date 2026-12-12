@@ -95,6 +95,13 @@ describe('control frame envelope', () => {
           expect(() => parseControlFrame(frame)).toThrow()
         },
       },
+      {
+        name: 'rejects timestamps above the safe integer range',
+        run: () => {
+          const frame = { v: 1, id: 'x', type: 'ping', timestamp: Number.MAX_SAFE_INTEGER + 1, payload: { nonce: 'test' } }
+          expect(() => parseControlFrame(frame)).toThrow()
+        },
+      },
     ])
   }, 15000)
 
