@@ -824,7 +824,7 @@ importers:
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(zxblyv4zd2gnhevzkrdphpwszu)
       ds-harness-remote:
-        specifier: workspace:0.6.10
+        specifier: workspace:0.6.11
         version: link:../plugin
 
   packages/tui-plugin:
