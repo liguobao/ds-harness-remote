@@ -97,6 +97,7 @@ export function useChatScroll({
   const scrollFrameRef = useRef<number | null>(null)
   const tailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const tailFrameRef = useRef<number | null>(null)
+  const pendingExpansion = useRef<(() => void) | undefined>(undefined)
   const searchRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchSettleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingSearchTargetRef = useRef<{ key: string; generation: number; retries: number; dispatched: boolean } | undefined>(undefined)
@@ -145,10 +146,25 @@ export function useChatScroll({
   const isFreshSessionRender = windowState.key !== memoryKey
   const isColdArrival = !isFreshSessionRender && windowState.coldPending && visibleSections.length > 0
   const deriveFreshWindow = isFreshSessionRender || isColdArrival
+  // A history page may insert dozens of rows at once. On Android expose only
+  // the nearest batch above the old head, then use the normal tail window for
+  // the rest. Compare committed rows so appends and session changes stay put.
+  const committedHead = useRef<string | undefined>(undefined)
+  const previousHead = committedHead.current
+  const inserted = Platform.OS === 'android' && !deriveFreshWindow && !searchActive
+    && previousHead !== undefined && visibleSections[0]?.key !== previousHead
+    && visibleSections.some(section => section.key === previousHead)
+    ? visibleSections.findIndex(section => section.key === (windowState.firstKey ?? previousHead))
+    : 0
+  // A cached page can arrive without a loading render. Hold the previous
+  // head for one commit so native anchoring exists before any row moves.
+  const stagePage = inserted > 0 && !windowState.anchorEnabled
+  const pageLimit = stagePage ? visibleSections.length - inserted
+    : inserted > TAIL_EXPAND_STEP ? visibleSections.length - inserted + TAIL_EXPAND_STEP : undefined
   const rawTailLimit = deriveFreshWindow
     ? (savedAtBottomFor(memoryKey) ? initialLimitForCurrent : undefined)
-    : windowState.tailLimit
-  const effectiveFirstKey = deriveFreshWindow
+    : pageLimit ?? windowState.tailLimit
+  const effectiveFirstKey = deriveFreshWindow || pageLimit !== undefined
     ? (rawTailLimit !== undefined && visibleSections.length > rawTailLimit
         ? visibleSections[visibleSections.length - rawTailLimit]?.key
         : undefined)
@@ -164,12 +180,18 @@ export function useChatScroll({
   }
   const effectiveAnchorEnabled = deriveFreshWindow
     ? false
-    : (windowState.anchorEnabled || historyLoadingOlder)
+    : (windowState.anchorEnabled || historyLoadingOlder || inserted > 0)
   const displaySections = useMemo(
     () => resolveDisplaySections(visibleSections, effectiveTailLimit),
     [visibleSections, effectiveTailLimit],
   )
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
+  // Keep both the incoming and previous batch mounted during anchoring.
+  // Otherwise FlatList can substitute estimated spacers for tall Markdown
+  // blocks or temporarily drop the old tail and clamp the scroll offset.
+  const initialNumToRender = Platform.OS === 'android' && effectiveAnchorEnabled
+    ? 2 * TAIL_EXPAND_STEP
+    : TAIL_WINDOW_SIZE
   const tailLimitRef = useRef(effectiveTailLimit)
   tailLimitRef.current = effectiveTailLimit
   const visibleSectionsRef = useRef(visibleSections)
@@ -239,6 +261,7 @@ export function useChatScroll({
 
   const cancelTailExpansion = useCallback(() => {
     clearTailTimer()
+    pendingExpansion.current = undefined
     if (tailFrameRef.current !== null) {
       cancelAnimationFrame(tailFrameRef.current)
       tailFrameRef.current = null
@@ -252,14 +275,21 @@ export function useChatScroll({
    * re-armed by `expandTailWindow` whenever older rows are actually prepended.
    */
   const releaseTailAnchor = useCallback(() => {
-    if (historyLoadingOlderRef.current) return
+    if (historyLoadingOlderRef.current || pendingExpansion.current !== undefined) return
     setWindowState(prev => (prev.anchorEnabled ? { ...prev, anchorEnabled: false } : prev))
   }, [])
 
   // Keep native anchoring through the prepend commit and its layout frame.
   // Afterwards, remeasurement in a long transcript must not move the reader.
   useEffect(() => {
-    if (!windowState.anchorEnabled || historyLoadingOlder || tailFrameRef.current !== null) return
+    if (!windowState.anchorEnabled || tailFrameRef.current !== null) return
+    const advance = pendingExpansion.current
+    if (advance !== undefined) {
+      pendingExpansion.current = undefined
+      tailFrameRef.current = requestAnimationFrame(advance)
+      return
+    }
+    if (historyLoadingOlder) return
     const frame = requestAnimationFrame(() => {
       if (tailFrameRef.current === null) releaseTailAnchor()
     })
@@ -362,7 +392,7 @@ export function useChatScroll({
   scheduleScrollToBottomRef.current = scheduleScrollToBottom
 
   const expandTailWindow = useCallback((immediate = false, step = TAIL_EXPAND_STEP, keepBottom = false) => {
-    if (tailLimitRef.current === undefined) return
+    if (tailLimitRef.current === undefined || (pendingExpansion.current && !immediate)) return
     if (tailTimerRef.current !== null) {
       clearTimeout(tailTimerRef.current)
       tailTimerRef.current = null
@@ -394,13 +424,9 @@ export function useChatScroll({
         ? prev
         : { ...prev, tailLimit: nextLimit, firstKey: nextFirstKey }
     }
-    // Arm `maintainVisibleContentPosition` one frame before prepending earlier
-    // turns so Android's MaintainVisibleScrollPositionHelper is mounted first.
-    setWindowState(prev => {
-      if (prev.key !== activeKey || prev.tailLimit === undefined || prev.anchorEnabled) return prev
-      return { ...prev, anchorEnabled: true }
-    })
-    tailFrameRef.current = requestAnimationFrame(() => {
+    // Start the frame from the committed anchor effect. Scheduling it at
+    // gesture time can batch anchor installation and insertion in one mount.
+    pendingExpansion.current = () => {
       tailFrameRef.current = null
       // The user may have returned to the end between scheduling this chunk
       // and the frame. Prepending then would shift the viewport away from the
@@ -413,8 +439,17 @@ export function useChatScroll({
       if (keepBottom && (pinToBottomRef.current || initialPinRef.current)) {
         scheduleScrollToBottomRef.current()
       }
-    })
+    }
+    setWindowState(prev => prev.key !== activeKey ? prev : { ...prev, anchorEnabled: true })
   }, [releaseTailAnchor])
+
+  useLayoutEffect(() => {
+    committedHead.current = visibleSections[0]?.key
+    if (pageLimit === undefined) return
+    const firstKey = visibleSections[visibleSections.length - pageLimit]?.key
+    setWindowState(prev => ({ ...prev, tailLimit: pageLimit, firstKey, anchorEnabled: true }))
+    if (stagePage) expandTailWindow(false, TAIL_EXPAND_STEP, true)
+  }, [visibleSections, pageLimit, stagePage, expandTailWindow])
 
   // Following the latest turn is suspended once the user scrolls away, so the
   // floating button is the only way back without a manual fling. It follows
@@ -590,7 +625,7 @@ export function useChatScroll({
             coldPending: prev.key === activeKey ? prev.coldPending : false,
           },
     )
-    if (tailLimitRef.current !== undefined) expandTailWindow(true)
+    if (Platform.OS !== 'android' && tailLimitRef.current !== undefined) expandTailWindow(true)
   }, [historyLoadingOlder, expandTailWindow])
 
   // `releaseTailAnchor` is a no-op while older history is loading. Once that
@@ -639,7 +674,7 @@ export function useChatScroll({
       clearTailTimer()
       return
     }
-    if (tailTimerRef.current !== null || tailFrameRef.current !== null) return
+    if (tailTimerRef.current !== null || tailFrameRef.current !== null || pendingExpansion.current) return
     const expectedKey = memoryKeyRef.current
     tailTimerRef.current = setTimeout(() => {
       tailTimerRef.current = null
@@ -844,9 +879,11 @@ export function useChatScroll({
     const allowTopEdgeExpand = !atBottom
       && !movingDown
       && (isNonDragUpwardScroll
-        || (userScrollingRef.current && (movingUp || dragMovedUpRef.current))
-        || (!userScrollingRef.current && !pinToBottomRef.current && !initialPinRef.current && !drawerOpenRef?.current))
+        || (userScrollingRef.current && historyGesture.current !== null && (movingUp || dragMovedUpRef.current)))
     if (isTailSlicedRef.current && allowTopEdgeExpand && contentOffset.y <= topExpandThreshold) {
+      // Old scroll events can arrive after the prepend but before Android
+      // reports the adjusted offset. They belong to this same gesture.
+      historyGesture.current = null
       expandTailWindow(false)
     } else if (!isTailSlicedRef.current && userScrollingRef.current && !atEnd
       && reachedHistoryEdge(historyGesture, contentOffset.y)
@@ -947,6 +984,9 @@ export function useChatScroll({
   }, [onListScroll, finishListScroll])
 
   const onListMomentumEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    // Android may report the previous fling ending after a new drag began.
+    // Its stale offset must not finish or disarm the new history gesture.
+    if (dragStartOffsetRef.current !== null) return
     onListScroll(event)
     finishListScroll(event, true)
     historyGesture.current = null
@@ -1099,6 +1139,7 @@ export function useChatScroll({
       && distanceFromEnd > LATEST_EDGE_PX
       && listOffsetRef.current <= Math.max(TOP_EDGE_EXPAND_PX, listViewportRef.current.height * 0.9)
     ) {
+      historyGesture.current = null
       expandTailWindow(false)
     }
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
@@ -1109,7 +1150,7 @@ export function useChatScroll({
     momentumStartOffsetRef.current = listOffsetRef.current
   }, [cancelPendingScroll])
   return {
-    listRef, displaySections, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
+    listRef, displaySections, initialNumToRender, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }
