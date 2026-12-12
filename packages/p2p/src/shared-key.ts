@@ -4,9 +4,38 @@ function encode(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
 }
 
+// Reject obvious patterns, not an estimate of entropy. Apply the same checks
+// to both input forms, including repeated Base64URL text before its final digit.
+function predictable(bytes: Uint8Array): boolean {
+  if (new Set(bytes).size < 16) return true
+  const raw = String.fromCharCode(...bytes)
+  const encoded = encode(bytes).slice(0, -1)
+  for (const value of [raw, encoded]) {
+    for (let period = 1; period <= value.length / 2; period++) {
+      if (value.startsWith(value.slice(period))) return true
+    }
+    // Also catch partial padding and arithmetic runs, including byte wraparound.
+    let run = 1
+    let previous = -1
+    for (let i = 1; i < value.length; i++) {
+      const delta = (value.charCodeAt(i) - value.charCodeAt(i - 1)) & 255
+      run = delta === previous ? run + 1 : 2
+      if (run >= 12) return true
+      previous = delta
+    }
+  }
+  return false
+}
+
 /** Generate a fresh 256-bit secret to share with one peer over a trusted channel. */
 export function generateKey(): string {
-  return encode(crypto.getRandomValues(new Uint8Array(32)))
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  try {
+    if (predictable(bytes)) throw new Error('Random source produced a weak shared key.')
+    return encode(bytes)
+  } finally {
+    bytes.fill(0)
+  }
 }
 
 export async function pairingKey(secret: string | Uint8Array): Promise<{ key: CryptoKey; roomId: string }> {
@@ -20,8 +49,13 @@ export async function pairingKey(secret: string | Uint8Array): Promise<{ key: Cr
     bytes = new Uint8Array(secret)
   }
 
-  const key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
-  bytes.fill(0)
+  let key: CryptoKey
+  try {
+    if (predictable(bytes)) throw new Error('Weak shared key. Use generateKey() or 32 cryptographically random bytes.')
+    key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
+  } finally {
+    bytes.fill(0)
+  }
   // This domain is part of the existing gateway protocol, independent of the npm name.
   const label = new TextEncoder().encode('rtc-channel-core/room/v1')
   const roomId = encode(new Uint8Array(await crypto.subtle.sign('HMAC', key, label)))

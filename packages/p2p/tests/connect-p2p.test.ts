@@ -116,6 +116,41 @@ describe('connect signaling', () => {
     })))
   })
 
+  it('fails closed when the random source returns only zeros', () => {
+    const random = vi.spyOn(crypto, 'getRandomValues').mockReturnValueOnce(new Uint8Array(32))
+    try {
+      expect(() => generateKey()).toThrow()
+    } finally {
+      random.mockRestore()
+    }
+  })
+
+  it('rejects predictable keys in either representation before opening a socket', async () => {
+    const cases = {
+      zero: new Uint8Array(32),
+      constant: new Uint8Array(32).fill(255),
+      padded: Uint8Array.from({ length: 32 }, (_, i) => i < 20 ? i * i : 0),
+      ascending: Uint8Array.from({ length: 32 }, (_, i) => i),
+      descending: Uint8Array.from({ length: 32 }, (_, i) => 255 - i),
+      repeated: new TextEncoder().encode('0123456789abcdef'.repeat(2)),
+      repeatedText: Buffer.from('F4u3b9RX17tL5c'.repeat(3) + 'A', 'base64url'),
+      fewValues: Uint8Array.from({ length: 32 }, (_, i) => (i * i + 3) % 13),
+    }
+    await runScenarios(Object.entries(cases).map(([name, bytes]) => ({
+      name,
+      async run() {
+        const encoded = Buffer.from(bytes).toString('base64url')
+        for (const key of [bytes, encoded]) {
+          const result = await connect({ key }).catch((error: unknown) => error)
+          expect(result).toBeInstanceOf(Error)
+          expect(String(result)).not.toContain(encoded)
+          expect(sockets).toHaveLength(0)
+        }
+        expect(Buffer.from(bytes).toString('base64url')).toBe(encoded)
+      },
+    })))
+  })
+
   it('uses one deadline across matching and WebRTC, then closes both transports', async () => {
     const close = vi.fn()
     const pending = connect({

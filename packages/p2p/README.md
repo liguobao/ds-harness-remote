@@ -23,7 +23,7 @@ npm install ds-harness-remote-p2p @roamhq/wrtc
 
 ## 把两端连起来
 
-1. 两端使用同一个 `key`。可在一端调用一次 `dsHarnessRemote.generateKey()`，也可自行提供 32 字节随机密钥（`Uint8Array` 或无填充 Base64URL 字符串）。接入方负责可信分发和保管，每对设备单独生成，不要写进源码或日志。
+1. 两端使用同一个 `key`。可在一端调用一次 `dsHarnessRemote.generateKey()`，也可自行提供 由密码学安全随机数生成器产生的 32 字节密钥（`Uint8Array` 或无填充 Base64URL 字符串）。接入方负责可信分发和保管，每对设备单独生成，不要写进源码或日志。SDK 在联网前拒绝明显的重复、填充或等差序列。通过检查不代表密钥来源安全，请勿使用口令或口令的简单哈希。
 2. 在 HTTPS 或 localhost 页面和独立 Node.js 进程中运行上面的代码。Node.js 启动命令为 `ELECTRON_RUN_AS_NODE=1 node peer.mjs`。默认配对等待时间为 60 秒，可用 `timeoutMs` 调整，或用 `signal` 取消。
 
 `onText` 按 UTF-8 解码每条消息。传二进制时改用 `onMessage` 接收原始字节。
