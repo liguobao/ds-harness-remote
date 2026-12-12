@@ -575,6 +575,9 @@ export class HarnessRemoteBridge {
       if (promptSessionId !== undefined && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, 'failed')
       }
+      if ((params.endpoint === 'models/catalog' || params.endpoint === 'session/modelCatalog') && nativeResult.ok) {
+        nativeResult = { ...nativeResult, value: filterHarnessModelCatalog(nativeResult.value) }
+      }
       if (validatedDsBotBody !== undefined && nativeResult.ok) {
         nativeResult = {
           ...nativeResult,
@@ -1809,6 +1812,31 @@ function needsDirectoryFallback(result: TypertRpcResult): boolean {
     || message.includes('browser capability')
     || message.includes('brower capability')
     || message.includes('directory-picker-unavailable')
+}
+
+// DS-Bot registers its CLI engines in the shared LLM service. Other providers
+// also use local-* IDs, so match only agent routes and their @profile variants.
+const botAgentRoutes = new Set([
+  'local-devin-cli', 'local-claude-code', 'local-codex-cli', 'local-cursor-cli', 'local-copilot-cli',
+  'local-gemini-cli', 'local-antigravity', 'local-opencode', 'local-cline', 'local-kilo', 'local-goose',
+  'local-grok-cli', 'local-kimi-cli', 'local-qwen-code', 'local-codebuddy', 'local-qoder', 'local-minimax-code',
+  'local-glm-cli', 'local-kiro-cli', 'local-factory-droid', 'local-auggie', 'local-mistral-vibe', 'local-junie', 'local-iflow',
+])
+
+function isBotAgentProvider(id: unknown): boolean {
+  return typeof id === 'string' && (id.startsWith('local-acp-') || botAgentRoutes.has(id.split('@', 1)[0]!))
+}
+
+function filterHarnessModelCatalog(value: unknown): unknown {
+  if (!isRecord(value) || !Array.isArray(value.groups)) return value
+  const keep = (entry: unknown) => !isRecord(entry) || !isBotAgentProvider(entry.id)
+  // Preserve the actual Host default even when it isn't a selectable option.
+  return {
+    ...value,
+    groups: value.groups.filter(keep),
+    ...(Array.isArray(value.routableProviders) && { routableProviders: value.routableProviders.filter(id => !isBotAgentProvider(id)) }),
+    ...(Array.isArray(value.failures) && { failures: value.failures.filter(keep) }),
+  }
 }
 
 function filterRemotePluginInventory(endpoint: string, result: TypertRpcResult): TypertRpcResult {

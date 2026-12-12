@@ -130965,6 +130965,9 @@ var HarnessRemoteBridge = class {
       if (promptSessionId !== void 0 && !nativeResult.ok) {
         this.turnDiff?.onTurnEnded(promptSessionId, "failed");
       }
+      if ((params.endpoint === "models/catalog" || params.endpoint === "session/modelCatalog") && nativeResult.ok) {
+        nativeResult = { ...nativeResult, value: filterHarnessModelCatalog(nativeResult.value) };
+      }
       if (validatedDsBotBody !== void 0 && nativeResult.ok) {
         nativeResult = {
           ...nativeResult,
@@ -131975,6 +131978,45 @@ function needsDirectoryFallback(result) {
   const code = result.error.code.toLocaleLowerCase();
   const message = result.error.message.toLocaleLowerCase();
   return code.includes("capability") || code === "directory-picker/unavailable" || code === "directory-picker-unavailable" || message.includes("browse capability") || message.includes("browser capability") || message.includes("brower capability") || message.includes("directory-picker-unavailable");
+}
+var botAgentRoutes = /* @__PURE__ */ new Set([
+  "local-devin-cli",
+  "local-claude-code",
+  "local-codex-cli",
+  "local-cursor-cli",
+  "local-copilot-cli",
+  "local-gemini-cli",
+  "local-antigravity",
+  "local-opencode",
+  "local-cline",
+  "local-kilo",
+  "local-goose",
+  "local-grok-cli",
+  "local-kimi-cli",
+  "local-qwen-code",
+  "local-codebuddy",
+  "local-qoder",
+  "local-minimax-code",
+  "local-glm-cli",
+  "local-kiro-cli",
+  "local-factory-droid",
+  "local-auggie",
+  "local-mistral-vibe",
+  "local-junie",
+  "local-iflow"
+]);
+function isBotAgentProvider(id7) {
+  return typeof id7 === "string" && (id7.startsWith("local-acp-") || botAgentRoutes.has(id7.split("@", 1)[0]));
+}
+function filterHarnessModelCatalog(value) {
+  if (!isRecord32(value) || !Array.isArray(value.groups)) return value;
+  const keep = (entry) => !isRecord32(entry) || !isBotAgentProvider(entry.id);
+  return {
+    ...value,
+    groups: value.groups.filter(keep),
+    ...Array.isArray(value.routableProviders) && { routableProviders: value.routableProviders.filter((id7) => !isBotAgentProvider(id7)) },
+    ...Array.isArray(value.failures) && { failures: value.failures.filter(keep) }
+  };
 }
 function filterRemotePluginInventory(endpoint, result) {
   if (!result.ok) return result;

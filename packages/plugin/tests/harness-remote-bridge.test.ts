@@ -1259,6 +1259,23 @@ describe('HarnessRemoteBridge', () => {
     })))
   })
 
+  it.each(['session/modelCatalog', 'models/catalog'])('hides DS-Bot agents only in the remote Harness catalog via %s', async endpoint => {
+    const ordinary = { id: 'local-ollama', models: [{ id: 'default' }] }
+    const agents = ['local-codex-cli', 'local-antigravity', 'local-claude-code@work', 'local-acp-custom']
+    const catalog = {
+      default: { provider: 'local-codex-cli', model: 'default' },
+      groups: [ordinary, ...agents.map(id => ({ id, models: [{ id: 'default' }] }))],
+      routableProviders: [ordinary.id, ...agents],
+      failures: [{ id: 'local-cursor-cli' }, { id: 'other' }],
+    }
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch: async () => ({ ok: true, value: catalog }) }), vi.fn())
+    await expect(bridge.call({ endpoint, payload: { args: {} } })).resolves.toEqual({
+      ok: true,
+      value: { default: catalog.default, groups: [ordinary], routableProviders: [ordinary.id], failures: [{ id: 'other' }] },
+    })
+    expect(catalog.groups).toHaveLength(agents.length + 1)
+  })
+
   it('falls back between read-only endpoint aliases only on gateway/invocation-unavailable', async () => {
     const unavailable = (message = 'invocation unavailable') => ({
       ok: false as const,
