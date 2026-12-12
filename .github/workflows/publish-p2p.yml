@@ -28,8 +28,10 @@ jobs:
         working-directory: packages/p2p
         run: |
           test "$(node -p "require('./package.json').name")" = ds-harness-remote-p2p
+          version=$(node -p "require('./package.json').version")
+          test "$version" = "$(node -p "require('../../package.json').version")"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            test "$GITHUB_REF_NAME" = "p2p-v$(node -p "require('./package.json').version")"
+            test "$GITHUB_REF_NAME" = "p2p-v${version}"
           fi
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm --dir packages/p2p check
