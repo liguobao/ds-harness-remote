@@ -272,6 +272,158 @@ describe('ConnectionController', () => {
     }))
   })
 
+  describe('revocation and close serialization', () => {
+    it('rejects an in-flight replacement when the peer is revoked during disconnect', async () => {
+      const trusted = new Set(['client-1'])
+      let releaseClosePeerStreams: (() => void) | undefined
+      let markCloseStarted: (() => void) | undefined
+      const closeStarted = new Promise<void>(resolve => { markCloseStarted = resolve })
+
+      const createRouter = vi.fn((context: { connectionId: string }) => ({
+        handle: vi.fn(),
+        closePeerStreams: vi.fn(async () => {
+          if (context.connectionId === 'connection-1') {
+            markCloseStarted?.()
+            await new Promise<void>(resolve => { releaseClosePeerStreams = resolve })
+          }
+        }),
+      }) as unknown as RpcRouter)
+
+      const controller = new ConnectionController(
+        { isTrusted: (deviceId: string) => trusted.has(deviceId) } as unknown as IdentityStore,
+        createRouter,
+      )
+
+      const conn1 = fakeChannel('connection-1', 'client-1')
+      const conn2 = fakeChannel('connection-2', 'client-1')
+      await controller.accept(conn1)
+      expect(controller.connectionCount()).toBe(1)
+
+      const acceptConn2 = controller.accept(conn2)
+      await closeStarted
+
+      // Revoke the peer while accept(conn2) is suspended in conn1.router.closePeerStreams()
+      trusted.delete('client-1')
+      let revokeSettled = false
+      const revokePromise = controller.revoke('client-1').then(() => { revokeSettled = true })
+      await Promise.resolve()
+      expect(revokeSettled).toBe(false)
+
+      releaseClosePeerStreams?.()
+
+      await expect(acceptConn2).rejects.toMatchObject({
+        code: 'PEER_IDENTITY_MISMATCH',
+      })
+      await expect(acceptConn2).rejects.toBeInstanceOf(ConnectionRejectedError)
+      await revokePromise
+
+      expect(conn1.close).toHaveBeenCalledWith('CONNECTION_REPLACED')
+      expect(conn2.close).toHaveBeenCalledWith('PEER_IDENTITY_MISMATCH')
+      expect(createRouter).toHaveBeenCalledTimes(1)
+      expect(controller.connectionCount()).toBe(0)
+      expect(controller.peerDeviceIds()).toEqual([])
+    })
+
+    it('serializes revoke behind queued accepts and leaves zero active connections for the revoked device', async () => {
+      const trusted = new Set(['client-a', 'client-b'])
+      let releaseSlowDisconnect: (() => void) | undefined
+      let markSlowDisconnectStarted: (() => void) | undefined
+      const slowDisconnectStarted = new Promise<void>(resolve => { markSlowDisconnectStarted = resolve })
+
+      const createRouter = vi.fn((context: { connectionId: string }) => ({
+        handle: vi.fn(),
+        closePeerStreams: vi.fn(async () => {
+          if (context.connectionId === 'conn-a-1') {
+            markSlowDisconnectStarted?.()
+            await new Promise<void>(resolve => { releaseSlowDisconnect = resolve })
+          }
+        }),
+      }) as unknown as RpcRouter)
+
+      const controller = new ConnectionController(
+        { isTrusted: (deviceId: string) => trusted.has(deviceId) } as unknown as IdentityStore,
+        createRouter,
+      )
+
+      const connA1 = fakeChannel('conn-a-1', 'client-a')
+      const connA2 = fakeChannel('conn-a-2', 'client-a')
+      const connB = fakeChannel('conn-b-1', 'client-b')
+      await controller.accept(connA1)
+
+      // Start a slow replacement for client-a, then queue client-b behind it
+      const acceptA2 = controller.accept(connA2)
+      await slowDisconnectStarted
+      const acceptB = controller.accept(connB)
+
+      // Revoke client-b while its accept is queued behind client-a's slow accept
+      let revokeSettled = false
+      const revokeB = controller.revoke('client-b').then(() => { revokeSettled = true })
+      await Promise.resolve()
+      expect(revokeSettled).toBe(false)
+
+      releaseSlowDisconnect?.()
+      await acceptA2
+      await acceptB
+      await revokeB
+
+      expect(connB.close).toHaveBeenCalledWith('DEVICE_REVOKED')
+      expect(controller.peerDeviceIds()).toEqual(['client-a'])
+      expect(controller.connectionCount()).toBe(1)
+
+      // Verify a rejected accept does not poison the queue for subsequent revoke/accept calls
+      trusted.delete('client-b')
+      const connB2 = fakeChannel('conn-b-2', 'client-b')
+      await expect(controller.accept(connB2)).rejects.toBeInstanceOf(ConnectionRejectedError)
+      await controller.revoke('client-a')
+      expect(controller.connectionCount()).toBe(0)
+    })
+
+    it('rejects in-flight and queued accepts when close() is called without leaking routers or connections', async () => {
+      let releaseClosePeerStreams: (() => void) | undefined
+      let markCloseStarted: (() => void) | undefined
+      const closeStarted = new Promise<void>(resolve => { markCloseStarted = resolve })
+
+      const createRouter = vi.fn((context: { connectionId: string }) => ({
+        handle: vi.fn(),
+        closePeerStreams: vi.fn(async () => {
+          if (context.connectionId === 'conn-1') {
+            markCloseStarted?.()
+            await new Promise<void>(resolve => { releaseClosePeerStreams = resolve })
+          }
+        }),
+      }) as unknown as RpcRouter)
+
+      const controller = new ConnectionController(
+        { isTrusted: () => true } as unknown as IdentityStore,
+        createRouter,
+      )
+
+      const conn1 = fakeChannel('conn-1', 'client-1')
+      const conn2 = fakeChannel('conn-2', 'client-1')
+      const conn3 = fakeChannel('conn-3', 'client-2')
+      await controller.accept(conn1)
+
+      const acceptInFlight = controller.accept(conn2)
+      await closeStarted
+      const acceptQueued = controller.accept(conn3)
+
+      const closePromise = controller.close()
+      releaseClosePeerStreams?.()
+
+      await expect(acceptInFlight).rejects.toBeInstanceOf(ConnectionRejectedError)
+      await expect(acceptInFlight).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+      await expect(acceptQueued).rejects.toBeInstanceOf(ConnectionRejectedError)
+      await expect(acceptQueued).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+      await closePromise
+
+      expect(conn2.close).toHaveBeenCalledWith('CONNECTION_CLOSED')
+      expect(conn3.close).toHaveBeenCalledWith('CONNECTION_CLOSED')
+      expect(createRouter).toHaveBeenCalledTimes(1)
+      expect(controller.connectionCount()).toBe(0)
+      expect(controller.peerDeviceIds()).toEqual([])
+    })
+  })
+
 })
 
 function fakeChannel(connectionId = 'connection-1', peerDeviceId = 'client-1'): AuthenticatedPeerChannel & { push(message: RemoteMessage): void } {

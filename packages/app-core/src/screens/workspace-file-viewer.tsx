@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
 import { isOutsideWorkspaceError, sessionToolsError } from './session-tools-error'
+import { chatImageErrorKey } from '../services/chat-image-error'
 import { PdfPreview } from './pdf-preview'
 import {
   classifyWorkspaceFile,
@@ -214,10 +215,12 @@ export function WorkspaceFileViewer({
     void run()
       .catch(e => {
         if (controller.signal.aborted) return
+        const imageError = kind === 'image' ? chatImageErrorKey(e) : undefined
         const textTooLarge = kind === 'text' && typeof e === 'object' && e !== null
           && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
         setError({
-          message: textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
+          message: imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
+            : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
           retryable: !isOutsideWorkspaceError(e),
         })
       })

@@ -1,8 +1,10 @@
+import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
 import type { ChatImage } from '../types'
-import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
-import { MAX_PREVIEW_BYTES } from './workspace-file-preview'
+import { imagePreviewMetadata, matchesPreviewMime, previewThumbnail, PREVIEW_IMAGE_MIMES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
+import { MAX_DOWNLOAD_BYTES } from './workspace-file-preview'
 
-export type ChatImageLoader = (image: ChatImage, signal: AbortSignal) => Promise<string>
+type LoadedImage = string | { uri: string; originalUri: () => string }
+export type ChatImageLoader = (image: ChatImage, signal: AbortSignal) => Promise<LoadedImage>
 
 /**
  * Build the `session/attachment` reference from a chat image. The 0.2.2 Host
@@ -29,7 +31,7 @@ export function createChatImageLoader(sources: {
   sessionId: string
   assertCurrent: () => void
   attachment: (sessionId: string, attachment: ChatImage, signal: AbortSignal) => Promise<unknown>
-  workspace: (path: string, signal: AbortSignal) => Promise<{ data: string; mimeType: string }>
+  workspace: (path: string, signal: AbortSignal) => Promise<{ data: string; mimeType: string; originalUri?: () => string }>
 }): ChatImageLoader {
   return async (image, signal) => {
     const active = () => {
@@ -37,9 +39,9 @@ export function createChatImageLoader(sources: {
       sources.assertCurrent()
     }
     active()
-    let uri: string
+    let uri: LoadedImage
     if (image.uri?.startsWith('data:')) {
-      uri = validatedImageDataUri(image.uri)
+      uri = await validatedImageDataUri(image.uri)
     } else if (image.attachmentId !== undefined) {
       const result = await sources.attachment(image.sessionId ?? sources.sessionId, image, signal)
       active()
@@ -56,13 +58,14 @@ export function createChatImageLoader(sources: {
         : typeof image.mediaType === 'string' ? image.mediaType
           : typeof result.mediaType === 'string' ? result.mediaType : undefined
       if (mediaType === undefined) throw invalidImage('invalid')
-      uri = validatedImageDataUri(`data:${mediaType};base64,${result.data}`)
+      uri = await validatedImageDataUri(`data:${mediaType};base64,${result.data}`)
     } else {
       const path = chatImageWorkspacePath(image.uri ?? '')
       if (path === undefined) throw invalidImage('invalid-path')
       const result = await sources.workspace(path, signal)
       active()
-      uri = validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`, MAX_IMAGE_PIXELS)
+      uri = await validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`, MAX_IMAGE_PIXELS)
+      if (result.originalUri && typeof uri === 'string') uri = { uri, originalUri: result.originalUri }
     }
     active()
     return uri
@@ -106,9 +109,8 @@ export function markdownImageSource(source: string, file?: string): string | und
   return base.map(segment => encodeURIComponent(segment).replace(/%3A/giu, ':')).join('/')
 }
 
-const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
 const CHAT_ATTACHMENT_MAX_PIXELS = 40_000_000
-const MAX_BASE64_PAYLOAD_LENGTH = Math.ceil(MAX_PREVIEW_BYTES / 3) * 4
+const MAX_BASE64_PAYLOAD_LENGTH = Math.ceil(MAX_DOWNLOAD_BYTES / 3) * 4
 
 export type ChatImageFailureReason =
   | 'unsupported'
@@ -119,7 +121,7 @@ export type ChatImageFailureReason =
   | 'invalid-path'
 
 /** Bound compressed bytes and decoded pixels before passing untrusted data to the native decoder. */
-export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_MAX_PIXELS): string {
+export async function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_MAX_PIXELS): Promise<LoadedImage> {
   if (!uri.startsWith('data:')) throw invalidImage('invalid')
   const comma = uri.indexOf(',', 5)
   if (comma === -1 || comma > 128) throw invalidImage('invalid')
@@ -127,31 +129,33 @@ export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_M
   const headerMatch = /^data:([^;,]+);base64$/u.exec(header)
   if (!headerMatch) {
     const mimeOnly = /^data:([^;,]+)/u.exec(header)
-    if (mimeOnly && mimeOnly[1]!.startsWith('image/') && !SUPPORTED_IMAGE_MIMES.has(mimeOnly[1]!)) {
+    if (mimeOnly && mimeOnly[1]!.startsWith('image/') && !PREVIEW_IMAGE_MIMES.has(mimeOnly[1]!)) {
       throw invalidImage('unsupported')
     }
     throw invalidImage('invalid')
   }
   const declaredMime = headerMatch[1]!
-  if (!SUPPORTED_IMAGE_MIMES.has(declaredMime)) throw invalidImage('unsupported')
+  if (!PREVIEW_IMAGE_MIMES.has(declaredMime)) throw invalidImage('unsupported')
   const payload = uri.slice(comma + 1)
   if (payload.length > MAX_BASE64_PAYLOAD_LENGTH) {
-    throw invalidImage('bytes-too-large', { maxBytes: MAX_PREVIEW_BYTES })
+    throw invalidImage('bytes-too-large', { maxBytes: MAX_DOWNLOAD_BYTES })
   }
-  if (payload.length === 0 || payload.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(payload)) {
+  if (!payload.length) throw invalidImage('invalid')
+  const bytes = base64ToBytes(payload, { createError: () => invalidImage('invalid') })
+  if (bytes.length > MAX_DOWNLOAD_BYTES) {
+    throw invalidImage('bytes-too-large', { maxBytes: MAX_DOWNLOAD_BYTES })
+  }
+  // Only the final quartet can contain non-canonical padding bits.
+  if (payload.endsWith('=') && bytesToBase64(bytes.subarray(bytes.length - bytes.length % 3)) !== payload.slice(-4)) {
     throw invalidImage('invalid')
   }
-  let binary: string
-  try { binary = atob(payload) } catch { throw invalidImage('invalid') }
-  if (binary.length > MAX_PREVIEW_BYTES) {
-    throw invalidImage('bytes-too-large', { maxBytes: MAX_PREVIEW_BYTES })
-  }
-  if (btoa(binary) !== payload) throw invalidImage('invalid')
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0))
   const metadata = imagePreviewMetadata(bytes, maxPixels)
   if (!metadata.ok) {
     if (metadata.reason === 'unsupported') throw invalidImage('unsupported')
     if (metadata.reason === 'too-large') {
+      if (!matchesPreviewMime(metadata.mimeType, declaredMime)) throw invalidImage('invalid')
+      const data = await previewThumbnail(bytes, metadata.mimeType)
+      if (data) return { uri: `data:image/jpeg;base64,${data}`, originalUri: () => uri }
       if (metadata.width > MAX_IMAGE_DIMENSION || metadata.height > MAX_IMAGE_DIMENSION) {
         throw invalidImage('dimensions-too-large', {
           width: metadata.width,
@@ -167,7 +171,7 @@ export function validatedImageDataUri(uri: string, maxPixels = CHAT_ATTACHMENT_M
     }
     throw invalidImage('invalid')
   }
-  if (metadata.mimeType !== declaredMime) throw invalidImage('invalid')
+  if (!matchesPreviewMime(metadata.mimeType, declaredMime)) throw invalidImage('invalid')
   return uri
 }
 

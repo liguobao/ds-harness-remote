@@ -10,7 +10,7 @@ struct HostAttentionWidget: Widget {
       HStack(spacing: 12) {
         appIcon(size: 40)
         VStack(alignment: .leading, spacing: 8) {
-          Text(verbatim: context.attributes.hostName).font(.headline).lineLimit(1)
+          heading(context).font(.headline)
           phaseRow(context)
           counts(context.state)
         }
@@ -24,7 +24,7 @@ struct HostAttentionWidget: Widget {
           appIcon(size: 28)
         }
         DynamicIslandExpandedRegion(.center) {
-          Text(verbatim: context.attributes.hostName).lineLimit(1)
+          heading(context)
         }
         DynamicIslandExpandedRegion(.bottom) {
           VStack { phaseRow(context); counts(context.state) }
@@ -44,6 +44,16 @@ struct HostAttentionWidget: Widget {
       }
       .widgetURL(context.attributes.inboxURL(token: context.state.attentionToken))
     }
+  }
+
+  private func heading(_ context: ActivityViewContext<HostAttentionAttributes>) -> some View {
+    HStack(spacing: 6) {
+      if let workspace = context.state.workspaceLabel {
+        Text(verbatim: workspace).layoutPriority(1)
+        Text("·").foregroundStyle(.secondary)
+      }
+      Text(verbatim: context.attributes.hostName)
+    }.lineLimit(1)
   }
 
   @ViewBuilder private func appIcon(size: CGFloat) -> some View {
@@ -85,13 +95,26 @@ struct HostAttentionWidget: Widget {
     }
   }
 
-  private func counts(_ state: HostAttentionAttributes.ContentState) -> some View {
-    HStack(spacing: 14) {
-      Label(String(state.pendingApprovals), systemImage: "hand.raised")
-      Label(String(state.pendingQuestions), systemImage: "questionmark.bubble")
-      Label(String(state.runningSessions), systemImage: "play.circle")
-      Label(String(state.completedUnread), systemImage: "tray")
-    }.monospacedDigit()
+  @ViewBuilder private func counts(_ state: HostAttentionAttributes.ContentState) -> some View {
+    let hasPending = state.pendingApprovals > 0 || state.pendingQuestions > 0
+    // The phase already describes a single running session. Keep the count for digest-only updates.
+    let showRunning = state.runningSessions > 1 || (state.runningSessions == 1 && (hasPending || state.phase == nil))
+    if hasPending || showRunning || state.completedUnread > 0 {
+      HStack(spacing: 14) {
+        if state.pendingApprovals > 0 {
+          Label(String(state.pendingApprovals), systemImage: "hand.raised")
+        }
+        if state.pendingQuestions > 0 {
+          Label(String(state.pendingQuestions), systemImage: "questionmark.bubble")
+        }
+        if showRunning {
+          Label(String(state.runningSessions), systemImage: "play.circle")
+        }
+        if state.completedUnread > 0 {
+          Label(String(state.completedUnread), systemImage: "tray")
+        }
+      }.monospacedDigit()
+    }
   }
 
   private func badge(_ state: HostAttentionAttributes.ContentState) -> some View {

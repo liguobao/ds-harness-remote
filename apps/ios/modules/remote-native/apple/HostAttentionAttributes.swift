@@ -7,6 +7,7 @@ struct HostAttentionAttributes: ActivityAttributes {
     var pendingQuestions: Int
     var runningSessions: Int
     var completedUnread: Int
+    var workspaceLabel: String?
     var phase: String?
     var startedAtMs: Double?
     var paused: String?

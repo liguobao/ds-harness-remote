@@ -33,6 +33,7 @@ import {
 import type { CodexThreadLifecycle } from './thread-lifecycle.js'
 import { paginateCodexNativeHistory, projectCodexNativeHistory } from './virtual-harness.js'
 import {
+  filterProjectListByWorkspaceGuard,
   filterThreadListByWorkspaceAuthority,
   type CodexWorkspaceAuthorityService,
   type KnownCodexThread,
@@ -108,7 +109,9 @@ async function handleProjectList(
   _connectionId: string,
   params: Record<string, unknown>,
 ): Promise<unknown> {
-  return sanitizeProjectList(await ctx.callUpstream('project/list', params))
+  return filterProjectListByWorkspaceGuard(
+    sanitizeProjectList(await ctx.callUpstream('project/list', params)),
+  )
 }
 
 async function handleProjectMutation(

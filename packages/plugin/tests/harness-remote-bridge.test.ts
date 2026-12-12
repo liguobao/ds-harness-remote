@@ -15,6 +15,101 @@ import { createRpcRequest, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CH
 import { createWorkspaceFixture } from './workspace-fixture.js'
 
 describe('HarnessRemoteBridge', () => {
+  it('uses the logged official proposal and returns Core receipts without a second mutation', async () => {
+    const name = '@deepseek-ai/dsh-cua-bundle'
+    const card = { cardId: 'msg', action: 'enable_official_plugin', details: { name } }
+    const bundle = { name, official: true, optional: true, availability: 'installation', installed: false, rows: [] }
+    const endpoint = 'actionCards/act'
+    const args = { agentId: 's', cardId: 'msg', verb: 'enable' }
+    const receipt = { ok: true as const, value: { status: 'settled', decision: { cardId: 'msg', phase: 'enabled' } } }
+    function fixture(proposal: unknown, rows: unknown[], kind = 'sequenced') {
+      const dispatch = vi.fn(async (method: string) => {
+        if (method === 'session/projections') return {
+          ok: true as const, value: { kind, asOfSeq: 4, values: { actionCards: { proposals: { msg: proposal } } } },
+        }
+        if (method === 'pluginManager/listBundles') return { ok: true as const, value: rows }
+        return receipt
+      })
+      return { bridge: new HarnessRemoteBridge(gateway({ dispatch }), vi.fn()), dispatch }
+    }
+    await runScenarios([
+      { name: 'installed official connector', run: async () => {
+        const connector = { ...bundle, name: '@deepseek-ai/dsh-notion', optional: false, availability: 'profile', installed: true }
+        const { bridge } = fixture({ ...card, details: { name: connector.name } }, [connector])
+        await expect(bridge.call({ endpoint, payload: { args } })).resolves.toEqual(receipt)
+      } },
+      ...['enable', 'dismiss'].map(verb => ({ name: verb, run: async () => {
+        const { bridge, dispatch } = fixture(card, verb === 'enable' ? [bundle] : [])
+        const payload = { args: { ...args, verb } }
+        await expect(bridge.call({ endpoint, payload })).resolves.toEqual(receipt)
+        expect(dispatch).toHaveBeenNthCalledWith(1, 'session/projections', { args: { request: { sessionId: 's' } } }, expect.any(AbortSignal))
+        expect(dispatch.mock.calls.map(([method]) => method)).toEqual(verb === 'enable'
+          ? ['session/projections', 'pluginManager/listBundles', endpoint] : ['session/projections', endpoint])
+        expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
+      } })),
+      ...[
+        { name: 'target override', payload: { args: { ...args, name } } },
+        { name: 'nested args', payload: { args: { request: args } } },
+        { name: 'extra payload', payload: { args: { ...args, payload: { name } } } },
+        { name: 'approval', payload: { args: { ...args, verb: 'approve' } } },
+        { name: 'unknown action', payload: { args: { ...args, verb: 'create' } } },
+      ].map(({ name, payload }) => ({ name, run: async () => {
+        const { bridge, dispatch } = fixture(card, [bundle])
+        await expect(bridge.call({ endpoint, payload })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+        expect(dispatch).not.toHaveBeenCalled()
+      } })),
+      ...[
+        { name: 'absent card', proposal: null },
+        { name: 'wrong id', proposal: { ...card, cardId: 'other' } },
+        { name: 'different kind', proposal: { ...card, action: 'create_personalized_page' } },
+        { name: 'cached hint', proposal: card, kind: 'hint' },
+        { name: 'absent package', proposal: card, rows: [] },
+        { name: 'uninstalled connector', proposal: card, rows: [{ ...bundle, optional: false, availability: 'missing' }] },
+        { name: 'undeclared profile copy', proposal: card, rows: [{ ...bundle, optional: false, availability: 'profile' }] },
+        { name: 'missing files', proposal: card, rows: [{ ...bundle, installed: true, availability: 'missing' }] },
+        { name: 'load error', proposal: card, rows: [{ ...bundle, error: { code: 'load-error' } }] },
+        { name: 'third party', proposal: card, rows: [{ ...bundle, official: false }] },
+        { name: 'read only', proposal: card, rows: [{ ...bundle, readOnlyReason: 'protected' }] },
+        { name: 'contains Remote', proposal: card, rows: [{ ...bundle, rows: [{ moduleName: 'ds-harness-remote' }] }] },
+      ].map(({ name, proposal, rows, kind }) => ({ name, run: async () => {
+        const { bridge, dispatch } = fixture(proposal, rows ?? [bundle], kind)
+        await expect(bridge.call({ endpoint, payload: { args } })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+        expect(dispatch.mock.calls.map(([method]) => method)).not.toContain(endpoint)
+      } })),
+    ])
+  })
+
+  it('keeps Core 0.3 calls and subscriptions on their declared transports', async () => {
+    const payload = { args: {} }
+    await runScenarios([
+      ...['actionCards/act', 'goals/get', 'sessionStatus/mark', 'sessionAutoResume/decide', 'subagents/interruptByUser',
+        'subagents/selectModelByUser', 'mcpManager/probe', 'mcpManager/restart', 'pluginRecommendations/describe']
+        .map(endpoint => ({ name: endpoint, run: async () => {
+          const dispatch = vi.fn(async () => ({ ok: true as const, value: null }))
+          const bridge = new HarnessRemoteBridge(gateway({ dispatch }), vi.fn())
+          await expect(bridge.openStream({ streamId: 'call', endpoint, payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+          if (endpoint !== 'actionCards/act') {
+            await bridge.call({ endpoint, payload })
+            expect(dispatch).toHaveBeenCalledWith(endpoint, payload, expect.any(AbortSignal))
+          }
+        } })),
+      ...['mcpManager/watch', 'sessionStatus/follow', 'sessionAutoResume/watch'].map(endpoint => ({
+        name: endpoint, run: async () => {
+          const open = vi.fn(async () => (async function* () { yield { status: 'ready' } })())
+          const publish = vi.fn(async () => undefined)
+          const bridge = new HarnessRemoteBridge(gateway({ open }), publish)
+          await expect(bridge.call({ endpoint, payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+          await bridge.openStream({ streamId: 'watch', endpoint, payload })
+          await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', {
+            streamId: 'watch', reason: 'completed',
+          }))
+          expect(open).toHaveBeenCalledWith(endpoint, payload, expect.any(AbortSignal))
+        },
+      })),
+    ])
+  })
+
+
   it('forwards official plugin configuration and enablement with native outcomes', async () => {
     await runScenarios([
       { endpoint: 'pluginManager/listPlugins', args: {} },
@@ -305,6 +400,40 @@ describe('HarnessRemoteBridge', () => {
       }
       expect(dispatch).not.toHaveBeenCalled()
     } }))))
+  })
+
+  it('forwards the DSH 0.3 device and subagent endpoints with strict call-vs-stream separation', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true as const, value: { accepted: true } }))
+    const open = vi.fn(async () => (async function* () { yield { recognition: 'recognized' } })())
+    const publish = vi.fn(async () => undefined)
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch, open }), publish)
+    for (const [endpoint, args] of [
+      ['subagents/interruptByUser', { childSessionId: 'child-1' }],
+      ['deviceHub/list', {}],
+      ['deviceHub/requestLogout', { deviceId: 'device-1' }],
+    ] as const) {
+      const payload = { args }
+      await expect(bridge.call({ endpoint, payload })).resolves.toMatchObject({ ok: true })
+      expect(dispatch).toHaveBeenLastCalledWith(endpoint, payload, expect.any(AbortSignal))
+      if (endpoint.startsWith('deviceHub/')) {
+        await expect(bridge.openStream({ streamId: `unary-${endpoint}`, endpoint, payload }))
+          .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      }
+    }
+    expect(open).not.toHaveBeenCalled()
+
+    const payload = { args: {} }
+    await expect(bridge.openStream({ streamId: 'presence-1', endpoint: 'deviceHub/presence', payload }))
+      .resolves.toEqual({ opened: true, streamId: 'presence-1' })
+    expect(open).toHaveBeenCalledWith('deviceHub/presence', payload, expect.any(AbortSignal))
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', {
+      streamId: 'presence-1',
+      reason: 'completed',
+    }))
+    dispatch.mockClear()
+    await expect(bridge.call({ endpoint: 'deviceHub/presence', payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(bridge.call({ endpoint: 'deviceHub/arbitrary', payload })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).not.toHaveBeenCalled()
   })
 
   it('forwards only approved speech calls and streams with strict call-vs-stream separation', async () => {
@@ -1257,6 +1386,23 @@ describe('HarnessRemoteBridge', () => {
         expect(result).not.toHaveProperty('attachments')
       },
     })))
+  })
+
+  it.each(['session/modelCatalog', 'models/catalog'])('hides DS-Bot agents only in the remote Harness catalog via %s', async endpoint => {
+    const ordinary = { id: 'local-ollama', models: [{ id: 'default' }] }
+    const agents = ['local-codex-cli', 'local-antigravity', 'local-claude-code@work', 'local-acp-custom']
+    const catalog = {
+      default: { provider: 'local-codex-cli', model: 'default' },
+      groups: [ordinary, ...agents.map(id => ({ id, models: [{ id: 'default' }] }))],
+      routableProviders: [ordinary.id, ...agents],
+      failures: [{ id: 'local-cursor-cli' }, { id: 'other' }],
+    }
+    const bridge = new HarnessRemoteBridge(gateway({ dispatch: async () => ({ ok: true, value: catalog }) }), vi.fn())
+    await expect(bridge.call({ endpoint, payload: { args: {} } })).resolves.toEqual({
+      ok: true,
+      value: { default: catalog.default, groups: [ordinary], routableProviders: [ordinary.id], failures: [{ id: 'other' }] },
+    })
+    expect(catalog.groups).toHaveLength(agents.length + 1)
   })
 
   it('falls back between read-only endpoint aliases only on gateway/invocation-unavailable', async () => {

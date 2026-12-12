@@ -1,3 +1,4 @@
+import { MAX_DOWNLOAD_BYTES } from '../src/services/workspace-file-preview'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { chatImageAttachmentReference, chatImageWorkspacePath, createChatImageLoader, validatedImageDataUri } from '../src/services/chat-image-loader'
@@ -91,12 +92,12 @@ describe('chat image reads', () => {
   })
 
   it('checks image bytes before native decoding and reports distinct validation reasons', async () => {
-    expect(validatedImageDataUri(uri)).toBe(uri)
+    await expect(validatedImageDataUri(uri)).resolves.toBe(uri)
     const corruptedPng = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString('base64')}`
     await runScenarios([
       { name: 'unsupported mime type (svg+xml)', value: 'data:image/svg+xml;base64,AAAA', reason: 'unsupported' },
       { name: 'unsupported non-image bytes', value: 'data:image/png;base64,aW1hZ2U=', reason: 'unsupported' },
-      { name: 'bytes-too-large (> 8 MiB)', value: `data:image/png;base64,${'A'.repeat(12 * 1024 * 1024)}`, reason: 'bytes-too-large' },
+      { name: 'bytes-too-large (exceeds download limit)', value: `data:image/png;base64,${'A'.repeat(Math.ceil(MAX_DOWNLOAD_BYTES / 3) * 4 + 4)}`, reason: 'bytes-too-large' },
       { name: 'dimensions-too-large (width > 8192)', value: minimalPngDataUri(9000, 1), reason: 'dimensions-too-large' },
       { name: 'dimensions-too-large (height > 8192)', value: minimalPngDataUri(1, 9000), reason: 'dimensions-too-large' },
       { name: 'pixels-too-large (width * height > 40,000,000)', value: minimalPngDataUri(8000, 6000), reason: 'pixels-too-large' },
@@ -104,10 +105,10 @@ describe('chat image reads', () => {
       { name: 'invalid MIME mismatch (jpeg header vs png bytes)', value: `data:image/jpeg;base64,${data}`, reason: 'invalid' },
     ].map(({ name, value, reason }) => ({
       name,
-      run: () => {
+      run: async () => {
         let caught: unknown
         try {
-          validatedImageDataUri(value)
+          await validatedImageDataUri(value)
         } catch (error) {
           caught = error
         }

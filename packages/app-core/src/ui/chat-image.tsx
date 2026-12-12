@@ -24,7 +24,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
   const [notice, setNotice] = useState<string>()
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const source = useMemo(() => image, [image.sessionId, image.attachmentId, image.uri, image.name])
-  const [result, setResult] = useState<{ source: ChatImage; load: typeof load; uri?: string; error?: string }>()
+  const [result, setResult] = useState<{ source: ChatImage; load: typeof load; uri?: string; originalUri?: () => string; error?: string }>()
   const current = result?.source === source && result.load === load ? result : undefined
   const label = image.name || strings.chat.unnamedImage
   const saver = useMemo(() => createDefaultChatImageSaver(), [])
@@ -37,12 +37,11 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     noticeTimer.current = setTimeout(() => setNotice(undefined), 2500)
   }, [])
   const saveImage = useCallback(async () => {
-    const uri = current?.uri
-    if (uri === undefined || saving) return
+    if (current?.uri === undefined || saving) return
     setSaving(true)
     try {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
-      const outcome = await saver(uri, image.name)
+      const outcome = await saver(current.originalUri?.() ?? current.uri, image.name)
       if (outcome === 'downloads') showNotice(strings.tools.savedToDownloads)
       else if (outcome === 'saved') showNotice(strings.tools.downloaded)
     } catch (error) {
@@ -50,7 +49,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     } finally {
       setSaving(false)
     }
-  }, [current?.uri, image.name, saver, saving, showNotice])
+  }, [current?.originalUri, current?.uri, image.name, saver, saving, showNotice])
   useEffect(() => {
     const controller = new AbortController()
     setResult(undefined)
@@ -62,8 +61,8 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
       if (image.uri?.startsWith('data:')) return validatedImageDataUri(image.uri)
       throw new Error('Image unavailable')
     }
-    void resolve().then(uri => {
-      if (!controller.signal.aborted) setResult({ source, load, uri })
+    void resolve().then(value => {
+      if (!controller.signal.aborted) setResult({ source, load, ...(typeof value === 'string' ? { uri: value } : value) })
     }).catch(err => {
       if (!controller.signal.aborted) setResult({ source, load, error: chatImageError(err) })
     })

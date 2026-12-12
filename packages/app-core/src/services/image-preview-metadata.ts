@@ -1,3 +1,21 @@
+import { base64ToBytes } from '@dsh-remote/protocol'
+import { nativeHeif } from './native-heif'
+
+export const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  ...(nativeHeif ? { heic: 'image/heic', heif: 'image/heif' } : {}),
+}
+export const PREVIEW_IMAGE_MIMES: ReadonlySet<string> = new Set(Object.values(IMAGE_EXTENSION_TYPES))
+
+// HEIF and HEIC are interchangeable labels for the still images accepted by ImageIO.
+export function matchesPreviewMime(actual: string, expected: string): boolean {
+  return actual === expected || (actual === 'image/heic' && expected === 'image/heif')
+}
+
 export const MAX_IMAGE_DIMENSION = 8192
 export const MAX_IMAGE_PIXELS = 16_000_000
 
@@ -21,13 +39,7 @@ const MAX_WEBP_CHUNKS = 32
 export function imagePreviewMetadata(bytes: Uint8Array, maxPixels = MAX_IMAGE_PIXELS): ImagePreviewMetadataResult {
   const mimeType = imageMagicMimeType(bytes)
   if (mimeType === undefined) return { ok: false, reason: 'unsupported' }
-  const size = mimeType === 'image/png'
-    ? pngSize(bytes)
-    : mimeType === 'image/gif'
-      ? gifSize(bytes)
-      : mimeType === 'image/jpeg'
-        ? jpegSize(bytes)
-        : webpSize(bytes)
+  const size = imageSize(mimeType, bytes)
   if (size === undefined) return { ok: false, reason: 'invalid' }
   const [width, height] = size
   if (width <= 0 || height <= 0) return { ok: false, reason: 'invalid' }
@@ -37,7 +49,22 @@ export function imagePreviewMetadata(bytes: Uint8Array, maxPixels = MAX_IMAGE_PI
   return { ok: true, mimeType, width, height }
 }
 
+function imageSize(mimeType: string, bytes: Uint8Array): [number, number] | undefined {
+  switch (mimeType) {
+    case 'image/png': return pngSize(bytes)
+    case 'image/gif': return gifSize(bytes)
+    case 'image/jpeg': return jpegSize(bytes)
+    case 'image/webp': return webpSize(bytes)
+    case 'image/heic': {
+      const [width, height] = nativeHeif?.dimensions(bytes) ?? []
+      if (width === undefined || height === undefined || !Number.isSafeInteger(width) || !Number.isSafeInteger(height)) return undefined
+      return [width, height]
+    }
+  }
+}
+
 function imageMagicMimeType(bytes: Uint8Array): string | undefined {
+  if (nativeHeif && bytes.length >= 12 && ascii(bytes, 4, 8) === 'ftyp') return 'image/heic'
   if (startsWith(bytes, PNG_MAGIC)) return 'image/png'
   if (bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
   if (bytes.byteLength >= 6) {
@@ -152,4 +179,14 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
     | ((bytes[offset + 1] as number) << 16)
     | ((bytes[offset + 2] as number) << 8)
     | (bytes[offset + 3] as number)) >>> 0
+}
+
+// Only an independently checked thumbnail may bypass the original pixel budget.
+export async function previewThumbnail(bytes: Uint8Array, mime: string): Promise<string | undefined> {
+  if (!nativeHeif?.thumbnail) return undefined
+  const data = await nativeHeif.thumbnail(bytes, mime)
+  if (!data) return undefined
+  const metadata = imagePreviewMetadata(base64ToBytes(data))
+  if (!metadata.ok || metadata.mimeType !== 'image/jpeg' || Math.max(metadata.width, metadata.height) > 2560) return undefined
+  return data
 }

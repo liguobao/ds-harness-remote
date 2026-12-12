@@ -1,3 +1,6 @@
+import { MAX_DOWNLOAD_BYTES } from './workspace-file-preview'
+import { PREVIEW_IMAGE_MIMES } from './image-preview-metadata'
+
 /**
  * Pure save-to-device pipeline for fullscreen chat images. No react-native or
  * expo imports: every platform capability is injected via `ChatImageSaveDeps`,
@@ -5,8 +8,7 @@
  * defaults live in `chat-image-save-native.ts`.
  */
 
-export const IMAGE_SAVE_MAX_BYTES = 8 * 1024 * 1024
-const SUPPORTED_IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
+export const IMAGE_SAVE_MAX_BYTES = MAX_DOWNLOAD_BYTES
 /**
  * Must match the native `DshRemoteDownloads.prepare` allowlist prefix (see
  * `RemoteDownloadsModule.kt`); the workspace file viewer shares it, so stale
@@ -18,6 +20,8 @@ const EXTENSION_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/heic': '.heic',
+  'image/heif': '.heif',
 }
 const MIME_BY_EXTENSION: Record<string, string> = {
   '.png': 'image/png',
@@ -89,10 +93,12 @@ export function decodeBase64(value: string): Uint8Array {
  */
 export function validatedDataUriPayload(uri: string): { mediaType: string; base64: string } {
   const match = /^data:([^;,]+);base64,([\s\S]+)$/u.exec(uri)
-  if (match === null || !SUPPORTED_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
+  if (match === null || !PREVIEW_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
   const base64 = match[2]!
   if (base64.length > Math.ceil(IMAGE_SAVE_MAX_BYTES / 3) * 4) throw new Error('Image too large to save')
-  if (!/^[A-Za-z\d+/=\s]+$/u.test(base64)) throw new Error('Invalid base64 payload')
+  if (base64.length % 4 || !/^[A-Za-z\d+/]+={0,2}$/u.test(base64)) throw new Error('Invalid base64 payload')
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
+  if (base64.length / 4 * 3 - padding > IMAGE_SAVE_MAX_BYTES) throw new Error('Image too large to save')
   return { mediaType: match[1]!, base64 }
 }
 
@@ -118,7 +124,7 @@ export function sanitizeImageFileName(name: string | undefined, mediaType?: stri
     base = (dot > 0 ? base.slice(0, dot) : base).slice(0, MAX_FILE_NAME_LENGTH)
   }
   const hasExtension = /\.[A-Za-z\d]{2,8}$/u.test(base)
-  if (mediaType !== undefined && SUPPORTED_IMAGE_MIMES.has(mediaType)) {
+  if (mediaType !== undefined && PREVIEW_IMAGE_MIMES.has(mediaType)) {
     const wanted = EXTENSION_BY_MIME[mediaType]!
     if (!hasExtension) base += wanted
   } else if (!hasExtension) {
