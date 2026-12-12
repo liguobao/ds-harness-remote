@@ -213,13 +213,29 @@ export class Store {
     const now = Date.now()
     const tokens: Record<string, SavedToken> = {}
     let tokenCount = 0
+    const spent: string[] = []
+    let otherLiveChain = false
     for (const key in this.state.tokens) {
       if (!Object.hasOwn(this.state.tokens, key)) continue
       const value = this.state.tokens[key]!
       if (value.expires <= now) continue
       if (excludeDeviceId && value.deviceId === excludeDeviceId) continue
+      if (previous && value.kind === 'refresh' && value.deviceId === deviceId && value.expires === refreshTokenExpiresAt) {
+        if (value.used) spent.push(key)
+        else if (value !== previous.record) otherLiveChain = true
+      }
       tokens[key] = value
       tokenCount++
+    }
+    // Once the sole live refresh rotates, none of its ancestors can recover
+    // again. Legacy stores may have multiple chains with the same expiry.
+    // Compact only this candidate snapshot, before checking the global cap.
+    if (!otherLiveChain && spent.length > 0) {
+      // Keep one rejection-only digest for the prior generation's expiry error.
+      const rejected = spent.pop()!
+      tokens[rejected] = { kind: 'refresh', deviceId, expires: refreshTokenExpiresAt, used: true }
+      for (const key of spent) delete tokens[key]
+      tokenCount -= spent.length
     }
     if (tokenCount + 2 > 16384) throw new ApiError('RATE_LIMITED', 429)
     const accessTokenExpiresAt = now + 60 * 60_000

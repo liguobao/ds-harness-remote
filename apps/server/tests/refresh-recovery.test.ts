@@ -81,6 +81,58 @@ it('rotates legacy unused tokens but rejects legacy consumed tokens without revo
   expect((await store.refresh(d.deviceId, pair.refreshToken)).refreshToken).not.toBe(pair.refreshToken)
 })
 
+it('bounds hourly refresh history while preserving recovery across a restart', async () => {
+  const d = descriptor(), initial = await store.register(d)
+  let current = initial, previous = initial, ancestor = initial
+  for (let hour = 0; hour < 12; hour++) {
+    now += 3_600_000
+    ancestor = previous
+    previous = current
+    current = await store.refresh(d.deviceId, previous.refreshToken)
+  }
+  expect(Object.keys(saved().tokens).length).toBeLessThanOrEqual(4)
+  store = new Store(file, account, password)
+  await expect(store.refresh(d.deviceId, initial.refreshToken)).rejects.toThrow('AUTH_INVALID')
+  await expect(store.refresh(d.deviceId, ancestor.refreshToken)).rejects.toThrow('AUTH_INVALID')
+  expect(await store.refresh(d.deviceId, previous.refreshToken)).toEqual(current)
+  expect(current.refreshTokenExpiresAt).toBe(initial.refreshTokenExpiresAt)
+  expect(store.authenticate(current.accessToken).descriptor.deviceId).toBe(d.deviceId)
+})
+
+it('reclaims obsolete refresh records at capacity in the same commit as rotation', async () => {
+  const d = descriptor(), initial = await store.register(d)
+  const pair = await store.refresh(d.deviceId, initial.refreshToken)
+  rewrite(state => {
+    const history = state.tokens[hash(initial.refreshToken)]
+    const count = Object.keys(state.tokens).length
+    for (let i = count; i < 16384; i++) state.tokens[hash('ancestor-' + i)] = {
+      ...history, recovery: { ...history.recovery, nonce: secret() },
+    }
+  })
+  vi.spyOn(store as unknown as { saveAsync: () => Promise<void> }, 'saveAsync')
+    .mockRejectedValueOnce(new Error('write failed'))
+  await expect(store.refresh(d.deviceId, pair.refreshToken)).rejects.toThrow('write failed')
+  expect(Object.keys(saved().tokens)).toHaveLength(16384)
+  expect(await store.refresh(d.deviceId, initial.refreshToken)).toEqual(pair)
+  const next = await store.refresh(d.deviceId, pair.refreshToken)
+  store = new Store(file, account, password)
+  expect(await store.refresh(d.deviceId, pair.refreshToken)).toEqual(next)
+  await expect(store.refresh(d.deviceId, initial.refreshToken)).rejects.toThrow('AUTH_INVALID')
+  expect(store.authenticate(pair.accessToken).descriptor.deviceId).toBe(d.deviceId)
+  await store.register(descriptor())
+})
+
+it('preserves another live legacy refresh chain for the same device and expiry', async () => {
+  const d = descriptor(), first = await store.register(d)
+  const recovered = await store.refresh(d.deviceId, first.refreshToken)
+  const firstChain = saved().tokens
+  const second = await store.register(d)
+  rewrite(state => Object.assign(state.tokens, firstChain))
+  const next = await store.refresh(d.deviceId, second.refreshToken)
+  expect(await store.refresh(d.deviceId, first.refreshToken)).toEqual(recovered)
+  expect(await store.refresh(d.deviceId, second.refreshToken)).toEqual(next)
+})
+
 it('does not consume a refresh token on failed persistence or exhausted storage', async () => {
   const d = descriptor(), old = await store.register(d), before = readFileSync(file, 'utf8')
   mkdirSync(file + '.tmp') // force writeFile to fail, even when running as root
