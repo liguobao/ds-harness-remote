@@ -102,7 +102,9 @@ describe('connect signaling', () => {
       padded: { host, key: key + '=' },
       noncanonical: { host, key: key.slice(0, -1) + 'B' },
       short: { host, key: new Uint8Array(31) },
-      timeout: { host, key, timeoutMs: 0 },
+      negative: { host, key, timeoutMs: -1 },
+      fractional: { host, key, timeoutMs: 0.5 },
+      infinite: { host, key, timeoutMs: Infinity },
       cancelled: { host, key, signal: AbortSignal.abort() },
     }
     await runScenarios(Object.entries(cases).map(([name, options]) => ({
@@ -147,6 +149,100 @@ describe('connect signaling', () => {
           expect(sockets).toHaveLength(0)
         }
         expect(Buffer.from(bytes).toString('base64url')).toBe(encoded)
+      },
+    })))
+  })
+
+  it('renews an expired wait on the same host and bounds negotiation after a late match', async () => {
+    const close = vi.fn()
+    const pending = connect({
+      host, key: generateKey(), timeoutMs: 0,
+      factory: { create: () => ({ close } as unknown as RtcPeerConnection) },
+    })
+    const failure = expect(pending).rejects.toMatchObject({ code: 'P2P_TIMEOUT' })
+    await vi.waitFor(() => expect(sockets[0]?.sent).toHaveLength(1), { interval: 1 })
+    const first = sockets[0]!
+    first.receive({ type: 'waiting' })
+    await vi.advanceTimersByTimeAsync(60_000)
+    first.close(1001)
+    await vi.advanceTimersByTimeAsync(499)
+    expect(sockets).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(501)
+    const next = sockets[1]!
+    expect(next.url).toBe(first.url)
+    expect(next.sent).toEqual(first.sent)
+    expect(first.onmessage).toBeNull()
+    next.receive({ type: 'waiting' })
+    await vi.advanceTimersByTimeAsync(55_000)
+    next.receive({ type: 'matched', role: 'responder', sessionId: crypto.randomUUID(), iceServers: [] })
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await failure
+    expect(close).toHaveBeenCalledOnce()
+    expect(sockets).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('backs off on network failure and cancels without opening another socket', async () => {
+    const controller = new AbortController()
+    const pending = connect({ key: generateKey(), timeoutMs: 0, signal: controller.signal })
+    const failure = expect(pending).rejects.toMatchObject({ code: 'RTC_ABORTED' })
+    await vi.waitFor(() => expect(sockets[0]?.sent).toHaveLength(1), { interval: 1 })
+    sockets[0]!.onerror?.()
+    sockets[0]!.close(1006)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sockets).toHaveLength(2)
+    sockets[1]!.close(1006)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(sockets).toHaveLength(2)
+    controller.abort()
+    await failure
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sockets).toHaveLength(2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('retires a silent socket, then aborts the active wait', async () => {
+    const controller = new AbortController()
+    const pending = connect({ key: generateKey(), timeoutMs: 0, signal: controller.signal })
+    const failure = expect(pending).rejects.toMatchObject({ code: 'RTC_ABORTED' })
+    await vi.waitFor(() => expect(sockets[0]?.sent).toHaveLength(1), { interval: 1 })
+    await vi.advanceTimersByTimeAsync(66_000)
+    expect(sockets[0]!.readyState).toBe(3)
+    expect(sockets[1]!.sent).toHaveLength(1)
+    controller.abort()
+    await failure
+    expect(sockets[1]!.readyState).toBe(3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops indefinite waits on rejection, invalid frames or disconnection after matching', async () => {
+    const cases = {
+      invalid: (ws: FakeWebSocket) => ws.receive({ type: 'invalid' }),
+      policy: (ws: FakeWebSocket) => ws.close(4008),
+      full: (ws: FakeWebSocket) => ws.close(4009),
+      matched: (ws: FakeWebSocket) => {
+        ws.receive({ type: 'matched', role: 'responder', sessionId: crypto.randomUUID(), iceServers: [] })
+        ws.close(1001)
+      },
+    }
+    await runScenarios(Object.entries(cases).map(([name, interrupt]) => ({
+      name,
+      async run() {
+        const index = sockets.length
+        const close = vi.fn()
+        const pending = connect({
+          host, key: generateKey(), timeoutMs: 0,
+          factory: { create: () => ({ close } as unknown as RtcPeerConnection) },
+        })
+        const failure = expect(pending).rejects.toThrow()
+        await vi.waitFor(() => expect(sockets[index]?.sent).toHaveLength(1), { interval: 1 })
+        interrupt(sockets[index]!)
+        await failure
+        if (name === 'matched') expect(close).toHaveBeenCalledOnce()
+        expect(vi.getTimerCount()).toBe(0)
+        expect(sockets).toHaveLength(index + 1)
       },
     })))
   })

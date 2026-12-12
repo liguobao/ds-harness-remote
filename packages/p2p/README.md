@@ -55,7 +55,7 @@ const peer = await dsHarnessRemote.connect({ key, onText: console.log })
 await peer.send('你好，我是 Node.js')
 ```
 
-默认在 60 秒内启动另一端。连接成功后，双方的控制台各自显示对方的问候。通信结束时调用 `await peer.close()`。
+默认情况下，两端需在 60 秒内完成配对和协商。连接成功后，双方的控制台各自显示对方的问候。通信结束时调用 `await peer.close()`。
 
 ## API
 
@@ -73,11 +73,32 @@ await peer.send('你好，我是 Node.js')
 | `host` | `string` | 信令服务器地址，默认使用[共享服务器](#信令服务器) |
 | `onText` | `(text: string) => void` | 每条消息按 UTF-8 解码后回调 |
 | `onMessage` | `(bytes: Uint8Array) => void` | 每条消息按原始字节回调，包括文本的 UTF-8 字节 |
-| `timeoutMs` | `number` | 配对与协商共用的超时时间，默认 `60000` 毫秒 |
+| `timeoutMs` | `number` | 默认 `60000` 毫秒，正整数限制单次配对与协商的总时间。设为 `0` 可[无限等待对端](#无限等待对端) |
 | `signal` | `AbortSignal` | 取消正在进行的连接。已连接时使用 `peer.close()` |
 | `factory` | `RtcPeerConnectionFactory` | 自定义 WebRTC 实现，通常可省略 |
 
 也可使用具名导出 `connect`、`generateKey` 和类型 `ConnectOptions`、`Peer`。
+
+### 无限等待对端
+
+常驻进程可以设置 `timeoutMs: 0`。另一端可以照常调用 `connect({ key })`，无需同时启用无限等待。
+
+```js
+const controller = new AbortController()
+const pending = dsHarnessRemote.connect({
+  key,
+  timeoutMs: 0,
+  signal: controller.signal,
+  onText: console.log,
+})
+
+// 可在应用退出或用户取消时调用 controller.abort()
+const peer = await pending
+```
+
+匹配前，单轮等待到期或网络暂时中断时，SDK 会用同一密钥重新连接原信令服务器。首次重试等待约 0.5～1 秒，连续快速失败时逐步延长并加入随机延迟，最长 30 秒。取消等待会立即停止重试，`pending` 以 `RTC_ABORTED` 拒绝。
+
+匹配后 SDK 最多等待 60 秒完成协商和认证，服务器也可能更早结束本轮。协议错误、认证失败和匹配后的断线不会触发自动重试。已建立的连接没有 60 秒时限。
 
 ### `Peer`
 

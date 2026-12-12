@@ -13,7 +13,7 @@ export interface ConnectOptions {
   onMessage?: (data: Uint8Array) => void
   /** Cancels pairing, including the wait for the other device. */
   signal?: AbortSignal
-  /** Overall pairing deadline in milliseconds, including WebRTC negotiation. */
+  /** Overall deadline in ms (default 60 s). Zero waits indefinitely for a match only. */
   timeoutMs?: number
   factory?: RtcPeerConnectionFactory
 }
@@ -80,18 +80,58 @@ function checkSignal(session: Negotiation, frame: RtcSignal, outgoing: boolean):
   session[frame.type] = frame.sdp
 }
 
+const DEFAULT_TIMEOUT_MS = 60_000
+const aborted = () => new RtcConnectError('RTC_ABORTED', 'P2P connection aborted.')
+
+function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(aborted())
+    const cancel = () => {
+      clearTimeout(timer)
+      reject(aborted())
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', cancel)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', cancel, { once: true })
+  })
+}
+
 /** Match two key holders and authenticate their direct WebRTC channel before use. */
 export async function connect(options: ConnectOptions): Promise<Peer> {
-  const { host, signal, timeoutMs = 60_000, factory, onMessage, onText } = options
+  const { host, signal, timeoutMs = DEFAULT_TIMEOUT_MS, factory, onMessage, onText } = options
   const url = signalingUrl(host)
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 2_147_483_647) {
     throw new RangeError('Invalid P2P connection timeout.')
   }
-  const aborted = () => new RtcConnectError('RTC_ABORTED', 'P2P connection aborted.')
   if (signal?.aborted) throw aborted()
   const { key, roomId } = await pairingKey(options.key)
-  if (signal?.aborted) throw aborted()
+  const config = { url, key, roomId, signal, timeoutMs, factory, onMessage, onText }
+  let backoff = 1000
+  for (;;) {
+    if (signal?.aborted) throw aborted()
+    const started = Date.now()
+    const peer = await attempt(config)
+    if (peer) return peer
 
+    // Regular server expiry should not accumulate backoff like a rapid outage.
+    if (Date.now() - started >= DEFAULT_TIMEOUT_MS / 2) backoff = 1000
+    await waitForRetry(Math.floor(backoff * (0.5 + Math.random() / 2)), signal)
+    backoff = Math.min(backoff * 2, 30_000)
+  }
+}
+
+type Attempt = Omit<ConnectOptions, 'host' | 'key' | 'timeoutMs'> & {
+  url: string
+  key: CryptoKey
+  roomId: string
+  timeoutMs: number
+}
+
+// Only an interrupted, unmatched wait can resolve without a peer.
+function attempt({ url, key, roomId, signal, timeoutMs, factory, onMessage, onText }: Attempt): Promise<Peer | undefined> {
+  const indefinite = timeoutMs === 0
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url)
     const auth = new AbortController()
@@ -102,7 +142,8 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
     let ready: Peer | undefined
     let settled = false
     let iceCount = 0
-    const timer = setTimeout(() => fail(new RtcConnectError('P2P_TIMEOUT', 'P2P connection timed out.')), timeoutMs)
+    // Allow the server's 60 s expiry to arrive first; bound silent sockets too.
+    let timer = setTimeout(expire, indefinite ? DEFAULT_TIMEOUT_MS + 5000 : timeoutMs)
     const abort = () => fail(aborted())
     signal?.addEventListener('abort', abort, { once: true })
 
@@ -113,6 +154,18 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
       ws.onopen = ws.onclose = ws.onerror = ws.onmessage = null
       for (const remove of unsubscribe) remove()
       session = undefined
+    }
+
+    function retry() {
+      if (settled) return
+      cleanup()
+      ws.close()
+      resolve(undefined)
+    }
+
+    function expire() {
+      if (indefinite && !session) return retry()
+      fail(new RtcConnectError('P2P_TIMEOUT', 'P2P connection timed out.'))
     }
 
     function fail(error: Error) {
@@ -147,11 +200,15 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
       if (peer || (role !== 'initiator' && role !== 'responder') || typeof sessionId !== 'string' ||
           !sessionId || sessionId.length > 128) throw invalidSignal()
       session = { role, sessionId }
+      if (indefinite) {
+        clearTimeout(timer)
+        timer = setTimeout(expire, DEFAULT_TIMEOUT_MS)
+      }
       const transport = new RtcDataChannelTransport({
         role,
         factory: factory ?? browserRtcFactory(),
         iceServers: stunServers(message.iceServers),
-        negotiateTimeoutMs: timeoutMs,
+        negotiateTimeoutMs: timeoutMs || DEFAULT_TIMEOUT_MS,
         onSignal,
       })
       peer = transport
@@ -184,8 +241,12 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
         }
       } catch { fail(invalidSignal()) }
     }
-    ws.onerror = () => fail(new RtcConnectError('P2P_SIGNAL_FAILED', 'P2P signaling failed.'))
+    ws.onerror = () => {
+      // A WebSocket error is followed by close. Inspect its code before retrying.
+      if (!indefinite || session) fail(new RtcConnectError('P2P_SIGNAL_FAILED', 'P2P signaling failed.'))
+    }
     ws.onclose = ({ code }) => {
+      if (indefinite && !session && [1001, 1006, 1011, 1012, 1013].includes(code)) return retry()
       if (!ready || !peer || code !== 1000) {
         fail(new RtcConnectError('P2P_SIGNAL_CLOSED', 'P2P signaling ended before pairing completed (' + code + ').'))
         return
