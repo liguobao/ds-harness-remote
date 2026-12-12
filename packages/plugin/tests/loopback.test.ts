@@ -2,7 +2,8 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { once } from 'node:events'
 import { createServer, request, type Server } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { connect as netConnect } from 'node:net'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { WebSocket, WebSocketServer } from 'ws'
 import { LoopbackHost } from '../src/loopback-host.js'
 import { LoopbackPreview } from '../src/loopback-preview.js'
@@ -241,5 +242,220 @@ describe('restricted loopback HTTP / WebSocket preview', () => {
     expect(await received).toBe('{"type":"update"}')
     await preview.close()
     await expect(get(url)).rejects.toThrow()
+  })
+})
+
+describe('preview WebSocket upgrade socket guards and handle release', () => {
+  function rawUpgradeRequest(parsed: URL, options: {
+    method?: string
+    upgrade?: string
+    connection?: string
+    key?: string | null
+    version?: string
+  } = {}): string {
+    const method = options.method ?? 'GET'
+    const lines = [
+      `${method} /hmr HTTP/1.1`,
+      `Host: ${parsed.host}`,
+      `Origin: ${parsed.origin}`,
+    ]
+    if (options.upgrade !== undefined) lines.push(`Upgrade: ${options.upgrade}`)
+    else lines.push('Upgrade: websocket')
+    if (options.connection !== undefined) lines.push(`Connection: ${options.connection}`)
+    else lines.push('Connection: Upgrade')
+    if (options.key !== null) lines.push(`Sec-WebSocket-Key: ${options.key ?? randomBytes(16).toString('base64')}`)
+    if (options.version !== undefined) lines.push(`Sec-WebSocket-Version: ${options.version}`)
+    else lines.push('Sec-WebSocket-Version: 13')
+    return `${lines.join('\r\n')}\r\n\r\n`
+  }
+
+  it('guards TCP reset while ws.open is pending without uncaught errors and releases Host handle', async () => {
+    const server = createServer((_req, res) => res.end('ok'))
+    const upstream = new WebSocketServer({ server })
+    upstream.on('connection', socket => socket.on('message', (data, binary) => socket.send(data, { binary })))
+    const port = await listen(server)
+    cleanup.push(() => { for (const socket of upstream.clients) socket.terminate(); upstream.close() })
+
+    const h = host([port])
+    const openedIds: string[] = []
+    const closedIds: string[] = []
+    let releasePendingOpen!: () => void
+    let notifyOpenStarted!: () => void
+    const openStarted = new Promise<void>(resolve => { notifyOpenStarted = resolve })
+    const allowOpen = new Promise<void>(resolve => { releasePendingOpen = resolve })
+    let holdFirstWsOpen = true
+
+    const client = {
+      rpc: async (_method: string, params: unknown) => {
+        const payload = params as { op?: string; id?: string }
+        if (payload.op === 'ws.open' && typeof payload.id === 'string') {
+          openedIds.push(payload.id)
+          if (holdFirstWsOpen) {
+            holdFirstWsOpen = false
+            notifyOpenStarted()
+            await allowOpen
+          }
+        }
+        if (payload.op === 'close' && typeof payload.id === 'string') {
+          closedIds.push(payload.id)
+        }
+        return h.call(params)
+      },
+    } as RemoteClientCore
+
+    const preview = new LoopbackPreview(client)
+    cleanup.push(() => preview.close())
+    const { url } = await preview.open(port)
+    const parsed = new URL(url)
+
+    const uncaught: Error[] = []
+    const onUncaught = (error: Error): void => { uncaught.push(error) }
+    process.on('uncaughtException', onUncaught)
+    try {
+      const rawSocket = netConnect({ host: '127.0.0.1', port: Number(parsed.port) })
+      cleanup.push(() => { rawSocket.destroy() })
+      rawSocket.on('error', () => undefined)
+      await once(rawSocket, 'connect')
+      rawSocket.write(rawUpgradeRequest(parsed))
+      await openStarted
+
+      const rawClosed = once(rawSocket, 'close')
+      if (typeof rawSocket.resetAndDestroy === 'function') rawSocket.resetAndDestroy()
+      else rawSocket.destroy()
+      await rawClosed
+
+      releasePendingOpen()
+
+      expect(openedIds).toHaveLength(1)
+      const leakedId = openedIds[0]!
+      await vi.waitFor(() => {
+        expect(closedIds).toContain(leakedId)
+        expect(upstream.clients.size).toBe(0)
+      })
+      await expect(h.call({ op: 'ws.read', id: leakedId })).rejects.toMatchObject({ code: 'LOOPBACK_CLOSED' })
+      expect(uncaught).toEqual([])
+
+      // Verify the preview listener remains healthy for subsequent valid WebSocket upgrades.
+      const ws = new WebSocket(`ws://127.0.0.1:${parsed.port}/hmr`, {
+        headers: { Host: parsed.host, Origin: parsed.origin },
+      })
+      cleanup.push(() => ws.terminate())
+      await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
+      const echoed = new Promise<string>(resolve => ws.once('message', bytes => resolve(bytes.toString())))
+      ws.send('alive')
+      expect(await echoed).toBe('alive')
+    } finally {
+      process.off('uncaughtException', onUncaught)
+    }
+  })
+
+  it('rejects malformed upgrade requests before ws.open without leaking Host handles', async () => {
+    const rows = [
+      { label: 'missing Sec-WebSocket-Key', options: { key: null } },
+      { label: 'invalid Sec-WebSocket-Key', options: { key: 'not-a-valid-key' } },
+      { label: 'non-websocket Upgrade header', options: { upgrade: 'h2c' } },
+      { label: 'Connection header without upgrade token', options: { connection: 'close' } },
+      { label: 'non-GET upgrade method', options: { method: 'POST' } },
+    ] as const
+
+    await runScenarios(
+      rows.map((row, index) => ({
+        name: scenarioName('rejects %s without calling ws.open', row.label, index),
+        run: async () => {
+          const server = createServer((_req, res) => res.end('ok'))
+          const upstream = new WebSocketServer({ server })
+          const port = await listen(server)
+          cleanup.push(() => { for (const socket of upstream.clients) socket.terminate(); upstream.close() })
+
+          const h = host([port])
+          let wsOpenCalls = 0
+          const client = {
+            rpc: async (_method: string, params: unknown) => {
+              if ((params as { op?: string }).op === 'ws.open') wsOpenCalls += 1
+              return h.call(params)
+            },
+          } as RemoteClientCore
+
+          const preview = new LoopbackPreview(client)
+          cleanup.push(() => preview.close())
+          const { url } = await preview.open(port)
+          const parsed = new URL(url)
+
+          const uncaught: Error[] = []
+          const onUncaught = (error: Error): void => { uncaught.push(error) }
+          process.on('uncaughtException', onUncaught)
+          try {
+            const rawSocket = netConnect({ host: '127.0.0.1', port: Number(parsed.port) })
+            cleanup.push(() => { rawSocket.destroy() })
+            rawSocket.on('error', () => undefined)
+            rawSocket.resume()
+            const closed = once(rawSocket, 'close')
+            await once(rawSocket, 'connect')
+            rawSocket.write(rawUpgradeRequest(parsed, row.options))
+            await closed
+            expect(wsOpenCalls).toBe(0)
+            expect(upstream.clients.size).toBe(0)
+            expect(uncaught).toEqual([])
+          } finally {
+            process.off('uncaughtException', onUncaught)
+          }
+        },
+      })),
+      async () => {
+        await cleanupScenario1()
+      },
+    )
+  })
+
+  it('releases Host WebSocket handle when ws.handleUpgrade aborts with 400', async () => {
+    const server = createServer((_req, res) => res.end('ok'))
+    const upstream = new WebSocketServer({ server })
+    const port = await listen(server)
+    cleanup.push(() => { for (const socket of upstream.clients) socket.terminate(); upstream.close() })
+
+    const h = host([port])
+    const openedIds: string[] = []
+    const closedIds: string[] = []
+    const client = {
+      rpc: async (_method: string, params: unknown) => {
+        const payload = params as { op?: string; id?: string }
+        if (payload.op === 'ws.open' && typeof payload.id === 'string') openedIds.push(payload.id)
+        if (payload.op === 'close' && typeof payload.id === 'string') closedIds.push(payload.id)
+        return h.call(params)
+      },
+    } as RemoteClientCore
+
+    const preview = new LoopbackPreview(client)
+    cleanup.push(() => preview.close())
+    const { url } = await preview.open(port)
+    const parsed = new URL(url)
+
+    const uncaught: Error[] = []
+    const onUncaught = (error: Error): void => { uncaught.push(error) }
+    process.on('uncaughtException', onUncaught)
+    try {
+      const rawSocket = netConnect({ host: '127.0.0.1', port: Number(parsed.port) })
+      cleanup.push(() => { rawSocket.destroy() })
+      rawSocket.on('error', () => undefined)
+      const chunks: Buffer[] = []
+      rawSocket.on('data', chunk => chunks.push(chunk as Buffer))
+      const closed = once(rawSocket, 'close')
+      await once(rawSocket, 'connect')
+      // Valid GET/Upgrade/Connection/Key passes pre-validation, but invalid version triggers ws.handleUpgrade 400 abort.
+      rawSocket.write(rawUpgradeRequest(parsed, { version: '99' }))
+      await closed
+
+      expect(Buffer.concat(chunks).toString('utf8')).toMatch(/^HTTP\/1\.1 400 /)
+      expect(openedIds).toHaveLength(1)
+      const abortedId = openedIds[0]!
+      await vi.waitFor(() => {
+        expect(closedIds).toContain(abortedId)
+        expect(upstream.clients.size).toBe(0)
+      })
+      await expect(h.call({ op: 'ws.read', id: abortedId })).rejects.toMatchObject({ code: 'LOOPBACK_CLOSED' })
+      expect(uncaught).toEqual([])
+    } finally {
+      process.off('uncaughtException', onUncaught)
+    }
   })
 })

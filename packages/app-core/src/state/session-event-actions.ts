@@ -283,8 +283,13 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         set(state => {
           const inSessions = state.sessions.some(item => item.sessionId === sessionId)
           const inWorkspaces = state.workspaces.some(w => (w.backend ?? 'harness') === 'harness' && w.sessionIds.includes(sessionId))
-          if (!inSessions && !inWorkspaces) return {}
+          const selected = state.selectedSession
+          const removedCurrent = selected?.sessionId === sessionId && (selected.backend ?? 'harness') === 'harness'
+          if (!inSessions && !inWorkspaces && !removedCurrent) return {}
           return {
+            // The transcript can stay selected after removal. Ignore late
+            // control frames until openSession establishes a fresh follow.
+            ...(removedCurrent ? { harnessTimeline: { sessionId, seq: -1, value: undefined, removed: true } } : {}),
             ...(inSessions ? { sessions: state.sessions.filter(item => item.sessionId !== sessionId) } : {}),
             ...(inWorkspaces
               ? {
@@ -301,6 +306,16 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const sessionId = frame.payload.sessionId
         if (frame.payload.type === 'session/projection' && sessionId !== undefined && typeof frame.payload.key === 'string') {
           const { key, value, seq } = frame.payload
+          if (key === 'timeline') {
+            const selected = state.selectedSession
+            const previous = state.harnessTimeline
+            if (state.connection.phase !== 'connected' || selected?.sessionId !== sessionId
+              || (selected.backend ?? 'harness') !== 'harness'
+              || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < -1
+              || (previous?.sessionId === sessionId && (previous.removed || seq < previous.seq))) return state
+            // Retain the watermark even when a new baseline clears the projection.
+            return { harnessTimeline: { sessionId, seq, value } }
+          }
           const previous = state.sessionProjectionSeqs[sessionId]?.[key]
           if (seq !== undefined && previous !== undefined && seq < previous) return {}
           const update = (session: RemoteSession): RemoteSession => session.sessionId !== sessionId ? session : {

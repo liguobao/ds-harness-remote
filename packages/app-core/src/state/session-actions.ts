@@ -582,6 +582,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         syncHandoffOrigin(preservedMessages)
         set(state => ({
           busyAction: undefined,
+          harnessTimeline: undefined,
           selectedSession: session,
           sessions: state.sessions.some(item => item.sessionId === session.sessionId)
             ? state.sessions
@@ -660,6 +661,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       // session's model).
       set(state => ({
         busyAction: `session:${session.sessionId}`,
+        harnessTimeline: undefined,
         codexReadySessionId: undefined,
         acpReadOnlySessionId: undefined,
         selectedSession: session,
@@ -1740,6 +1742,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           busyAction: undefined,
           ...(state.selectedSession?.sessionId === sessionId ? {
             selectedSession: undefined,
+            harnessTimeline: undefined,
             sessionModels: undefined,
             permissionSelecting: false,
             modelSelecting: false,

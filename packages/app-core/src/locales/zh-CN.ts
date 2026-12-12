@@ -1121,6 +1121,23 @@ const zhCN = {
     turnUsageTitle: '本轮用量', providerModel: '提供方 / 模型', uncachedInput: '未缓存输入',
 
   },
+  timeline: {
+    title: "时间线",
+    tasks: "任务树",
+    reports: "报告",
+    progress: "进展",
+    uncertainties: "待确认",
+    actions: "需要你处理",
+    discussion: "讨论",
+    reply: "智能体回复",
+    history: "变更记录",
+    noTasks: "暂无任务",
+    noReports: "暂无报告",
+    unavailable: "详情暂不可用",
+    failed: "报告生成失败",
+    all: "全部层级",
+    feature: "查看任务树、进度、定时报告和讨论。启用后默认替代待办，生成报告可能额外消耗 Token。",
+  },
   sessionActivity: {
     relatedFiles: "相关文件",
     todos: "待办",

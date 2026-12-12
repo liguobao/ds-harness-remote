@@ -60,7 +60,12 @@ function getIpv6Pair(path: NonNullable<ConnectionNetworkDetails['webRtc']>) {
   return pair.success ? pair.data : undefined
 }
 
-const HEALTH_PROBE_TIMEOUT_MS = 5_000
+// The probe guards a carrier whose business RPCs get a 35s budget, so it must
+// not be stricter than the work it guards: 15s absorbs relay queueing and host
+// contention spikes on a carrier that still delivers, stays below the 25s
+// schedule period so probes never overlap, and still retires a truly silent
+// carrier after the confirmation probe.
+const HEALTH_PROBE_TIMEOUT_MS = 15_000
 const SUSPENDED_PROBE_TIMEOUT_MS = 2_000
 // A health timer delayed this far past its deadline means the JS runtime was
 // suspended; the carrier it guards cannot be trusted to have survived.
@@ -350,6 +355,7 @@ export class AndroidRemoteConnection {
           },
           frame => emitFrame(frame as unknown as MuxStreamFrame),
           { store: compactionStore, scope: host.deviceId },
+          'timeline',
         )
         alpha.start()
         // Reconcile attempts persisted before the disconnect. This only queries
@@ -659,7 +665,7 @@ export class AndroidRemoteConnection {
     const flight = this.healthFlight
     if (flight?.core === core) {
       // A caller with a tighter budget must not inherit the longer budget of an
-      // in-flight probe: a resume that races the periodic 5s probe still has to
+      // in-flight probe: a resume that races the periodic probe still has to
       // give up after its own 2s. Only share the result when the probe will
       // settle within the caller's budget; otherwise settle the caller at its
       // own deadline without disturbing the shared flight for the core.

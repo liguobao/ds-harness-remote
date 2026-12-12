@@ -114,6 +114,7 @@ export interface AppState {
   messages: Record<string, ChatItem[]>
   sessionLifecycles: Record<string, { seq: number; running: boolean; startedAt?: number; turn?: string; finished?: 'completed' | 'failed' }>
   sessionProjectionSeqs: Record<string, Record<string, number>>
+  harnessTimeline?: { sessionId: string; seq: number; value: unknown; removed?: boolean }
   feedbackBySession: Record<string, Map<string, ChatMessage['feedback']>>
   sessionModels?: SessionModels
   modelSelecting: boolean
@@ -130,11 +131,14 @@ export interface AppState {
   setPreviewImageUri(uri?: string): void
   transportPreference: TransportPreference
   /**
-   * Until this timestamp, connections to the current host skip WebRTC and go
-   * straight to the relay data plane. Set when an established P2P path drops
-   * or WebRTC negotiation keeps failing; expires so 'auto' can retry P2P.
+   * Relay-only downgrades keyed by route signature (the transport table the
+   * network resolves to, joined with '+'). Until `until`, connections on that
+   * route skip WebRTC and go straight to the relay data plane. Set when an
+   * established LAN/P2P/TURN carrier drops or transport negotiation fails;
+   * expires so 'auto' can retry direct paths. Keying per route keeps a
+   * cellular-learned downgrade from suppressing LAN back on Wi-Fi.
    */
-  relayOnlyUntil?: number
+  relayDowngrades?: Record<string, { until: number; learnedTransport: string }>
   compactHistory: boolean
   setCompactHistory(value: boolean): Promise<void>
   languagePreference: LanguagePreference
@@ -279,7 +283,7 @@ export function initialData(): Pick<AppState,
   'config' | 'account' | 'devices' | 'selectedDevice' | 'connection' | 'hostDescriptor' | 'hostSessionEvents' | 'hostWorkspaceGit' | 'hostWorkspaceGitTurns' | 'codexAvailable' | 'cursorAvailable' | 'antigravityAvailable' | 'piAvailable' | 'opencodeAvailable' | 'claudeAvailable' | 'hermesAvailable' | 'kimiAvailable' | 'customAcpBackends' | 'workspaceCatalog' | 'workspaces' |
   'favoriteWorkspaces' | 'recentWorkspaces' | 'archivedSessionIds' | 'archivedSessionsLoading' | 'pinnedSessionIds' | 'sessions' | 'selectedSession' | 'codexReadySessionId' | 'currentWorkSessionIds' | 'messages' | 'sessionModels' | 'modelSelecting' | 'permissionSelecting' | 'agentPresetOptions' | 'agentPresetLoading' | 'agentPresetSelecting' | 'agentTeamToggling' |
   'acpReadOnlySessionId' | 'historyHasMore' | 'historyTurnIncomplete' | 'historyLoadingOlder' | 'oldestLoadedSeq' | 'transportPreference' | 'authPhase' | 'refreshing' | 'busyAction' | 'error' |
-  'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs'> {
+  'connectionProbeOrder' | 'connectionNetworkDetails' | 'reauthRequired' | 'feedbackBySession' | 'commandResult' | 'sessionLifecycles' | 'sessionProjectionSeqs' | 'harnessTimeline'> {
   return {
     config: undefined,
     account: undefined,
@@ -316,6 +320,7 @@ export function initialData(): Pick<AppState,
     messages: {},
     sessionLifecycles: {},
     sessionProjectionSeqs: {},
+    harnessTimeline: undefined,
     feedbackBySession: {},
     commandResult: undefined,
     sessionModels: undefined,

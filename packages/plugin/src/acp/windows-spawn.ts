@@ -68,7 +68,11 @@ export function isPromiseLike<T>(value: T | PromiseLike<T>): value is PromiseLik
     && typeof (value as PromiseLike<T>).then === 'function'
 }
 
-/** Check whether a spawned child process can safely be signaled without hitting pid 0. */
+/**
+ * Check whether a spawned child process can safely be signaled without hitting pid 0.
+ * Live children remain signalable after a prior signal (such as `SIGTERM`/`SIGINT`) until
+ * `exitCode` or `signalCode` is populated, so grace-timer `SIGKILL` escalation can run.
+ */
 export function canSignalChild(
   child: ChildProcessWithoutNullStreams | undefined,
 ): child is ChildProcessWithoutNullStreams {
@@ -76,7 +80,7 @@ export function canSignalChild(
   if (child instanceof ChildProcess && (typeof child.pid !== 'number' || child.pid <= 0)) {
     return false
   }
-  return child.exitCode == null && child.signalCode == null && !child.killed
+  return child.exitCode == null && child.signalCode == null
 }
 
 /** Check whether a path ends with a supported Windows executable extension. */

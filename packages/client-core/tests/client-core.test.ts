@@ -1265,6 +1265,28 @@ class ScriptedCore {
 }
 
 describe('HarnessAlphaClient', () => {
+  it('emits focused detail only for the followed session and clears it only on a full baseline', async () => {
+    const core = new ScriptedCore()
+    const values: unknown[] = []
+    const client = new HarnessAlphaClient(core as unknown as RemoteClientCore, {}, frame => {
+      if (frame.payload.key === 'timeline') values.push([frame.payload.seq, frame.payload.value])
+    }, undefined, 'timeline')
+    const emit = (endpoint: string, value: unknown) => core.emit({
+      event: 'harness.remote.frame', data: { streamId: core.streamIdFor(endpoint), hasValue: true, value },
+    })
+    client.start()
+    const opening = client.sessionHistory('s')
+    await vi.waitFor(() => expect(core.streamIdFor('session/follow')).toBeTruthy())
+    emit('session/follow', { type: 'snapshot', cursor: 2, records: [], projections: { asOfSeq: 2, values: { timeline: 'a' } } })
+    await opening
+    emit('session/control', { type: 'projection', sessionId: 'other', key: 'timeline', value: 'foreign', seq: 3 })
+    emit('session/control', { type: 'projection', sessionId: 's', seq: 4, changes: [{ key: 'title', val: 'b' }] })
+    emit('session/control', { type: 'projection', sessionId: 's', seq: 5, changes: [{ key: 'timeline', val: 'c' }] })
+    emit('session/control', { type: 'baseline', value: { projections: { s: { asOfSeq: 6, values: {} } } } })
+    await vi.waitFor(() => expect(values).toEqual([[2, 'a'], [5, 'c'], [6, undefined]]))
+    await client.close()
+  })
+
   it('requires workspaceId or cwd on sessionCreate and rejects empty payloads locally', async () => {
     await runScenarios([
       { name: 'no arguments', args: [] as [string?, string?] },

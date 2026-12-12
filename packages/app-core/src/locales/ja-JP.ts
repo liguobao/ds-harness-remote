@@ -1112,6 +1112,23 @@ const jaJP = {
     turnUsageTitle: '本ターンの使用量', providerModel: 'プロバイダー / モデル', uncachedInput: '未キャッシュ入力',
 
   },
+  timeline: {
+    title: "タイムライン",
+    tasks: "タスクツリー",
+    reports: "レポート",
+    progress: "進捗",
+    uncertainties: "未確認事項",
+    actions: "対応が必要な項目",
+    discussion: "ディスカッション",
+    reply: "エージェントの返信",
+    history: "変更履歴",
+    noTasks: "タスクはまだありません",
+    noReports: "レポートはまだありません",
+    unavailable: "詳細を表示できません",
+    failed: "レポートの生成に失敗しました",
+    all: "すべての階層",
+    feature: "タスクツリー、進捗、定期レポート、議論を確認できます。既定では Todo が置き換わり、レポート生成に追加トークンを消費する場合があります。",
+  },
   sessionActivity: {
     relatedFiles: "関連ファイル",
     todos: "やること",

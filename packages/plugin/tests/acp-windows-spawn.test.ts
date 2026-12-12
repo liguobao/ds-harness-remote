@@ -1,3 +1,4 @@
+import { ChildProcess, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -24,6 +25,7 @@ import { opencodeHasNativeApi } from '../src/acp/adapters/opencode-native-api.js
 import { OpencodeAcpClient } from '../src/acp/adapters/opencode-process.js'
 import { SafeLogger } from '../src/logging.js'
 import {
+  canSignalChild,
   escapeCmdBatchArgument,
   execFileCommand,
   isWindowsExecutablePath,
@@ -575,4 +577,164 @@ describe('Windows ACP executable filtering and .cmd/.bat spawn safety', () => {
       }
     })
   }
+})
+
+describe('canSignalChild and SIGKILL escalation', () => {
+  const makeChildProcessInstance = (overrides: {
+    pid?: number
+    exitCode?: number | null
+    signalCode?: NodeJS.Signals | null
+    killed?: boolean
+  } = {}): ChildProcessWithoutNullStreams => {
+    const child = new ChildProcess()
+    Object.defineProperties(child, {
+      pid: { value: overrides.pid, writable: true, configurable: true },
+      exitCode: { value: overrides.exitCode ?? null, writable: true, configurable: true },
+      signalCode: { value: overrides.signalCode ?? null, writable: true, configurable: true },
+      killed: { value: overrides.killed ?? false, writable: true, configurable: true },
+    })
+    return child as unknown as ChildProcessWithoutNullStreams
+  }
+
+  it('evaluates undefined, invalid pid, live signaled, and exited child processes', async () => {
+    await runScenarios([
+      {
+        name: 'returns false for undefined',
+        run: () => {
+          expect(canSignalChild(undefined)).toBe(false)
+        },
+      },
+      {
+        name: 'returns false for ChildProcess with missing or non-positive pid',
+        run: () => {
+          expect(canSignalChild(makeChildProcessInstance({ pid: undefined }))).toBe(false)
+          expect(canSignalChild(makeChildProcessInstance({ pid: 0 }))).toBe(false)
+          expect(canSignalChild(makeChildProcessInstance({ pid: -42 }))).toBe(false)
+        },
+      },
+      {
+        name: 'returns true for live ChildProcess before and after SIGTERM sets killed: true',
+        run: () => {
+          const child = makeChildProcessInstance({ pid: 12345, killed: false })
+          expect(canSignalChild(child)).toBe(true)
+
+          Object.defineProperty(child, 'killed', { value: true, writable: true, configurable: true })
+          expect(canSignalChild(child)).toBe(true)
+        },
+      },
+      {
+        name: 'returns false for exited ChildProcess with non-null exitCode or signalCode',
+        run: () => {
+          expect(canSignalChild(makeChildProcessInstance({ pid: 12345, exitCode: 0 }))).toBe(false)
+          expect(canSignalChild(makeChildProcessInstance({ pid: 12345, exitCode: 1, killed: true }))).toBe(false)
+          expect(canSignalChild(makeChildProcessInstance({ pid: 12345, signalCode: 'SIGTERM', killed: true }))).toBe(false)
+          expect(canSignalChild(makeChildProcessInstance({ pid: 12345, signalCode: 'SIGKILL', killed: true }))).toBe(false)
+        },
+      },
+    ])
+  })
+
+  it('escalates to SIGKILL when a child traps SIGTERM and stays alive, and skips SIGKILL on clean exit', async () => {
+    const makeTrappingChild = (trapSigterm: boolean) => {
+      const stdin = new PassThrough()
+      const stdout = new PassThrough()
+      const stderr = new PassThrough()
+      let buffer = ''
+      stdin.on('data', chunk => {
+        buffer += String(chunk)
+        for (let idx = buffer.indexOf('\n'); idx !== -1; idx = buffer.indexOf('\n')) {
+          const line = buffer.slice(0, idx).trim()
+          buffer = buffer.slice(idx + 1)
+          if (!line) continue
+          const message = JSON.parse(line) as { id?: number | string; method?: string }
+          if (message.method === 'initialize' && message.id !== undefined) {
+            stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: 1 } })}\n`)
+          }
+        }
+      })
+
+      const child = Object.assign(new EventEmitter(), {
+        pid: 424242,
+        stdin,
+        stdout,
+        stderr,
+        killed: false,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn((signal?: NodeJS.Signals | number) => {
+          // Mirror Node.js ChildProcess.prototype.kill: killed flips true synchronously
+          // even when the child traps SIGTERM and stays alive.
+          child.killed = true
+          if (signal === 'SIGKILL') {
+            child.signalCode = 'SIGKILL'
+            child.emit('exit', null, 'SIGKILL')
+          } else if (!trapSigterm) {
+            child.exitCode = 0
+            child.emit('exit', 0, null)
+          }
+          return true
+        }),
+      })
+      return child
+    }
+
+    vi.useFakeTimers()
+    try {
+      await runScenarios([
+        {
+          name: 'escalates from SIGTERM to SIGKILL after grace timer when child ignores SIGTERM',
+          run: async () => {
+            const fakeChild = makeTrappingChild(true)
+            const client = new CursorAcpClient(
+              'agent',
+              undefined,
+              () => fakeChild as unknown as ChildProcessWithoutNullStreams,
+              { authenticationMethod: null },
+            )
+
+            await client.start()
+            expect(client.isReady()).toBe(true)
+
+            const closePromise = client.close()
+
+            expect(fakeChild.kill).toHaveBeenCalledTimes(1)
+            expect(fakeChild.kill).toHaveBeenNthCalledWith(1, 'SIGTERM')
+            expect(fakeChild.killed).toBe(true)
+            expect(canSignalChild(fakeChild as unknown as ChildProcessWithoutNullStreams)).toBe(true)
+
+            await vi.advanceTimersByTimeAsync(2_000)
+            await closePromise
+
+            expect(fakeChild.kill).toHaveBeenCalledTimes(2)
+            expect(fakeChild.kill).toHaveBeenNthCalledWith(2, 'SIGKILL')
+            expect(canSignalChild(fakeChild as unknown as ChildProcessWithoutNullStreams)).toBe(false)
+          },
+        },
+        {
+          name: 'does not send SIGKILL when child exits cleanly on SIGTERM before grace timer expires',
+          run: async () => {
+            const fakeChild = makeTrappingChild(false)
+            const client = new CursorAcpClient(
+              'agent',
+              undefined,
+              () => fakeChild as unknown as ChildProcessWithoutNullStreams,
+              { authenticationMethod: null },
+            )
+
+            await client.start()
+            expect(client.isReady()).toBe(true)
+
+            await client.close()
+            await vi.advanceTimersByTimeAsync(2_000)
+
+            expect(fakeChild.kill).toHaveBeenCalledTimes(1)
+            expect(fakeChild.kill).toHaveBeenNthCalledWith(1, 'SIGTERM')
+            expect(canSignalChild(fakeChild as unknown as ChildProcessWithoutNullStreams)).toBe(false)
+          },
+        },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -15,6 +15,8 @@ import { useThemedStyles } from '../../ui/use-themed-styles'
 import { formatTaskProgress, TaskProgressChecklist, TaskStatusGlyph } from './task-progress-checklist'
 import { BackgroundJobsCard, JobStatusGlyph, formatJobStats } from './background-jobs-card'
 import { AgentStatusGlyph, AgentTeamCard, SubagentsCard, formatSubagentStats, formatTeamStats } from './agents'
+import { readTimeline } from '../../lib/harness-timeline'
+import { TimelineDock } from './timeline-dock'
 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed' }
@@ -67,6 +69,9 @@ export function SessionActivityDock({
   const goal = record(projection?.goal) && typeof projection.goal.objective === 'string' ? projection.goal : undefined
   const scopeKey = `${session.sessionId}:${connectionGeneration ?? 0}`
   const panelScopeKey = `${scopeKey}:${effectiveMode}`
+  const timelineValue = useAppStore(state => (session.backend ?? 'harness') === 'harness'
+    && state.harnessTimeline?.sessionId === session.sessionId ? state.harnessTimeline.value : undefined)
+  const timeline = useMemo(() => readTimeline(timelineValue), [timelineValue])
   const [expandedState, setExpandedState] = useState<{
     scope: string
     section: 'todos' | 'goal' | 'jobs' | 'subagents' | 'team' | undefined
@@ -193,6 +198,7 @@ export function SessionActivityDock({
   const cardModalOpen = openModal === 'jobs' || openModal === 'subagents' || openModal === 'team'
 
   return <View style={styles.dock}>
+    {effectiveMode === 'cards' && timeline && <TimelineDock key={panelScopeKey} view={timeline} compact={false} />}
     {effectiveMode !== 'compact' && hasTodos && (
       <TaskProgressChecklist
         todos={todos}
@@ -211,7 +217,7 @@ export function SessionActivityDock({
       </ScrollView>
     </Disclosure>}
 
-    {effectiveMode === 'compact' && (hasTodos || hasGoal || hasJobs || hasSubagents || hasTeam) && (
+    {effectiveMode === 'compact' && (timeline || hasTodos || hasGoal || hasJobs || hasSubagents || hasTeam) && (
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -220,6 +226,7 @@ export function SessionActivityDock({
         keyboardShouldPersistTaps="handled"
         testID="activity-pill-bar"
       >
+        {timeline && <TimelineDock key={panelScopeKey} view={timeline} compact />}
         {hasTodos && (
           <Pressable
             accessibilityRole="button"

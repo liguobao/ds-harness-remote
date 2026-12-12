@@ -1112,6 +1112,23 @@ const esES = {
     turnUsageTitle: 'Uso de este turno', providerModel: 'Proveedor / modelo', uncachedInput: 'Entrada sin caché',
 
   },
+  timeline: {
+    title: "Cronología",
+    tasks: "Árbol de tareas",
+    reports: "Informes",
+    progress: "Progreso",
+    uncertainties: "Dudas",
+    actions: "Acciones necesarias",
+    discussion: "Debate",
+    reply: "Respuesta del agente",
+    history: "Historial de cambios",
+    noTasks: "Aún no hay tareas",
+    noReports: "Aún no hay informes",
+    unavailable: "Detalles no disponibles",
+    failed: "Error al generar el informe",
+    all: "Todos los niveles",
+    feature: "Consulta tareas, progreso, informes periódicos y debates. Sustituye a Todo por defecto. Los informes pueden consumir tokens adicionales.",
+  },
   sessionActivity: {
     relatedFiles: "Archivos relacionados",
     todos: "Tareas",
