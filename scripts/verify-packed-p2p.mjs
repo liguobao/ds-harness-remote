@@ -43,7 +43,19 @@ try {
   writeFileSync(join(cwd, 'consumer.mts'), `
 import {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
+  connectP2P, generateSharedKey, type P2PPeer,
 } from 'ds-harness-remote-p2p'
+
+export function connect(host: string, sharedKey: string, onMessage: (bytes: Uint8Array) => void): Promise<P2PPeer> {
+  return connectP2P({ host, sharedKey, onMessage })
+}
+
+const sharedKey = generateSharedKey()
+if (sharedKey.length !== 43) throw new Error('Invalid shared key size')
+const cancelled = await connectP2P({
+  host: 'wss://signal.example.com', sharedKey, signal: AbortSignal.abort(),
+}).catch((error: unknown) => error)
+if (!(cancelled instanceof Error)) throw new Error('Expected pairing to be cancelled')
 
 export function createPeer(onSignal: (signal: RtcSignal) => void) {
   return new RtcDataChannelTransport({ role: 'initiator', factory: browserRtcFactory(), onSignal })
