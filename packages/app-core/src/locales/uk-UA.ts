@@ -1134,6 +1134,23 @@ const ukUA = {
     turnUsageTitle: 'Використання за хід', providerModel: 'Провайдер / модель', uncachedInput: 'Вхід без кешу',
 
   },
+  timeline: {
+    title: "Хронологія",
+    tasks: "Дерево завдань",
+    reports: "Звіти",
+    progress: "Прогрес",
+    uncertainties: "Відкриті питання",
+    actions: "Ваші дії",
+    discussion: "Обговорення",
+    reply: "Відповідь агента",
+    history: "Історія змін",
+    noTasks: "Завдань ще немає",
+    noReports: "Звітів ще немає",
+    unavailable: "Подробиці недоступні",
+    failed: "Не вдалося створити звіт",
+    all: "Усі рівні",
+    feature: "Дерево завдань, прогрес, періодичні звіти й обговорення. Типово замінює Todo. Для звітів можуть знадобитися додаткові токени.",
+  },
   sessionActivity: {
     relatedFiles: "Повʼязані файли",
     todos: "Справи",

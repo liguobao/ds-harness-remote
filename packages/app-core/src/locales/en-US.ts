@@ -1123,6 +1123,23 @@ const enUS = {
     turnUsageTitle: 'Turn usage', providerModel: 'Provider / model', uncachedInput: 'Uncached input',
 
   },
+  timeline: {
+    title: "Timeline",
+    tasks: "Task tree",
+    reports: "Reports",
+    progress: "Progress",
+    uncertainties: "Uncertainties",
+    actions: "Your actions",
+    discussion: "Discussion",
+    reply: "Agent reply",
+    history: "Change history",
+    noTasks: "No tasks yet",
+    noReports: "No reports yet",
+    unavailable: "Details unavailable",
+    failed: "Report generation failed",
+    all: "All levels",
+    feature: "View task trees, progress, scheduled reports and discussions. Replaces Todo by default. Reports may use additional tokens.",
+  },
   sessionActivity: {
     relatedFiles: "Related files",
     todos: "To-dos",

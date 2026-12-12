@@ -1112,6 +1112,23 @@ const frFR = {
     turnUsageTitle: 'Consommation du tour', providerModel: 'Fournisseur / modèle', uncachedInput: 'Entrée non mise en cache',
 
   },
+  timeline: {
+    title: "Chronologie",
+    tasks: "Arborescence",
+    reports: "Rapports",
+    progress: "Avancement",
+    uncertainties: "Incertitudes",
+    actions: "Actions requises",
+    discussion: "Discussion",
+    reply: "Réponse de l’agent",
+    history: "Historique des modifications",
+    noTasks: "Aucune tâche",
+    noReports: "Aucun rapport",
+    unavailable: "Détails indisponibles",
+    failed: "Échec de la création du rapport",
+    all: "Tous les niveaux",
+    feature: "Consultez les tâches, la progression, les rapports périodiques et les discussions. Remplace Todo par défaut. Les rapports peuvent consommer des jetons supplémentaires.",
+  },
   sessionActivity: {
     relatedFiles: "Fichiers associés",
     todos: "À faire",

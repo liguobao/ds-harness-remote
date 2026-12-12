@@ -1112,6 +1112,23 @@ const deDE = {
     turnUsageTitle: 'Turn-Nutzung', providerModel: 'Anbieter / Modell', uncachedInput: 'Ungecachte Eingabe',
 
   },
+  timeline: {
+    title: "Zeitleiste",
+    tasks: "Aufgabenbaum",
+    reports: "Berichte",
+    progress: "Fortschritt",
+    uncertainties: "Offene Fragen",
+    actions: "Deine Aufgaben",
+    discussion: "Diskussion",
+    reply: "Agentenantwort",
+    history: "Änderungsverlauf",
+    noTasks: "Noch keine Aufgaben",
+    noReports: "Noch keine Berichte",
+    unavailable: "Details nicht verfügbar",
+    failed: "Bericht konnte nicht erstellt werden",
+    all: "Alle Ebenen",
+    feature: "Aufgabenbäume, Fortschritt, regelmäßige Berichte und Diskussionen anzeigen. Ersetzt standardmäßig Todo. Berichte können zusätzliche Tokens verbrauchen.",
+  },
   sessionActivity: {
     relatedFiles: "Zugehörige Dateien",
     todos: "Aufgaben",

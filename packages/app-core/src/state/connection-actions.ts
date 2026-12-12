@@ -66,6 +66,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         ...(!sameHost ? { selectedSession: undefined, messages: {}, feedbackBySession: {}, relayOnlyUntil: undefined } : {}),
         sessionLifecycles: {},
         sessionProjectionSeqs: {},
+        harnessTimeline: undefined,
         permissionSelecting: false,
         modelSelecting: false,
         agentPresetSelecting: false,
@@ -195,6 +196,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   set({ relayOnlyUntil: Date.now() + RELAY_DOWNGRADE_MS })
                 }
                 set({
+                  harnessTimeline: undefined,
                   connection: { phase: 'offline', stats: { mode: 'Disconnected', connected: false }, error: zhCN.runtime.hostClosed,
                     retryable: closeOptions?.retryable !== false },
                   connectionStage: undefined,
@@ -481,6 +483,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         currentWorkSessionIds: [],
         sessionLifecycles: {},
         sessionProjectionSeqs: {},
+        harnessTimeline: undefined,
         sessionModels: undefined,
         permissionSelecting: false,
         modelSelecting: false,
@@ -509,6 +512,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         void runtime.closeActiveCodexStream(false)
         void runtime.closeActiveCursorStream(false)
         set(state => ({
+          harnessTimeline: undefined,
           connection: { phase: 'offline', stats: { mode: 'Disconnected', connected: false }, error: zhCN.runtime.networkUnavailable,
             ...(state.connection.retryable === false ? { retryable: false } : {}) },
           hostSessionEvents: false,
