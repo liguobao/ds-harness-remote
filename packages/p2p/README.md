@@ -1,6 +1,6 @@
 # ds-harness-remote-p2p
 
-适用于浏览器和 Node.js 的点对点通信 SDK。两个设备使用同一把密钥，通过 WebRTC 有序收发文本或二进制消息。SDK 负责配对、双向认证和消息分片，应用负责密钥分发和设备授权。
+**基于 WebRTC 的多端 P2P 通信 SDK。** 不同设备上的应用可以直接收发文本和二进制消息。SDK 自动完成配对、双向认证和消息分片，按发送顺序交付消息。
 
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
@@ -14,7 +14,7 @@ await peer.send('Hello')
 
 ## 安装
 
-包采用 ESM 格式，内置 TypeScript 类型声明。
+SDK 提供浏览器和 Node.js 入口，采用 ESM 格式，内置 TypeScript 类型声明。其他具备 WebSocket 和 Web Crypto 等 Web API 的 JavaScript 运行环境可通过 `factory` 适配 WebRTC。
 
 | 运行环境 | 安装命令 |
 | --- | --- |
@@ -23,7 +23,9 @@ await peer.send('Hello')
 
 ## 快速开始
 
-为一对设备生成一把密钥，通过应用已有的可信渠道分发给双方。已有密钥可以直接使用，格式见下方 [API](#api)。
+每次调用 `connect()` 建立一条点对点连接。同一设备可以同时连接多个对端，每个对端使用独立的 `Peer` 和密钥。
+
+应用负责设备授权和密钥分发。为一对设备生成一把密钥，通过应用已有的可信渠道分发给双方。已有密钥可以直接使用，格式见下方 [API](#api)。
 
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
