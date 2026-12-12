@@ -431,7 +431,7 @@ export function createModelSharingSection(React: ClientReact, portal?: PortalRen
                   detailTrigger.current = event.currentTarget as HTMLElement
                   setDetailHostId(device.deviceId)
                 },
-              }, React.createElement('span', null, presenceLabel))
+              }, React.createElement('i', { 'aria-hidden': true }), React.createElement('span', null, presenceLabel))
                 : React.createElement('span', {
                 className: `dshRemoteBorrowPresence${device.online ? ' isOnline' : ' isOffline'}`,
               }, React.createElement('i', { 'aria-hidden': true }), presenceLabel),
