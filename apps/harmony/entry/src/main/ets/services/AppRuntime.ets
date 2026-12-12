@@ -666,7 +666,7 @@ export class AppRuntime {
         logInfo('auto-connect last host ' + lastHost);
         LinkLog.write('conn', '启动后自动连接上次的主机 ' + lastHost);
         setTimeout(() => {
-          if (this.phase === PHASE_DEVICES && this.core === undefined && this.autoConnectLastHost) {
+          if (this.phase === PHASE_DEVICES && this.core === undefined && this.autoConnectLastHost && !this.autoConnectSuppressed) {
             this.connectDevice(lastHost).catch((error: Error) => {
               logWarn('auto connect failed');
             });
@@ -1047,7 +1047,7 @@ export class AppRuntime {
       if (config !== this.config || this.credentials === undefined) throw new Error('Account changed');
       const current: TokenPair = this.credentials;
       const rotated: boolean = current.accessToken !== credentials.accessToken;
-      if (relay.closeVerdict?.rediscoverGateway) throw new Error(relay.closeVerdict.message);
+      if (relay.closeVerdict?.rediscoverGateway || relay.closeVerdict?.stopAutoReconnect) throw new Error(relay.closeVerdict.message);
       if (!warmed || rotated) {
         // 预热失败，或凭证在 REST 期间轮换过（旧 token 的 socket 不能拿去握手）就重建一条
         if (warmed) {
@@ -1260,7 +1260,12 @@ export class AppRuntime {
         discardStaleAttempt();
         return;
       }
-      const rediscover: boolean = routeRelay?.closeVerdict?.rediscoverGateway === true;
+      const verdict: CloseVerdict | undefined = routeRelay?.closeVerdict;
+      if (verdict?.stopAutoReconnect) {
+        this.stopAfterControlClose(verdict);
+        return;
+      }
+      const rediscover: boolean = verdict?.rediscoverGateway === true;
       logError('connect failed');
       LinkLog.write('conn', '连接失败 device');
       // 「主机不在线」= 服务器已经回来了、只是主机插件还没重新注册：这不是连接失败，
@@ -2085,50 +2090,35 @@ export class AppRuntime {
     return '打开会话失败：' + text;
   }
 
-  /**
-   * 尝试把一行斜杠命令交给主机执行。
-   * 返回 true 表示已被命令通道消费；false 表示应回退成普通 prompt。
-   */
-  private async trySlashCommand(harness: HarnessAlphaClient, sessionId: string,
-    line: string): Promise<boolean> {
+  /** 命令可能已执行，即使回执丢失也不能再按普通 Prompt 发送。 */
+  private async executeSlashCommand(harness: HarnessAlphaClient, sessionId: string,
+    line: string): Promise<void> {
+    this.clearRetry();
+    this.errorMsg = '';
     try {
       const result: Record<string, Object> | undefined = await harness.commandsExecute(sessionId, line);
+      if (this.harness !== harness || this.currentSessionId !== sessionId) return;
+      const reply: Record<string, Object> | undefined = result === undefined
+        ? undefined : asRecord(result['result']) ?? result;
+      const kind: string = reply === undefined ? '' : jsonStr(reply, 'kind', '');
       const text: string = commandReplyText(result);
-      if (text.length === 0) {
-        // 有些命令（如 /permission）只产生副作用、没有文字回执。
-        // 不能静默吞掉输入，否则用户会以为消息丢了。
-        const note: ChatItem = new ChatItem();
-        note.id = `cmd:${randomId()}`;
-        note.kind = 'assistant';
-        note.role = 'assistant';
-        note.text = '已执行 ' + line.split(' ')[0];
-        note.sessionId = sessionId;
-        note.timestamp = Date.now();
-        const noted: ChatItem[] = this.messages.slice();
-        noted.push(note);
-        this.messages = noted;
-        this.notify();
-        return true;
-      }
-      if (text.length > 0) {
+      if (kind !== 'success') {
+        this.errorMsg = kind === 'error' && text.length > 0 ? text : t('未能确认命令结果，请先检查会话状态。');
+      } else {
         const item: ChatItem = new ChatItem();
         item.id = `cmd:${randomId()}`;
         item.kind = 'assistant';
         item.role = 'assistant';
-        item.text = text;
+        item.text = text.length > 0 ? text : '已执行 ' + line.split(' ')[0];
         item.sessionId = sessionId;
         item.timestamp = Date.now();
-        const next: ChatItem[] = this.messages.slice();
-        next.push(item);
-        this.messages = next;
-        this.notify();
+        this.messages = this.messages.concat([item]);
       }
-      return true;
     } catch (error) {
-      // 主机不认识这条命令（或该后端未实现）时静默回退成普通消息。
-      logInfo('slash command not handled, falling back to prompt: ' + line.split(' ')[0]);
-      return false;
+      if (this.harness !== harness || this.currentSessionId !== sessionId) return;
+      this.errorMsg = error instanceof Error ? errorMessage(error) : t('未能确认命令结果，请先检查会话状态。');
     }
+    this.notify();
   }
 
   /** 载入 Host 工作区列表。 */
@@ -3121,36 +3111,36 @@ export class AppRuntime {
       }
       item.images = previews;
     }
-    const next: ChatItem[] = this.messages.slice();
-    next.push(item);
-    this.messages = next;
-    // 以 / 开头且未生成中的单行输入，先按斜杠命令交给主机执行。
     if (images.length === 0 && trimmed.startsWith('/') && !trimmed.includes('\n') && !this.generating) {
-      const handled: boolean = await this.trySlashCommand(harness, sessionId, trimmed);
-      if (handled) {
-        return;
-      }
+      this.messages = this.messages.concat([item]);
+      await this.executeSlashCommand(harness, sessionId, trimmed);
+      return;
     }
+    await this.submitPrompt(harness, item, images, this.steerMode ? 'steer' : 'queue');
+  }
+
+  private async submitPrompt(harness: HarnessAlphaClient, item: ChatItem, images: PromptImagePart[],
+    mode: string): Promise<void> {
+    const current = (): boolean => this.harness === harness && this.currentSessionId === item.sessionId;
+    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting) return;
+    // 回执可能晚于会话事件到达。已在历史中确认的请求不再提供重试。
+    const confirmed = (): boolean => this.messages.some((row: ChatItem) =>
+      row.requestRpcId === item.requestRpcId && row.id !== item.id);
+    if (confirmed()) return;
+    this.messages = this.messages.concat([item]);
     this.generating = true;
     this.errorMsg = '';
+    this.clearRetry();
     this.notify();
     try {
-      await harness.sessionPrompt(sessionId, trimmed, requestId,
-        this.steerMode ? 'steer' : 'queue', images);
-      this.clearRetry();
+      await harness.sessionPrompt(item.sessionId, item.text, item.requestRpcId, mode, images);
     } catch (error) {
-      this.errorMsg = errorMessage(error);
+      if (!current() || confirmed()) return;
+      this.errorMsg = error instanceof Error ? errorMessage(error) : '操作失败';
       this.generating = false;
-      // 主机没收到：先把乐观插入的气泡撤掉，重试时按原样重发一次，避免重复两条
-      const kept: ChatItem[] = [];
-      for (const item of this.messages) {
-        if (item.id !== `local:${requestId}`) {
-          kept.push(item);
-        }
-      }
-      this.messages = kept;
+      this.messages = this.messages.filter((row: ChatItem) => row.id !== item.id);
       this.setRetry('重新发送', () => {
-        this.sendPrompt(trimmed, images);
+        this.submitPrompt(harness, item, images, mode);
       });
       this.notify();
     }
@@ -4336,14 +4326,28 @@ export class AppRuntime {
     }
   }
 
+  private stopAfterControlClose(verdict: CloseVerdict): void {
+    this.teardownConnection();
+    this.autoConnectSuppressed = true;
+    this.offlineWaitSince = 0;
+    this.phase = PHASE_DEVICES;
+    this.clearRetry();
+    this.errorMsg = verdict.message;
+    this.pushLinkEvent('断线（不重连）：' + verdict.message);
+    this.cancelReconnect();
+  }
+
   private handleDisconnect(): void {
+    // 预热、握手和已连接阶段都必须服从替换与撤销，不能退回另一条线路继续抢占。
+    const verdict: CloseVerdict | undefined = this.activeRelay?.closeVerdict;
+    if (verdict?.stopAutoReconnect) {
+      this.stopAfterControlClose(verdict);
+      return;
+    }
     if (this.phase !== PHASE_CHAT) {
       LinkLog.write('disc', '链路断开但当前不在会话页（phase=' + this.phase + '），不回连');
       return;
     }
-    // 关闭判词必须在 teardown 之前取：teardown 会把 activeRelay 清掉。
-    const verdict: CloseVerdict | undefined = this.activeRelay !== undefined
-      ? this.activeRelay.closeVerdict : undefined;
     this.disconnectCount += 1;
     this.lastDisconnectAt = Date.now();
     const uptimeMs: number = this.connectedAt > 0 ? this.lastDisconnectAt - this.connectedAt : -1;
@@ -4359,18 +4363,6 @@ export class AppRuntime {
     const target: string = this.lastDeviceId;
     if (verdict !== undefined && verdict.reason === 'link-silent') {
       NetTrace.linkDeath();
-    }
-    if (verdict !== undefined && verdict.stopAutoReconnect) {
-      // 4003 连接被顶掉 / 4001 授权失败 / 未知关闭码：自动重连只会让用户以为在恢复。
-      this.clearReconnectTimer();
-      this.reconnectAttempt = 0;
-      this.phase = PHASE_DEVICES;
-      this.reconnectStatus = '';
-      this.errorMsg = verdict.message;
-      logWarn('disconnect without auto-reconnect');
-      this.pushLinkEvent('断线（不重连）：' + verdict.message);
-      this.notify();
-      return;
     }
     if (target.length > 0 && this.reconnectAttempt < AppRuntime.MAX_RECONNECT_ATTEMPTS) {
       const index: number = Math.min(this.reconnectAttempt, AppRuntime.RECONNECT_DELAYS_MS.length - 1);

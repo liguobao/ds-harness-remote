@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { classifyControlClose } from '../../../packages/protocol/src/close-semantics'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const etsRoot = join(here, '..', 'entry', 'src', 'main', 'ets')
@@ -45,7 +46,8 @@ beforeAll(async () => {
         pluginBuild.onLoad({ filter: /.*/, namespace: 'kit-stub' }, () => ({
           contents: `
             export const hilog = { info() {}, warn() {}, error() {} };
-            export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n) }) }) };
+            let sequence = 0;
+            export const cryptoFramework = { createRandom: () => ({ generateRandomSync: n => ({ data: new Uint8Array(n).fill(++sequence) }) }) };
             export const fileIo = {}; export const notificationManager = {
               SlotType: {}, ContentType: {}, addSlot: async () => {}
             };
@@ -291,7 +293,150 @@ function installBoundaries(options: { failFirstCore?: boolean; holdHarness?: boo
   }
 }
 
+describe('Harmony request delivery', () => {
+  it('never falls back to a prompt after a failed or unconfirmed command', async () => {
+    await runScenarios(['timeout', 'denied', 'empty', 'switched', 'success'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = setupApp()
+        app.phase = 'chat'
+        app.currentSessionId = 'A'
+        const reply = deferred<object | undefined>()
+        const harness = { commandsExecute: vi.fn(() => reply.promise), sessionPrompt: vi.fn() }
+        app.harness = harness
+        const pending = app.sendPrompt('/compact')
+        if (kind === 'switched') {
+          app.currentSessionId = 'B'
+          app.messages = []
+          reply.resolve({ result: { kind: 'success', text: 'done' } })
+        } else if (kind === 'success') reply.resolve({ result: { kind: 'success', text: 'done' } })
+        else if (kind === 'empty') reply.resolve({})
+        else reply.reject(new Error(kind))
+        await pending
+        expect(harness.commandsExecute).toHaveBeenCalledTimes(1)
+        expect(harness.sessionPrompt).not.toHaveBeenCalled()
+        if (kind === 'switched') expect(app.messages).toEqual([])
+        else if (kind === 'success') expect(app.messages.at(-1)).toMatchObject({ kind: 'assistant', sessionId: 'A' })
+        else expect(app.errorMsg).not.toBe('')
+      },
+    })))
+  })
+
+  it('keeps a manual prompt retry on its original host, session and request ID', async () => {
+    await runScenarios(['host', 'session', 'late', 'confirmed', 'same'].map(change => ({
+      name: change,
+      run: async () => {
+        const app = setupApp()
+        app.phase = 'chat'
+        app.currentSessionId = 'A'
+        const send = vi.fn().mockRejectedValueOnce(new Error('timeout')).mockResolvedValue(undefined)
+        app.harness = { sessionPrompt: send }
+        const pending = app.sendPrompt('test')
+        if (change === 'late') app.currentSessionId = 'B'
+        if (change === 'confirmed') app.messages = [{ ...app.messages[0], id: 'acknowledged' }]
+        await pending
+        if (change === 'late' || change === 'confirmed') expect(app.retryLabel()).toBe('')
+        if (change === 'session') app.currentSessionId = 'B'
+        if (change === 'host') app.harness = { sessionPrompt: send }
+        app.steerMode = !app.steerMode
+        app.retryLastError()
+        expect(send).toHaveBeenCalledTimes(change === 'same' ? 2 : 1)
+        if (change === 'same') expect(send.mock.calls[1]).toEqual(send.mock.calls[0])
+      },
+    })))
+  })
+
+  it('does not resubmit an RPC or replay a relay frame after an uncertain send', async () => {
+    vi.useFakeTimers()
+    try {
+      const send = vi.fn().mockRejectedValue(new Error('relay connection has not been authorized'))
+      const core = new Core({ send })
+      const failed = core.rpc('harness.remote.call', { endpoint: 'session/prompt' }).catch((e: Error) => e)
+      const relay = new Relay('wss://server.test', { targetDeviceId: 'host' })
+      const socket = {
+        send: vi.fn((_data, cb) => cb(new Error('write failed'), false)),
+        off: vi.fn(), close: vi.fn(),
+      }
+      relay.socket = socket
+      relay.connectionId = 'connection'
+      await relay.send(new Uint8Array([1]))
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(await failed).toMatchObject({ code: 'CONNECTION_FAILED' })
+      expect(send).toHaveBeenCalledOnce()
+      expect(socket.send).toHaveBeenCalledOnce()
+      expect(relay.isAuthorized()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('AppRuntime 连接尝试边界', () => {
+  it('stops a replaced connection during warmup, handshake or chat, including after network recovery', async () => {
+    await runScenarios(['warmup', 'handshake', 'chat'].map(stage => ({
+      name: stage,
+      run: async () => {
+        vi.useFakeTimers()
+        const boundary = installBoundaries()
+        try {
+          const app = setupApp()
+          app.reconnecting = true
+          app.reconnectAttempt = 1
+          app.autoRecovering = true
+          const attempt = app.connectDevice('A')
+          await vi.advanceTimersByTimeAsync(1)
+          const relay = boundary.relayInstances[0]
+          const replace = () => relay.handleControlClose({ code: 4003, reason: 'replaced' })
+          if (stage === 'warmup') {
+            replace()
+            boundary.pending.get('A')!.reject(new Error('replaced'))
+          } else if (stage === 'handshake') {
+            Core.prototype.connect.mockImplementationOnce(async () => {
+              replace()
+              throw new Error('replaced')
+            })
+            boundary.pending.get('A')!.resolve()
+          } else {
+            boundary.pending.get('A')!.resolve()
+            await attempt
+            expect(app.phase).toBe('chat')
+            replace()
+            app.handleDisconnect()
+          }
+          await attempt
+          expect(app.phase).toBe('devices')
+          expect(Core.prototype.connect).toHaveBeenCalledTimes(stage === 'warmup' ? 0 : 1)
+          expect(app.reconnecting).toBe(false)
+          expect(app.reconnectAttempt).toBe(0)
+          expect(app.autoRecovering).toBe(false)
+          app.recoverAfterNetwork()
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(boundary.dials).toEqual(['A'])
+        } finally {
+          boundary.restore()
+          vi.useRealTimers()
+        }
+      },
+    })))
+  })
+
+  it('matches the shared close policy for heartbeats, shutdowns and terminal application closes', async () => {
+    const cases = [
+      [4001, 'CONNECTION_FAILED'], [4001, ''], [4001, 'connection_failed'], [4001, 'OTHER_CONNECTION_FAILED'],
+      [4001, 'AUTH_INVALID'], [4001, 'server shutdown'], [1013, 'server shutdown'],
+      [4009, 'server shutdown'], [4009, 'heartbeat timeout'], [4009, 'unknown'], [4009, ''],
+      [4003, 'server shutdown'], [4004, 'CONNECTION_FAILED'],
+    ] as const
+    await runScenarios(cases.map(([code, reason]) => ({
+      name: `${code} ${reason}`,
+      run: () => {
+        const relay = new Relay('wss://server.test', {})
+        relay.handleControlClose({ code, reason })
+        expect(relay.closeVerdict.stopAutoReconnect).toBe(!classifyControlClose(code, reason).retryable)
+      },
+    })))
+  })
+
   it('A 自动等桥，切到仅中继后由公开 API 重启且旧尝试不再拨号', async () => {
     const boundary = installBoundaries()
     try {

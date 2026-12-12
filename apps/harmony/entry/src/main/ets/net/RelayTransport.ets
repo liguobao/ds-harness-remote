@@ -176,20 +176,11 @@ export class CloseVerdict {
   code: number = 0;
   reason: string = '';
   message: string = '';
-  /**
-   * false = 自动重连没有意义（授权失败 / 连接被顶掉 / 未知原因）。
-   * protocol.md §22：只有 4001 + CONNECTION_FAILED 这一精确组合可重试。
-   */
+  /** 授权失败、连接被替换或未知应用关闭码时停止自动重连。 */
   stopAutoReconnect: boolean = false;
 }
 
-/**
- * 把 Control 通道的关闭码翻译成判词。
- *
- * 之前 ws.on('close') 把 CloseResult 整个丢掉，导致 4003（别的设备登录顶掉本机）
- * 也照样自动重连六次，用户看到的是「一直在重连、连不上、再重连」。
- * 4001 是双语义码：reason 为 CONNECTION_FAILED 才是心跳超时（可重试），其余按授权失败处理。
- */
+/** 按 protocol/close-semantics 的关闭码与原因组合区分服务器重启、心跳超时和授权失败。 */
 export function describeControlClose(code: number, reason: string): CloseVerdict {
   const verdict: CloseVerdict = new CloseVerdict();
   verdict.code = code;
@@ -199,17 +190,21 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
     verdict.message = '服务器要求重新选择网关';
     return verdict;
   }
-  const text: string = reason.toLowerCase();
+  const text: string = reason.trim();
+  if ((code === 4001 || code === 4009 || code === 1013) && text === 'server shutdown') {
+    verdict.message = '服务器正在重启，稍后自动重连';
+    return verdict;
+  }
+  if ((code === 4001 && text === 'CONNECTION_FAILED') || (code === 4009 && text === 'heartbeat timeout')) {
+    verdict.message = '心跳超时，正在重新连接';
+    return verdict;
+  }
   if (code === 4003) {
     verdict.message = '该主机已在其他设备上建立连接，本机已断开';
     verdict.stopAutoReconnect = true;
     return verdict;
   }
   if (code === 4001) {
-    if (text.length === 0 || text.indexOf('connection_failed') >= 0) {
-      verdict.message = '心跳超时，正在重新连接';
-      return verdict;
-    }
     verdict.message = '服务器拒绝了本次连接（4001 ' + reason + '），请重新登录后再试';
     verdict.stopAutoReconnect = true;
     return verdict;
@@ -228,14 +223,6 @@ export function describeControlClose(code: number, reason: string): CloseVerdict
   if (code === 4002) {
     verdict.message = '登录凭据已失效（4002）：请在设置的「远程」里退出授权后重新登录';
     verdict.stopAutoReconnect = true;
-    return verdict;
-  }
-  // 4009 = 服务器主动下线（server shutdown）：典型场景是运维重启 relay，
-  // 属于「等一会儿就好」的瞬时状态，必须自动重连，不能交回用户手动点。
-  // 实测：停服 12 秒后，此前被判成「不重连」，客户端一直停在设备列表，
-  // 直到 App 回前台才恢复（23 秒）。
-  if (code === 4009) {
-    verdict.message = '服务器正在重启（4009 server shutdown），稍后自动重连';
     return verdict;
   }
   if (code === 1006) {
@@ -400,7 +387,6 @@ export class RelayTransport {
     };
     const ds = this.dataSocket;
     if (ds !== undefined && this.dataReady) {
-      // 同控制帧：数据帧发送失败也先重试一次，别让一次拥塞把会话打死
       try {
         ds.send(buildRelayDataFrameJson('relay', payload), (err: Error, value: boolean) => {
           if (err) {
@@ -501,36 +487,21 @@ export class RelayTransport {
     this.sendControl('hello', payload);
   }
 
-  private sendControl(type: string, payload: Record<string, Object>, retried: boolean = false): void {
+  private sendControl(type: string, payload: Record<string, Object>): void {
     const ws = this.socket;
     if (ws === undefined) {
       throw new Error('relay control socket is not open');
     }
-    // 发送回调失败不等于链路已死：中继拥塞时 send 也会返回错误。
-    // 先重发一次同一帧（控制帧幂等），两次都失败才判死——以前一次失败就把整条连接掐了。
-    const onError = (detail: string): void => {
-      if (!retried) {
-        logWarn('relay control send failed; retrying');
-        setTimeout(() => {
-          try {
-            this.sendControl(type, payload, true);
-          } catch (e) {
-            this.fail(new Error('relay control send failed'));
-          }
-        }, 120);
-        return;
-      }
-      logWarn('relay control send failed twice; closing');
-      this.fail(new Error('relay control send failed'));
+    // 同一 socket 也承载握手与中继密文。发送失败不能证明对端没收到，禁止重发。
+    const onError = (): void => {
+      if (this.socket === ws) this.fail(new Error('relay control send failed'));
     };
     try {
       ws.send(buildControlFrameJson(type, payload), (err: Error, value: boolean) => {
-        if (err) {
-          onError('callback');
-        }
+        if (err) onError();
       });
     } catch (e) {
-      onError('throw');
+      onError();
     }
   }
 

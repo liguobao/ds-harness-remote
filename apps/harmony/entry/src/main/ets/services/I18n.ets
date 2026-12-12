@@ -107,6 +107,7 @@ function buildEnglish(): Map<string, string> {
   map.set('信任并继续', 'Trust and continue');
   map.set('清除', 'Clear');
   map.set('主机详情', 'Host details');
+  map.set('未能确认命令结果，请先检查会话状态。', 'Command result unconfirmed. Check the session before trying again.');
   map.set('复制回复', 'Copy answer');
   map.set('远程', 'Remote');
   map.set('最近访问', 'Recently visited');
