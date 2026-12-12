@@ -131,11 +131,14 @@ export interface AppState {
   setPreviewImageUri(uri?: string): void
   transportPreference: TransportPreference
   /**
-   * Until this timestamp, connections to the current host skip WebRTC and go
-   * straight to the relay data plane. Set when an established P2P path drops
-   * or WebRTC negotiation keeps failing; expires so 'auto' can retry P2P.
+   * Relay-only downgrades keyed by route signature (the transport table the
+   * network resolves to, joined with '+'). Until `until`, connections on that
+   * route skip WebRTC and go straight to the relay data plane. Set when an
+   * established LAN/P2P/TURN carrier drops or transport negotiation fails;
+   * expires so 'auto' can retry direct paths. Keying per route keeps a
+   * cellular-learned downgrade from suppressing LAN back on Wi-Fi.
    */
-  relayOnlyUntil?: number
+  relayDowngrades?: Record<string, { until: number; learnedTransport: string }>
   compactHistory: boolean
   setCompactHistory(value: boolean): Promise<void>
   languagePreference: LanguagePreference

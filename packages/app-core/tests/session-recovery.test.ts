@@ -14,7 +14,7 @@ const { proxy, transport, storage, authenticate, acp, codex, botDispatch, networ
   proxy: { sessionHistory: vi.fn(), messageFeedbackList: vi.fn(), sessionModels: vi.fn(), sessionSelectModel: vi.fn(),
     agentPresetList: vi.fn(), agentPresetSelect: vi.fn(), agentTeamSetEnabled: vi.fn(), sessionCancel: vi.fn(),
     sessionList: vi.fn(), sessionCreate: vi.fn(), hostDescribe: vi.fn(), workspaceList: vi.fn(), workspaceArchiveSession: vi.fn(), sessionSelectPermission: vi.fn(), sessionPrompt: vi.fn(), sessionUpdateQueue: vi.fn() },
-  transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireSessionTools: vi.fn() },
+  transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireSessionTools: vi.fn(), statsMode: 'Relay' },
   acp: { call: vi.fn(), transferCall: vi.fn(), openStream: vi.fn(), prompt: vi.fn(), sessionModels: vi.fn(), selectModel: vi.fn(), setMode: vi.fn(), selectPermission: vi.fn(), archiveSession: vi.fn(), createSession: vi.fn() },
   storage: { saveRecentWorkspaces: vi.fn(), loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
   codex: { request: vi.fn(), subscribe: vi.fn() },
@@ -52,7 +52,7 @@ vi.mock('../src/services/connection', async () => {
     requireHermes() { transport.requireHermes(); return acp }
     requireKimi() { transport.requireKimi(); return acp }
     getNetworkDetails = transport.getNetworkDetails
-    getStats() { return { mode: 'Relay', connected: true } }
+    getStats() { return { mode: transport.statsMode, connected: true } }
   } }
 })
 vi.mock('../src/services/storage', () => storage)
@@ -75,6 +75,7 @@ const page = (events: HistoryEntry[], throughSeq = 10) => ({ events, throughSeq,
 
 const prepareScenario1 = () => {
   vi.resetAllMocks()
+  transport.statsMode = 'Relay'
   network.preferred = ['relay']
   transport.checkHealth.mockResolvedValue(true)
   transport.getNetworkDetails.mockResolvedValue(undefined)
@@ -782,13 +783,77 @@ describe('session restore state machine', () => {
       network.preferred = row.preferred as typeof network.preferred
       useAppStore.setState({
         config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
-        transportPreference: row.preference as 'auto' | 'relay', relayOnlyUntil: Date.now() + 600_000,
+        transportPreference: row.preference as 'auto' | 'relay',
+        relayDowngrades: { 'p2p+turn+relay': { until: Date.now() + 600_000, learnedTransport: 'p2p' } },
       })
       expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
       const options = transport.connect.mock.calls[0]![5]
       expect(options.forceRelay).toBe(row.force)
       expect(options.preferredTransports).toEqual(row.force ? ['relay'] : row.preferred)
     } })), prepareScenario1)
+  })
+  it('honours a downgrade learned on Wi-Fi on the next Wi-Fi reconnect', async () => {
+    prepareScenario1()
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto', relayDowngrades: undefined,
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const first = transport.connect.mock.calls[0]![5]
+    expect(first.forceRelay).toBe(false)
+    // The established carrier drops: onClose remembers relay-only for this route.
+    first.onClose({ retryable: true, lastTransport: 'p2p' })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const second = transport.connect.mock.calls[1]![5]
+    // A Wi-Fi-learned downgrade must survive into the next Wi-Fi reconnect.
+    expect(second.forceRelay).toBe(true)
+    expect(second.preferredTransports).toEqual(['relay'])
+    expect(useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']?.until).toBeGreaterThan(Date.now())
+  })
+  it('lets an expired downgrade fall back to automatic transport selection', async () => {
+    prepareScenario1()
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto',
+      relayDowngrades: { 'lan+p2p+turn+relay': { until: Date.now() - 1_000, learnedTransport: 'p2p' } },
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const options = transport.connect.mock.calls[0]![5]
+    expect(options.forceRelay).toBe(false)
+    expect(options.preferredTransports).toEqual(['lan', 'p2p', 'turn', 'relay'])
+  })
+  it('keeps another route\u2019s downgrade when this route reconnects without Relay', async () => {
+    prepareScenario1()
+    transport.statsMode = 'LAN'
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    const cellularUntil = Date.now() + 600_000
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto',
+      relayDowngrades: { 'p2p+turn+relay': { until: cellularUntil, learnedTransport: 'p2p' } },
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    // The Wi-Fi success proves nothing about the cellular route: its entry must survive.
+    expect(useAppStore.getState().relayDowngrades?.['p2p+turn+relay']).toEqual({ until: cellularUntil, learnedTransport: 'p2p' })
+  })
+  it('clears only the current route\u2019s downgrade after a non-Relay success', async () => {
+    prepareScenario1()
+    transport.statsMode = 'P2P'
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    const until = Date.now() + 600_000
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto',
+      relayDowngrades: {
+        'lan+p2p+turn+relay': { until, learnedTransport: 'lan' },
+        'p2p+turn+relay': { until, learnedTransport: 'turn' },
+      },
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    expect(useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']).toBeUndefined()
+    expect(useAppStore.getState().relayDowngrades?.['p2p+turn+relay']).toEqual({ until, learnedTransport: 'turn' })
   })
   it('reuses the assigned Host gateway until a connection attempt fails', async () => {
     const primary = 'https://test-dsh.r2049.cn'
