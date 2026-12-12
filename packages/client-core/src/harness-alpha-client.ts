@@ -385,6 +385,8 @@ export class HarnessAlphaClient {
     private readonly host: HarnessAlphaHostInfo = {},
     private readonly onFrame?: (frame: HarnessClientFrame) => void,
     private readonly compactionPersistence?: RemoteCompactionPersistence,
+    /** Large detail projection owned by the active view, never by the catalog cache. */
+    private readonly followOnlyProjection?: string,
   ) {
     this.gateway = new RemoteTypertGateway(core)
     this.questions = new HarnessQuestions(this.gateway, (id, outcome) => this.respondEvent(id, outcome), frame => this.emitFrame(frame))
@@ -1679,6 +1681,14 @@ export class HarnessAlphaClient {
     if (!isRecord(block) || !isRecord(block.values)) return
     const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
     const values = normalizeProjectionValues(block.values)
+    // Only a complete baseline for this session can clear a missing detail key.
+    // List summaries and unrelated control changes must leave it alone.
+    const detail = this.followOnlyProjection
+    if (detail !== undefined) {
+      const value = Object.hasOwn(values, detail) ? values[detail] : undefined
+      delete values[detail]
+      this.applyProjection(sessionId, detail, value, seq)
+    }
     const cached = this.sessionsCache.get(sessionId)
     if (cached !== undefined) {
       this.sessionsCache.set(sessionId, {
@@ -1690,6 +1700,12 @@ export class HarnessAlphaClient {
   }
 
   private applyProjection(sessionId: string, key: string, value: unknown, seq?: number): void {
+    if (key === this.followOnlyProjection) {
+      if (this.sessionFollow?.sessionId === sessionId) {
+        this.emitFrame({ rpcId: '', payload: { type: 'session/projection', sessionId, key, value, seq } })
+      }
+      return
+    }
     const projectedValue = normalizeProjectionValue(key, value)
     const cached = this.sessionsCache.get(sessionId)
     if (cached !== undefined) {

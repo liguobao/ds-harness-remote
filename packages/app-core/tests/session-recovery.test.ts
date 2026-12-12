@@ -8,6 +8,7 @@ import { mergeAcpHistoryAndLive } from '../src/services/cursor'
 import { inboxQueuedItems, mergeHistoryAndLive, prependHistory, reconcileDeliveryStates } from '../src/state/message-helpers'
 import { workspaceStableKey } from '../src/lib/workspace-key'
 import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
+import { readTimeline } from '../src/lib/harness-timeline'
 
 const { proxy, transport, storage, authenticate, acp, codex, botDispatch, network } = vi.hoisted(() => ({
   proxy: { sessionHistory: vi.fn(), messageFeedbackList: vi.fn(), sessionModels: vi.fn(), sessionSelectModel: vi.fn(),
@@ -112,6 +113,43 @@ const prepareScenario1 = () => {
 beforeEach(prepareScenario1)
 
 describe('Harness session history routing', () => {
+  it('keeps Timeline across catalog sync, rejects stale or foreign data and recovers on a newer view', async () => {
+    const update = (seq: number, value: unknown, sessionId = 's1') => useAppStore.getState().handleMuxFrame({
+      rpcId: '', payload: { type: 'session/projection', sessionId, key: 'timeline', value, seq },
+    })
+    const current = () => readTimeline(useAppStore.getState().harnessTimeline?.value)?.active?.title
+    const first = { activeTreeId: 'a', trees: [{ id: 'a', title: 'Plan', tasks: [] }] }
+    update(5, first)
+    await useAppStore.getState().syncHarnessCatalog()
+    expect(proxy.sessionList).toHaveBeenCalled()
+    expect(current()).toBe('Plan')
+    expect(useAppStore.getState().selectedSession?.projections?.values?.timeline).toBeUndefined()
+    update(6, { incompatible: true })
+    update(5, first)
+    update(7, first, 'other')
+    expect(current()).toBeUndefined()
+    update(8, first)
+    expect(current()).toBe('Plan')
+    update(9, undefined)
+    update(8, first)
+    expect(current()).toBeUndefined()
+    useAppStore.setState({ selectedSession: { ...session, backend: 'codex' } })
+    update(10, first)
+    expect(current()).toBeUndefined()
+    useAppStore.setState({ selectedSession: session })
+    update(11, first)
+    useAppStore.getState().handleMuxFrame({ rpcId: '', payload: { type: 'session/removed', sessionId: 's1' } })
+    update(12, first)
+    expect(current()).toBeUndefined()
+    useAppStore.setState({ sessions: [session] })
+    await useAppStore.getState().openSession(session)
+    update(12, first)
+    expect(current()).toBe('Plan')
+    useAppStore.getState().setOffline()
+    update(13, first)
+    expect(useAppStore.getState().harnessTimeline).toBeUndefined()
+  })
+
   it('uses subagent parent routing only for explicit subagent origins on open and pagination', async () => {
     await runScenarios([
       { name: 'ordinary session', metadata: {}, parent: undefined },

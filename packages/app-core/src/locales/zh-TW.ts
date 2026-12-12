@@ -1121,6 +1121,23 @@ const zhTW = {
     turnUsageTitle: '本輪用量', providerModel: '提供方 / 模型', uncachedInput: '未快取輸入',
 
   },
+  timeline: {
+    title: "時間軸",
+    tasks: "任務樹",
+    reports: "報告",
+    progress: "進展",
+    uncertainties: "待確認",
+    actions: "需要你處理",
+    discussion: "討論",
+    reply: "智慧體回覆",
+    history: "變更記錄",
+    noTasks: "尚無任務",
+    noReports: "尚無報告",
+    unavailable: "暫時無法查看詳細資料",
+    failed: "產生報告失敗",
+    all: "所有層級",
+    feature: "查看任務樹、進度、定期報告與討論。啟用後預設取代待辦，產生報告可能額外消耗 Token。",
+  },
   sessionActivity: {
     relatedFiles: "相關檔案",
     todos: "待辦",

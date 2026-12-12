@@ -350,6 +350,7 @@ export class AndroidRemoteConnection {
           },
           frame => emitFrame(frame as unknown as MuxStreamFrame),
           { store: compactionStore, scope: host.deviceId },
+          'timeline',
         )
         alpha.start()
         // Reconcile attempts persisted before the disconnect. This only queries
