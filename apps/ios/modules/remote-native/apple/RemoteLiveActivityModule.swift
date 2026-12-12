@@ -9,6 +9,8 @@ private struct AttentionUpdate: Record {
   @Field var runningSessions = 0
   @Field var completedUnread = 0
   @Field var workspaceLabel: String?
+  @Field var conversationTitle: String?
+  @Field var alertTitle: String?
   @Field var phase: String?
   @Field var startedAtMs: Double?
   @Field var paused: String?
@@ -27,7 +29,7 @@ public final class RemoteLiveActivityModule: Module {
       let state = HostAttentionAttributes.ContentState(
         pendingApprovals: input.pendingApprovals, pendingQuestions: input.pendingQuestions,
         runningSessions: input.runningSessions, completedUnread: input.completedUnread,
-        workspaceLabel: input.workspaceLabel,
+        workspaceLabel: input.workspaceLabel, conversationTitle: input.conversationTitle,
         phase: input.phase, startedAtMs: input.startedAtMs, paused: input.paused, attentionToken: input.attentionToken)
       let content = ActivityContent(state: state, staleDate: input.phase == nil ? nil : Date().addingTimeInterval(180))
       var current: HostActivity?
@@ -41,7 +43,8 @@ public final class RemoteLiveActivityModule: Module {
       }
       let activity = try current ?? HostActivity.request(attributes: attributes, content: content, pushType: nil)
       if let alert {
-        let notification = AlertConfiguration(title: "\(input.hostName)", body: "\(alert)", sound: .default)
+        let title = input.alertTitle ?? input.hostName
+        let notification = AlertConfiguration(title: "\(title)", body: "\(alert)", sound: .default)
         await activity.update(content, alertConfiguration: notification)
       } else if current != nil {
         await activity.update(content)

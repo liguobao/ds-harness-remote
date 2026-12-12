@@ -28,6 +28,8 @@ export interface IosLiveActivityPayload {
   hostId: string
   hostName: string
   workspaceLabel?: string
+  conversationTitle?: string
+  alertTitle?: string
   attentionToken?: string
   phase?: string
   startedAtMs?: number
@@ -62,6 +64,7 @@ export interface LiveSurfaceSnapshot {
   /** Optional filter for legacy fallback hosts (e.g. watched-session gating). */
   localRunningItem?: () => AttentionItem | undefined
   taskDetail?: (item: AttentionItem) => { statusText: string; startedAtMs: number; isWaitingInput: boolean } | undefined
+  conversationTitle?: (item: AttentionItem) => string | undefined
   shouldNotifyItem?: (item: AttentionItem) => boolean
 }
 
@@ -223,6 +226,11 @@ function iosWorkspaceLabel(item: AttentionItem, workspaces: LiveSurfaceSnapshot[
   return (name(workspace?.title) || name(workspace?.path))?.slice(0, MAX_ATTENTION_TITLE_CHARS)
 }
 
+function liveConversationTitle(snapshot: LiveSurfaceSnapshot, item: AttentionItem): string {
+  const title = snapshot.conversationTitle?.(item)
+  return normalizeAttentionTitle(title === undefined ? item : { ...item, sessionTitle: title })
+}
+
 /**
  * Single owner of Android Live Task notifications, deduplicated Attention alerts,
  * automatic alert clearing, and optional iOS Live Activity updates.
@@ -371,10 +379,14 @@ export function createLiveSurfaceController(
         if (!shouldUpdateIos) {
           return clearSurfaces(previousHost === hostId ? hostId : undefined)
         }
+        const leadingItem = sorted[0]
         const payload: IosLiveActivityPayload = {
           hostId,
           hostName: snapshot.hostName ?? hostId,
-          workspaceLabel: sorted[0] && iosWorkspaceLabel(sorted[0], snapshot.workspaces),
+          ...(leadingItem && {
+            workspaceLabel: iosWorkspaceLabel(leadingItem, snapshot.workspaces),
+            conversationTitle: liveConversationTitle(snapshot, leadingItem),
+          }),
           pendingApprovals: Math.min(99, iosSummary.pendingApprovals),
           pendingQuestions: Math.min(99, iosSummary.pendingQuestions),
           runningSessions: Math.min(99, iosSummary.runningSessions),
@@ -395,7 +407,7 @@ export function createLiveSurfaceController(
             const item = alerts[0]?.item
             const workspace = item && iosWorkspaceLabel(item, snapshot.workspaces)
             const alert = item ? [workspace, statusTextForLiveItem(item.status)].filter(Boolean).join(' · ') : null
-            await ios.update(payload, alert)
+            await ios.update(item ? { ...payload, alertTitle: liveConversationTitle(snapshot, item) } : payload, alert)
             iosActivity = { hostId, key }
             for (const alert of alerts) alert.handled = true
           } catch {
@@ -414,7 +426,7 @@ export function createLiveSurfaceController(
       const extraCount = Math.max(0, activeItems.length - 1)
       const isWaitingInput = topActive.status === 'waiting_approval' || topActive.status === 'waiting_question'
       const badge = attentionItemBadge(topActive)
-      const title = normalizeAttentionTitle(topActive)
+      const title = liveConversationTitle(snapshot, topActive)
       const statusText = `${resolveAttentionBackendIdentity(topActive).label} · ${phase}`
       const summary = topActive.summary ?? ''
       const updatedAtMs = topActive.updatedAt > 0 ? topActive.updatedAt : 0

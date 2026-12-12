@@ -30,6 +30,11 @@ export interface WorkspacePreview {
   originalUri?: () => string
 }
 
+export interface WorkspaceDownloadProgress {
+  receivedBytes: number
+  totalBytes?: number
+}
+
 /** Types the Host converts through officeKit / officeToPdf; nothing else is sent for conversion. */
 const OFFICE_EXTENSIONS = new Set(['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'])
 
@@ -156,6 +161,7 @@ async function readBoundedChunks(
   limit: number,
   write: (bytes: Uint8Array) => void | Promise<void>,
   signal?: AbortSignal,
+  onProgress?: (progress: WorkspaceDownloadProgress) => void,
 ): Promise<void> {
   assertActive(signal)
   const before = requireStat(await tools.statFile(sessionId, path, signal))
@@ -165,6 +171,8 @@ async function readBoundedChunks(
   let total = before.bytes
   let read = 0
   let ended = false
+  assertActive(signal)
+  onProgress?.({ receivedBytes: read, totalBytes: total })
   while (!ended) {
     assertActive(signal)
     if (total !== undefined && total > limit) {
@@ -188,6 +196,8 @@ async function readBoundedChunks(
     if (chunk.eof && total !== undefined && read !== total) throw changed('The file changed while it was being read.')
     assertActive(signal)
     await write(chunk.data)
+    assertActive(signal)
+    onProgress?.({ receivedBytes: read, totalBytes: total ?? (chunk.eof ? read : undefined) })
     ended = chunk.eof
   }
   assertActive(signal)
@@ -428,8 +438,9 @@ export async function loadWorkspaceDownload(
   path: string,
   write: (bytes: Uint8Array) => void | Promise<void>,
   signal?: AbortSignal,
+  onProgress?: (progress: WorkspaceDownloadProgress) => void,
 ): Promise<void> {
-  await readBoundedChunks(tools, sessionId, path, MAX_DOWNLOAD_BYTES, write, signal)
+  await readBoundedChunks(tools, sessionId, path, MAX_DOWNLOAD_BYTES, write, signal, onProgress)
 }
 
 const SAFE_OPEN_MIME_TYPES: Readonly<Record<string, string>> = {
