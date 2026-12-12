@@ -1020,11 +1020,11 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const hasAcpHistory = details.events.length > 0 || acpBackend !== 'cursor'
             const currentLocals = new Map(currentMessages.filter(item => item.id.startsWith('local:')).map(item => [item.id, item]))
             const cached = hasAcpHistory ? cleanExisting.map(item => currentLocals.get(item.id) ?? item) : []
-            const { history, confirmedIds, retainedIds } = reconcileAcpCachedPrompts(items, cached)
+            const { history, confirmedIds, retainedIds, supersededIds } = reconcileAcpCachedPrompts(items, cached)
             const historyWithCachedTail = retainedIds.size === 0 ? history
               : [...history, ...currentMessages.filter(item => retainedIds.has(item.id))]
             const liveDeltas = currentMessages.filter(item => !retainedIds.has(item.id) && !isSettledEphemeralInteraction(item) && (!initialAcpIds.has(item.id)
-              || (item.id.startsWith('local:') && !confirmedIds.has(item.id))
+              || (item.id.startsWith('local:') && !confirmedIds.has(item.id) && !supersededIds.has(item.id))
               || isPendingInteraction(item)))
             const merged = hasAcpHistory
               ? mergeAcpHistoryAndLive(historyWithCachedTail, liveDeltas)

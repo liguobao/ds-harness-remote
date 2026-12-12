@@ -468,6 +468,18 @@ export function chatSections(items: ChatItem[], previous?: readonly ChatSection[
   for (const section of previous) reusable.set(section.key, section)
   const sections: ChatSection[] = []
   for (const draft of drafts) {
+    // A page can fill in the beginning of a partial turn. Keep the previous
+    // section (and its Markdown chunks) anchored to the same member even when
+    // it is no longer first. A turn alone is ambiguous across user rows.
+    if (draft.kind === 'process' && !reusable.has(draft.key)) {
+      for (let i = 1; i < draft.items.length; i++) {
+        const key = `process:${draft.turn}:${draft.items[i]!.id}`
+        if (reusable.get(key)?.kind === 'process') {
+          draft.key = key
+          break
+        }
+      }
+    }
     const old = reusable.get(draft.key)
     if (old === undefined || old.kind !== draft.kind) {
       sections.push(draft)

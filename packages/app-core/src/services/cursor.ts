@@ -16,6 +16,7 @@ import type {
   WorkspaceView,
 } from '../types'
 import { foldHistory } from '../state/event-reducer'
+import { createNativeRpcId } from './rpc-id'
 import { insertTerminalLocalMessages, isSettledEphemeralInteraction, isTerminalLocalMessage } from '../state/message-helpers'
 
 export function acpWorkspaceId(backend: AcpManagedBackend, path: string): string {
@@ -148,9 +149,13 @@ export function cursorNativeId(session: RemoteSession): string {
   return matched !== undefined ? session.sessionId.slice(matched.length + 1) : session.sessionId
 }
 
-/** In-flight assistant bubble; must be renamed on prompt_completed so turns do not merge. */
-const CURSOR_ASSISTANT_LIVE_ID = 'cursor-assistant-live'
-let cursorAssistantSeq = 0
+// Chat sections use the first item's ID as part of their key. Keep each
+// assistant segment's ID stable and track its lifetime by the ACP stream state.
+function isStreamingAcpAssistant(item: ChatItem): item is ChatMessage & { role: 'assistant'; streaming: true } {
+  return item.kind === 'message' && item.role === 'assistant' && item.streaming === true
+    && item.turnEnd === undefined && item.turn?.startsWith('acp-live:') === true
+}
+
 let acpTurnSeq = 0
 
 /** ACP has no native turn number; scope activity to one prompt in this session's projection. */
@@ -210,10 +215,12 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   history: ChatItem[]
   confirmedIds: Set<string>
   retainedIds: Set<string>
+  supersededIds: Set<string>
 } {
   const confirmedIds = new Set<string>()
   const retainedIds = new Set<string>()
-  if (!cached.some(item => item.id.startsWith('local:'))) return { history, confirmedIds, retainedIds }
+  const supersededIds = new Set<string>()
+  if (!cached.some(item => item.id.startsWith('local:'))) return { history, confirmedIds, retainedIds, supersededIds }
 
   const turns = (items: ChatItem[]) => {
     const result: Array<{ prompt: ChatMessage; index: number; reply: string; reasoning: string; toolId?: string; completed: boolean; replyIds: string[] }> = []
@@ -236,10 +243,14 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
     }
     return result
   }
-  const signature = (turn: ReturnType<typeof turns>[number]) => turn.reply || turn.reasoning || turn.toolId
-    ? JSON.stringify([turn.prompt.text, turn.prompt.images?.length ?? 0, turn.reply, turn.reply ? '' : turn.reasoning,
-      turn.reply || turn.reasoning ? '' : turn.toolId])
-    : undefined
+  const signature = (turn: ReturnType<typeof turns>[number]) => {
+    if (!turn.reply && !turn.reasoning && !turn.toolId) return undefined
+    // Replay can add trailing whitespace to a finished response. Normalize
+    // only the comparison key, never the prompt, partial reply or displayed text.
+    const reply = turn.completed ? turn.reply.trimEnd() || turn.reply : turn.reply
+    return JSON.stringify([turn.prompt.text, turn.prompt.images?.length ?? 0, reply, reply ? '' : turn.reasoning,
+      reply || turn.reasoning ? '' : turn.toolId])
+  }
   const samePrompt = (local: ChatMessage, saved: ChatMessage) => {
     const images = saved.images ?? []
     const sentImages = local.promptImages ?? []
@@ -267,6 +278,14 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   let lastMatchedIndex = -1
   const claimedHistoryPrompts = new Set<string>()
   const unmatchedTail: typeof historyTurns = []
+  // A later match places these completed turns before the live tail, even if
+  // pagination excluded them. They are not individual delivery confirmations.
+  const advanceHistory = (index: number) => {
+    if (index <= lastMatchedIndex) return
+    lastMatchedIndex = index
+    for (const turn of unmatchedTail) supersededIds.add(turn.prompt.id)
+    unmatchedTail.length = 0
+  }
   const nextCandidate = new Map<string, number>()
   for (const turn of cachedTurns) {
     const prompt = turn.prompt
@@ -276,8 +295,7 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       // user turn has exactly the same prompt and reply.
       const previous = historyTurnsById.get(prompt.id)
       if (previous && signature(previous) === key && previous.prompt.text === prompt.text) {
-        lastMatchedIndex = Math.max(lastMatchedIndex, previous.index)
-        unmatchedTail.length = 0
+        advanceHistory(previous.index)
       }
       continue
     }
@@ -297,11 +315,8 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
           : after === null && historyTurns[0]?.index === 0 ? historyTurns[0] : undefined
         if (next && (next !== historyTail || next.completed) && !claimedHistoryPrompts.has(next.prompt.id) && samePrompt(prompt, next.prompt)
           && !historyTurns.some(candidate => candidate.index > next.index && samePrompt(prompt, candidate.prompt))) {
-          lastMatchedIndex = Math.max(lastMatchedIndex, next.index)
+          advanceHistory(next.index)
           claimedHistoryPrompts.add(next.prompt.id)
-          // A confirmed successor proves the snapshot already reached past the
-          // locals buffered so far, so they are not a stale tail to retain.
-          unmatchedTail.length = 0
           confirmedIds.add(prompt.id)
         }
       }
@@ -320,9 +335,8 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       continue
     }
     nextCandidate.set(key, offset + 1)
-    lastMatchedIndex = match.index
+    advanceHistory(match.index)
     claimedHistoryPrompts.add(match.prompt.id)
-    unmatchedTail.length = 0
     confirmedIds.add(prompt.id)
   }
   const firstCachedTail = unmatchedTail[0]
@@ -350,7 +364,7 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       for (const id of turn.replyIds) retainedIds.add(id)
     }
   }
-  return { history, confirmedIds, retainedIds }
+  return { history, confirmedIds, retainedIds, supersededIds }
 }
 
 /**
@@ -464,24 +478,16 @@ export function foldAcpHistory(events: unknown[], sessionId: string): ChatItem[]
 function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Record<string, unknown>): ChatItem[] {
   const update = isRecord(params.update) ? params.update : params
   const kind = stringValue(update.sessionUpdate) ?? stringValue(update.type)
-  if (kind === 'agent_message_chunk' || kind === 'agent_message') {
+  const thought = kind === 'agent_thought_chunk' || kind === 'agent_thought'
+  if (thought || kind === 'agent_message_chunk' || kind === 'agent_message') {
     const text = extractText(update)
     if (text === undefined || text.length === 0) return messages
-    messages = retireAssistantBeforeActivity(messages)
-    return appendAssistantDelta(messages, sessionId, text, CURSOR_ASSISTANT_LIVE_ID)
-  }
-  if (kind === 'agent_thought_chunk' || kind === 'agent_thought') {
-    const text = extractText(update)
-    if (text === undefined || text.length === 0) return messages
-    messages = retireAssistantBeforeActivity(messages)
-    return appendAssistantReasoningDelta(messages, sessionId, text, CURSOR_ASSISTANT_LIVE_ID)
+    return appendAssistantDelta(messages, sessionId, text, thought)
   }
   if (kind === 'prompt_completed' || kind === 'prompt_failed') {
     let next = messages
-    const live = next.find(item => item.kind === 'message' && item.id === CURSOR_ASSISTANT_LIVE_ID)
-    const hasLiveContent = live !== undefined
-      && live.kind === 'message'
-      && ((live.text?.length ?? 0) > 0 || (live.reasoning?.length ?? 0) > 0)
+    const live = next.findLast(isStreamingAcpAssistant)
+    const hasLiveContent = live !== undefined && (live.text.length > 0 || (live.reasoning?.length ?? 0) > 0)
     if (!hasLiveContent && Array.isArray(update.catchUp)) {
       for (const item of update.catchUp) {
         if (!isRecord(item) || typeof item.method !== 'string') continue
@@ -491,8 +497,6 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
         })
       }
     }
-    // Retire the live id so the next turn opens a new left-side bubble instead
-    // of appending into the previous assistant message.
     const reason: 'completed' | 'stopped' | 'failed' = kind === 'prompt_failed' ? 'failed'
       : update.stopReason === 'cancelled' || update.stopReason === 'aborted' || update.stopReason === 'interrupted'
         ? 'stopped' : 'completed'
@@ -547,8 +551,8 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
   if (kind === 'tool_call' || kind === 'tool_call_update') {
     // A spoken reply closes the preceding activity range, as it does in DSH.
     // Retain its position when another tool starts instead of appending later text into it.
-    const live = messages.find(item => item.id === CURSOR_ASSISTANT_LIVE_ID)
-    if (kind === 'tool_call' && live?.kind === 'message' && live.text.trim() !== '') {
+    const live = messages.findLast(isStreamingAcpAssistant)
+    if (kind === 'tool_call' && live !== undefined && live.text.trim() !== '') {
       messages = finalizeAssistantLive(messages)
     }
     const callId = stringValue(update.toolCallId) ?? stringValue(update.callId) ?? stringValue(update.name) ?? 'tool'
@@ -743,78 +747,43 @@ function upsertApproval(
   return [...messages, item]
 }
 
-function appendAssistantDelta(messages: ChatItem[], sessionId: string, text: string, id: string): ChatItem[] {
-  const existing = messages.findIndex(item => item.kind === 'message' && item.id === id)
-  if (existing >= 0) {
-    const current = messages[existing] as ChatMessage
+function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: string, thought: boolean): ChatItem[] {
+  const index = messages.findLastIndex(isStreamingAcpAssistant)
+  if (index >= 0 && index === messages.length - 1) {
+    const current = messages[index] as ChatMessage
     const copy = messages.slice()
-    copy[existing] = {
-      ...current,
-      text: `${current.text ?? ''}${text}`,
-      streaming: true,
-      streamingPhase: 'text',
-    }
+    copy[index] = thought
+      ? { ...current, reasoning: (current.reasoning ?? '') + delta, streamingPhase: current.text ? 'text' : 'reasoning' }
+      : { ...current, text: current.text + delta, streamingPhase: 'text' }
     return copy
   }
+
+  // Activity after a live message starts a new segment in the same turn.
+  if (index >= 0) messages = finalizeAssistantLive(messages)
   return [...messages, {
     kind: 'message',
-    id,
+    id: `cursor-assistant:${createNativeRpcId()}`,
     sessionId,
     role: 'assistant',
     turn: acpTurn(messages),
-    text,
+    text: thought ? '' : delta,
+    ...(thought ? { reasoning: delta } : {}),
     createdAt: Date.now(),
     streaming: true,
-    streamingPhase: 'text',
+    streamingPhase: thought ? 'reasoning' : 'text',
   }]
-}
-
-/** Map ACP `agent_thought_chunk` onto the same live assistant bubble as Harness reasoning. */
-function appendAssistantReasoningDelta(
-  messages: ChatItem[],
-  sessionId: string,
-  text: string,
-  id: string,
-): ChatItem[] {
-  const existing = messages.findIndex(item => item.kind === 'message' && item.id === id)
-  if (existing >= 0) {
-    const current = messages[existing] as ChatMessage
-    const copy = messages.slice()
-    copy[existing] = {
-      ...current,
-      reasoning: `${current.reasoning ?? ''}${text}`,
-      streaming: true,
-      streamingPhase: current.text ? 'text' : 'reasoning',
-    }
-    return copy
-  }
-  return [...messages, {
-    kind: 'message',
-    id,
-    sessionId,
-    role: 'assistant',
-    turn: acpTurn(messages),
-    text: '',
-    reasoning: text,
-    createdAt: Date.now(),
-    streaming: true,
-    streamingPhase: 'reasoning',
-  }]
-}
-
-function retireAssistantBeforeActivity(messages: ChatItem[]): ChatItem[] {
-  const index = messages.findIndex(item => item.id === CURSOR_ASSISTANT_LIVE_ID)
-  return index >= 0 && index < messages.length - 1 ? finalizeAssistantLive(messages) : messages
 }
 
 export function finalizeAssistantLive(messages: ChatItem[]): ChatItem[] {
   let changed = false
   const next = messages.map(item => {
-    if (item.kind !== 'message' || (item.id !== CURSOR_ASSISTANT_LIVE_ID && item.id !== 'cursor-user-live')) return item
+    if (item.kind !== 'message') return item
+    const userEcho = item.id === 'cursor-user-live'
+    if (!userEcho && !isStreamingAcpAssistant(item)) return item
     changed = true
     return {
       ...item,
-      id: `${item.role === 'user' ? 'cursor-user' : 'cursor-assistant'}:${++cursorAssistantSeq}`,
+      ...(userEcho ? { id: `cursor-user:${createNativeRpcId()}` } : {}),
       streaming: false,
       streamingPhase: undefined,
     }

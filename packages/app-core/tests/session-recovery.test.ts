@@ -1429,6 +1429,65 @@ describe('session restore state machine', () => {
     } })), prepareScenario1)
   })
 
+  it('does not replay completed local prompts as live rows after an ACP reconnect', async () => {
+    const scenarios = [
+      { name: 'AGY first page excludes the earliest local turns', backend: 'antigravity', count: 33, omitted: 3, padding: 'none' },
+      { name: 'Pi replay pads every reply', backend: 'pi', count: 3, omitted: 0, padding: 'all' },
+      { name: 'AGY replay pads the last two replies', backend: 'antigravity', count: 3, omitted: 0, padding: 'tail' },
+    ] as const
+    await runScenarios(scenarios.map(({ name, backend, count, omitted, padding }) => ({ name, run: async () => {
+      const selected = { ...session, backend, sessionId: `${backend}:restore`, nativeId: 'restore' }
+      const get = useAppStore.getState
+      useAppStore.setState({ selectedSession: selected, sessions: [selected],
+        config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+      transport.hasAntigravity.mockReturnValue(backend === 'antigravity')
+      transport.hasPi.mockReturnValue(backend === 'pi')
+      const events: HistoryEntry[] = []
+      const ids: string[] = []
+      const loadSessionDetails = vi.fn(async (_id, _backend, _signal, options) => {
+        const boundary = omitted * 3
+        const older = options.beforeSeq !== undefined
+        return { events: older ? events.slice(0, boundary) : events.slice(boundary),
+          hasMore: !older && events.length > boundary && boundary > 0, oldestSeq: older ? 0 : boundary, running: false }
+      })
+      Object.assign(acp, { supportsHistoryPagination: () => true, loadSessionDetails })
+      try {
+        expect(await get().openSession(selected)).toBe(true)
+        for (let i = 0; i < count; i++) {
+          const text = `prompt ${i}`
+          const answer = `answer ${i}`
+          expect(await get().sendMessage(text)).toBe('sent')
+          const update = (value: Record<string, unknown>) => acp.openStream.mock.calls.at(-1)![1]({
+            streamId: 'acp-test', frame: { method: 'session/update', params: { sessionId: 'restore', update: value } },
+          })
+          update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: answer } })
+          update({ sessionUpdate: 'prompt_completed', stopReason: 'end_turn' })
+          const padded = padding === 'all' || (padding === 'tail' && i >= count - 2)
+          const saved = padded ? answer + ' ' : answer
+          ids.push(`user-${i}`, `answer-${i}`)
+          events.push(
+            entry('user/message', i * 3, { id: `user-${i}`, source: { kind: 'user' }, content: [{ type: 'text', text }] }),
+            entry('assistant/message', i * 3 + 1, { turn: i + 1, message: { id: `answer-${i}`, content: [{ type: 'text', text: saved }] } }),
+            entry('turn/end', i * 3 + 2, { turn: i + 1, reason: { kind: 'completed' } }),
+          )
+        }
+        const visibleIds = () => get().messages[selected.sessionId]!.map(row => row.id)
+        for (let attempt = 0; attempt < 2; attempt++) {
+          get().setOffline()
+          await get().resumeConnection()
+          expect(get().connection.phase).toBe('connected')
+          expect(visibleIds()).toEqual(ids.slice(omitted * 2))
+        }
+        await get().loadOlderHistory()
+        expect(visibleIds()).toEqual(ids)
+        expect(acp.prompt).toHaveBeenCalledTimes(count)
+      } finally {
+        delete (acp as Record<string, unknown>).supportsHistoryPagination
+        delete (acp as Record<string, unknown>).loadSessionDetails
+      }
+    } })), prepareScenario1)
+  })
+
   it('reconciles an acknowledged ACP prompt whose reply arrived while away', async () => {
     const scenarios = [
       { name: 'matches the first saved turn in an existing session after an empty Host read', before: [], after: ['prompt', 'later'], accepted: true, locals: 0 },
