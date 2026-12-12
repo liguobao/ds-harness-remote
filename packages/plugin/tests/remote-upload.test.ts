@@ -1,6 +1,6 @@
 import { HarnessRemoteBridge, dispatchCommandForHost } from '../src/harness-remote-bridge.js'
 import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
-import type { RemoteClientCore } from '@dsh-remote/client-core'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { describe, expect, it, vi } from 'vitest'
 import { installRemoteUploadCarrier, createRemoteUploadFetch, REMOTE_UPLOAD_MAX_BYTES } from '../src/remote-upload-client.js'

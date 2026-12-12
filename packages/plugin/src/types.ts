@@ -1,4 +1,4 @@
-import type { RemoteMessage, SameLinkIpv6Pair } from '@dsh-remote/protocol'
+import type { RemoteMessage, SameLinkIpv6Pair } from '@ds-harness-remote/protocol'
 
 export interface AuthenticatedPeerChannel {
   /**

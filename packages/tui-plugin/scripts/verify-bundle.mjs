@@ -30,7 +30,7 @@ assert.equal(component.facets.host.entry, 'dist/index.js')
 assert.match(patch, /name: 'ds-harness-remote-tui'/)
 assert.match(patch, /name: '@deepseek-ai\/dsh-api-remotes'/)
 assert.match(bundle, /dsh-TUI Remote needs @deepseek-ai\/dsh-api-remotes/)
-assert.doesNotMatch(bundle, /(?:from\s+|require\()['"]@dsh-remote\//)
+assert.doesNotMatch(bundle, /(?:from\s+|require\()['"]@(?:ds-harness-remote|dsh-remote)\//)
 
 const { apply } = await import('../dist/index.js')
 const names = patchPackageNames(patch)

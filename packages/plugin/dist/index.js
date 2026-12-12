@@ -77225,112 +77225,6 @@ import { randomUUID as randomUUID3 } from "node:crypto";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
-// packages/webrtc/dist/direct-preferred-race.js
-var DirectPreferredRace = class {
-  signal;
-  windowMs;
-  result;
-  resolve;
-  reject;
-  settled = false;
-  windowExpired = false;
-  directFailed = false;
-  turnFailed = false;
-  standby;
-  windowTimer;
-  deadlineTimer;
-  deadlineAt;
-  started = /* @__PURE__ */ new Set();
-  abort = () => this.finish(void 0, new Error("RTC race aborted"));
-  constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
-    this.signal = signal;
-    this.windowMs = windowMs;
-    this.result = new Promise((resolve13, reject) => {
-      this.resolve = resolve13;
-      this.reject = reject;
-    });
-    this.deadlineAt = Date.now() + deadlineMs;
-    this.armDeadline(deadlineMs);
-    signal.addEventListener("abort", this.abort, { once: true });
-    if (signal.aborted)
-      this.abort();
-    else if (!deferWindow)
-      this.startWindow();
-  }
-  /** Preserve each configured RTC budget without allowing repeated events to prolong it. */
-  startAttempt(attempt, timeoutMs) {
-    if (this.settled || this.started.has(attempt))
-      return;
-    this.started.add(attempt);
-    if (attempt === "direct")
-      this.startWindow();
-    const deadline = Date.now() + timeoutMs;
-    if (deadline > this.deadlineAt) {
-      this.deadlineAt = deadline;
-      clearTimeout(this.deadlineTimer);
-      this.armDeadline(timeoutMs);
-    }
-  }
-  armDeadline(delayMs) {
-    this.deadlineTimer = setTimeout(() => {
-      this.windowExpired = true;
-      if (!this.chooseStandby())
-        this.finish(void 0, new Error("RTC race timed out"));
-    }, delayMs);
-  }
-  startWindow() {
-    if (this.settled || this.windowTimer !== void 0)
-      return;
-    this.windowTimer = setTimeout(() => {
-      this.windowExpired = true;
-      this.chooseStandby();
-    }, this.windowMs);
-  }
-  ready(attempt, value) {
-    if (this.settled || (attempt === "direct" ? this.directFailed : this.turnFailed))
-      return;
-    if (attempt === "direct")
-      this.finish({ attempt, value });
-    else {
-      this.standby = value;
-      this.chooseStandby();
-    }
-  }
-  failed(attempt) {
-    if (this.settled)
-      return;
-    if (attempt === "direct")
-      this.directFailed = true;
-    else {
-      this.turnFailed = true;
-      this.standby = void 0;
-    }
-    if (this.directFailed && this.turnFailed)
-      this.finish(void 0, new Error("Both RTC attempts failed"));
-    else
-      this.chooseStandby();
-  }
-  chooseStandby() {
-    if (this.standby === void 0 || !(this.windowExpired || this.directFailed))
-      return false;
-    this.finish({ attempt: "turn", value: this.standby });
-    return true;
-  }
-  finish(winner, error62) {
-    if (this.settled)
-      return;
-    this.settled = true;
-    clearTimeout(this.windowTimer);
-    clearTimeout(this.deadlineTimer);
-    this.signal.removeEventListener("abort", this.abort);
-    this.standby = void 0;
-    if (winner)
-      this.resolve(winner);
-    else
-      this.reject(error62 ?? new Error("RTC race failed"));
-  }
-};
-
 // packages/webrtc/dist/websocket-backpressure.js
 var DEFAULT_RELAY_HIGH_WATER_BYTES = 512 * 1024;
 var DEFAULT_RELAY_STALL_TIMEOUT_MS = 15e3;
@@ -77474,8 +77368,8 @@ var BaseTransport = class {
   }
 };
 
-// packages/webrtc/dist/rtc-adapter.js
-var RTC_DATA_CHANNEL_LABEL = "dsh";
+// packages/p2p/dist/rtc-adapter.js
+var RTC_DATA_CHANNEL_LABEL = "data";
 var RTC_DATA_CHANNEL_OPTIONS = { ordered: true };
 function browserRtcFactory(options = {}) {
   const binarySender = options.sendBinary;
@@ -77718,7 +77612,7 @@ function adaptDataChannel(raw, sendBinary) {
   };
 }
 
-// packages/webrtc/dist/rtc-chunking.js
+// packages/p2p/dist/rtc-chunking.js
 var RTC_CHUNK_MAGIC = new Uint8Array([82, 84, 67, 72]);
 var RTC_CHUNK_HEADER_BYTES = 12;
 var RTC_CHUNK_PAYLOAD_BYTES = 8 * 1024;
@@ -77727,10 +77621,14 @@ var RTC_CHUNK_MAX_TOTAL = Math.ceil(RTC_CHUNK_MAX_MESSAGE_BYTES / RTC_CHUNK_PAYL
 var MAX_IN_FLIGHT_MESSAGES = 8;
 var MAX_ASSEMBLY_AGE_MS = 3e4;
 var RtcChunkCodec = class {
+  framing;
+  constructor(framing = "escaped") {
+    this.framing = framing;
+  }
   nextMessageId = 1;
   assemblies = /* @__PURE__ */ new Map();
   encode(data2) {
-    if (data2.byteLength <= RTC_CHUNK_PAYLOAD_BYTES)
+    if (data2.byteLength <= RTC_CHUNK_PAYLOAD_BYTES && (this.framing === "legacy" || !isChunk(data2)))
       return [data2];
     if (data2.byteLength > RTC_CHUNK_MAX_MESSAGE_BYTES) {
       throw new Error("WebRTC transport message exceeds the reassembly limit.");
@@ -77766,6 +77664,11 @@ var RtcChunkCodec = class {
     const messageId = view.getUint32(4);
     const index = view.getUint16(8);
     const total = view.getUint16(10);
+    if (total === 1 && this.framing === "escaped" && messageId !== 0 && index === 0 && !this.assemblies.has(messageId)) {
+      const payload = frame.subarray(RTC_CHUNK_HEADER_BYTES);
+      if (payload.byteLength <= RTC_CHUNK_PAYLOAD_BYTES && isChunk(payload))
+        return payload;
+    }
     if (messageId === 0 || total < 2 || total > RTC_CHUNK_MAX_TOTAL || index >= total) {
       throw new Error("WebRTC transport chunk metadata is invalid.");
     }
@@ -77827,7 +77730,7 @@ function isChunk(frame) {
   return true;
 }
 
-// packages/webrtc/dist/rtc-data-channel.js
+// packages/p2p/dist/rtc-data-channel.js
 var DEFAULT_NEGOTIATE_TIMEOUT_MS = 8e3;
 var SELECTED_PATH_RETRY_COUNT = 5;
 var SELECTED_PATH_RETRY_DELAY_MS = 50;
@@ -77855,8 +77758,8 @@ var RtcDataChannelTransport = class {
   negotiateTimer;
   removeAbort;
   watchdogTimer;
-  outgoing = new RtcChunkCodec();
-  incoming = new RtcChunkCodec();
+  outgoing;
+  incoming;
   bytesSent = 0;
   bytesReceived = 0;
   selected;
@@ -77871,6 +77774,8 @@ var RtcDataChannelTransport = class {
   filteredCandidatePairTelemetry = emptyCandidateTelemetry();
   lastBufferedAmount = 0;
   constructor(options) {
+    this.outgoing = new RtcChunkCodec(options.framing);
+    this.incoming = new RtcChunkCodec(options.framing);
     this.role = options.role;
     this.onSignal = options.onSignal;
     this.negotiateTimeoutMs = options.negotiateTimeoutMs ?? DEFAULT_NEGOTIATE_TIMEOUT_MS;
@@ -77940,12 +77845,7 @@ var RtcDataChannelTransport = class {
     if (channel.readyState !== "open")
       throw new Error("WebRTC data channel is not open.");
     for (const frame of this.outgoing.encode(data2)) {
-      try {
-        channel.send(toArrayBuffer(frame));
-      } catch (error62) {
-        console.error("[rtc-send-error] bytes=" + frame.byteLength, error62 instanceof Error ? error62.message : error62);
-        throw error62;
-      }
+      channel.send(toArrayBuffer(frame));
     }
     this.bytesSent += data2.byteLength;
     this.armWatchdog(channel);
@@ -78034,6 +77934,8 @@ var RtcDataChannelTransport = class {
     this.openResolve = void 0;
     this.openReject = void 0;
     this.clearWatchdog();
+    this.incoming.reset();
+    this.remoteCandidates.length = 0;
     const channel = this.channel;
     this.channel = void 0;
     if (channel !== void 0) {
@@ -78592,9 +78494,9 @@ function requireSdp(description) {
   return description.sdp;
 }
 function toArrayBuffer(data2) {
-  if (data2.byteOffset === 0 && data2.byteLength === data2.buffer.byteLength)
+  if (data2.buffer instanceof ArrayBuffer && data2.byteOffset === 0 && data2.byteLength === data2.buffer.byteLength)
     return data2.buffer;
-  return data2.slice().buffer;
+  return Uint8Array.from(data2).buffer;
 }
 function asError(error62) {
   return error62 instanceof Error ? error62 : new RtcConnectError("RTC_FAILED", "WebRTC negotiation failed.");
@@ -78602,6 +78504,120 @@ function asError(error62) {
 function sleep2(ms) {
   return new Promise((resolve13) => setTimeout(resolve13, ms));
 }
+
+// packages/p2p/dist/direct-preferred-race.js
+var DirectPreferredRace = class {
+  signal;
+  windowMs;
+  result;
+  resolve;
+  reject;
+  settled = false;
+  windowExpired = false;
+  directFailed = false;
+  turnFailed = false;
+  standby;
+  windowTimer;
+  deadlineTimer;
+  deadlineAt;
+  started = /* @__PURE__ */ new Set();
+  abort = () => this.finish(void 0, new Error("RTC race aborted"));
+  constructor(signal, windowMs = 3e3, deadlineMs = 12e3, deferWindow = false) {
+    this.signal = signal;
+    this.windowMs = windowMs;
+    this.result = new Promise((resolve13, reject) => {
+      this.resolve = resolve13;
+      this.reject = reject;
+    });
+    this.deadlineAt = Date.now() + deadlineMs;
+    this.armDeadline(deadlineMs);
+    signal.addEventListener("abort", this.abort, { once: true });
+    if (signal.aborted)
+      this.abort();
+    else if (!deferWindow)
+      this.startWindow();
+  }
+  /** Preserve each configured RTC budget without allowing repeated events to prolong it. */
+  startAttempt(attempt, timeoutMs) {
+    if (this.settled || this.started.has(attempt))
+      return;
+    this.started.add(attempt);
+    if (attempt === "direct")
+      this.startWindow();
+    const deadline = Date.now() + timeoutMs;
+    if (deadline > this.deadlineAt) {
+      this.deadlineAt = deadline;
+      clearTimeout(this.deadlineTimer);
+      this.armDeadline(timeoutMs);
+    }
+  }
+  armDeadline(delayMs) {
+    this.deadlineTimer = setTimeout(() => {
+      this.windowExpired = true;
+      if (!this.chooseStandby())
+        this.finish(void 0, new Error("RTC race timed out"));
+    }, delayMs);
+  }
+  startWindow() {
+    if (this.settled || this.windowTimer !== void 0)
+      return;
+    this.windowTimer = setTimeout(() => {
+      this.windowExpired = true;
+      this.chooseStandby();
+    }, this.windowMs);
+  }
+  ready(attempt, value) {
+    if (this.settled || (attempt === "direct" ? this.directFailed : this.turnFailed))
+      return;
+    if (attempt === "direct")
+      this.finish({ attempt, value });
+    else {
+      this.standby = value;
+      this.chooseStandby();
+    }
+  }
+  failed(attempt) {
+    if (this.settled)
+      return;
+    if (attempt === "direct")
+      this.directFailed = true;
+    else {
+      this.turnFailed = true;
+      this.standby = void 0;
+    }
+    if (this.directFailed && this.turnFailed)
+      this.finish(void 0, new Error("Both RTC attempts failed"));
+    else
+      this.chooseStandby();
+  }
+  chooseStandby() {
+    if (this.standby === void 0 || !(this.windowExpired || this.directFailed))
+      return false;
+    this.finish({ attempt: "turn", value: this.standby });
+    return true;
+  }
+  finish(winner, error62) {
+    if (this.settled)
+      return;
+    this.settled = true;
+    clearTimeout(this.windowTimer);
+    clearTimeout(this.deadlineTimer);
+    this.signal.removeEventListener("abort", this.abort);
+    this.standby = void 0;
+    if (winner)
+      this.resolve(winner);
+    else
+      this.reject(error62 ?? new Error("RTC race failed"));
+  }
+};
+
+// packages/webrtc/dist/rtc.js
+var RTC_DATA_CHANNEL_LABEL2 = "dsh";
+var DshRtcDataChannelTransport = class extends RtcDataChannelTransport {
+  constructor(options) {
+    super({ ...options, channelLabel: options.channelLabel ?? RTC_DATA_CHANNEL_LABEL2, framing: "legacy" });
+  }
+};
 
 // packages/webrtc/dist/control-lease.js
 var ACK_WINDOW_MS = 3e4;
@@ -79245,7 +79261,7 @@ var AdaptiveTransport = class extends BaseTransport {
     const negotiatedMs = this.options.useServerNegotiateTimeout ? Math.min(2147483647, this.serverNegotiateTimeoutMs ?? this.options.negotiateTimeoutMs ?? 8e3) : negotiateTimeout(this.serverNegotiateTimeoutMs, this.options.negotiateTimeoutMs);
     const effectiveNegotiateTimeoutMs = iceServers.length === 0 ? Math.min(negotiatedMs ?? DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS, DEFAULT_EMPTY_ICE_NEGOTIATE_TIMEOUT_MS) : negotiatedMs;
     this.options.onWebRtcStarted?.(effectiveNegotiateTimeoutMs ?? 8e3);
-    const rtc = new RtcDataChannelTransport({
+    const rtc = new DshRtcDataChannelTransport({
       role: "initiator",
       factory,
       iceServers,
@@ -128906,7 +128922,7 @@ var TransportUpgradeHost = class {
       answerResolve = resolve13;
       answerReject = reject;
     });
-    const rtc = new RtcDataChannelTransport({
+    const rtc = new DshRtcDataChannelTransport({
       role: "responder",
       factory,
       iceServers,
@@ -130290,7 +130306,7 @@ var HostServerConnection = class {
     }
     if (this.stopped || this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== void 0 || tunnel.channel !== void 0 || tunnel.transport !== "negotiating") return;
     if (!tunnel.preferredTransports.includes("turn")) iceServers = stunOnlyIceServers(iceServers);
-    const rtc = new RtcDataChannelTransport({
+    const rtc = new DshRtcDataChannelTransport({
       role: "responder",
       factory: this.rtcFactory,
       iceServers,

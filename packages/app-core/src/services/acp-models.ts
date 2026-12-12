@@ -1,4 +1,4 @@
-import type { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import type { ModelSelection, SessionModels } from '../types'
 
 type ModelBackend = string

@@ -45,7 +45,7 @@ docker compose up -d --no-build server
 
 `latest` 指向最近一次 Tag 工作流发布的镜像，不跟随 main 分支。若要从当前源码自行构建，执行 `docker compose up -d --build server`。
 
-若旧镜像启动时无法解析 `@dsh-remote/protocol`，更新源码后执行 `docker compose build --no-cache server && docker compose up -d server`。镜像显式包含 protocol 编译产物，并在构建阶段校验 Server 的模块加载；重建会保留数据卷。
+若镜像启动时无法解析 `@ds-harness-remote/protocol`（旧镜像为 `@dsh-remote/protocol`），更新源码后执行 `docker compose build --no-cache server && docker compose up -d server`。镜像显式包含 protocol 编译产物，并在构建阶段校验 Server 的模块加载；重建会保留数据卷。
 
 GitHub Tag 工作流发布包含 `linux/amd64` 和 `linux/arm64` 的多架构生产镜像，拉取时 Docker 自动选择匹配的架构。生产环境应使用 HTTPS 反向代理，不要直接把 Node 监听端口暴露到公网。
 
@@ -69,8 +69,8 @@ DSH_SERVER_PUBLIC_URL=https://remote.example.com
 
 ```bash
 pnpm install
-pnpm --filter @dsh-remote/protocol build
-pnpm --filter @dsh-remote/server build
+pnpm --filter @ds-harness-remote/protocol build
+pnpm --filter @ds-harness-remote/server build
 cp apps/server/.env.example apps/server/.env
 ```
 
@@ -146,7 +146,7 @@ DSH_SERVER_TRUSTED_PROXY_IPS=172.18.0.2,2001:db8::2
 - 支持设备注册、凭据刷新、设备发现、Control、WebRTC LAN/P2P/TURN 协调与端到端加密 Relay。
 - 单进程运行；持久化保存 `data` 目录。重启后设备凭据保留，Web 需重新登录；修改密码后设备需重新授权。
 
-验证：`pnpm --filter @dsh-remote/server test`。真实跨机与长期连接仍待回归。UI 复用来源见 [web/UPSTREAM.md](web/UPSTREAM.md)。
+验证：`pnpm --filter @ds-harness-remote/server test`。真实跨机与长期连接仍待回归。UI 复用来源见 [web/UPSTREAM.md](web/UPSTREAM.md)。
 
 ## 常见问题
 

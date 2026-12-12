@@ -11,8 +11,8 @@ import {
   type LlmResolvedModelInfo,
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import { RemoteClientCore } from '@dsh-remote/client-core'
-import { decodeMessage, encodeMessage, type RemoteMessage } from '@dsh-remote/protocol'
+import { RemoteClientCore } from '@ds-harness-remote/client-core'
+import { decodeMessage, encodeMessage, type RemoteMessage } from '@ds-harness-remote/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { remoteHostFeatures } from '../src/client-capabilities.js'
 import { ClientModeRuntime } from '../src/client-runtime.js'

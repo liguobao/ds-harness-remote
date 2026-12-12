@@ -132,19 +132,19 @@ importers:
 
   apps/android:
     dependencies:
-      '@dsh-remote/app-core':
+      '@ds-harness-remote/app-core':
         specifier: workspace:*
         version: link:../../packages/app-core
-      '@dsh-remote/client-core':
+      '@ds-harness-remote/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@dsh-remote/webrtc':
+      '@ds-harness-remote/webrtc':
         specifier: workspace:*
         version: link:../../packages/webrtc
       '@react-native-community/netinfo':
@@ -265,10 +265,10 @@ importers:
 
   apps/browser:
     dependencies:
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
       lucide:
@@ -290,19 +290,19 @@ importers:
 
   apps/ios:
     dependencies:
-      '@dsh-remote/app-core':
+      '@ds-harness-remote/app-core':
         specifier: workspace:*
         version: link:../../packages/app-core
-      '@dsh-remote/client-core':
+      '@ds-harness-remote/client-core':
         specifier: workspace:*
         version: link:../../packages/client-core
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
-      '@dsh-remote/webrtc':
+      '@ds-harness-remote/webrtc':
         specifier: workspace:*
         version: link:../../packages/webrtc
       '@react-native-community/netinfo':
@@ -420,7 +420,7 @@ importers:
 
   apps/server:
     dependencies:
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
       ws:
@@ -472,16 +472,16 @@ importers:
 
   packages/app-core:
     dependencies:
-      '@dsh-remote/client-core':
+      '@ds-harness-remote/client-core':
         specifier: workspace:*
         version: link:../client-core
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../crypto
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@dsh-remote/webrtc':
+      '@ds-harness-remote/webrtc':
         specifier: workspace:*
         version: link:../webrtc
       '@react-native-community/netinfo':
@@ -599,10 +599,10 @@ importers:
 
   packages/client-core:
     dependencies:
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@dsh-remote/webrtc':
+      '@ds-harness-remote/webrtc':
         specifier: workspace:*
         version: link:../webrtc
     devDependencies:
@@ -615,7 +615,7 @@ importers:
 
   packages/crypto:
     dependencies:
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
       '@lukeburns/clatterjs':
@@ -630,6 +630,15 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.1
         version: 1.8.0
+    devDependencies:
+      typescript:
+        specifier: ^5.7.3
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@24.19.2)(lightningcss@1.33.0)(terser@5.50.0)
+
+  packages/p2p:
     devDependencies:
       typescript:
         specifier: ^5.7.3
@@ -720,19 +729,19 @@ importers:
       '@deepseek-ai/dsh-typert-registry':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
-      '@dsh-remote/app-core':
+      '@ds-harness-remote/app-core':
         specifier: workspace:*
         version: link:../app-core
-      '@dsh-remote/client-core':
+      '@ds-harness-remote/client-core':
         specifier: workspace:*
         version: link:../client-core
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../crypto
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@dsh-remote/webrtc':
+      '@ds-harness-remote/webrtc':
         specifier: workspace:*
         version: link:../webrtc
       '@types/qrcode':
@@ -832,10 +841,10 @@ importers:
       '@deepseek-ai/dsh-client-connection':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-scope@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))
-      '@dsh-remote/client-core':
+      '@ds-harness-remote/client-core':
         specifier: workspace:*
         version: link:../client-core
-      '@dsh-remote/crypto':
+      '@ds-harness-remote/crypto':
         specifier: workspace:*
         version: link:../crypto
       esbuild:
@@ -847,9 +856,12 @@ importers:
 
   packages/webrtc:
     dependencies:
-      '@dsh-remote/protocol':
+      '@ds-harness-remote/protocol':
         specifier: workspace:*
         version: link:../protocol
+      ds-harness-remote-p2p:
+        specifier: workspace:*
+        version: link:../p2p
     devDependencies:
       typescript:
         specifier: ^5.7.3

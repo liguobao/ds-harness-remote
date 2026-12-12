@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { dshWebGrantSchema, type DshWebGrant } from '@dsh-remote/protocol'
+import { dshWebGrantSchema, type DshWebGrant } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { Connection } from './hostc/connection.js'
 import { TunnelError } from './hostc/api.js'

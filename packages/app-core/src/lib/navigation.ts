@@ -1,4 +1,4 @@
-import type { AttentionMode } from '@dsh-remote/protocol'
+import type { AttentionMode } from '@ds-harness-remote/protocol'
 
 export type AppRoute =
   | { name: 'server' }

@@ -1,4 +1,4 @@
-import type { AgentAcpFrameData } from '@dsh-remote/protocol'
+import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { HandoffPacket } from '../lib/handoff-context'
 import type { AppLanguage, LanguagePreference } from '../locales/i18n'
 import type { AccountMembership, OAuthProviderInfo, OAuthQrPollResult, OAuthQrSession } from '../services/api'

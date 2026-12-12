@@ -1,4 +1,4 @@
-import type { CodexPermissionPreset } from '@dsh-remote/protocol'
+import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import type { AttentionBackendObserver } from '../attention-tracker.js'
 import { RpcError } from '../safe-error.js'
 import {

@@ -1,4 +1,4 @@
-import type { AcpAuthDiagnostic } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { LocaleKey } from '../client-locale.js'
 
 export interface ControlResult<T = unknown> {

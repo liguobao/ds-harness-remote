@@ -5,7 +5,7 @@ import type {
   RemoteCompactionStatusResult,
   RemoteCompactionSubmitParams,
   RemoteCompactionSubmitResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { SafeLogger } from './logging.js'
 import { RpcError } from './safe-error.js'
 import type { TypertRpcResult } from './typert-gateway-contract.js'

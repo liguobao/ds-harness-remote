@@ -1,4 +1,4 @@
-import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand } from '@dsh-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand } from '@ds-harness-remote/protocol'
 import {
   buildAuthDiagnosticFromMetadata,
   parseAvailableCommands,

@@ -3,7 +3,7 @@ import { connectionLog } from './connection-log'
 // equal expo.version in both apps/android/app.json and apps/ios/app.json, so
 // this stays correct for either platform without importing an app's config.
 import appPackage from '../../package.json'
-import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import { RemoteApiError } from '../lib/errors'
 import { normalizeServerUrl, proGateway, websocketUrl } from '../lib/server-url'
 import type {

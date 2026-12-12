@@ -1,4 +1,4 @@
-import { base64ToBytes, bytesToBase64 } from '@dsh-remote/protocol'
+import { base64ToBytes, bytesToBase64 } from '@ds-harness-remote/protocol'
 import { connectionLog } from './connection-log'
 import { IMAGE_EXTENSION_TYPES, imagePreviewMetadata, matchesPreviewMime, previewThumbnail, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from './image-preview-metadata'
 import type { SessionTools, WorkspaceFileStat } from './session-tools'

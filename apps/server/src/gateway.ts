@@ -18,7 +18,7 @@ import {
   type SecureHandshakePayload,
   type RelayPayload,
   type TransportSelectedPayload,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { ApiError, Store } from './store.js'
 import { Logger, type LogLevel } from './logger.js'
 import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'

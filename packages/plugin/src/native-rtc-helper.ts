@@ -13,8 +13,8 @@ import type {
   RtcSessionDescriptionInit,
   RtcStats,
   RtcStatsEntry,
-} from '@dsh-remote/webrtc'
-import { normalizeSdpMLineIndex } from '@dsh-remote/protocol'
+} from '@ds-harness-remote/webrtc'
+import { normalizeSdpMLineIndex } from '@ds-harness-remote/protocol'
 
 interface HelperResponse {
   id: number

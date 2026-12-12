@@ -5,7 +5,7 @@ import {
   HelpCircle,
   ShieldAlert,
 } from 'lucide-react-native'
-import type { AttentionStatus } from '@dsh-remote/protocol'
+import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import { strings } from '../../locales/i18n'
 import type { HostAttentionOverview } from '../../state/attention-store'
 import { COLOR_PALETTES, hexToRgba, type ColorScheme, type ThemeColors } from '../../ui/theme'

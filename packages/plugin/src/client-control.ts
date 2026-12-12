@@ -1,6 +1,6 @@
 import type { ControlResult } from './control-result.js'
-import { CodexRemoteClient } from '@dsh-remote/client-core'
-import type { PluginRouteCallResult } from '@dsh-remote/protocol'
+import { CodexRemoteClient } from '@ds-harness-remote/client-core'
+import type { PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
 import type { HarnessMode } from './harness-target.js'

@@ -1,14 +1,14 @@
 {
-  "name": "@dsh-remote/ios",
+  "name": "@ds-harness-remote/ios",
   "version": "0.6.10",
   "type": "module",
   "main": "index.ts",
   "dependencies": {
-    "@dsh-remote/app-core": "workspace:*",
-    "@dsh-remote/client-core": "workspace:*",
-    "@dsh-remote/crypto": "workspace:*",
-    "@dsh-remote/protocol": "workspace:*",
-    "@dsh-remote/webrtc": "workspace:*",
+    "@ds-harness-remote/app-core": "workspace:*",
+    "@ds-harness-remote/client-core": "workspace:*",
+    "@ds-harness-remote/crypto": "workspace:*",
+    "@ds-harness-remote/protocol": "workspace:*",
+    "@ds-harness-remote/webrtc": "workspace:*",
     "@react-native-community/netinfo": "12.0.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
@@ -50,8 +50,8 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "prepare:workspace": "pnpm --filter \"@dsh-remote/ios^...\" -r build && pnpm run build:renderers && pnpm run verify:workspace",
-    "build:renderers": "pnpm --filter @dsh-remote/app-core run build:renderers",
+    "prepare:workspace": "pnpm --filter \"@ds-harness-remote/ios^...\" -r build && pnpm run build:renderers && pnpm run verify:workspace",
+    "build:renderers": "pnpm --filter @ds-harness-remote/app-core run build:renderers",
     "verify:workspace": "node ../../packages/app-core/scripts/verify-workspace-data-planes.mjs .",
     "prestart": "pnpm run prepare:workspace",
     "start": "expo start",

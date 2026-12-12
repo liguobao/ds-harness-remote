@@ -1,6 +1,6 @@
 import { readdir, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, posix, relative, resolve, win32 } from 'node:path'
-import { deriveCodexCwdWorkspaces } from '@dsh-remote/client-core'
+import { deriveCodexCwdWorkspaces } from '@ds-harness-remote/client-core'
 import { RpcError } from '../safe-error.js'
 import { assertAllowedWorkspacePath, isDisallowedWorkspacePath } from '../workspace-path-guard.js'
 import {

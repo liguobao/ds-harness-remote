@@ -32,7 +32,7 @@ Before building, read AGENTS.md and docs/CONTRIBUTING.zh.md. Select Node satisfy
 checked-out packages/tui/package.json engines and pnpm from root packageManager;
 put both on PATH for every build and runtime command, not only the initial shell.
 In the isolated source checkout run pnpm install --frozen-lockfile, then
-pnpm --filter './packages/**' -r build, then pnpm --filter @dsh-remote/server build.
+pnpm --filter './packages/**' -r build, then pnpm --filter @ds-harness-remote/server build.
 Do not build Plugin with only protocol/server selected: crypto, webrtc, client-core
 and the other workspace dependencies must have their generated outputs first.
 Build isolated Server and Host. Create a fresh Android user and use the installed phone APK.

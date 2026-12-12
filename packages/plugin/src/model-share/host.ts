@@ -8,7 +8,7 @@
  */
 import { offloadedImageText, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { AttachmentError, type ImageAttachmentRef, type ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
-import { base64ToBytes } from '@dsh-remote/protocol'
+import { base64ToBytes } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import {

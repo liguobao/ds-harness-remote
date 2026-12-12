@@ -142,7 +142,7 @@ Re-verify them on any dependency upgrade. Never apply them by editing
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
-pnpm --filter @dsh-remote/app-core run build:renderers
+pnpm --filter @ds-harness-remote/app-core run build:renderers
 APPLE_TEAM_ID=857C9KMARL pnpm --dir apps/ios run generate:ios
 (cd apps/ios/ios && pod install)
 pnpm --dir apps/ios run ios          # or open apps/ios/ios/DSHRemote.xcworkspace
@@ -156,8 +156,8 @@ render.
 ## Checks
 
 ```sh
-pnpm --filter @dsh-remote/app-core check   # renderers + data planes + tsc
-pnpm --filter @dsh-remote/app-core test
+pnpm --filter @ds-harness-remote/app-core check   # renderers + data planes + tsc
+pnpm --filter @ds-harness-remote/app-core test
 pnpm --dir apps/ios check                  # tsc over the shell
 ```
 

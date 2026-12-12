@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import { parseWireJson } from '@dsh-remote/protocol'
+import { parseWireJson } from '@ds-harness-remote/protocol'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import type { P2pHistory, P2pObservation } from './p2p-history.js'

@@ -1,7 +1,7 @@
 import { strings } from '../locales/i18n'
 import { create } from 'zustand'
 const filesystem = () => import('expo-file-system/legacy')
-import { encryptFrame, decryptFrame, fromBase64Url, toBase64Url } from '@dsh-remote/crypto'
+import { encryptFrame, decryptFrame, fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
 import { parseHandoffMessage, parseHandoffMeta, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet, isHandoffRawText, type SessionHandoffOrigin } from '../lib/handoff-preview'
 import { acpWorkspaceSuppressionKey, isAcpManagedBackend, isDeletedAcpWorkspace } from '../lib/workspace-key'

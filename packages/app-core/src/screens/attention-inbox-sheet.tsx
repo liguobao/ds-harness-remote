@@ -8,7 +8,7 @@ import {
 } from 'react-native'
 import { CheckCheck, Inbox, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { AttentionItem } from '@dsh-remote/protocol'
+import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { strings } from '../locales/i18n'
 import type { RemoteDevice } from '../types'
 import { IconButton } from '../ui/components'

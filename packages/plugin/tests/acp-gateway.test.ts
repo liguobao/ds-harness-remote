@@ -1,7 +1,7 @@
 import { RemoteSessionTools, type RemoteToolConnection } from '../src/remote-session-tools.js'
 import { acpCwdWorkspaceId } from '../src/acp/virtual-catalog.js'
 import type { ConnectedRemote } from '../src/client-runtime-contract.js'
-import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@dsh-remote/protocol'
+import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_MESSAGE_BYTES, SecureMessageCodec } from '@ds-harness-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'

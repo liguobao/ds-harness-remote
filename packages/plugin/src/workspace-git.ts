@@ -16,7 +16,7 @@ import {
   type WorkspaceGitScope,
   type WorkspaceGitStatusResult,
   type WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { constants } from 'node:fs'
 import { access, lstat, open, realpath, stat } from 'node:fs/promises'

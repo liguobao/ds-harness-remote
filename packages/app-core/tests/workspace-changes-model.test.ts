@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { WorkspaceGitFileEntry, WorkspaceGitTurnSummary } from '@dsh-remote/protocol'
+import type { WorkspaceGitFileEntry, WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import type { DiffReviewComment, ParsedDiffHunk, ParsedDiffLine } from '../src/lib/unified-diff'
 import {

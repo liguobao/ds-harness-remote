@@ -1,6 +1,6 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { RemoteTypertGateway, type RemoteClientCore } from '@dsh-remote/client-core'
+import { RemoteTypertGateway, type RemoteClientCore } from '@ds-harness-remote/client-core'
 import { HarnessSessionTools } from '../src/services/session-tools'
 import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../src/services/image-preview-metadata'
 import {

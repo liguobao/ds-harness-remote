@@ -13,8 +13,8 @@ import {
   type AttentionFollowEvent,
   type RemoteMessage,
   type RpcResponsePayload,
-} from '@dsh-remote/protocol'
-import { createRemoteAttentionClient } from '@dsh-remote/client-core'
+} from '@ds-harness-remote/protocol'
+import { createRemoteAttentionClient } from '@ds-harness-remote/client-core'
 import { describe, expect, it, vi } from 'vitest'
 import {
   HostAttentionTracker,
@@ -1542,7 +1542,7 @@ describe('HostAttentionTracker', () => {
     }
   })
 
-  it('interoperates end-to-end with @dsh-remote/client-core RemoteAttentionClient over RpcRouter', async () => {
+  it('interoperates end-to-end with @ds-harness-remote/client-core RemoteAttentionClient over RpcRouter', async () => {
     const tracker = new HostAttentionTracker({ debounceMs: 20 })
     const eventListeners = new Set<(payload: unknown) => void>()
     const router = new RpcRouter(

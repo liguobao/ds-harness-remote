@@ -8,4 +8,4 @@ Android 与 iOS 共享应用代码、离线渲染器与测试；**改动影响�
 - **草稿、隔离与认证**：`composer-gate.ts` 可编辑性与 `connected` 解耦，非 `connected` 时 `sendMessage` 返 `'rejected'`（禁走清草稿的 `'kept'`）；`browse-memory` 按 Server/账号/Host identity 加密隔离，Bot 主输入框的文本草稿按 Bot 或群聊 ID 保存；外部打开经独立 `externalOpenRevision` 切回 Agent 模式，未知 Host/Session 报错不回退；扫码登录限点击触发、同源 `/api/v1/auth/` 且 `complete` 即停轮询。
 - **DS-Bot、活动坞、取消与多语言**：取消统一查 `signal.aborted`；活动坞（`job/list|follow`）按当前 `sessionId` 只读订阅并在切换时取消。`BotRemoteClient` 绑连接代次并核对官方 Session catalog（禁建虚拟持久化会话），`/btw` 失败不退回普通 Prompt，卡片禁执行模型 HTML/JS，`src/vendor/ds-bot/` 保原样与 Apache-2.0。界面文案同步更新 `src/locales/` 全部 9 语言。
 - **动效与响应式**：弹层与切换用 `src/ui/motion.ts`（含 reduced-motion 降级）与 `SheetModal`（遮罩淡入 + 不透明面板位移 + 退场保末次快照）；`src/ui/responsive.ts` 适配自动旋转与宽屏双栏（≥760 dp 启用内联 `HostSessionsDrawer`）。
-- **自检**：`pnpm --filter @dsh-remote/app-core check` 与 `pnpm --filter @dsh-remote/app-core test`。
+- **自检**：`pnpm --filter @ds-harness-remote/app-core check` 与 `pnpm --filter @ds-harness-remote/app-core test`。

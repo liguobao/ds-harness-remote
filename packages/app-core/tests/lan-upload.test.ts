@@ -1,6 +1,6 @@
 vi.mock('expo',()=>({requireOptionalNativeModule:()=>undefined}))
 import { expect, it, vi } from 'vitest'
-import { LAN_UPLOAD_MIN_BYTES } from '@dsh-remote/protocol'
+import { LAN_UPLOAD_MIN_BYTES } from '@ds-harness-remote/protocol'
 import { LanUploadRoutes, type LanUploadRouteOptions } from '../src/services/lan-upload'
 import { LanUploadSecurityError, LanUploadUnavailable } from '../src/services/lan-upload-transport'
 import { uploadStagedFileToWorkspace } from '../src/screens/chat-files'

@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 24.22.3
       - run: |
-          pnpm --filter @dsh-remote/app-core install --frozen-lockfile
+          pnpm --filter @ds-harness-remote/app-core install --frozen-lockfile
           node packages/app-core/scripts/build-terminal.mjs apps/harmony/entry/src/main/resources/rawfile/terminal.html
       - uses: actions/upload-artifact@v4
         with:

@@ -3,8 +3,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { WebSocketServer, WebSocket } from 'ws'
-import type { RemoteClientCore } from '@dsh-remote/client-core'
-import { LOOPBACK_MAX_BODY_BYTES, LOOPBACK_MAX_WS_BYTES, type LoopbackHttpHead, type LoopbackRead, type LoopbackWsRead } from '@dsh-remote/protocol'
+import type { RemoteClientCore } from '@ds-harness-remote/client-core'
+import { LOOPBACK_MAX_BODY_BYTES, LOOPBACK_MAX_WS_BYTES, type LoopbackHttpHead, type LoopbackRead, type LoopbackWsRead } from '@ds-harness-remote/protocol'
 import { cleanHeaders, headerPairs } from './loopback-host.js'
 import { RpcError } from './safe-error.js'
 

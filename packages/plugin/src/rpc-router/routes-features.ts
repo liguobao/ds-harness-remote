@@ -3,7 +3,7 @@ import {
   attentionFollowRequestSchema,
   attentionResolveTokenRequestSchema,
   sessionTransferMethods,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { MODEL_SHARE_METHODS } from '../model-share/protocol.js'
 import { emptyParamsSchema, requireFeature, type NormalizedRpcRouterDeps, type RouteEntries, type RouteHandler } from './types.js'
 

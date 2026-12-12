@@ -1,4 +1,4 @@
-import { BINARY_UPLOAD_CHUNK_BYTES, bytesToBase64, workspaceUploadMaxBytes } from '@dsh-remote/protocol'
+import { BINARY_UPLOAD_CHUNK_BYTES, bytesToBase64, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import type { ImageAttachmentLimits } from '../types'
 
 /**

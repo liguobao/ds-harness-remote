@@ -1,4 +1,4 @@
-import type { AttentionBackend, AttentionItem, AttentionMode } from '@dsh-remote/protocol'
+import type { AttentionBackend, AttentionItem, AttentionMode } from '@ds-harness-remote/protocol'
 
 export const DEFAULT_OBSERVER_BACKOFF_MS = [2_000, 5_000, 10_000, 30_000, 60_000] as const
 

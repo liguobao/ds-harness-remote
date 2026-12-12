@@ -1,7 +1,7 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { RemoteTypertGateway, type AgentAcpClient, type RemoteClientCore } from '@dsh-remote/client-core'
-import type { AgentAcpFrameData } from '@dsh-remote/protocol'
+import { RemoteTypertGateway, type AgentAcpClient, type RemoteClientCore } from '@ds-harness-remote/client-core'
+import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import { sessionPermissions } from '../src/services/session-permissions'
 import type { RemoteSession } from '../src/types'
 import { AcpSessionTools, HarnessSessionTools, OFFICE_PREVIEW_MAX_RESPONSE_BYTES, OFFICE_PREVIEW_TIMEOUT_MS } from '../src/services/session-tools'
@@ -293,7 +293,7 @@ describe('permission projection versions', () => {
 it.each(['claude', 'hermes', 'kimi', 'custom-cli'] as const)('%s uses its own scope for files and terminal operations', async backend => {
   const workspaceToolCall = vi.fn(async () => ({}))
   const openStream = vi.fn(async () => ({ close: vi.fn() }))
-  const tools = new AcpSessionTools({ workspaceToolCall, openStream } as unknown as import('@dsh-remote/client-core').AgentAcpClient, backend)
+  const tools = new AcpSessionTools({ workspaceToolCall, openStream } as unknown as import('@ds-harness-remote/client-core').AgentAcpClient, backend)
   await tools.listFiles(`${backend}:saved`, '.')
   expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'workspaceFiles/list', { workspaceFileScopeId: `${backend}:saved`, path: '.' }, undefined)
   await tools.createTerminal(`${backend}:saved`, 'term', 80, 24)

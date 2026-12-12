@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { AgentAcpClient } from '@dsh-remote/client-core'
+import type { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog, readAcpBackendHistory } from '../src/services/acp-backends'
 import { selectAcpModel } from '../src/services/acp-models'
 import { AcpSessionTools } from '../src/services/session-tools'

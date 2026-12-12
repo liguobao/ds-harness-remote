@@ -44,7 +44,7 @@ function snapshot() {
     },
     pluginPackage: { dependencies: { ws: '^8.21.3' }, devDependencies: { werift: '0.26.0' } },
     tuiPackage: { name: 'ds-harness-remote-tui', dependencies: { 'ds-harness-remote': 'workspace:0.6.10' } },
-    serverPackage: { dependencies: { '@dsh-remote/protocol': 'workspace:*', ws: '^8.21.3', zod: '^4.6.7' } },
+    serverPackage: { dependencies: { '@ds-harness-remote/protocol': 'workspace:*', ws: '^8.21.3', zod: '^4.6.7' } },
     appCorePackage: { dependencies: { 'lucide-react-native': '^1.0.0' }, peerDependencies: peers },
     androidPackage: { dependencies: { ...peers } },
     iosPackage: { dependencies: { ...peers }, scripts: { 'generate:ios': generate } },
@@ -105,6 +105,7 @@ void test('workspace package boundaries: plugin werift, tui no scripts, server z
     ['plugin: rejects werift in dependencies', (s) => { s.pluginPackage.dependencies.werift = '0.26.0'; }, /packages:.*dependencies must not include werift/],
     ['plugin: requires werift in devDependencies', (s) => { delete s.pluginPackage.devDependencies.werift; }, /packages:.*devDependencies must declare werift/],
     ['tui: rejects scripts', (s) => { s.tuiPackage.scripts = {}; }, /packages:.*packages\/tui.*must not define scripts/],
+    ['server: rejects @ds-harness-remote/crypto', (s) => { s.serverPackage.dependencies['@ds-harness-remote/crypto'] = 'workspace:*'; }, /packages: apps\/server.*@ds-harness-remote\/crypto/],
     ['server: rejects @dsh-remote/crypto', (s) => { s.serverPackage.dependencies['@dsh-remote/crypto'] = 'workspace:*'; }, /packages: apps\/server.*@dsh-remote\/crypto/],
     ['server: rejects DB/queue deps', (s) => { s.serverPackage.dependencies.prisma = '^6.0.0'; }, /packages: apps\/server.*prisma/],
   ]);
@@ -194,6 +195,8 @@ void test('tracked files: rejects forbidden artifacts/secrets/out-of-scope dirs 
 
 void test('static architecture: cross-layer isolation (server zero-decryption/no-exec, UI isBuiltin)', () => {
   assertCases([
+    ['server: rejects @ds-harness-remote/crypto', (s) => { s.sourceFiles.set('apps/server/src/relay.ts', 'import { NoiseIkSession } from "@ds-harness-remote/crypto"\n'); }, /isolation:.*zero-decryption/],
+    ['server: rejects @ds-harness-remote/crypto/noise', (s) => { s.sourceFiles.set('apps/server/src/relay.ts', 'import { NoiseIkSession } from "@ds-harness-remote/crypto/noise"\n'); }, /isolation:.*zero-decryption/],
     ['server: rejects @dsh-remote/crypto', (s) => { s.sourceFiles.set('apps/server/src/relay.ts', 'import { NoiseIkSession } from "@dsh-remote/crypto"\n'); }, /isolation:.*zero-decryption/],
     ['server: rejects relative packages/crypto', (s) => { s.sourceFiles.set('apps/server/src/relay.ts', 'const c = await import("../../../packages/crypto/src/index.js")\n'); }, /isolation:.*zero-decryption/],
     ['server: rejects node:child_process', (s) => { s.sourceFiles.set('apps/server/src/server.ts', 'import { spawn } from "node:child_process"\n'); }, /isolation:.*subprocesses/],

@@ -21,7 +21,7 @@ const hooks = registerHooks({
   load(url, context, next) {
     const result = next(url, context)
     if (url === `${bundle}?transport-smoke`) {
-      return { ...result, source: `${typeof result.source === 'string' ? result.source : Buffer.from(result.source).toString('utf8')}\nexport { loadNodeRtcFactory, loadWeriftFactory, RtcDataChannelTransport, shouldUseWeriftForLinuxLibc };\nexport const weriftLoaded = () => cachedWerift !== undefined;\nexport const externalNativeResolved = () => cachedExternalFactoryResolved;\n` }
+      return { ...result, source: `${typeof result.source === 'string' ? result.source : Buffer.from(result.source).toString('utf8')}\nexport { loadNodeRtcFactory, loadWeriftFactory, DshRtcDataChannelTransport as RtcDataChannelTransport, shouldUseWeriftForLinuxLibc };\nexport const weriftLoaded = () => cachedWerift !== undefined;\nexport const externalNativeResolved = () => cachedExternalFactoryResolved;\n` }
     }
     return result
   },

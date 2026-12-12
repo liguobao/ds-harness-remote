@@ -5,7 +5,7 @@ import {
   type AttentionItem,
   type AttentionUrgency,
   type AttentionUrgentKind,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { RemoteDevice } from '../types'
 
 export interface AttentionGroups {

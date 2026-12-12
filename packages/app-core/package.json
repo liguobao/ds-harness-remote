@@ -1,5 +1,5 @@
 {
-  "name": "@dsh-remote/app-core",
+  "name": "@ds-harness-remote/app-core",
   "version": "0.6.10",
   "private": true,
   "type": "module",
@@ -12,10 +12,10 @@
     "./*.tsx": "./src/*.tsx"
   },
   "dependencies": {
-    "@dsh-remote/client-core": "workspace:*",
-    "@dsh-remote/crypto": "workspace:*",
-    "@dsh-remote/protocol": "workspace:*",
-    "@dsh-remote/webrtc": "workspace:*",
+    "@ds-harness-remote/client-core": "workspace:*",
+    "@ds-harness-remote/crypto": "workspace:*",
+    "@ds-harness-remote/protocol": "workspace:*",
+    "@ds-harness-remote/webrtc": "workspace:*",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "lucide-react-native": "^1.31.0",

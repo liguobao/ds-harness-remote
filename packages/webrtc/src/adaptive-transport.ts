@@ -27,9 +27,11 @@ import {
   type TransportStats,
   isHeartbeatTimeoutClose,
   isServerShutdownClose,
-} from '@dsh-remote/protocol'
-import { browserRtcFactory, type RtcIceServer, type RtcPeerConnectionFactory } from './rtc-adapter.js'
+} from '@ds-harness-remote/protocol'
 import {
+  browserRtcFactory,
+  type RtcIceServer,
+  type RtcPeerConnectionFactory,
   RtcConnectError,
   RtcDataChannelTransport,
   type RtcConnectionDiagnostics,
@@ -37,7 +39,7 @@ import {
   type RtcDiagnosticEvent,
   type RtcSelectedTransport,
   type RtcSignal,
-} from './rtc-data-channel.js'
+} from './rtc.js'
 import { BaseTransport } from './transport.js'
 
 type RelayAssignment = Pick<ConnectAcceptedPayload, 'relayEndpoint' | 'relayTicket' | 'relayNodeId' | 'relayEpoch'>
@@ -980,7 +982,7 @@ export class AdaptiveTransport extends BaseTransport {
 }
 
 function adaptiveControlCloseError(event: CloseEvent): Error {
-  // Close semantics live in @dsh-remote/protocol: the reason string is the
+  // Close semantics live in @ds-harness-remote/protocol: the reason string is the
   // semantic key because deployments disagree on the code (self-hosted Server
   // sends 4009/'server shutdown', the hosted Server closes with
   // 4001/'server shutdown' and reserves 4009 for heartbeat expiry). Only an

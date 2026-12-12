@@ -1,4 +1,4 @@
-import type { CodexTimelineState } from '@dsh-remote/client-core'
+import type { CodexTimelineState } from '@ds-harness-remote/client-core'
 import { browseKey, browseScope, saveSessionMessagesSnapshot } from '../services/browse-memory'
 import { codexThreadId, readCodexHistoryPage } from '../services/codex'
 import type { ChatItem, RemoteSession } from '../types'

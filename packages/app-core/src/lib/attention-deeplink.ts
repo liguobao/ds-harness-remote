@@ -1,7 +1,7 @@
 import {
   attentionTokenSchema,
   type AttentionMode,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 
 const MAX_PARAM_LENGTH = 256
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/u

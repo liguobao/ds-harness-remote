@@ -8,12 +8,12 @@ import {
   type AttentionStatus,
   type LiveActivityTokenRegistrationRequest,
   type PushTargetRegistrationRequest,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   createPushTargetClient,
   type PushTargetFetch,
   type PushTargetResult,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import {
   buildAttentionDeepLinkUrl,
   buildConversationDeepLinkUrl,

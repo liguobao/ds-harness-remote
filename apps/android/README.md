@@ -96,13 +96,13 @@ rules and records, delete a task, and open its session. Creation and updates use
 
 ```bash
 pnpm install
-pnpm --filter @dsh-remote/android start
+pnpm --filter @ds-harness-remote/android start
 ```
 
 To generate and install the native Android development build:
 
 ```bash
-pnpm --filter @dsh-remote/android android
+pnpm --filter @ds-harness-remote/android android
 ```
 
 The Android `start`, `android`, and `build` commands rebuild the shared protocol, crypto,
@@ -132,9 +132,9 @@ Node, pnpm, a JDK, and the Android SDK must already be installed. The current Gr
 configuration uses the development keystore; this script does not change signing configuration.
 
 ```bash
-pnpm --filter @dsh-remote/android check
-pnpm --filter @dsh-remote/app-core test
-NODE_ENV=production pnpm --filter @dsh-remote/android build
+pnpm --filter @ds-harness-remote/android check
+pnpm --filter @ds-harness-remote/app-core test
+NODE_ENV=production pnpm --filter @ds-harness-remote/android build
 pnpm dlx expo-doctor@latest
 
 cd apps/android
@@ -144,7 +144,7 @@ cd android
 ./gradlew assembleDebug
 ```
 
-When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @dsh-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
+When invoking Gradle `:app:assembleRelease` directly after editing workspace packages such as `packages/app-core`, run `pnpm --filter @ds-harness-remote/android run clean:js-bundle` first (`createBundleReleaseJsAndAssets` excludes `node_modules` and can otherwise reuse a stale bundle; `android`/`build` already clear it via `prepare:workspace`). Verify freshness by comparing the hash of `assets/index.android.bundle` inside the APK (Hermes bytecode stores ASCII strings directly and CJK strings as UTF-16LE).
 
 ## Structure
 

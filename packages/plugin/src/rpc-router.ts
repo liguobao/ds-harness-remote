@@ -4,7 +4,7 @@ import {
   type RemoteMessage,
   type RpcErrorPayload,
   type RpcRequestPayload,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { normalizeRpcRouterOptions, type PositionalRpcRouterArgs } from './rpc-router/options.js'
 import { buildRouteRegistry } from './rpc-router/registry.js'

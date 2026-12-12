@@ -2,12 +2,12 @@ import { randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { WebSocket, WebSocketServer } from 'ws'
-import { NoiseIkSession } from '@dsh-remote/crypto'
+import { NoiseIkSession } from '@ds-harness-remote/crypto'
 import {
   LAN_UPLOAD_TICKET_MS, BINARY_UPLOAD_CHUNK_BYTES, SecureMessageCodec,
   createLanUploadPrologue, createRpcError, createRpcResponse, decodeMessage, encodeMessage,
   isLanUploadAddress, lanUploadRequestSchema, type LanUploadOffer,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { HostIdentity } from './identity-store.js'
 import type { WorkspaceUploadHost } from './workspace-upload.js'
 import { RpcError, safeErrorCode } from './safe-error.js'

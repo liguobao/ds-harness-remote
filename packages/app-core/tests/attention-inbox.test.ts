@@ -2,14 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createRemoteAttentionClient,
   type AttentionRpcTransport,
-} from '@dsh-remote/client-core'
+} from '@ds-harness-remote/client-core'
 import {
   MAX_ATTENTION_ITEMS,
   MAX_ATTENTION_TITLE_CHARS,
   type AttentionDigest,
   type AttentionFollowEvent,
   type AttentionItem,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   AttentionDeepLinkBuffer,
   buildAttentionDeepLinkUrl,

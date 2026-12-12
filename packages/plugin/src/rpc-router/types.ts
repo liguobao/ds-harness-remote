@@ -1,4 +1,4 @@
-import type { RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
+import type { RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import type { AttentionPeerRoute } from '../attention-tracker.js'

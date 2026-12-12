@@ -1,6 +1,6 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { createCodexTimelineState, reduceCodexTimelineFrame, type CodexRemoteClient } from '@dsh-remote/client-core'
+import { createCodexTimelineState, reduceCodexTimelineFrame, type CodexRemoteClient } from '@ds-harness-remote/client-core'
 import type { ChatItem } from '../src/types'
 import {
   codexItemsToChat,

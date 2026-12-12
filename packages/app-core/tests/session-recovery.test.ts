@@ -1,6 +1,6 @@
 import replayedFrame from '../../protocol/fixtures/protocol/v1/acp/replayed-frame.json'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
-import { AgentAcpClient } from '@dsh-remote/client-core'
+import { AgentAcpClient } from '@ds-harness-remote/client-core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatItem, HistoryEntry, MuxStreamFrame, RemoteSession } from '../src/types'
 import { applyMuxFrame, foldHistory } from '../src/state/event-reducer'

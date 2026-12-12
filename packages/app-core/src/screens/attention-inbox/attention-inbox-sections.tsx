@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { ChevronRight, Clock } from 'lucide-react-native'
-import type { AttentionItem } from '@dsh-remote/protocol'
+import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
 import { strings } from '../../locales/i18n'
 import type { ColorScheme, ThemeColors } from '../../ui/theme'

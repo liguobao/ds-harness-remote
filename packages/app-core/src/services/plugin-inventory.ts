@@ -1,4 +1,4 @@
-import type { HarnessSettingsDescribe, HarnessSettingsNamespace, HarnessSettingsPathOp } from '@dsh-remote/client-core'
+import type { HarnessSettingsDescribe, HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { requireProxy } from '../state/store'
 import { getActiveLanguage, strings } from '../locales/i18n'
 

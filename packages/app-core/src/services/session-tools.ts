@@ -1,5 +1,5 @@
-import { AgentAcpClient, RemoteTypertGateway, type RemoteGatewayOptions, type RemoteGatewayStream } from '@dsh-remote/client-core'
-import type { AcpWorkspaceToolCallEndpoint, AcpWorkspaceToolStreamEndpoint, AgentAcpFrameData } from '@dsh-remote/protocol'
+import { AgentAcpClient, RemoteTypertGateway, type RemoteGatewayOptions, type RemoteGatewayStream } from '@ds-harness-remote/client-core'
+import type { AcpWorkspaceToolCallEndpoint, AcpWorkspaceToolStreamEndpoint, AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { PermissionSelect } from '../types'
 
 export interface WorkspaceDirectory {

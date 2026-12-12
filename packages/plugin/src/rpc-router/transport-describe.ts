@@ -16,7 +16,7 @@ import {
   parseRemoteWorkspaceTypes,
   sameLinkIpv6PairSchema,
   type RemoteWorkspaceTypeDescription,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { MODEL_SHARE_CAPABILITY } from '../model-share/protocol.js'
 import { TRANSPORT_UPGRADE_CAPABILITY } from '../transport-upgrade.js'

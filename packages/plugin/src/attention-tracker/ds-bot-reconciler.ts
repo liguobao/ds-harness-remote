@@ -1,4 +1,4 @@
-import type { AttentionItem, PluginRouteCallResult } from '@dsh-remote/protocol'
+import type { AttentionItem, PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import {
   BOT_INBOX_APPROVAL_KINDS,
   BOT_INBOX_QUESTION_KINDS,

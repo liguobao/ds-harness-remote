@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
-import { createRpcResponse, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, workspaceUploadMaxBytes } from '@dsh-remote/protocol'
+import { createRpcResponse, decodeMessage, encodeMessage, HARNESS_API_TRANSFER_CHUNK_BYTES, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { DesktopWorkspaceDownload } from '../src/desktop-workspace-download.js'
 import { WorkspaceDownloadPeer } from '../src/workspace-download-peer.js'

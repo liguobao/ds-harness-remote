@@ -1,11 +1,11 @@
-import { parseCodexTokenUsage, type CodexUsageProjections } from '@dsh-remote/client-core'
+import { parseCodexTokenUsage, type CodexUsageProjections } from '@ds-harness-remote/client-core'
 import type { JsonRecord } from './virtual-values.js'
 
 /**
  * Latest CodeX token usage for one session, normalized into the projection
  * shapes shared with the DSH Harness (`tokenUsage`) and ACP
  * (`contextPressure`) surfaces so clients apply one parser for all backends.
- * The parser itself lives in `@dsh-remote/client-core` so mobile clients that
+ * The parser itself lives in `@ds-harness-remote/client-core` so mobile clients that
  * consume the raw app-server stream share the exact same semantics.
  */
 export type CodexUsageState = CodexUsageProjections

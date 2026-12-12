@@ -13,7 +13,7 @@ import {
   type AttentionItem,
   type AttentionListResult,
   type AttentionTarget,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { RemoteClientError } from './errors.js'
 import type { RemoteClientCore } from './index.js'
 import { RemoteGatewayError } from './remote-gateway.js'

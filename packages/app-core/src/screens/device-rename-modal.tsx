@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { X } from 'lucide-react-native'
-import { MAX_DEVICE_NAME_LENGTH } from '@dsh-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH } from '@ds-harness-remote/protocol'
 import { strings } from '../locales/i18n'
 import { useAppStore } from '../state/store'
 import type { RemoteDevice } from '../types'

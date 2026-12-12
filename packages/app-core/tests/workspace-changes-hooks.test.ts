@@ -5,7 +5,7 @@ import type {
   WorkspaceGitScope,
   WorkspaceGitStatusResult,
   WorkspaceGitTurnsResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import type { DiffReviewComment, ParsedDiffHunk } from '../src/lib/unified-diff'
 
 interface Deferred<T> {

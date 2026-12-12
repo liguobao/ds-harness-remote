@@ -1,4 +1,4 @@
-import type { AttentionBackend, AttentionItem } from '@dsh-remote/protocol'
+import type { AttentionBackend, AttentionItem } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from '../logging.js'
 import type { LocalTypertGateway } from '../typert-gateway-contract.js'
 import {

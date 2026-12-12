@@ -14,7 +14,7 @@ import {
   encodeMessage,
   MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   utf8JsonByteLength,
   VIRTUAL_HISTORY_HARD_MAX_BYTES,

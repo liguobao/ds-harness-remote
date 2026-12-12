@@ -64,7 +64,7 @@ jobs:
           if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
-            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,webrtc} \
+            apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
             patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
             ':(exclude,glob)**/*.md'; then
@@ -131,7 +131,7 @@ jobs:
               packages/protocol/fixtures/*)
                 continue
                 ;;
-              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
+              .github/workflows/ci.yml|packages/app-core/*|packages/client-core/*|packages/crypto/*|packages/protocol/*|packages/p2p/*|packages/webrtc/*|patches/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml)
                 android=true
                 ios=true
                 break
@@ -241,6 +241,9 @@ jobs:
           git diff --exit-code -- packages/plugin/dist/index.js packages/plugin/dist/client.github.js
           node scripts/verify-dsh-plugin.mjs
           DSH_TEST_RELEASE_BUNDLE=1 pnpm --dir packages/plugin exec vitest run tests/host-websocket-origin.test.ts
+
+      - name: Verify standalone RTC package
+        run: node scripts/verify-packed-p2p.mjs
 
       - name: Verify packed Host WebRTC fallback and installation closure
         run: node scripts/verify-packed-webrtc.mjs
@@ -494,7 +497,7 @@ jobs:
         env:
           DSH_INTELLIGENT_UI_RENDERER_BUNDLE: ${{ github.workspace }}/.deps/deepseek-harness-intelligent-ui/renderer/renderer.js
           DSH_REQUIRE_INTELLIGENT_UI: 'true'
-        run: pnpm --filter @dsh-remote/app-core run build:renderers
+        run: pnpm --filter @ds-harness-remote/app-core run build:renderers
 
       - name: Verify bundled renderers
         env:

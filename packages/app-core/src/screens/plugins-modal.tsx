@@ -17,7 +17,7 @@ import { ArrowLeft, Check, ChevronRight, Copy, Download, Puzzle, RefreshCw, Smar
 import { SvgXml } from 'react-native-svg'
 import * as Clipboard from 'expo-clipboard'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@dsh-remote/client-core'
+import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
 import {
   loadPluginInventory,

@@ -1,12 +1,12 @@
 import { createServer, type Server } from 'node:http'
-import { generateKeyPair } from '@dsh-remote/crypto'
+import { generateKeyPair } from '@ds-harness-remote/crypto'
 import {
   createControlFrame,
   createRelayDataFrame,
   decodeControlFrame,
   decodeRelayDataFrame,
   encodeRelayDataFrame,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket as NodeWebSocket, WebSocketServer } from 'ws'
 import type { ConnectionController } from '../src/connection-controller.js'

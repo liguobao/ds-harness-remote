@@ -1,9 +1,9 @@
 import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
-import { fromBase64Url, toBase64Url } from '@dsh-remote/crypto'
-import { deviceTokenPairSchema, parseRtcIceServer, type DeviceTokenPair as TokenPair } from '@dsh-remote/protocol'
-import type { RtcIceServer } from '@dsh-remote/webrtc'
+import { fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
+import { deviceTokenPairSchema, parseRtcIceServer, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import type { RtcIceServer } from '@ds-harness-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
 import {
   AuthorizationChangedError, sameCredentialSnapshot, ServerCredentialsBusyError, ServerCredentialsLockDirectoryError,

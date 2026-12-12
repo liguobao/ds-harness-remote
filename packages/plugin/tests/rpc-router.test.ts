@@ -1,5 +1,5 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { createRpcRequest, NEGOTIATED_SECURE_MESSAGE_BYTES, type RemoteWorkspaceTypeDescription } from '@dsh-remote/protocol'
+import { createRpcRequest, NEGOTIATED_SECURE_MESSAGE_BYTES, type RemoteWorkspaceTypeDescription } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import type { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { SafeLogger } from '../src/logging.js'

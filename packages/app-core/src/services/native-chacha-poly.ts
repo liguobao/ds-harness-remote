@@ -1,5 +1,5 @@
 import { requireOptionalNativeModule } from 'expo'
-import { fromBase64Url, toBase64Url, type NoiseIkSessionOptions } from '@dsh-remote/crypto'
+import { fromBase64Url, toBase64Url, type NoiseIkSessionOptions } from '@ds-harness-remote/crypto'
 
 type NativeCipher = {
   isAvailable(): boolean

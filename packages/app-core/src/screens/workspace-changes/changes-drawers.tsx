@@ -1,6 +1,6 @@
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Check, MessageSquarePlus, Pencil, Send, Trash2, X } from 'lucide-react-native'
-import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@dsh-remote/protocol'
+import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@ds-harness-remote/protocol'
 import { formatDiffLineAnchorLabel, type DiffReviewComment } from '../../lib/unified-diff'
 import { strings as t } from '../../locales/i18n'
 import { IconButton } from '../../ui/components'

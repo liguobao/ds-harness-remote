@@ -18,7 +18,7 @@ import {
   type AttentionUrgency,
   type AttentionUrgentKind,
   type PluginRouteCallResult,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { DsBotFeedObserver } from './attention-tracker/ds-bot-feed-observer.js'
 import { DsBotReconciler } from './attention-tracker/ds-bot-reconciler.js'
 import { HarnessObserver } from './attention-tracker/harness-observer.js'

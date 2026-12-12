@@ -1,10 +1,10 @@
-import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@dsh-remote/webrtc'
+import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@ds-harness-remote/webrtc'
 import {
   NoiseIkSession,
   createNoisePrologue,
   fromBase64Url,
   toBase64Url,
-} from '@dsh-remote/crypto'
+} from '@ds-harness-remote/crypto'
 import {
   ATTENTION_SIGNAL_CAPABILITY,
   DEFAULT_HEARTBEAT_INTERVAL_MS,
@@ -40,7 +40,7 @@ import {
   type SignalIcePayload,
   type SignalPayload,
   type TransportSelectedPayload,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import {
   RtcConnectError,
   RtcDataChannelTransport,
@@ -50,7 +50,7 @@ import {
   type RtcPeerConnectionFactory,
   type RtcSelectedTransport,
   type RtcSignal,
-} from '@dsh-remote/webrtc'
+} from '@ds-harness-remote/webrtc'
 import type { ConnectionCloseDetail, ConnectionController } from './connection-controller.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'

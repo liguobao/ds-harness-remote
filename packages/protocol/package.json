@@ -1,5 +1,5 @@
 {
-  "name": "@dsh-remote/protocol",
+  "name": "@ds-harness-remote/protocol",
   "version": "0.5.21",
   "type": "module",
   "main": "./dist/index.js",

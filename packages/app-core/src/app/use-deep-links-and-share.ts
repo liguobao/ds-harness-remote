@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Linking } from 'react-native'
-import type { AttentionMode } from '@dsh-remote/protocol'
+import type { AttentionMode } from '@ds-harness-remote/protocol'
 import { AttentionDeepLinkBuffer, type ParsedAttentionDeepLink } from '../lib/attention-deeplink'
 import { resolveStartupAutoConnect } from '../lib/auto-connect'
 import type { AppRoute } from '../lib/navigation'

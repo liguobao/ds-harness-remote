@@ -1,4 +1,4 @@
-import { MAX_SECURE_MESSAGE_BYTES } from '@dsh-remote/protocol'
+import { MAX_SECURE_MESSAGE_BYTES } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import type { PluginRouteDispatcher } from '../src/plugin-route-bridge.js'

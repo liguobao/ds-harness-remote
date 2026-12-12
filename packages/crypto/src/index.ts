@@ -1,4 +1,4 @@
-import { fromBase64Url, toBase64Url } from '@dsh-remote/protocol/base64url'
+import { fromBase64Url, toBase64Url } from '@ds-harness-remote/protocol/base64url'
 import { chacha20poly1305 } from '@noble/ciphers/chacha'
 import { randomBytes } from '@noble/ciphers/webcrypto'
 import { x25519 } from '@noble/curves/ed25519'
@@ -44,7 +44,7 @@ export function decryptFrame(key: Uint8Array, frame: EncryptedFrame, aad = 'dsh-
   return cipher.decrypt(fromBase64Url(frame.ciphertext))
 }
 
-export { fromBase64Url, toBase64Url } from '@dsh-remote/protocol/base64url'
+export { fromBase64Url, toBase64Url } from '@ds-harness-remote/protocol/base64url'
 
 export function identityFingerprint(publicKey: string): string {
   return Array.from(sha256(fromBase64Url(publicKey)).slice(0, 6), byte => byte.toString(16).padStart(2, '0'))

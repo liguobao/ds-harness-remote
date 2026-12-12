@@ -37,7 +37,7 @@ The repository includes the generated `ios/` workspace and its embedded widget t
 ```sh
 pnpm install --frozen-lockfile
 pnpm --filter './packages/**' -r build
-pnpm --filter @dsh-remote/app-core run build:renderers
+pnpm --filter @ds-harness-remote/app-core run build:renderers
 pnpm --dir apps/ios run generate:ios
 (cd apps/ios/ios && pod install)
 pnpm --dir apps/ios run ios

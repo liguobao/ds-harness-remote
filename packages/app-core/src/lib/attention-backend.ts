@@ -1,4 +1,4 @@
-import type { AttentionItem } from '@dsh-remote/protocol'
+import type { AttentionItem } from '@ds-harness-remote/protocol'
 
 export interface AttentionBackendIdentity {
   /** Stable filter key: 'harness' | 'codex' | 'antigravity' | 'hermes' | 'kimi' | 'cursor' | 'claude' | 'opencode' | 'pi' | 'ds-bot' | 'acp:<id>' */

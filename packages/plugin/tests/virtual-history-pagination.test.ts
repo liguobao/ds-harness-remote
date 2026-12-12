@@ -4,7 +4,7 @@ import {
   encodeMessage,
   MAX_SECURE_MESSAGE_BYTES,
   SecureMessageCodec,
-} from '@dsh-remote/protocol'
+} from '@ds-harness-remote/protocol'
 import { describe, expect, it } from 'vitest'
 import {
   selectVirtualHistorySlice,

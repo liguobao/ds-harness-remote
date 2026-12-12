@@ -1,5 +1,5 @@
 {
-  "name": "@dsh-remote/webrtc",
+  "name": "@ds-harness-remote/webrtc",
   "version": "0.5.21",
   "type": "module",
   "main": "./dist/index.js",
@@ -16,7 +16,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@dsh-remote/protocol": "workspace:*"
+    "ds-harness-remote-p2p": "workspace:*",
+    "@ds-harness-remote/protocol": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.7.3",

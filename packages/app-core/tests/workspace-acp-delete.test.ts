@@ -1,7 +1,7 @@
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { encryptFrame, fromBase64Url } from '@dsh-remote/crypto'
+import { encryptFrame, fromBase64Url } from '@ds-harness-remote/crypto'
 import type { AcpManagedBackend } from '../src/lib/workspace-key'
 import type { AndroidRemoteRuntime } from '../src/services/remote-runtime'
 import type { AppState } from '../src/state/store-state'
