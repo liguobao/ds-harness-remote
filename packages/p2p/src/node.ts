@@ -3,7 +3,7 @@
 import { connect as open, type ConnectOptions, type Peer } from './connect-p2p.js'
 import { RtcConnectError } from './rtc-data-channel.js'
 import type { RtcPeerConnection } from './rtc-adapter.js'
-import { generateKey } from './shared-key.js'
+import { generatePairKey } from './shared-key.js'
 export * from './index.js'
 
 declare const process: {
@@ -32,5 +32,5 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
   })
 }
 
-const dsHarnessRemote = { connect, generateKey } as const
+const dsHarnessRemote = { connect, generatePairKey } as const
 export default dsHarnessRemote

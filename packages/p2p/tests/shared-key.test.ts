@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { runScenarios } from '../scripts/test-scenarios.mjs'
-import { authenticate, generateKey, pairingKey, type Negotiation } from '../src/shared-key.js'
+import { authenticate, generatePairKey, pairingKey, type Negotiation } from '../src/shared-key.js'
 
 class Pipe {
   remote?: Pipe
@@ -38,9 +38,9 @@ async function pair(first: CryptoKey, second: CryptoKey, overrides: Partial<Nego
 
 describe('shared key authentication', () => {
   it('requires both peers to agree on the key, roles, session and DTLS descriptions', async () => {
-    const { key, roomId } = await pairingKey(generateKey())
+    const { key, roomId } = await pairingKey(generatePairKey())
     const impostor = await pairingKey(roomId)
-    const other = await pairingKey(generateKey())
+    const other = await pairingKey(generatePairKey())
     await runScenarios([
       { name: 'different key', secret: other.key },
       { name: 'gateway knows only the matching identifier', secret: impostor.key },
@@ -58,7 +58,7 @@ describe('shared key authentication', () => {
   })
 
   it('authenticates once, then rejects captured frames even if the gateway repeats its session ID', async () => {
-    const { key } = await pairingKey(generateKey())
+    const { key } = await pairingKey(generatePairKey())
     const { a, b, results } = await pair(key, key)
     expect(results).toEqual(['fulfilled', 'fulfilled'])
     expect(b.frames).toHaveLength(2)
@@ -71,7 +71,7 @@ describe('shared key authentication', () => {
   })
 
   it('rejects reflection, early application data and cancellation while waiting for a proof', async () => {
-    const { key } = await pairingKey(generateKey())
+    const { key } = await pairingKey(generatePairKey())
     await runScenarios(['reflection', 'early data', 'abort'].map(name => ({
       name,
       async run() {

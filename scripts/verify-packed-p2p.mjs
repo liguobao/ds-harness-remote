@@ -43,26 +43,26 @@ try {
   writeFileSync(join(cwd, 'consumer.mts'), `
 import dsHarnessRemote, {
   browserRtcFactory, RtcDataChannelTransport, type RtcSignal, RtcChunkCodec, RTC_CHUNK_PAYLOAD_BYTES,
-  connect, generateKey, type Peer,
+  connect, generatePairKey, type Peer,
 } from 'ds-harness-remote-p2p'
 
-export function openPeer(host: string, key: string, onMessage: (bytes: Uint8Array) => void): Promise<Peer> {
-  return connect({ host, key, onMessage })
+export function openPeer(host: string, pairKey: string, onMessage: (bytes: Uint8Array) => void): Promise<Peer> {
+  return connect({ host, pairKey, onMessage })
 }
 
-export async function greet(key: string) {
-  const peer = await dsHarnessRemote.connect({ key, onText: console.log })
+export async function greet(pairKey: string) {
+  const peer = await dsHarnessRemote.connect({ pairKey, onText: console.log })
   await peer.send('hello')
   await peer.close()
 }
 
-if (dsHarnessRemote.connect !== connect || dsHarnessRemote.generateKey !== generateKey) {
+if (dsHarnessRemote.connect !== connect || dsHarnessRemote.generatePairKey !== generatePairKey) {
   throw new Error('Default and named SDK exports must use the same backend')
 }
-const key = dsHarnessRemote.generateKey()
-if (key.length !== 43) throw new Error('Invalid shared key size')
+const pairKey = dsHarnessRemote.generatePairKey()
+if (pairKey.length !== 43) throw new Error('Invalid pair key size')
 const cancelled = await connect({
-  host: 'wss://signal.example.com', key, signal: AbortSignal.abort(),
+  host: 'wss://signal.example.com', pairKey, signal: AbortSignal.abort(),
 }).catch((error: unknown) => error)
 if (!(cancelled instanceof Error) || !('code' in cancelled) || cancelled.code !== 'RTC_ABORTED') throw new Error('Expected pairing to be cancelled')
 
@@ -83,10 +83,10 @@ if (frames.length !== 2 || messages.length !== 1 || received.length !== original
   // Verify the actual conditional export without loading native code or contacting a server.
   writeFileSync(join(cwd, 'node-guard.mjs'), `
 import assert from 'node:assert/strict'
-import { connect, generateKey } from 'ds-harness-remote-p2p'
+import { connect, generatePairKey } from 'ds-harness-remote-p2p'
 globalThis.WebSocket = class { constructor() { assert.fail('Unexpected signaling') } }
 globalThis.RTCPeerConnection = undefined
-const options = { host: 'wss://signal.example.com', key: generateKey() }
+const options = { host: 'wss://signal.example.com', pairKey: generatePairKey() }
 delete process.env.ELECTRON_RUN_AS_NODE
 await assert.rejects(connect(options), { code: 'RTC_UNAVAILABLE' })
 process.env.ELECTRON_RUN_AS_NODE = '1'

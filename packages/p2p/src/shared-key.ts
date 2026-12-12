@@ -28,7 +28,7 @@ function predictable(bytes: Uint8Array): boolean {
 }
 
 /** Generate a fresh 256-bit secret to share with one peer over a trusted channel. */
-export function generateKey(): string {
+export function generatePairKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))
   try {
     if (predictable(bytes)) throw new Error('Random source produced a weak shared key.')
@@ -39,7 +39,7 @@ export function generateKey(): string {
 }
 
 export async function pairingKey(secret: string | Uint8Array): Promise<{ key: CryptoKey; roomId: string }> {
-  const invalid = new Error('Expected a 32-byte shared key from generateKey().')
+  const invalid = new Error('Expected pairKey to be 32 bytes or a Base64URL string from generatePairKey().')
   let bytes: Uint8Array<ArrayBuffer>
   if (typeof secret === 'string') {
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(secret)) throw invalid
@@ -51,7 +51,7 @@ export async function pairingKey(secret: string | Uint8Array): Promise<{ key: Cr
 
   let key: CryptoKey
   try {
-    if (predictable(bytes)) throw new Error('Weak shared key. Use generateKey() or 32 cryptographically random bytes.')
+    if (predictable(bytes)) throw new Error('Weak pairKey. Use generatePairKey() or 32 cryptographically random bytes.')
     key = await crypto.subtle.importKey('raw', bytes, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify'])
   } finally {
     bytes.fill(0)

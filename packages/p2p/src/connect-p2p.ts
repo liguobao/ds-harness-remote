@@ -5,8 +5,8 @@ import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 export interface ConnectOptions {
   /** Override the public signaling server at wss://share.r2049.cn/ws/v1/p2p. */
   host?: string
-  /** A fresh generateKey() value or 32 random bytes, shared out of band. */
-  key: string | Uint8Array
+  /** A fresh generatePairKey() value or 32 random bytes, shared out of band. */
+  pairKey: string | Uint8Array
   /** Register before either side can send application data. */
   onText?: (text: string) => void
   /** Raw bytes, including UTF-8 bytes sent by send(string). */
@@ -106,7 +106,7 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
     throw new RangeError('Invalid P2P connection timeout.')
   }
   if (signal?.aborted) throw aborted()
-  const { key, roomId } = await pairingKey(options.key)
+  const { key, roomId } = await pairingKey(options.pairKey)
   const config = { url, key, roomId, signal, timeoutMs, factory, onMessage, onText }
   let backoff = 1000
   for (;;) {
@@ -122,7 +122,7 @@ export async function connect(options: ConnectOptions): Promise<Peer> {
   }
 }
 
-type Attempt = Omit<ConnectOptions, 'host' | 'key' | 'timeoutMs'> & {
+type Attempt = Omit<ConnectOptions, 'host' | 'pairKey' | 'timeoutMs'> & {
   url: string
   key: CryptoKey
   roomId: string

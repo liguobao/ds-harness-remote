@@ -1,157 +1,178 @@
 # ds-harness-remote-p2p
 
-**基于 WebRTC 的多端 P2P 通信 SDK。** 不同设备上的应用可以直接收发文本和二进制消息。SDK 自动完成配对、双向认证和消息分片，按发送顺序交付消息。
+基于 WebRTC 的多端 P2P 通信 SDK。在浏览器和 Node.js 中调用 `dsHarnessRemote.connect({ pairKey })`，用双方共享的密钥建立直连，按序收发文本和二进制消息。
 
-```js
-import dsHarnessRemote from 'ds-harness-remote-p2p'
+默认使用[共享信令服务器](#信令服务器)，无需账号。每个 `Peer` 对应一个远端设备。SDK 使用 STUN 尝试直连，不提供 TURN 或 Relay 中继。
 
-// 两端使用相同的 key，任意一端都可以先连接。
-const peer = await dsHarnessRemote.connect({ key, onText: console.log })
-await peer.send('Hello')
-```
-
-[安装](#安装) · [快速开始](#快速开始) · [API](#api) · [信令服务器](#信令服务器) · [错误处理](#错误处理)
+[安装](#安装) · [运行示例](#运行示例) · [连接两台设备](#连接两台设备) · [信令服务器](#信令服务器) · [API](#api) · [排错](#排错)
 
 ## 安装
 
-SDK 提供浏览器和 Node.js 入口，采用 ESM 格式，内置 TypeScript 类型声明。其他具备 WebSocket 和 Web Crypto 等 Web API 的 JavaScript 运行环境可通过 `factory` 适配 WebRTC。
+> 本文使用默认导出 `dsHarnessRemote`。运行示例前，请确认安装的版本提供 `generatePairKey()`。测试源码分支时，在已安装依赖的仓库根目录运行 `npm pack ./packages/p2p`，再用生成的 `.tgz` 文件路径替换下方命令中的 SDK 包名。
 
-| 运行环境 | 安装命令 |
-| --- | --- |
-| 浏览器（HTTPS 或 localhost） | `npm install ds-harness-remote-p2p` |
-| Node.js 22+ | `npm install ds-harness-remote-p2p @roamhq/wrtc` |
+SDK 使用 ESM，内置 TypeScript 声明。浏览器示例适用于支持 npm 导入的前端项目，页面需通过 HTTPS 或 localhost 加载。
 
-## 快速开始
+```sh
+# 浏览器
+npm install ds-harness-remote-p2p
 
-每次调用 `connect()` 建立一条点对点连接。同一设备可以同时连接多个对端，每个对端使用独立的 `Peer` 和密钥。
+# Node.js 22+，使用原生 WebRTC 模块
+npm install ds-harness-remote-p2p @roamhq/wrtc
+```
 
-应用负责设备授权和密钥分发。为一对设备生成一把密钥，通过应用已有的可信渠道分发给双方。已有密钥可以直接使用，格式见下方 [API](#api)。
+## 运行示例
+
+用一个 Node.js 进程模拟两端，验证安装、配对和消息收发。示例会访问共享信令服务器。保存为 `hello.mjs`。
 
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
 
-const key = dsHarnessRemote.generateKey() // 只在一端生成一次
+const pairKey = dsHarnessRemote.generatePairKey()
+const [a, b] = await Promise.all([
+  dsHarnessRemote.connect({ pairKey }),
+  dsHarnessRemote.connect({ pairKey }),
+])
+
+try {
+  const received = new Promise(resolve => b.onText(resolve))
+  await a.send('hello')
+  console.log(await received) // hello
+} finally {
+  await Promise.all([a.close(), b.close()])
+}
 ```
 
-**浏览器**　直接使用应用提供的共享密钥 `key`。
+```sh
+ELECTRON_RUN_AS_NODE=1 node hello.mjs
+```
+
+终端输出 `hello` 后退出。示例等到接收端收到消息才关闭连接，因为 `await peer.send()` 只表示消息已在本地排队。
+
+## 连接两台设备
+
+`pairKey` 是一对设备共用的密钥，无需向信令服务器申请。由一端调用一次 `dsHarnessRemote.generatePairKey()`，或由应用提供 32 字节的安全随机数。SDK 验证双方持有同一把密钥，应用负责密钥的可信分发和设备授权。
+
+连接多台设备时，每对设备使用独立密钥，分别调用 `connect()`。不要把密钥写进源码、URL 或日志。
+
+### Node.js 等待连接
+
+将密钥以无填充 Base64URL 字符串注入环境变量 `P2P_KEY`。把代码保存为 `node-peer.mjs`，用 `ELECTRON_RUN_AS_NODE=1 node node-peer.mjs` 启动。这里用 `timeoutMs: 0` 让 Node.js 持续等待浏览器上线。
 
 ```js
 import dsHarnessRemote from 'ds-harness-remote-p2p'
 
-const peer = await dsHarnessRemote.connect({ key, onText: console.log })
-await peer.send('你好，我是浏览器')
-```
+const pairKey = process.env.P2P_KEY
+if (!pairKey) throw new Error('缺少 P2P_KEY')
 
-**Node.js**　通过环境变量 `P2P_KEY` 提供同一把密钥。保存为 `peer.mjs`，用 `ELECTRON_RUN_AS_NODE=1 node peer.mjs` 启动。
-
-```js
-import dsHarnessRemote from 'ds-harness-remote-p2p'
-
-const key = process.env.P2P_KEY
-if (!key) throw new Error('缺少 P2P_KEY')
-
-const peer = await dsHarnessRemote.connect({ key, onText: console.log })
-await peer.send('你好，我是 Node.js')
-```
-
-默认情况下，两端需在 60 秒内完成配对和协商。连接成功后，双方的控制台各自显示对方的问候。通信结束时调用 `await peer.close()`。
-
-## API
-
-### `dsHarnessRemote.generateKey(): string`
-
-生成 32 字节随机密钥，返回 43 个字符的无填充 Base64URL 字符串。也可由应用使用密码学安全随机数生成器生成。每对设备使用独立密钥，避免写进源码、URL 或日志。
-
-### `dsHarnessRemote.connect(options): Promise<Peer>`
-
-完成双向认证且数据通道可用后返回 `Peer`。只有 `key` 必填。建议在连接时传入接收回调，以免错过对端立即发出的第一条消息。
-
-| 参数 | 类型 | 说明 |
-| --- | --- | --- |
-| `key` | `string` 或 `Uint8Array` | 共享密钥，接受上述 Base64URL 字符串或 32 字节原始值。明显弱密钥会在联网前被拒绝 |
-| `host` | `string` | 信令服务器地址，默认使用[共享服务器](#信令服务器) |
-| `onText` | `(text: string) => void` | 每条消息按 UTF-8 解码后回调 |
-| `onMessage` | `(bytes: Uint8Array) => void` | 每条消息按原始字节回调，包括文本的 UTF-8 字节 |
-| `timeoutMs` | `number` | 默认 `60000` 毫秒，正整数限制单次配对与协商的总时间。设为 `0` 可[无限等待对端](#无限等待对端) |
-| `signal` | `AbortSignal` | 取消正在进行的连接。已连接时使用 `peer.close()` |
-| `factory` | `RtcPeerConnectionFactory` | 自定义 WebRTC 实现，通常可省略 |
-
-也可使用具名导出 `connect`、`generateKey` 和类型 `ConnectOptions`、`Peer`。
-
-### 无限等待对端
-
-常驻进程可以设置 `timeoutMs: 0`。另一端可以照常调用 `connect({ key })`，无需同时启用无限等待。
-
-```js
-const controller = new AbortController()
-const pending = dsHarnessRemote.connect({
-  key,
-  timeoutMs: 0,
-  signal: controller.signal,
-  onText: console.log,
-})
-
-// 可在应用退出或用户取消时调用 controller.abort()
-const peer = await pending
-```
-
-匹配前，单轮等待到期或网络暂时中断时，SDK 会用同一密钥重新连接原信令服务器。首次重试等待约 0.5～1 秒，连续快速失败时逐步延长并加入随机延迟，最长 30 秒。取消等待会立即停止重试，`pending` 以 `RTC_ABORTED` 拒绝。
-
-匹配后 SDK 最多等待 60 秒完成协商和认证，服务器也可能更早结束本轮。协议错误、认证失败和匹配后的断线不会触发自动重试。已建立的连接没有 60 秒时限。
-
-### `Peer`
-
-| 方法 | 返回值 | 说明 |
-| --- | --- | --- |
-| `send(data)` | `Promise<void>` | 发送 `string` 或 `Uint8Array`。单条消息编码后最多 4 MiB，成功表示已在本地排队 |
-| `onText(handler)` | `() => void` | 订阅 UTF-8 文本 |
-| `onMessage(handler)` | `() => void` | 订阅原始字节 |
-| `onError(handler)` | `() => void` | 订阅数据通道错误，回调接收 `Error` |
-| `onClose(handler)` | `() => void` | 订阅连接关闭事件 |
-| `getStats()` | `RtcTransportStats` | 读取连接状态、路径模式和收发字节数 |
-| `connectionDetails()` | `Promise<RtcConnectionDetails>` | 查询 ICE 状态、候选路径和可用的网络指标 |
-| `close()` | `Promise<void>` | 关闭连接并释放资源，可重复调用 |
-
-所有订阅方法都返回取消订阅函数。文本和二进制共用一个通道，两种回调都会收到同一条消息。传输二进制时通常只注册 `onMessage`。
-
-```js
 const peer = await dsHarnessRemote.connect({
-  key,
-  onMessage: bytes => console.log('收到字节数', bytes.length),
+  pairKey,
+  timeoutMs: 0,
+  onText(text) {
+    if (text === 'ping') console.log('收到 ping')
+  },
 })
 
-const unsubscribe = peer.onClose(() => console.log('连接已关闭'))
-await peer.send(new Uint8Array([1, 2, 3]))
-// 不再需要关闭通知时调用 unsubscribe()
+await peer.send('ready')
+peer.onClose(() => console.log('连接已关闭'))
 ```
+
+### 浏览器发起通信
+
+在前端项目中导出以下函数。应用取得密钥后调用 `connectDevice(pairKey)`。浏览器收到 `ready`，Node.js 收到 `ping`。之后可以继续调用 `peer.send()`，结束时调用 `await peer.close()`。
+
+```js
+import dsHarnessRemote from 'ds-harness-remote-p2p'
+
+export async function connectDevice(pairKey) {
+  const peer = await dsHarnessRemote.connect({
+    pairKey,
+    onText(text) {
+      if (text === 'ready') console.log('设备已就绪')
+    },
+  })
+  await peer.send('ping')
+  return peer
+}
+```
+
+**首条消息可能早于 `await connect()` 完成。** 在连接参数里传入接收回调，避免在回调中引用还未赋值的 `peer`。
 
 ## 信令服务器
 
-**共享服务器**　省略 `host` 即连接 `wss://share.r2049.cn/ws/v1/p2p`，无需注册账号或部署服务。
+| 场景 | 两端的配置 |
+| --- | --- |
+| 共享服务 | `dsHarnessRemote.connect({ pairKey })`，默认连接 `wss://share.r2049.cn/ws/v1/p2p` |
+| 自托管 | `dsHarnessRemote.connect({ pairKey, host: 'wss://signal.example.com' })`，仅连接指定服务 |
 
-**自托管服务器**　两端指定同一个 `host`。SDK 自动补全 `/ws/v1/p2p`，连接失败时不会切换到共享服务器。
+信令服务器交换配对标识、SDP 和 ICE 候选，不接收原始密钥。认证完成后，SDK 断开信令连接，应用数据在两端之间直接传输。
+
+[自托管 Server](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md#可选的独立-p2p-信令) 需开启 `DSH_SERVER_P2P_ENABLED=1`，由反向代理转发 `/ws/v1/p2p` 的 WebSocket 升级请求。浏览器的 Origin 须匹配 `DSH_SERVER_PUBLIC_URL`。跨网络连接时配置 `DSH_SERVER_STUN_URLS`，留空时只有本机候选地址。
+
+## API
+
+除默认导出 `dsHarnessRemote` 外，也可按需导入 `connect`、`generatePairKey` 和 TypeScript 类型 `ConnectOptions`、`Peer`。
+
+### `dsHarnessRemote.generatePairKey(): string`
+
+生成 32 字节随机密钥，返回 43 个字符的无填充 Base64URL 字符串。
+
+### `dsHarnessRemote.connect(options: ConnectOptions): Promise<Peer>`
+
+完成配对、WebRTC 协商和双向认证后返回连接。只有 `pairKey` 必填。
+
+| 参数 | 类型 | 行为 |
+| --- | --- | --- |
+| `pairKey` | `string` 或 `Uint8Array` | 上述 Base64URL 字符串或 32 字节原始密钥。拒绝明显弱值 |
+| `host` | `string` | 默认使用共享服务。接受 WSS 或 HTTPS 地址，路径留空或使用 `/ws/v1/p2p`，不带查询参数。仅回环地址支持明文 WS |
+| `onText` | `(text: string) => void` | 按 UTF-8 解码每条消息 |
+| `onMessage` | `(bytes: Uint8Array) => void` | 接收每条消息的原始字节，包括文本 |
+| `timeoutMs` | `number` | 默认 `60000`。正整数限制单轮配对和协商的总时长，单位为毫秒。`0` 表示一直等待对端 |
+| `signal` | `AbortSignal` | 取消等待或协商。连接建立后改用 `peer.close()` |
+| `factory` | `RtcPeerConnectionFactory` | 注入自定义 WebRTC 实现，覆盖默认适配器 |
+
+**等待与重连**
+
+- 服务器单轮配对窗口约为 60 秒。设置 `timeoutMs: 120000` 也无法把服务端窗口延长至两分钟。
+- `timeoutMs: 0` 只让等待对端的阶段持续下去。单轮到期或遇到可恢复的网络中断时，SDK 在原服务上重试，间隔最长 30 秒。传入 `controller.signal` 后，可用 `controller.abort()` 取消等待。
+- 匹配后 SDK 最多再等 60 秒完成协商和认证，服务器可能更早结束本轮。连接建立后没有 60 秒时限。认证失败、协议错误或匹配后断线时，SDK 不会自动重连。
+
+### `Peer`
+
+| 方法 | 返回值 | 用途 |
+| --- | --- | --- |
+| `send(data)` | `Promise<void>` | 发送 `string` 或 `Uint8Array`，单条消息编码后最多 4 MiB，SDK 自动分片和重组 |
+| `onText(handler)` | `() => void` | 订阅 UTF-8 文本 |
+| `onMessage(handler)` | `() => void` | 订阅原始字节 |
+| `onClose(handler)` | `() => void` | 监听连接关闭 |
+| `onError(handler)` | `() => void` | 监听数据通道错误，回调接收 `Error` |
+| `getStats()` | `RtcTransportStats` | 同步读取 `connected`、`mode`、`bytesSent`、`bytesReceived` |
+| `connectionDetails()` | `Promise<RtcConnectionDetails>` | 获取 ICE 和路径诊断。结果可能包含网络地址 |
+| `close()` | `Promise<void>` | 关闭连接并释放资源，可重复调用 |
+
+订阅方法返回取消订阅函数。消息回调中未捕获的同步异常会关闭连接。文本和二进制共享一个通道，注册两种回调会收到同一条消息的两种表示。二进制协议通常只需要 `onMessage`。
 
 ```js
-const peer = await dsHarnessRemote.connect({
-  host: 'wss://signal.example.com',
-  key,
-  onText: console.log,
-})
+// 在上面的单进程示例中，用这段代码替换 try 块内的文本收发
+const received = new Promise(resolve => b.onMessage(resolve))
+await a.send(new Uint8Array([1, 2, 3]))
+console.log((await received).length) // 3
 ```
 
-使用[自托管 Server](https://github.com/liguobao/ds-harness-remote/blob/main/apps/server/README.zh.md#可选的独立-p2p-信令) 时，设置 `DSH_SERVER_P2P_ENABLED=1`，让反向代理转发该路径的 WebSocket 升级请求。浏览器页面的来源须与 `DSH_SERVER_PUBLIC_URL` 一致。
+## 排错
 
-两种服务器都只负责配对和交换连接信息。服务器可见配对标识、SDP 和 ICE 候选，收不到原始密钥。认证完成后，信令连接关闭，应用数据通过 WebRTC 直传。SDK 使用 STUN 尝试直连，不提供 TURN 或其他中继兜底。
+如果导入失败或找不到 `generatePairKey()`，先检查项目实际安装的包。以下命令应输出 `function`。
 
-## 错误处理
+```sh
+node --input-type=module -e "import * as sdk from 'ds-harness-remote-p2p'; console.log(typeof sdk.default?.generatePairKey)"
+```
 
-用 `try/catch` 处理 `connect()` 和 `send()` 的失败。部分错误提供 `code`，参数校验和认证错误可能没有该字段。
+用 `try/catch` 处理 `connect()` 和 `send()` 的失败。参数校验和认证错误可能没有 `code`。如果业务需要确认送达，请实现应用层回执，避免在结果未知时直接重发。
 
-| 常见错误码 | 处理建议 |
+| 错误码 | 优先检查 |
 | --- | --- |
-| `P2P_TIMEOUT` | 确认两端在等待时间内使用同一把密钥、同一信令服务，并检查网络是否允许直连 |
-| `P2P_SIGNAL_FAILED`、`P2P_SIGNAL_CLOSED` | 检查信令地址、TLS 证书和反向代理的 WebSocket 配置 |
-| `RTC_UNAVAILABLE` | 检查 Node.js 启动命令以及当前平台的 `@roamhq/wrtc` 安装情况 |
-| `RTC_ABORTED` | 连接已取消，无需重试 |
-
-断开后需重新调用 `connect()`。如果业务需要确认对方已收到消息，请在应用层实现回执。
+| `RTC_UNAVAILABLE` | 使用独立 Node.js 进程，检查启动命令中的环境变量和 `@roamhq/wrtc` 的平台支持 |
+| `P2P_SIGNAL_FAILED` | 信令地址、TLS 证书、浏览器 Origin 和反向代理的 WebSocket 配置 |
+| `P2P_SIGNAL_CLOSED` | 信令提前关闭。检查服务端等待期限、连接限制以及该密钥是否已有两个对端在配对 |
+| `P2P_INVALID_SIGNAL` | 自托管端点是否支持对应的 P2P 信令协议，是否下发了不支持的 TURN 配置 |
+| `P2P_TIMEOUT` | 两端的密钥与信令地址是否相同，网络是否允许 WebRTC 直连 |
+| `RTC_ABORTED` | 应用已取消连接请求 |
