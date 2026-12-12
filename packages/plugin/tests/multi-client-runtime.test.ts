@@ -285,6 +285,7 @@ describe('HostPluginRuntime multi-Client routing', () => {
       const recovered = await describe()
       expect(recovered.some(value => value === 'harness.remote.v1' || value === 'harness.remote.v3')).toBe(true)
       expect(recovered).toContain('harness.remote.stream.transfer.v1')
+      expect(recovered).toContain('harness.remote.core03.v1')
     } finally { await runtime.close() }
   })
 

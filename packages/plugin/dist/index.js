@@ -127742,7 +127742,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   const remoteAvailable = hostCapabilities.includes("harness.remote.v1") || hostCapabilities.includes("harness.remote.v3");
   const extras = ["remote.history.compact.v1"];
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
-  if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1");
+  if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
     extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY);
   }
@@ -130527,6 +130527,11 @@ function waitWithSignal(promise2, signal) {
 // packages/plugin/src/harness-remote-bridge.ts
 var endpointSchema = external_exports.string().min(1).max(128).regex(/^(?:\$events(?:\/result)?|[A-Za-z0-9_$.-]+\/[A-Za-z0-9_$.-]+)$/);
 var archivedFilterSchema = external_exports.enum(sessionListArchivedFilters);
+var cardActionSchema = external_exports.object({ args: external_exports.object({
+  agentId: external_exports.string().min(1).max(4096),
+  cardId: external_exports.string().min(1).max(4096),
+  verb: external_exports.enum(["enable", "dismiss"])
+}).strict() }).strict();
 var callSchema2 = external_exports.object({
   endpoint: endpointSchema,
   payload: external_exports.unknown(),
@@ -130605,7 +130610,21 @@ var SESSION_LIST_INVALIDATING_EVENTS = /* @__PURE__ */ new Set([
   "api-session/status",
   "api-session/updated"
 ]);
+var core03Calls = [
+  "actionCards/act",
+  "goals/get",
+  "mcpManager/probe",
+  "mcpManager/restart",
+  "pluginRecommendations/describe",
+  "sessionAutoResume/decide",
+  "sessionStatus/mark",
+  "subagents/interruptByUser",
+  "subagents/selectModelByUser"
+];
+var core03Streams = ["mcpManager/watch", "sessionAutoResume/watch", "sessionStatus/follow"];
 var HARNESS_REMOTE_ALLOWLIST = [
+  ...core03Calls,
+  ...core03Streams,
   "$events",
   "$events/result",
   "agentPresets/list",
@@ -130833,6 +130852,8 @@ var HarnessRemoteBridge = class {
       return { ok: true, value: await this.uploadAttachment(payload.args) };
     }
     this.assertAllowed(params.endpoint);
+    if (core03Streams.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
+    if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
     if (params.endpoint === "speech/follow") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this speech endpoint.");
     if (params.endpoint === "dsBot/feed") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this DS Bot feed endpoint.");
@@ -131211,7 +131232,7 @@ var HarnessRemoteBridge = class {
   async openStream(input4) {
     const params = streamOpenSchema3.parse(input4);
     this.assertAllowed(params.endpoint);
-    if (MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
+    if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
     if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
     if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
       throw new RpcError("METHOD_NOT_ALLOWED", "Creation endpoints are not streams.");
@@ -131328,6 +131349,24 @@ var HarnessRemoteBridge = class {
     for (const [, stream] of streams) stream.controller.abort(reason);
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()]);
   }
+  // Only the current Host proposal can identify the target. Never substitute
+  // a direct plugin mutation for Core's decision and durable receipt.
+  async checkCardAction(payload) {
+    const parsed = cardActionSchema.safeParse(payload);
+    if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid official recommendation action.");
+    const { agentId, cardId, verb } = parsed.data.args;
+    const snapshot2 = await this.gateway.dispatch("session/projections", {
+      args: { request: { sessionId: agentId } }
+    }, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6e4)]));
+    const view = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
+    const cards = isRecord32(view?.values) ? view.values.actionCards : void 0;
+    const proposals = isRecord32(cards) ? cards.proposals : void 0;
+    const card = isRecord32(proposals) && Object.hasOwn(proposals, cardId) ? proposals[cardId] : void 0;
+    if (view?.kind !== void 0 && view.kind !== "sequenced" || !Number.isSafeInteger(view?.asOfSeq) || !isRecord32(card) || card.cardId !== cardId || card.action !== "enable_official_plugin" || !isRecord32(card.details) || typeof card.details.name !== "string") {
+      throw new RpcError("PERMISSION_DENIED", "Cannot verify this official recommendation on the Host.");
+    }
+    if (verb === "enable") await this.checkBundleTarget("name", card.details.name, true);
+  }
   async checkPluginManagement(endpoint, payload) {
     if (endpoint === "pluginManager/updateBundle") {
       await this.checkRemoteBundleUpdate(payload);
@@ -131341,11 +131380,21 @@ var HarnessRemoteBridge = class {
       enabled: external_exports.boolean()
     }).strict() }).strict().safeParse(payload);
     if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid plugin enablement request.");
-    const args = parsed.data.args;
+    await this.checkBundleTarget(key, parsed.data.args[key]);
+  }
+  async checkBundleTarget(key, target3, recommendation = false) {
+    const plugin = key === "id";
     const result = await this.gateway.dispatch(plugin ? "pluginManager/listPlugins" : "pluginManager/listBundles", { args: {} }, AbortSignal.timeout(6e4));
     if (!result.ok || !Array.isArray(result.value)) throw new RpcError("PERMISSION_DENIED", "Cannot verify the Host plugin inventory.");
-    const row = result.value.find((value) => isRecord32(value) && value[plugin ? "entryId" : "name"] === args[key]);
+    const row = result.value.find((value) => isRecord32(value) && value[plugin ? "entryId" : "name"] === target3);
     if (!isRecord32(row) || row.readOnlyReason !== void 0) throw new RpcError("PERMISSION_DENIED", "The Host plugin cannot be changed remotely.");
+    if (recommendation) {
+      const shipped = row.optional === true && row.availability === "installation";
+      const installed = row.installed === true && (row.availability === "profile" || row.availability === "installation");
+      if (row.official !== true || row.error !== void 0 || !shipped && !installed) {
+        throw new RpcError("PERMISSION_DENIED", "Only available official plugins can be enabled here.");
+      }
+    }
     if (remoteOwnedBundleRow(row, plugin)) {
       throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be enabled or disabled locally on the Host.");
     }
