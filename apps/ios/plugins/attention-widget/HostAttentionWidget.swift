@@ -95,13 +95,26 @@ struct HostAttentionWidget: Widget {
     }
   }
 
-  private func counts(_ state: HostAttentionAttributes.ContentState) -> some View {
-    HStack(spacing: 14) {
-      Label(String(state.pendingApprovals), systemImage: "hand.raised")
-      Label(String(state.pendingQuestions), systemImage: "questionmark.bubble")
-      Label(String(state.runningSessions), systemImage: "play.circle")
-      Label(String(state.completedUnread), systemImage: "tray")
-    }.monospacedDigit()
+  @ViewBuilder private func counts(_ state: HostAttentionAttributes.ContentState) -> some View {
+    let hasPending = state.pendingApprovals > 0 || state.pendingQuestions > 0
+    // The phase already describes a single running session. Keep the count for digest-only updates.
+    let showRunning = state.runningSessions > 1 || (state.runningSessions == 1 && (hasPending || state.phase == nil))
+    if hasPending || showRunning || state.completedUnread > 0 {
+      HStack(spacing: 14) {
+        if state.pendingApprovals > 0 {
+          Label(String(state.pendingApprovals), systemImage: "hand.raised")
+        }
+        if state.pendingQuestions > 0 {
+          Label(String(state.pendingQuestions), systemImage: "questionmark.bubble")
+        }
+        if showRunning {
+          Label(String(state.runningSessions), systemImage: "play.circle")
+        }
+        if state.completedUnread > 0 {
+          Label(String(state.completedUnread), systemImage: "tray")
+        }
+      }.monospacedDigit()
+    }
   }
 
   private func badge(_ state: HostAttentionAttributes.ContentState) -> some View {
