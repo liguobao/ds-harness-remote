@@ -744,13 +744,46 @@ describe('session restore state machine', () => {
       network.preferred = row.preferred as typeof network.preferred
       useAppStore.setState({
         config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
-        transportPreference: row.preference as 'auto' | 'relay', relayOnlyUntil: Date.now() + 600_000,
+        transportPreference: row.preference as 'auto' | 'relay',
+        relayDowngrades: { 'p2p+turn+relay': { until: Date.now() + 600_000, learnedTransport: 'p2p' } },
       })
       expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
       const options = transport.connect.mock.calls[0]![5]
       expect(options.forceRelay).toBe(row.force)
       expect(options.preferredTransports).toEqual(row.force ? ['relay'] : row.preferred)
     } })), prepareScenario1)
+  })
+  it('honours a downgrade learned on Wi-Fi on the next Wi-Fi reconnect', async () => {
+    prepareScenario1()
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto', relayDowngrades: undefined,
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const first = transport.connect.mock.calls[0]![5]
+    expect(first.forceRelay).toBe(false)
+    // The established carrier drops: onClose remembers relay-only for this route.
+    first.onClose({ retryable: true, lastTransport: 'p2p' })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const second = transport.connect.mock.calls[1]![5]
+    // A Wi-Fi-learned downgrade must survive into the next Wi-Fi reconnect.
+    expect(second.forceRelay).toBe(true)
+    expect(second.preferredTransports).toEqual(['relay'])
+    expect(useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']?.until).toBeGreaterThan(Date.now())
+  })
+  it('lets an expired downgrade fall back to automatic transport selection', async () => {
+    prepareScenario1()
+    network.preferred = ['lan', 'p2p', 'turn', 'relay']
+    useAppStore.setState({
+      config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never,
+      transportPreference: 'auto',
+      relayDowngrades: { 'lan+p2p+turn+relay': { until: Date.now() - 1_000, learnedTransport: 'p2p' } },
+    })
+    expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
+    const options = transport.connect.mock.calls[0]![5]
+    expect(options.forceRelay).toBe(false)
+    expect(options.preferredTransports).toEqual(['lan', 'p2p', 'turn', 'relay'])
   })
   it('reuses the assigned Host gateway until a connection attempt fails', async () => {
     const primary = 'https://test-dsh.r2049.cn'

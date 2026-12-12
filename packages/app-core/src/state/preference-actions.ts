@@ -44,7 +44,6 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       const wasActive = phase === 'connected' || phase === 'connecting' || phase === 'reconnecting'
       // An explicit choice starts a fresh attempt, including when reselecting
       // the same mode after an automatic Relay downgrade.
-      runtime.webRtcFallbackStreak = 0
       if (wasActive) {
         ++runtime.connectionGeneration
         ++runtime.sessionLoadGeneration
@@ -52,7 +51,7 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
       }
       set(state => ({
         transportPreference: preference,
-        relayOnlyUntil: undefined,
+        relayDowngrades: undefined,
         ...(wasActive ? { connection: { ...state.connection, phase: 'offline' as const } } : {}),
       }))
       if (wasActive) await get().reconnect()
