@@ -1,3 +1,4 @@
+import { MAX_DOWNLOAD_BYTES } from './workspace-file-preview'
 import { PREVIEW_IMAGE_MIMES } from './image-preview-metadata'
 
 /**
@@ -7,7 +8,7 @@ import { PREVIEW_IMAGE_MIMES } from './image-preview-metadata'
  * defaults live in `chat-image-save-native.ts`.
  */
 
-export const IMAGE_SAVE_MAX_BYTES = 8 * 1024 * 1024
+export const IMAGE_SAVE_MAX_BYTES = MAX_DOWNLOAD_BYTES
 /**
  * Must match the native `DshRemoteDownloads.prepare` allowlist prefix (see
  * `RemoteDownloadsModule.kt`); the workspace file viewer shares it, so stale
@@ -95,7 +96,9 @@ export function validatedDataUriPayload(uri: string): { mediaType: string; base6
   if (match === null || !PREVIEW_IMAGE_MIMES.has(match[1]!)) throw new Error('Unsupported image data')
   const base64 = match[2]!
   if (base64.length > Math.ceil(IMAGE_SAVE_MAX_BYTES / 3) * 4) throw new Error('Image too large to save')
-  if (!/^[A-Za-z\d+/=\s]+$/u.test(base64)) throw new Error('Invalid base64 payload')
+  if (base64.length % 4 || !/^[A-Za-z\d+/]+={0,2}$/u.test(base64)) throw new Error('Invalid base64 payload')
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0
+  if (base64.length / 4 * 3 - padding > IMAGE_SAVE_MAX_BYTES) throw new Error('Image too large to save')
   return { mediaType: match[1]!, base64 }
 }
 

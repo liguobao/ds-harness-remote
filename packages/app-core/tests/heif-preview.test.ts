@@ -5,7 +5,8 @@ import type { SessionTools } from '../src/services/session-tools'
 import { classifyWorkspaceFile, loadWorkspacePreview } from '../src/services/workspace-file-preview'
 
 const dimensions = vi.hoisted(() => vi.fn<(bytes: Uint8Array) => number[]>())
-vi.mock('../src/services/native-heif', () => ({ nativeHeif: { dimensions } }))
+const thumbnail = vi.hoisted(() => vi.fn<() => Promise<string>>())
+vi.mock('../src/services/native-heif', () => ({ nativeHeif: { dimensions, thumbnail } }))
 
 it('requires native confirmation and enforces preview limits for HEIF containers', async () => {
   const bytes = Buffer.from('000000186674797068656963000000006d69663168656963', 'hex')
@@ -24,21 +25,46 @@ it('requires native confirmation and enforces preview limits for HEIF containers
         expect(classifyWorkspaceFile('photo.HEIC')).toBe('image')
         expect(classifyWorkspaceFile('photo.heif')).toBe('image')
         await expect(loadWorkspacePreview(tools, 's', 'photo.HEIC', 'image')).resolves.toMatchObject({ mimeType: 'image/heic', data })
-        expect(validatedImageDataUri(uri)).toBe(uri)
+        await expect(validatedImageDataUri(uri)).resolves.toBe(uri)
         expect(dimensions).toHaveBeenCalledWith(new Uint8Array(bytes))
-        expect(() => validatedImageDataUri(uri.replace('heif', 'jpeg'))).toThrow()
+        await expect(validatedImageDataUri(uri.replace('heif', 'jpeg'))).rejects.toThrow()
       },
     },
     {
-      name: 'rejects a bare ftyp signature and over-budget dimensions',
+      name: 'rejects a bare ftyp signature and fails closed when downsampling fails',
       run: async () => {
+        thumbnail.mockResolvedValue('')
         dimensions.mockReturnValue([])
-        expect(() => validatedImageDataUri(uri)).toThrow()
+        await expect(validatedImageDataUri(uri)).rejects.toThrow()
         dimensions.mockReturnValue([8193, 1])
-        expect(() => validatedImageDataUri(uri)).toThrow()
+        await expect(validatedImageDataUri(uri)).rejects.toThrow()
         dimensions.mockReturnValue([5000, 4000])
         await expect(loadWorkspacePreview(tools, 's', 'photo.heif', 'image')).rejects.toMatchObject({ code: 'workspace-preview/too-large' })
-        expect(validatedImageDataUri(uri)).toBe(uri)
+        await expect(validatedImageDataUri(uri)).resolves.toBe(uri)
+      },
+    },
+    {
+      name: 'large originals are saved intact but only a bounded JPEG reaches the view',
+      run: async () => {
+        const header = Buffer.alloc(21)
+        header.set([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8])
+        header.writeUInt16BE(1920, 7)
+        header.writeUInt16BE(2560, 9)
+        const small = header.toString('base64')
+        thumbnail.mockResolvedValue(small)
+        dimensions.mockReturnValue([8064, 6048])
+        const workspace = await loadWorkspacePreview(tools, 's', 'photo.heif', 'image')
+        expect(workspace).toMatchObject({ data: small, mimeType: 'image/jpeg' })
+        expect(workspace.originalUri?.()).toBe(uri)
+        const chat = await validatedImageDataUri(uri)
+        expect(chat).toMatchObject({ uri: `data:image/jpeg;base64,${small}` })
+        expect(typeof chat !== 'string' && chat.originalUri()).toBe(uri)
+        dimensions.mockReturnValue([9400, 1200])
+        await expect(validatedImageDataUri(uri)).resolves.toMatchObject({ originalUri: expect.any(Function) })
+        header.writeUInt16BE(2561, 9)
+        thumbnail.mockResolvedValue(header.toString('base64'))
+        await expect(validatedImageDataUri(uri)).rejects.toThrow()
+        await expect(loadWorkspacePreview(tools, 's', 'photo.png', 'image')).rejects.toMatchObject({ code: 'workspace-preview/unsupported' })
       },
     },
   ])

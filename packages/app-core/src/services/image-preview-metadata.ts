@@ -1,3 +1,4 @@
+import { base64ToBytes } from '@dsh-remote/protocol'
 import { nativeHeif } from './native-heif'
 
 export const IMAGE_EXTENSION_TYPES: Readonly<Record<string, string>> = {
@@ -178,4 +179,14 @@ function readUint32BE(bytes: Uint8Array, offset: number): number {
     | ((bytes[offset + 1] as number) << 16)
     | ((bytes[offset + 2] as number) << 8)
     | (bytes[offset + 3] as number)) >>> 0
+}
+
+// Only an independently checked thumbnail may bypass the original pixel budget.
+export async function previewThumbnail(bytes: Uint8Array, mime: string): Promise<string | undefined> {
+  if (!nativeHeif?.thumbnail) return undefined
+  const data = await nativeHeif.thumbnail(bytes, mime)
+  if (!data) return undefined
+  const metadata = imagePreviewMetadata(base64ToBytes(data))
+  if (!metadata.ok || metadata.mimeType !== 'image/jpeg' || Math.max(metadata.width, metadata.height) > 2560) return undefined
+  return data
 }

@@ -518,14 +518,14 @@ describe('workspace image and PDF previews', () => {
           const { mocks, tools } = fakeTools()
           mocks.statFile.mockResolvedValue(stat())
           mocks.readBytes.mockImplementation(async (_session, _path, offset, length) =>
-            chunk(new Uint8Array(length as number).fill(7), offset as number, false),
+            ({ ...chunk(new Uint8Array(), offset as number, false), data: new Uint8Array(length as number).fill(7) }),
           )
           await expect(loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image')).rejects.toMatchObject({
             code: WORKSPACE_PREVIEW_TOO_LARGE,
-            details: { maxBytes: MAX_PREVIEW_BYTES },
+            details: { maxBytes: MAX_DOWNLOAD_BYTES },
           })
           expect(mocks.readBytes.mock.calls.length).toBeLessThanOrEqual(
-            Math.ceil((MAX_PREVIEW_BYTES + 1) / PREVIEW_CHUNK_BYTES) + 1,
+            Math.ceil((MAX_DOWNLOAD_BYTES + 1) / PREVIEW_CHUNK_BYTES) + 1,
           )
         },
       },
@@ -534,7 +534,7 @@ describe('workspace image and PDF previews', () => {
 
   it('refuses oversized files before reading and cancels without replaying', async () => {
     const { mocks, tools } = fakeTools()
-    mocks.statFile.mockResolvedValue(stat({ bytes: MAX_PREVIEW_BYTES + 1 }))
+    mocks.statFile.mockResolvedValue(stat({ bytes: MAX_DOWNLOAD_BYTES + 1 }))
     await expect(loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image')).rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE })
     expect(mocks.readBytes).not.toHaveBeenCalled()
 
@@ -569,24 +569,24 @@ describe('workspace image and PDF previews', () => {
     await expect(loadWorkspacePreview(renamed.tools, 's1', IMAGE_PATH, 'pdf')).rejects.toMatchObject({ code: WORKSPACE_PREVIEW_UNSUPPORTED })
   })
 
-  it('allows the larger PDF preview budget without changing the image budget', async () => {
-    const largerThanImageBudget = new Uint8Array(MAX_PREVIEW_BYTES + 1)
-    largerThanImageBudget.set(new TextEncoder().encode('%PDF-1.4\n'))
-    largerThanImageBudget.set(new TextEncoder().encode('%%EOF'), largerThanImageBudget.length - 5)
+  it('keeps PDF limits independent of the download budget for images', async () => {
+    const largerThanTextBudget = new Uint8Array(MAX_PREVIEW_BYTES + 1)
+    largerThanTextBudget.set(new TextEncoder().encode('%PDF-1.4\n'))
+    largerThanTextBudget.set(new TextEncoder().encode('%%EOF'), largerThanTextBudget.length - 5)
     const pdf = fakeTools()
     pdf.mocks.statFile.mockResolvedValue({
-      absolutePath: '/workspace/docs/large.pdf', version: VERSION, bytes: largerThanImageBudget.byteLength,
+      absolutePath: '/workspace/docs/large.pdf', version: VERSION, bytes: largerThanTextBudget.byteLength,
     })
     pdf.mocks.readBytes.mockImplementation(async (_session, _path, offset, length) => {
       const start = offset as number
-      const end = Math.min(largerThanImageBudget.byteLength, start + (length as number))
+      const end = Math.min(largerThanTextBudget.byteLength, start + (length as number))
       return {
         absolutePath: '/workspace/docs/large.pdf', version: VERSION, offset: start,
-        data: base64(largerThanImageBudget.subarray(start, end)), eof: end === largerThanImageBudget.byteLength,
-        bytes: largerThanImageBudget.byteLength,
+        data: base64(largerThanTextBudget.subarray(start, end)), eof: end === largerThanTextBudget.byteLength,
+        bytes: largerThanTextBudget.byteLength,
       }
     })
-    // This file is larger than the image budget but remains within the PDF budget.
+    // This file is larger than the text budget but remains within the PDF budget.
     await expect(loadWorkspacePreview(pdf.tools, 's1', 'docs/large.pdf', 'pdf')).resolves.toMatchObject({ mimeType: 'application/pdf' })
 
     const oversized = fakeTools()
@@ -598,9 +598,19 @@ describe('workspace image and PDF previews', () => {
     expect(oversized.mocks.readBytes).not.toHaveBeenCalled()
 
     const image = fakeTools()
-    image.mocks.statFile.mockResolvedValue(stat({ bytes: MAX_PREVIEW_BYTES + 1 }))
+    image.mocks.statFile.mockResolvedValue(stat({ bytes: MAX_DOWNLOAD_BYTES + 1 }))
     await expect(loadWorkspacePreview(image.tools, 's1', IMAGE_PATH, 'image'))
-      .rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE, details: { maxBytes: MAX_PREVIEW_BYTES } })
+      .rejects.toMatchObject({ code: WORKSPACE_PREVIEW_TOO_LARGE, details: { maxBytes: MAX_DOWNLOAD_BYTES } })
+
+    const photo = png(1024, 768, MAX_PREVIEW_BYTES)
+    image.mocks.statFile.mockResolvedValue(stat({ bytes: photo.length }))
+    image.mocks.readBytes.mockImplementation(async (_session, _path, offset, length) => {
+      const start = offset as number
+      const end = Math.min(photo.length, start + (length as number))
+      return chunk(photo.subarray(start, end), start, end === photo.length, { bytes: photo.length })
+    })
+    const preview = await loadWorkspacePreview(image.tools, 's1', IMAGE_PATH, 'image')
+    expect(preview.data).toBe(base64(photo))
   })
 })
 
