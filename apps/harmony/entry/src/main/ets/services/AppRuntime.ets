@@ -18,7 +18,7 @@ import { TransportUpgrader, TransportUpgraderOptions, TransportUpgradeTelemetry 
 import { TRANSPORT_UPGRADE_CAPABILITY } from '../protocol/TransportUpgrade';
 import { normalizeTransportPreference, TRANSPORT_AUTO, TRANSPORT_RELAY, TransportPlan, transportPlan } from '../net/TransportPreference';
 import { RemoteClientCore, RemoteClientError } from '../net/RemoteClientCore';
-import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures } from '../net/RemoteGateway';
+import { RemoteGateway, RemoteGatewayError, RemoteHostFeatures, toGatewayError } from '../net/RemoteGateway';
 import { HarnessAlphaClient, HarnessClientFrame, HarnessHistoryEntry, HarnessRemoteSession,
   DirectoryEntry, HarnessSchedule, HarnessScheduleDelivery, HarnessSessionEvent, HarnessWorkspace,
   HarnessWorkspaceSnapshot, HistoryPage, PromptImagePart, WorkspaceTextPage, WorkspaceGitStatus, WorkspaceGitDiff } from '../net/HarnessClient';
@@ -1561,7 +1561,7 @@ export class AppRuntime {
       if (error instanceof RemoteGatewayError && error.code === 'RPC_TIMEOUT') {
         throw new Error(t('加载超时（Host 无响应）'));
       }
-      throw error;
+      throw toGatewayError(error);
     }
   }
 
