@@ -80,6 +80,7 @@ import {
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
   DEFAULT_THEME_PALETTE,
+  PALETTE_STOPS,
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
   SEMANTIC_INFO_TOKENS,
@@ -295,6 +296,15 @@ describe('chat appearance settings and syntax highlighting', () => {
         name: `${paletteId}:${scheme}`,
         run: () => {
           const scale = COLOR_PALETTES[paletteId].scale
+          // Keep 50..900 perceptually monotonic without steep single-step lightness cliffs.
+          if (scheme === 'light') {
+            for (let i = 1; i < PALETTE_STOPS.length; i += 1) {
+              const prevL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i - 1]!]))[0]
+              const currL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i]!]))[0]
+              expect(currL).toBeLessThan(prevL)
+              expect(prevL - currL).toBeLessThanOrEqual(0.12)
+            }
+          }
           const highlight = paletteHighlightTokens(paletteId, scheme)
           const expectedStops = paletteId === 'paper'
             ? (scheme === 'dark'
