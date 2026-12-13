@@ -15,7 +15,6 @@ import {
   THEME_PALETTE_IDS,
   TYPOGRAPHY_PRESETS,
   getUserBubblePalettes,
-  paletteHighlightTokens,
   radius,
   resolveChatMetrics,
   resolveThemeColors,
@@ -232,8 +231,10 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
             {THEME_PALETTE_IDS.map(id => {
               const def = COLOR_PALETTES[id]
               const chosen = id === resolveThemePaletteId(appearance.accent)
-              const tokens = paletteHighlightTokens(id, scheme)
-              const swatches = [tokens.primarySoft, tokens.primaryMuted, tokens.primary]
+              const { scale } = def
+              const swatches = scheme === 'dark'
+                ? [scale[900], scale[700], scale[400]]
+                : [scale[50], scale[300], scale[600]]
               return (
                 <Pressable
                   key={id}
