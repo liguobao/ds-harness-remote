@@ -1,4 +1,15 @@
-/** 聊天里的本地文件链接（盘符路径 / / 开头绝对路径 / file://），交给 App 内置预览而不是系统 openLink。 */
+/** 相对路径但带常见文件扩展名（Agent 常给 `bili-xxx.md` 这种相对当前工作区的路径）。 */
+function isRelativeFilePath(url: string): boolean {
+  if (url.includes('://') || url.startsWith('data:') || url.startsWith('#') || url.startsWith('mailto:')) {
+    return false;
+  }
+  if (url.startsWith('/') || /^[A-Za-z]:[\\/]/.test(url)) {
+    return false;
+  }
+  return /\.(md|markdown|txt|json|json5|log|csv|ts|tsx|js|jsx|py|go|rs|java|c|cc|cpp|h|hpp|cs|css|html|htm|yml|yaml|toml|ini|conf|sh|bash|ps1|bat|xml|sql|env|gitignore)$/i.test(url);
+}
+
+/** 聊天里的本地文件链接（盘符路径 / / 开头绝对路径 / file:// / 相对工作区路径），交给 App 内置预览而不是系统 openLink。 */
 function isLocalPathLink(url: string): boolean {
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
     return false;
@@ -9,7 +20,7 @@ function isLocalPathLink(url: string): boolean {
   if (/^[A-Za-z]:[\\/]/.test(url)) {
     return true;
   }
-  return url.startsWith('/');
+  return url.startsWith('/') || isRelativeFilePath(url);
 }
 
 /** 解析后的本地文件目标：路径 + 可选行号（Agent 常给 `path:line` / `path#Lline`）。 */

@@ -344,6 +344,13 @@ function buildEnglish(): Map<string, string> {
   map.set('图片加载中…', 'Loading image…');
   map.set('图片加载失败', 'Image failed to load');
   map.set('无法打开链接', 'Could not open link');
+  map.set('点击预览', 'Tap to preview');
+  map.set('打开', 'Open');
+  map.set('新建会话', 'New session');
+  map.set('选择工作区（会话创建后不能修改）', 'Pick a workspace (fixed after creation)');
+  map.set('当前工作区', 'Current workspace');
+  map.set('沿用上一个会话的目录', 'Reuse the previous session folder');
+  map.set('主机还没配置工作区，将沿用当前工作区', 'No workspace is configured on the host; the current workspace will be reused.');
   map.set('加载超时（Host 无响应）', 'Loading timed out (Host not responding)');
   map.set('需要审批', 'Approval needed');
   map.set('打开 App 处理', 'Open the app to handle it');

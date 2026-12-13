@@ -14,6 +14,8 @@ export struct WorkspaceToolbar {
   onSearch: () => void = () => {};
   onOptions: () => void = () => {};
   onCreate: () => void = () => {};
+  /** 直接新建会话（先选工作区），不用先点进某个会话。 */
+  onNewSession: () => void = () => {};
 
   @Builder
   Tab(icon: Resource, label: string, selected: boolean, action: () => void) {
@@ -75,6 +77,7 @@ export struct WorkspaceToolbar {
           .borderRadius(20).backgroundColor(this.palette.chip)
           Blank()
           if (this.connected) {
+            this.Action($r('app.media.ic_plus'), t('新建会话'), false, this.onNewSession)
             this.Action($r('app.media.ic_search_sessions'), t('搜索'), this.searchOpen, this.onSearch)
             this.Action($r('app.media.ic_workspace_options'), t('视图选项'), false, this.onOptions)
             this.Action($r('app.media.ic_workspace_add'), t('新建工作区'), false, this.onCreate)
