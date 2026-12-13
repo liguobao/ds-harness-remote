@@ -1,4 +1,4 @@
-import { ArrowUp, CircleStop, X } from 'lucide-react-native'
+import { ArrowUp, CircleStop } from 'lucide-react-native'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -7,8 +7,6 @@ import type { RemoteSession } from '../../types'
 import { CollapseCornerIcon } from '../../ui/composer-expand-icons'
 import { triggerLightHaptic } from '../../ui/haptics'
 import { splitDraftSegments } from '../../ui/mention-popover'
-import { formatQuoteDraftSnippet } from '../../ui/quote-helpers'
-import { QuoteMarkIcon } from '../../ui/quote-preview'
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -16,6 +14,7 @@ import { easingCurve } from '../../ui/motion'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { type ComposerInputBridge } from './composer'
 import { useComposerDraftMirror } from './composer-input-mirror'
+import { ComposerQuoteList } from './composer-quote-list'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -176,23 +175,11 @@ function ExpandedComposerContent({
 
         {quotes && quotes.length > 0 && (
           <View style={styles.expandedQuotesWrap}>
-            {quotes.map((quoteText, index) => (
-              <Pressable
-                key={`expanded-quote-${index}`}
-                accessibilityRole="button"
-                accessibilityLabel={`${strings.chat.removeQuote ?? '删除引用'}: ${quoteText}`}
-                disabled={onRemoveQuote === undefined}
-                onPress={() => onRemoveQuote?.(index)}
-                hitSlop={4}
-                style={styles.composerQuotePill}
-              >
-                <QuoteMarkIcon size={12} color={colors.muted} />
-                <Text numberOfLines={1} style={styles.composerQuotePillText}>
-                  “{formatQuoteDraftSnippet(quoteText, 18)}”
-                </Text>
-                {onRemoveQuote !== undefined && <X size={12} color={colors.muted} />}
-              </Pressable>
-            ))}
+            <ComposerQuoteList
+              quotes={quotes}
+              onRemoveQuote={onRemoveQuote}
+              maxListHeight={220}
+            />
           </View>
         )}
 

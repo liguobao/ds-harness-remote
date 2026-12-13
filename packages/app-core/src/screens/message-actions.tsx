@@ -248,7 +248,11 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     </Pressable>
   )
   const selectionSheet = selection !== undefined && (
-    <TextSelectionSheet text={selection} onClosed={() => setSelection(undefined)} />
+    <TextSelectionSheet
+      text={selection}
+      onClosed={() => setSelection(undefined)}
+      onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
+    />
   )
 
   if (user) {

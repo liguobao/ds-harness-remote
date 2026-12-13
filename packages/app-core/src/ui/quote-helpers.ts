@@ -97,3 +97,58 @@ export function parseMessageQuotes(text: string): ParsedMessageQuotes {
   const body = text.slice(lastEnd).trimStart()
   return { quotes, body }
 }
+
+/** Clamp and normalize a text selection range so reversed or out-of-bounds indices slice safely. */
+export function extractSelectedText(text: string, selection: { start: number; end: number }): string {
+  const start = Math.max(0, Math.min(selection.start, selection.end, text.length))
+  const end = Math.max(0, Math.min(Math.max(selection.start, selection.end), text.length))
+  return text.slice(start, end)
+}
+
+/** Return true when the selection covers the entire non-empty text (regardless of handle order). */
+export function isFullTextSelection(textLength: number, selection: { start: number; end: number }): boolean {
+  if (textLength <= 0) return true
+  const start = Math.max(0, Math.min(selection.start, selection.end, textLength))
+  const end = Math.max(0, Math.min(Math.max(selection.start, selection.end), textLength))
+  return start === 0 && end === textLength
+}
+
+/** Normalize whitespace for a concise single-line collapsed quote preview. */
+export function formatCollapsedQuotePreview(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim()
+}
+
+/** Toggle expanded state for a single quote index. */
+export function toggleQuoteExpanded(expanded: ReadonlySet<number>, index: number): Set<number> {
+  const next = new Set(expanded)
+  if (next.has(index)) {
+    next.delete(index)
+  } else {
+    next.add(index)
+  }
+  return next
+}
+
+/** Drop the removed quote index and shift higher expanded indices down by one. */
+export function removeQuoteExpandedIndex(expanded: ReadonlySet<number>, removedIndex: number): Set<number> {
+  const next = new Set<number>()
+  for (const idx of expanded) {
+    if (idx < removedIndex) {
+      next.add(idx)
+    } else if (idx > removedIndex) {
+      next.add(idx - 1)
+    }
+  }
+  return next
+}
+
+/** Drop any expanded indices that are out of bounds for the current quote count. */
+export function clampQuoteExpandedIndices(expanded: ReadonlySet<number>, count: number): Set<number> {
+  const next = new Set<number>()
+  for (const idx of expanded) {
+    if (idx >= 0 && idx < count) {
+      next.add(idx)
+    }
+  }
+  return next
+}
