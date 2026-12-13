@@ -534,13 +534,14 @@ export class RtcDataChannelTransport {
     try {
       let selected = await this.refreshStatsDiagnostics()
       // Native libwebrtc can open the DataChannel one tick before the selected
-      // candidate pair is exposed through getStats(). A one-shot read leaves
-      // selectedMode undefined forever, which is then incorrectly presented as
-      // generic P2P even when the eventual pair is LAN or TURN.
+      // candidate pair is exposed through getStats(), or while only a
+      // provisional (nominated-only) or half-populated P2P snapshot is visible.
+      // Retry until stats report a non-P2P path or an explicitly selected P2P
+      // pair with both local and remote candidate types populated.
       for (let attempt = 0;
         attempt < SELECTED_PATH_RETRY_COUNT
           && !this.closed
-          && (selected.transport === undefined || selected.mode === undefined || selected.mode === 'P2P');
+          && this.shouldRetrySelectedPath(selected);
         attempt += 1) {
         await sleep(SELECTED_PATH_RETRY_DELAY_MS)
         selected = await this.refreshStatsDiagnostics()
@@ -558,6 +559,14 @@ export class RtcDataChannelTransport {
       this.selected = undefined
       this.selectedMode = undefined
     }
+  }
+
+  private shouldRetrySelectedPath(selected: RtcPathDetails): boolean {
+    if (selected.transport === undefined || selected.mode === undefined) return true
+    if (selected.mode !== 'P2P') return false
+    return selected.explicitlySelected !== true
+      || selected.localCandidateType === undefined
+      || selected.remoteCandidateType === undefined
   }
 
   private checkConnectionState(): void {

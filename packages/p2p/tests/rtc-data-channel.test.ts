@@ -381,6 +381,117 @@ describe('RtcDataChannelTransport initiator', () => {
     await transport.close()
   })
 
+  it('skips getStats retries for confirmed P2P pairs while retrying provisional or incomplete P2P snapshots', async () => {
+    const nominatedOnlyP2pStats = (): RtcStatsEntry[] => [
+      { type: 'local-candidate', candidateType: 'host', address: '192.168.1.20', id: 'lc' },
+      { type: 'remote-candidate', candidateType: 'srflx', address: '203.0.113.8', id: 'rc' },
+      { type: 'candidate-pair', nominated: true, state: 'succeeded', localCandidateId: 'lc', remoteCandidateId: 'rc' },
+    ]
+    const incompleteP2pStats = (): RtcStatsEntry[] => [
+      { type: 'local-candidate', candidateType: 'host', address: '192.168.1.20', id: 'lc' },
+      { type: 'candidate-pair', selected: true, nominated: true, localCandidateId: 'lc', remoteCandidateId: 'rc' },
+    ]
+
+    await runScenarios([
+      {
+        name: 'resolves confirmed P2P pair with one getStats() call and no retry sleeps',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const pc = new FakePeerConnection()
+            const getStats = vi.spyOn(pc, 'getStats').mockResolvedValue(asStats(p2pStats()))
+            const transport = new RtcDataChannelTransport({
+              role: 'initiator',
+              factory: factoryFor(pc),
+              onSignal: () => undefined,
+            })
+            let resolved = false
+            const connecting = transport.connect().then(() => { resolved = true })
+            await vi.advanceTimersByTimeAsync(0)
+            transport.handleSignal({ type: 'answer', sdp: 'v=0 answer' })
+            await vi.advanceTimersByTimeAsync(0)
+            pc.channels[0]!.open()
+            await vi.advanceTimersByTimeAsync(0)
+            expect(resolved).toBe(true)
+            await connecting
+
+            expect(getStats).toHaveBeenCalledTimes(1)
+            expect(transport.selectedTransport()).toBe('p2p')
+            expect(transport.selectedPathMode()).toBe('P2P')
+            expect(transport.getStats()).toMatchObject({ mode: 'P2P', connected: true })
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'retries a nominated-only P2P pair and upgrades to LAN on the next getStats() call',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const pc = new FakePeerConnection()
+            const getStats = vi.spyOn(pc, 'getStats')
+              .mockResolvedValueOnce(asStats(nominatedOnlyP2pStats()))
+              .mockResolvedValue(asStats(lanStats()))
+            const transport = new RtcDataChannelTransport({
+              role: 'initiator',
+              factory: factoryFor(pc),
+              onSignal: () => undefined,
+            })
+            const connecting = transport.connect()
+            await vi.advanceTimersByTimeAsync(0)
+            transport.handleSignal({ type: 'answer', sdp: 'v=0 answer' })
+            await vi.advanceTimersByTimeAsync(0)
+            pc.channels[0]!.open()
+            await vi.advanceTimersByTimeAsync(50)
+            await connecting
+
+            expect(getStats).toHaveBeenCalledTimes(2)
+            expect(transport.selectedTransport()).toBe('lan')
+            expect(transport.selectedPathMode()).toBe('LAN')
+            expect(transport.getStats()).toMatchObject({ mode: 'LAN', connected: true })
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'retries an explicitly selected P2P pair missing remoteCandidateType until LAN candidates populate',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const pc = new FakePeerConnection()
+            const getStats = vi.spyOn(pc, 'getStats')
+              .mockResolvedValueOnce(asStats(incompleteP2pStats()))
+              .mockResolvedValue(asStats(lanStats()))
+            const transport = new RtcDataChannelTransport({
+              role: 'initiator',
+              factory: factoryFor(pc),
+              onSignal: () => undefined,
+            })
+            const connecting = transport.connect()
+            await vi.advanceTimersByTimeAsync(0)
+            transport.handleSignal({ type: 'answer', sdp: 'v=0 answer' })
+            await vi.advanceTimersByTimeAsync(0)
+            pc.channels[0]!.open()
+            await vi.advanceTimersByTimeAsync(50)
+            await connecting
+
+            expect(getStats).toHaveBeenCalledTimes(2)
+            expect(transport.selectedTransport()).toBe('lan')
+            expect(transport.selectedPathMode()).toBe('LAN')
+            expect(transport.getStats()).toMatchObject({ mode: 'LAN', connected: true })
+            await transport.close()
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
+  })
+
   it('creates an offer and resolves with p2p once the data channel opens', async () => {
     const pc = new FakePeerConnection()
     pc.stats = p2pStats()
