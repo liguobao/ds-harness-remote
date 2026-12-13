@@ -16,6 +16,7 @@ import type {
   WorkspaceView,
 } from '../types'
 import { foldHistory, imageDataUri } from '../state/event-reducer'
+import { commandDescription, isCommandTool } from '../lib/command-description'
 import { createNativeRpcId } from './rpc-id'
 import { insertTerminalLocalMessages, isSettledEphemeralInteraction, isTerminalLocalMessage } from '../state/message-helpers'
 
@@ -573,7 +574,14 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
       || previous?.state === 'failed' ? 'failed'
       : exitCode !== undefined || statusStr === 'completed' || (kind === 'tool_call_update' && update.output !== undefined) ? 'finished'
         : previous?.state ?? 'running'
-    const argumentsText = boundedDetail(update.rawInput ?? update.parameters)
+    const rawInput = update.rawInput ?? update.parameters ?? update.args
+    const kimiInput = rawInput == null ? kimiCommandInput(sessionId, previous, update) : undefined
+    const input = rawInput ?? kimiInput
+    const argumentsText = boundedDetail(input)
+    const toolKey = stringValue(update.toolName) ?? stringValue(update.name)
+      ?? previous?.toolKey ?? (update.kind === 'execute' ? 'bash' : undefined)
+    const description = update.kind === 'execute' || isCommandTool(toolKey ?? toolName)
+      ? commandDescription(input) ?? commandDescription(update) : undefined
     const delta = typeof terminalOutput.data === 'string' ? terminalOutput.data : undefined
     const blocks = acpReplyImages(update)
     const images = inlineImages(blocks)
@@ -585,25 +593,23 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     // `bash` is not a command line.
     const commandTitle = argumentsText === undefined && update.kind === 'execute'
       && typeof update.title === 'string' && /\s/.test(update.title.trim()) ? update.title.trim() : undefined
+    const titleFallback = commandTitle !== undefined && previous?.callDetail === undefined
+    const callArguments = titleFallback ? JSON.stringify({ command: commandTitle }) : argumentsText
     const callDetail = argumentsText !== undefined
       ? { text: argumentsText, format: 'code' as const }
-      : commandTitle !== undefined && previous?.callDetail === undefined
-        ? { text: `$ ${commandTitle}`, format: 'code' as const }
-        : previous?.callDetail
-    // pi-acp only emits `kind: 'execute'` for its bash tool, so the key lets the
-    // row be categorised as a command instead of a generic tool.
-    const toolKey = stringValue(update.toolName) ?? stringValue(update.name)
-      ?? (update.kind === 'execute' ? 'bash' : previous?.toolKey)
+      : titleFallback ? { text: `$ ${commandTitle}`, format: 'code' as const } : previous?.callDetail
     const next: ToolActivity = {
       ...previous,
+      ...(description === undefined ? {} : { summary: description.slice(0, 16_000) }),
       kind: 'tool', id, sessionId, turn, toolName, state,
       ...(images.length ? { images } : {}),
       ...(toolKey === undefined ? {} : { toolKey }),
       createdAt: previous?.createdAt ?? Date.now(),
-      ...(argumentsText === undefined
-        ? (callDetail === undefined ? {} : { callDetail })
-        : { arguments: argumentsText, callDetail: { text: argumentsText, format: 'code' } }),
-      ...(output === undefined ? {} : { resultDetail: { text: output, format: 'code' } }),
+      ...(callDetail === undefined ? {} : { callDetail }),
+      ...(callArguments === undefined ? {} : { arguments: callArguments }),
+      // Once recognized, the streamed input no longer belongs in the result pane.
+      ...(kimiInput !== undefined ? { resultDetail: undefined }
+        : output === undefined ? {} : { resultDetail: { text: output, format: 'code' } }),
     }
     if (existing >= 0) {
       const copy = messages.slice()
@@ -822,6 +828,22 @@ function appendUserDelta(messages: ChatItem[], sessionId: string, text: string, 
     text,
     createdAt: Date.now(),
   }]
+}
+
+// Kimi streams a progressively complete Bash input as text before the result.
+// Never interpret a final output, a partial fragment, or a second payload as input.
+function kimiCommandInput(sessionId: string, previous: ToolActivity | undefined, update: Record<string, unknown>) {
+  if (!sessionId.startsWith('kimi:') || previous?.toolKey !== 'bash' || previous.arguments !== undefined
+    || update.status !== 'in_progress' || update.output !== undefined || update.rawOutput !== undefined
+    || !Array.isArray(update.content) || update.content.length !== 1) return
+  const block: unknown = update.content[0]
+  if (!isRecord(block) || block.type !== 'content' || !isRecord(block.content) || block.content.type !== 'text') return
+  const text = block.content.text
+  if (typeof text !== 'string' || text.length > 16_000 || !text.trimEnd().endsWith('}')) return
+  try {
+    const input: unknown = JSON.parse(text)
+    if (isRecord(input) && typeof input.command === 'string' && input.command.trim()) return input
+  } catch { /* Incomplete streamed JSON. */ }
 }
 
 function boundedDetail(value: unknown): string | undefined {

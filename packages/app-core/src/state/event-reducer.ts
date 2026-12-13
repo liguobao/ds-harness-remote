@@ -456,7 +456,10 @@ function applyToolCall(
   const view = entryView?.for === expectedView && isRecord(entryView.view) ? entryView.view : undefined
   const name = stringValue(view?.title) ?? stringValue(data.name) ?? stringValue(data.toolName) ?? 'Tool'
   const argumentsText = stringValue(data.arguments) ?? stringValue(data.argumentsDelta) ?? ''
-  const summary = stringValue(view?.description) ?? stringValue(view?.cwd) ?? stringValue(data.summary)
+  // A terminal's cwd belongs in its detail, never in the command preview.
+  const summary = view?.card === 'terminal'
+    ? (state === 'running' ? stringValue(view.description)?.trim() || stringValue(data.summary) : undefined)
+    : stringValue(view?.description) ?? stringValue(view?.cwd) ?? stringValue(data.summary)
   const detail = state === 'running'
     ? toolCallDetail(view, argumentsText)
     : toolResultDetail(view, data)

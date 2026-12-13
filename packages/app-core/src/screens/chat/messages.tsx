@@ -615,7 +615,7 @@ function renderToolSemanticIcon(archetype: ToolSemanticArchetype, color: string,
 
 /**
  * Personalized semantic content layout tailored to each tool archetype:
- * - Terminal/code: `$ command` monospace strip (cwd surfaced in detail sheet)
+ * - Terminal/code: plain description or a monospace `$ command` fallback
  * - Search/find: lightweight monospace query + muted scope
  * - File read: focal basename + muted parent path + unboxed `L1–120` range
  * - Code edit/write: focal basename + muted path + `+N -M` tabular diff stats
@@ -633,7 +633,7 @@ function ToolSemanticInlineContent({
   styles: ReturnType<typeof createStyles>
 }) {
   if (semantic.archetype === 'terminal' || semantic.archetype === 'codeRun') {
-    if (semantic.primaryTarget !== undefined) {
+    if (semantic.primaryMonospace && semantic.primaryTarget !== undefined) {
       return (
         <View style={styles.toolCommandWrap}>
           <Text style={styles.toolCommandPrompt}>$</Text>
@@ -643,7 +643,7 @@ function ToolSemanticInlineContent({
     }
     return (
       <Text style={[styles.toolSemanticPrimary, !running && styles.toolSemanticPrimarySettled]} numberOfLines={1}>
-        {semantic.actionLabel}
+        {semantic.primaryTarget ?? semantic.actionLabel}
       </Text>
     )
   }
@@ -837,7 +837,8 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
     () => (focusTool !== undefined ? extractToolSemanticView(focusTool) : undefined),
     [focusTool],
   )
-  const detail = focusTool !== undefined ? processDetail(focusTool)
+  const commandPreview = focusSemantic?.archetype === 'terminal' || focusSemantic?.archetype === 'codeRun'
+  const detail = focusTool !== undefined ? (commandPreview ? focusSemantic.primaryTarget : processDetail(focusTool))
     : runningReasoning && runningReasoning.kind === 'message' ? compactActivityText(runningReasoning.reasoning)?.slice(-160) : undefined
   const focusStatus: ToolLifecycleState = focusTool === undefined
     ? 'running'
@@ -853,8 +854,10 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   ) : (
     <Sparkles size={14.5} color={colors.muted} strokeWidth={1.8} />
   )
-  // Rich while active (show live focal step strip), compact once settled!
-  const showLivePreview = !expanded && !pending && running && (focusSemantic !== undefined || detail !== undefined)
+  const showPreview = !expanded && !pending && (
+    (running && (focusSemantic !== undefined || detail !== undefined))
+    || (commandPreview && !focusSemantic.primaryMonospace && detail !== undefined)
+  )
   const showStepCounter = running && progress.total > 1
   const showFailedCount = !running && !pending && progress.failed > 0
 
@@ -930,7 +933,7 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         )}
         {!pending && <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={14} variant="down" />}
       </ToolInteractivePressable>
-      {showLivePreview && (
+      {showPreview && (
         <View style={styles.processCurrent} accessibilityLiveRegion="polite">
           {focusStatus === 'failed' ? (
             <X size={13.5} color={colors.danger} strokeWidth={2.2} />
@@ -1488,7 +1491,8 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
   const failed = item.state === 'failed'
   const stateText = running ? zhCN.status.running : failed ? zhCN.chat.failed : zhCN.chat.completed
   const semantic = useMemo(() => extractToolSemanticView(item), [item])
-  const name = semantic.actionLabel
+  const name = (semantic.archetype === 'terminal' || semantic.archetype === 'codeRun')
+    ? semantic.primaryTarget ?? semantic.actionLabel : semantic.actionLabel
   const hasDetail = (item.callDetail !== undefined || item.resultDetail !== undefined || item.remoteDetail !== undefined)
   const settledIcon = item.toolName === 'todo_write' || (item.toolKey ?? '').endsWith('todo_write')
     ? <IconChecklistOutline size={14} color={colors.muted} />

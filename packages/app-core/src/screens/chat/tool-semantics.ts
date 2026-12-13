@@ -1,4 +1,5 @@
 import type { ToolActivity } from '../../types'
+import { commandDescription } from '../../lib/command-description'
 import { processDetail, toolActivity, toolDisplayName, type ProcessActivity } from '../chat-process'
 import { strings } from '../../locales/i18n'
 
@@ -338,16 +339,22 @@ export function extractToolSemanticView(tool: ToolActivity): ToolSemanticView {
 
   if (archetype === 'terminal' || archetype === 'codeRun') {
     const command = readStringField(args, ['command', 'cmd', 'CommandLine', 'script', 'code'])
-      ?? fallbackDetail
     const cwd = readStringField(args, ['cwd', 'workdir', 'working_directory', 'DirectoryPath'])
+    // Codex projects the first command line into summary. Older Harness rows
+    // may also carry the working directory there. Neither is explanatory text.
+    const summary = tool.summary?.replace(/\s+/g, ' ').trim()
+    const description = commandDescription(args)
+      ?? ((tool.toolKey !== 'codex.command' || command !== undefined) && summary && !summary.startsWith('{')
+        && summary !== cwd && summary !== command ? summary : undefined)
+    const target = description ?? command ?? fallbackDetail
     const cwdLabel = cwd !== undefined ? splitDisplayPath(cwd).basename : undefined
     return {
       archetype,
       activity,
       actionLabel,
-      primaryTarget: command !== undefined ? truncateText(command, 88) : undefined,
+      primaryTarget: target !== undefined ? truncateText(target, 88) : undefined,
       secondaryContext: cwdLabel,
-      primaryMonospace: true,
+      primaryMonospace: description === undefined,
     }
   }
 

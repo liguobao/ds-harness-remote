@@ -396,6 +396,7 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
       sessionId: item.sessionId,
       toolName: codexToolName(item),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
+      ...(item.details?.type === 'commandExecution' ? { toolKey: 'codex.command' } : {}),
       ...(item.details?.type === 'contextCompaction' ? { toolKey: 'codex.compaction' } : {}),
       ...(item.details?.type === 'collabAgentToolCall' || item.details?.type === 'subAgentActivity'
         ? { toolKey: 'codex.subagent' } : {}),
