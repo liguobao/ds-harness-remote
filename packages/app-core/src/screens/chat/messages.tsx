@@ -30,7 +30,6 @@ import {
   ToolLeadingGlyph,
   ToolLifecycleEntrance,
   ToolLiveLabel,
-  ToolProgressRail,
 } from './tool-call-effects'
 import {
   computeToolGroupProgress,
@@ -867,9 +866,11 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   ) : (
     <Sparkles size={14.5} color={colors.muted} strokeWidth={1.8} />
   )
+  // Only surface one live preview row: the running tool, or thinking text
+  // when no tool has run yet. Finished steps stay folded.
   const showPreview = !expanded && !pending && (
-    (running && (focusSemantic !== undefined || detail !== undefined))
-    || (commandPreview && !focusSemantic.primaryMonospace && detail !== undefined)
+    (activeTool !== undefined && (focusSemantic !== undefined || detail !== undefined))
+    || (focusTool === undefined && runningReasoning !== undefined && detail !== undefined)
   )
   const showStepCounter = running && progress.total > 1
   const showFailedCount = !running && !pending && progress.failed > 0
@@ -885,15 +886,9 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
         groupState === 'pending' && styles.activityGroupPending,
       ]}
     >
-      <ToolProgressRail
-        state={groupState}
-        ratio={progress.total > 1 ? progress.ratio : undefined}
-        colors={colors}
-        reduceMotion={reduceMotion}
-      />
       <ToolInteractivePressable
         accessibilityRole="button"
-        accessibilityLabel={detail === undefined ? label : `${label} · ${detail}`}
+        accessibilityLabel={showPreview && detail !== undefined ? `${label} · ${detail}` : label}
         accessibilityState={{ expanded, disabled: pending }}
         disabled={pending}
         reduceMotion={reduceMotion}

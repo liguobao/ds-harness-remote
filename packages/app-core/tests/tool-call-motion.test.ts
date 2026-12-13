@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { canTriggerHaptics, invokeNativeHaptic } from '../src/ui/haptics-gate'
 import {
-  resolveProgressRailSettleAction,
   resolveToolDisclosureMotion,
   resolveToolEntranceMotion,
   resolveToolLiveEffect,
@@ -67,84 +66,15 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
     expect(reducedDisclosure.exitTranslateY).toBe(0)
   })
 
-  it('handles progress-rail settle interleaving and reduced-motion interruption without leaving stale state', async () => {
-    await runScenarios([
-      {
-        name: 'running -> finished starts settle fill from ratio fallback 0.35 when single-step ratio is undefined',
-        run: () => {
-          expect(resolveProgressRailSettleAction({
-            prevState: 'running',
-            nextState: 'finished',
-            reduceMotion: false,
-            ratio: undefined,
-          })).toEqual({
-            kind: 'start',
-            outcome: 'finished',
-            fromScale: 0.35,
-          })
-        },
-      },
-      {
-        name: 'running -> failed clamps multi-step starting scale up to 0.92',
-        run: () => {
-          expect(resolveProgressRailSettleAction({
-            prevState: 'running',
-            nextState: 'failed',
-            reduceMotion: false,
-            ratio: 0.99,
-          })).toEqual({
-            kind: 'start',
-            outcome: 'failed',
-            fromScale: 0.92,
-          })
-        },
-      },
-      {
-        name: 'enabling reduceMotion mid-settle (finished -> finished) clears the progress rail instead of leaving it visible',
-        run: () => {
-          expect(resolveProgressRailSettleAction({
-            prevState: 'finished',
-            nextState: 'finished',
-            reduceMotion: true,
-            ratio: 1,
-          })).toEqual({
-            kind: 'clear',
-            outcome: null,
-            fromScale: 0,
-          })
-        },
-      },
-      {
-        name: 're-entering running or pending clears any previous settle outcome',
-        run: () => {
-          for (const nextState of ['running', 'pending'] as const) {
-            expect(resolveProgressRailSettleAction({
-              prevState: 'finished',
-              nextState,
-              reduceMotion: false,
-              ratio: 0.5,
-            })).toEqual({
-              kind: 'clear',
-              outcome: null,
-              fromScale: 0,
-            })
-          }
-        },
-      },
-      {
-        name: 'uk-UA pluralizes toolCallCount and failedCount across one/few/many grammatical forms',
-        run: () => {
-          expect(ukUA.chatProcess.toolCallCount(1)).toBe('1 виклик інструмента')
-          expect(ukUA.chatProcess.toolCallCount(2)).toBe('2 виклики інструментів')
-          expect(ukUA.chatProcess.toolCallCount(5)).toBe('5 викликів інструментів')
-          expect(ukUA.chatProcess.toolCallCount(22)).toBe('22 виклики інструментів')
-          expect(ukUA.chatProcess.failedCount(1)).toBe('1 помилка')
-          expect(ukUA.chatProcess.failedCount(3)).toBe('3 помилки')
-          expect(ukUA.chatProcess.failedCount(5)).toBe('5 помилок')
-          expect(ukUA.chatProcess.failedCount(12)).toBe('12 помилок')
-        },
-      },
-    ])
+  it('uk-UA pluralizes toolCallCount and failedCount across one/few/many grammatical forms', () => {
+    expect(ukUA.chatProcess.toolCallCount(1)).toBe('1 виклик інструмента')
+    expect(ukUA.chatProcess.toolCallCount(2)).toBe('2 виклики інструментів')
+    expect(ukUA.chatProcess.toolCallCount(5)).toBe('5 викликів інструментів')
+    expect(ukUA.chatProcess.toolCallCount(22)).toBe('22 виклики інструментів')
+    expect(ukUA.chatProcess.failedCount(1)).toBe('1 помилка')
+    expect(ukUA.chatProcess.failedCount(3)).toBe('3 помилки')
+    expect(ukUA.chatProcess.failedCount(5)).toBe('5 помилок')
+    expect(ukUA.chatProcess.failedCount(12)).toBe('12 помилок')
   })
 
   it('animates entrance only for live running/pending items when reduced motion is off', () => {
@@ -173,11 +103,10 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
   it('gates continuous execution, pending, and settle effects across all 4 lifecycle states and reduced motion', async () => {
     await runScenarios([
       {
-        name: 'running state enables tool micro-motion, progress rail, and label cadence',
+        name: 'running state enables tool micro-motion and label cadence',
         run: () => {
           expect(resolveToolLiveEffect('running', false)).toEqual({
             spinIcon: true,
-            progressRail: true,
             pendingPulse: false,
             labelPulse: true,
             morphOnSettle: false,
@@ -185,11 +114,10 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
         },
       },
       {
-        name: 'pending state enables only calm waiting pulse without spinner or progress sweep',
+        name: 'pending state enables only calm waiting pulse without spinner',
         run: () => {
           expect(resolveToolLiveEffect('pending', false)).toEqual({
             spinIcon: false,
-            progressRail: false,
             pendingPulse: true,
             labelPulse: false,
             morphOnSettle: false,
@@ -202,7 +130,6 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
           for (const state of ['finished', 'failed'] as const) {
             expect(resolveToolLiveEffect(state, false)).toEqual({
               spinIcon: false,
-              progressRail: false,
               pendingPulse: false,
               labelPulse: false,
               morphOnSettle: true,
@@ -217,7 +144,6 @@ describe('tool-call 5-phase lifecycle motion and reduced-motion contracts', () =
           for (const state of states) {
             expect(resolveToolLiveEffect(state, true)).toEqual({
               spinIcon: false,
-              progressRail: false,
               pendingPulse: false,
               labelPulse: false,
               morphOnSettle: false,
@@ -394,7 +320,7 @@ describe('semantic tool extraction and group progress', () => {
     ])
   })
 
-  it('normalizes Windows/POSIX paths, unified diff stats, raw keys, and group progress ratios', () => {
+  it('normalizes Windows/POSIX paths, unified diff stats, raw keys, and group progress counts', () => {
     expect(splitDisplayPath('C:\\repo\\packages\\app-core\\src\\index.ts')).toEqual({
       basename: 'index.ts',
       parent: '…/app-core/src',
@@ -414,7 +340,6 @@ describe('semantic tool extraction and group progress', () => {
       completed: 1,
       failed: 1,
       running: 1,
-      ratio: 2 / 3,
     })
 
     const closedProgress = computeToolGroupProgress([
@@ -426,7 +351,6 @@ describe('semantic tool extraction and group progress', () => {
       completed: 2,
       failed: 0,
       running: 0,
-      ratio: 1,
     })
   })
 })

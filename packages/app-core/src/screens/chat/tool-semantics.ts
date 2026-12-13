@@ -58,8 +58,6 @@ export interface ToolGroupProgress {
   completed: number
   failed: number
   running: number
-  /** 0..1 ratio when multi-step progress is meaningful, else undefined. */
-  ratio?: number
 }
 
 function parseArgumentsObject(tool: ToolActivity): Record<string, unknown> | undefined {
@@ -462,9 +460,9 @@ export function extractToolSemanticView(tool: ToolActivity): ToolSemanticView {
 }
 
 /**
- * Computes deterministic step-level progress across a group of tool calls so
- * `ChatActivityGroup` can show both progress-rail position and `done/total`
- * badges without inventing fake percentages.
+ * Computes deterministic step-level counts across a group of tool calls so
+ * `ChatActivityGroup` can show `done/total` and failed-count badges
+ * without inventing fake percentages.
  */
 export function computeToolGroupProgress(
   tools: readonly ToolActivity[],
@@ -486,12 +484,10 @@ export function computeToolGroupProgress(
       completed += 1
     }
   }
-  const settled = completed + failed
   return {
     total,
     completed,
     failed,
     running,
-    ratio: total > 0 ? Math.min(1, Math.max(0, settled / total)) : undefined,
   }
 }
