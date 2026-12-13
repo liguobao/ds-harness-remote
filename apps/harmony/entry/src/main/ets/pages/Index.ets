@@ -189,6 +189,8 @@ struct Index {
   @State promptPanelOpen: boolean = false;
   /** 执行轨迹面板：把本次会话里的工具调用按顺序列成时间线。 */
   @State trajectoryOpen: boolean = false;
+  /** 新建会话时选择工作区。 */
+  @State newSessionSheetOpen: boolean = false;
   /** 新建工作区面板。 */
   @State workspaceCreateOpen: boolean = false;
   /** 文本文件预览面板。 */
@@ -2303,6 +2305,9 @@ struct Index {
       if (this.trajectoryOpen) {
         this.TrajectoryOverlay()
       }
+      if (this.newSessionSheetOpen) {
+        this.NewSessionWorkspaceOverlay()
+      }
       if (this.workspaceCreateOpen) {
         this.WorkspaceCreateOverlay()
       }
@@ -3968,7 +3973,9 @@ struct Index {
         onCloseTrajectory: () => { this.trajectoryOpen = false; },
         onNewChat: () => {
           this.closeDrawer();
-          this.runtime.createNewSession();
+          // 先刷新工作区列表，再让用户选；连不上时列表为空也只影响可选项。
+          this.runtime.loadWorkspaces().catch(() => undefined);
+          this.newSessionSheetOpen = true;
         }
       })
       if (this.reconnecting) {
@@ -4741,32 +4748,38 @@ struct Index {
               this.runtime.stopGeneration();
             })
           } else {
-          Image($r('app.media.ic_arrow_up'))
-            .width(this.compactDock() ? 36 : 42)
-            .height(this.compactDock() ? 36 : 42)
-            .padding(this.compactDock() ? 9 : 11)
-            .fillColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
-              ? this.pal().onInverse : this.pal().text2)
-            .backgroundColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
-              ? this.pal().inverse : this.pal().chip)
-            .borderRadius(23)
-            .clip(true)
-            .opacity(this.reconnecting ? 0.45 : 1)
-            // 不给键盘焦点：焦点落到发送键上时，Enter/Space 会变成「发送」，
-            // PC 用户按 Enter 想换行却把消息发出去了。鼠标点它照样能发。
-            .focusable(false)
-            .onClick(() => {
+          // 背景/圆角放在容器上：直接给带 padding 的 Image 设置大圆角 + clip，
+          // 会把箭头本身裁掉一块（有文字变黑底时特别明显）。
+          Column() {
+            Image($r('app.media.ic_send_arrow'))
+              .width(this.compactDock() ? 18 : 20)
+              .height(this.compactDock() ? 18 : 20)
+              .fillColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
+                ? this.pal().onInverse : this.pal().text2)
+          }
+          .width(this.compactDock() ? 36 : 42)
+          .height(this.compactDock() ? 36 : 42)
+          .borderRadius(this.compactDock() ? 18 : 21)
+          .backgroundColor(this.promptInput.trim().length > 0 || this.pendingImages.length > 0
+            ? this.pal().inverse : this.pal().chip)
+          .justifyContent(FlexAlign.Center)
+          .alignItems(HorizontalAlign.Center)
+          .opacity(this.reconnecting ? 0.45 : 1)
+          // 不给键盘焦点：焦点落到发送键上时，Enter/Space 会变成「发送」，
+          // PC 用户按 Enter 想换行却把消息发出去了。鼠标点它照样能发。
+          .focusable(false)
+          .onClick(() => {
+            this.sendTap();
+          })
+          .onKeyEvent((event: KeyEvent) => {
+            if (event.type === KeyType.Down
+              && (event.keyCode === KeyCode.KEYCODE_ENTER || event.keyCode === KeyCode.KEYCODE_SPACE)) {
               this.sendTap();
-            })
-            .onKeyEvent((event: KeyEvent) => {
-              if (event.type === KeyType.Down
-                && (event.keyCode === KeyCode.KEYCODE_ENTER || event.keyCode === KeyCode.KEYCODE_SPACE)) {
-                this.sendTap();
-              }
-            })
-            .gesture(LongPressGesture().onAction(() => {
-              this.sendModeOpen = true;
-            }))
+            }
+          })
+          .gesture(LongPressGesture().onAction(() => {
+            this.sendModeOpen = true;
+          }))
           }
         }
         .width('100%')
@@ -5048,6 +5061,10 @@ struct Index {
           }
         },
         onOptions: () => { this.workspaceOptionsOpen = true; },
+        onNewSession: () => {
+          this.runtime.loadWorkspaces().catch(() => undefined);
+          this.newSessionSheetOpen = true;
+        },
         onCreate: () => {
           this.workspacePathInput = '';
           this.workspaceNameDraft = '';
@@ -6534,7 +6551,9 @@ struct Index {
   MarkdownText(text: string, streaming: boolean) {
     Column({ space: 5 }) {
       ForEach(markdownLines(streaming ? text + '▍' : text), (line: MdLine, index: number) => {
-        if (line.table.length > 0) {
+        if (line.fileCard) {
+          this.FileCardRow(line)
+        } else if (line.table.length > 0) {
           this.MarkdownTable(line.table, line.columnWidths)
         } else if (line.imageSrc.length > 0) {
           this.MdImage(line)
@@ -6571,10 +6590,15 @@ struct Index {
           }
           .width('100%')
         } else if (line.linkUrl.length > 0) {
+          // 本地文件链接（含行内出现的）用正文样式：整行可点，但不要整行变蓝下划线。
           Text(line.text)
             .fontSize(this.fs(15))
-            .fontColor(this.pal().primary)
-            .decoration({ type: TextDecorationType.Underline, color: this.pal().primary })
+            .fontColor(parseLocalFileLink(line.linkUrl) !== undefined ? this.pal().text : this.pal().primary)
+            .decoration({
+              type: parseLocalFileLink(line.linkUrl) !== undefined
+                ? TextDecorationType.None : TextDecorationType.Underline,
+              color: this.pal().primary
+            })
             .width('100%')
             .textAlign(TextAlign.Start)
             .onClick(() => {
@@ -6778,6 +6802,64 @@ struct Index {
     }
     .width('100%')
     .height('100%')
+  }
+
+  /** 文件卡片的类型标签：按链接目标路径的扩展名判断（链接文字可能不是文件名）。 */
+  private fileCardKind(line: MdLine): string {
+    const target: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
+    return fileKindLabel(target !== undefined ? target.path : line.text);
+  }
+
+  /** 本地文件链接：渲染成可点击的文件卡片（图标 + 文件名 + 类型 + 打开）。 */
+  @Builder
+  FileCardRow(line: MdLine) {
+    Row({ space: 10 }) {
+      Column() {
+        Image($r('app.media.ic_file'))
+          .width(18)
+          .height(18)
+          .fillColor(this.pal().primary)
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(8)
+      .backgroundColor(this.pal().inputBg)
+      .justifyContent(FlexAlign.Center)
+
+      Column({ space: 2 }) {
+        Text(line.text)
+          .fontSize(this.fs(14))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.pal().text)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+        Text(this.fileCardKind(line) + ' · ' + this.tr('点击预览'))
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().text3)
+          .maxLines(1)
+          .width('100%')
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+
+      Text(this.tr('打开') + ' ›')
+        .fontSize(this.fs(12))
+        .fontColor(this.pal().primary)
+    }
+    .width('100%')
+    .constraintSize({ maxWidth: 460 })
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .backgroundColor(this.pal().chip)
+    .borderRadius(12)
+    .border({ width: 1, color: this.pal().border })
+    .onClick(() => {
+      const local: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
+      if (local !== undefined) {
+        this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
+        this.filePreviewOpen = true;
+      }
+    })
   }
 
   /** 消息里的图片：远端链接直接交给 Image，主机本地路径走 workspaceFiles/readBytes。 */
@@ -8281,7 +8363,7 @@ struct Index {
               .onClick(() => { this.runtime.stopGeneration(); })
           } else {
             Button({ type: ButtonType.Circle }) {
-              Image($r('app.media.ic_arrow_up'))
+              Image($r('app.media.ic_send_arrow'))
                 .width(20)
                 .height(20)
                 .fillColor(Color.White)
@@ -8309,6 +8391,116 @@ struct Index {
       .transition(TransitionEffect.translate({ y: 380 })
         .combine(TransitionEffect.opacity(0))
         .animation({ duration: 200, curve: Curve.Friction }))
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  /** 新建会话前选工作区：默认沿用上一个会话，或从主机工作区列表里挑。 */
+  @Builder
+  NewSessionWorkspaceOverlay() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(this.pal().backdrop)
+        .onClick(() => {
+          this.newSessionSheetOpen = false;
+        })
+      Column({ space: 10 }) {
+        this.SheetTitle(this.tr('新建会话'), () => { this.newSessionSheetOpen = false; })
+        Text(this.tr('选择工作区（会话创建后不能修改）'))
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().text3)
+          .width('100%')
+        Row({ space: 10 }) {
+          Column({ space: 2 }) {
+            Text(this.tr('当前工作区'))
+              .fontSize(this.fs(14))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.pal().text)
+            Text(this.tr('沿用上一个会话的目录'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start)
+          Text('›')
+            .fontSize(this.fs(16))
+            .fontColor(this.pal().text3)
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+        .backgroundColor(this.pal().inputBg)
+        .borderRadius(12)
+        .onClick(() => {
+          this.runtime.setSelectedWorkspace('');
+          this.newSessionSheetOpen = false;
+          this.closeDrawer();
+          this.runtime.createNewSession();
+        })
+        if (this.workspaces.length > 0) {
+          Scroll() {
+            Column({ space: 6 }) {
+              ForEach(this.workspaces, (ws: HarnessWorkspace) => {
+                Row({ space: 10 }) {
+                  Column({ space: 2 }) {
+                    Text(ws.title.length > 0 ? ws.title : ws.path)
+                      .fontSize(this.fs(14))
+                      .fontColor(this.pal().text)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                    Text(ws.path)
+                      .fontSize(this.fs(11))
+                      .fontColor(this.pal().text3)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis })
+                      .width('100%')
+                  }
+                  .layoutWeight(1)
+                  .alignItems(HorizontalAlign.Start)
+                  if (ws.workspaceId === this.runtime.selectedWorkspaceId) {
+                    Text('✓')
+                      .fontSize(this.fs(14))
+                      .fontColor(this.pal().primary)
+                  }
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .backgroundColor(this.pal().inputBg)
+                .borderRadius(12)
+                .onClick(() => {
+                  this.runtime.setSelectedWorkspace(ws.workspaceId);
+                  this.newSessionSheetOpen = false;
+                  this.closeDrawer();
+                  this.runtime.createNewSession();
+                })
+              }, (ws: HarnessWorkspace) => ws.workspaceId)
+            }
+            .width('100%')
+          }
+          .width('100%')
+          .constraintSize({ maxHeight: 300 })
+        } else {
+          Text(this.tr('主机还没配置工作区，将沿用当前工作区'))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .width('100%')
+        }
+      }
+      .width('100%')
+      .constraintSize({ maxWidth: 420 })
+      .padding({ left: 16, right: 16, top: 14, bottom: 18 })
+      .backgroundColor(this.pal().panel)
+      .borderRadius({ topLeft: 20, topRight: 20 })
+      .border({ width: { top: 0.5 }, color: this.pal().borderStrong })
+      .transition(TransitionEffect.translate({ y: 320 })
+        .combine(TransitionEffect.opacity(0))
+        .animation({ duration: 220, curve: Curve.Friction }))
     }
     .width('100%')
     .height('100%')
@@ -9371,6 +9563,39 @@ function formatClock(timestamp: number): string {
   return hh + ':' + mm;
 }
 
+/** 文件卡片的类型标签：按扩展名给一个可读名称（中英通用，不走 I18n）。 */
+function fileKindLabel(name: string): string {
+  const dot: number = name.lastIndexOf('.');
+  const ext: string = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
+  if (ext === 'md' || ext === 'markdown') {
+    return 'Markdown';
+  }
+  if (ext === 'txt') {
+    return 'Text';
+  }
+  if (ext === 'json' || ext === 'json5') {
+    return 'JSON';
+  }
+  if (ext === 'log') {
+    return 'Log';
+  }
+  if (ext === 'csv') {
+    return 'CSV';
+  }
+  if (ext === 'html' || ext === 'htm') {
+    return 'HTML';
+  }
+  if (ext === 'pdf') {
+    return 'PDF';
+  }
+  const codeExts: string[] = ['ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cc', 'cpp',
+    'h', 'hpp', 'cs', 'css', 'sh', 'bash', 'ps1', 'bat', 'xml', 'sql', 'yml', 'yaml', 'toml', 'ini'];
+  if (codeExts.indexOf(ext) >= 0) {
+    return 'Code';
+  }
+  return ext.length > 0 ? ext.toUpperCase() : 'File';
+}
+
 class MdLine {
   text: string = '';
   code: boolean = false;
@@ -9381,6 +9606,8 @@ class MdLine {
   imageAlt: string = '';
   /** 非空表示这一行整行就是一个链接。 */
   linkUrl: string = '';
+  /** true 表示这一行渲染成可点击的文件卡片（本地文件链接）。 */
+  fileCard: boolean = false;
   table: string[][] = [];
   columnWidths: number[] = [];
 }
@@ -9528,12 +9755,34 @@ function markdownLines(source: string): MdLine[] {
       const textLine: MdLine = new MdLine();
       textLine.heading = entry.heading;
       textLine.bullet = entry.bullet;
-      // 整行 [文字](url) → 可点击；行内链接降级成「文字（url）」，避免裸露 markdown
+      // 本地文件链接渲染成文件卡片；普通链接保持「整行可点 / 行内降级」两种旧行为。
       const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
       if (wholeLink !== null) {
+        if (parseLocalFileLink(wholeLink[2]) !== undefined) {
+          const card: MdLine = new MdLine();
+          card.fileCard = true;
+          card.linkUrl = wholeLink[2];
+          card.text = wholeLink[1];
+          out.push(card);
+          continue;
+        }
         textLine.linkUrl = wholeLink[2];
         textLine.text = wholeLink[1];
       } else {
+        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\(([^)\s]+)\)/);
+        if (inlineLink !== null && parseLocalFileLink(inlineLink[2]) !== undefined) {
+          const before: string = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1');
+          if (before.length > 0) {
+            textLine.text = before;
+            out.push(textLine);
+          }
+          const card: MdLine = new MdLine();
+          card.fileCard = true;
+          card.linkUrl = inlineLink[2];
+          card.text = inlineLink[1];
+          out.push(card);
+          continue;
+        }
         textLine.text = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
           (match: string, label: string, url: string) => `${label}（${url}）`);
       }
