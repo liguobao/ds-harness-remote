@@ -36,7 +36,10 @@ function phase(status: TimelineTask['status']) {
 function Meter({ measure }: { measure: Measure }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const palette = { done: colors.success, active: colors.statusActive ?? '#2563EB', blocked: colors.warning, pending: colors.border }
+  // Progress stays in the selected accent's scale: done takes the strong stop and
+  // active the mid 500 stop, solid colors two stops apart in one hue. Only blocked
+  // keeps its warning semantics.
+  const palette = { done: colors.progressDone ?? colors.primaryStrong ?? colors.primary, active: colors.progressActive ?? colors.primary, blocked: colors.warning, pending: colors.border }
   return <View style={styles.track} accessible accessibilityRole="progressbar"
     accessibilityLabel={strings.timeline.progress} accessibilityValue={{ text: percent(measure.done) }}>
     {(['done', 'active', 'blocked', 'pending'] as const).map(key => measure[key] > 0
