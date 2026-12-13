@@ -716,6 +716,7 @@ const frFR = {
     pdfPage: (page: number, total: number) => `Page ${page} sur ${total}`,
     pdfLoading: "Rendu PDF…",
     pdfPassword: "Les PDF cryptés ou protégés par mot de passe ne sont pas pris en charge.",
+    chooseVideoPlayer: "Choisir un lecteur vidéo",
     openExternal: "Ouvrir avec une autre application",
     shareFile: 'Partager',
     saveToFiles: 'Enregistrer dans Fichiers',

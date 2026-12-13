@@ -60,6 +60,7 @@ import { useTheme } from '../ui/theme-context'
 
 const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
   supported: boolean
+  chooseVideoPlayer?(uri: string, mimeType: string, title: string): Promise<void>
   hasPriorExport?(name: string, bytes: number): Promise<boolean>
   prepare(source: string, name: string): Promise<string>
   finish(uri: string, publish: boolean): Promise<void>
@@ -177,6 +178,10 @@ export function WorkspaceFileViewer({
   const filename = fileBasename(file)
   const kind = classifyWorkspaceFile(file)
   const canPlay = workspaceVideoExtension(file, Platform.OS) !== undefined
+  const safeName = sanitizeOpenFileName(filename)
+  const openMime = safeOpenMimeType(safeName)
+  const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
+  const externalLabel = choosePlayer ? t.tools.chooseVideoPlayer : t.tools.openExternal
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
   const tooLargeToSave = copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
@@ -442,8 +447,7 @@ export function WorkspaceFileViewer({
         ? undefined
         : await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync()
       if (controller.signal.aborted || (directory !== undefined && !directory.granted)) return
-      const safeSaveName = sanitizeOpenFileName(filename)
-      const staging = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeSaveName}`)
+      const staging = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeName}`)
       temporary = staging
       const saved = await writeDownloadedFile(staging, signal, resolved)
       const rememberExport = async (target: string) => {
@@ -461,7 +465,7 @@ export function WorkspaceFileViewer({
         return
       }
       if (directory === undefined || !directory.granted) return
-      uri = await FileSystem.StorageAccessFramework.createFileAsync(directory.directoryUri, safeSaveName, 'application/octet-stream')
+      uri = await FileSystem.StorageAccessFramework.createFileAsync(directory.directoryUri, safeName, openMime)
       if (controller.signal.aborted) return
       const input = temporary.open(FileMode.ReadOnly)
       try {
@@ -526,7 +530,6 @@ export function WorkspaceFileViewer({
         return
       }
       await sweepStaleOpenTempFiles()
-      const safeName = sanitizeOpenFileName(filename)
       const selection = await androidSource(controller.signal, false)
       if (!selection || controller.signal.aborted) return
       const { resolved, exported } = selection
@@ -537,25 +540,30 @@ export function WorkspaceFileViewer({
         if (controller.signal.aborted) return
         contentUri = await FileSystem.getContentUriAsync(temporary.uri)
       }
-      const IntentLauncher = await import('expo-intent-launcher')
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {
-        await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
-          data: contentUri,
-          // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
-          flags: 1,
-          type: safeOpenMimeType(safeName),
-        })
+        if (choosePlayer) {
+          await choosePlayer(contentUri, openMime, externalLabel)
+        } else {
+          const IntentLauncher = await import('expo-intent-launcher')
+          if (controller.signal.aborted) return
+          await IntentLauncher.startActivityAsync('android.intent.action.VIEW', {
+            data: contentUri,
+            // Read-only grant (`FLAG_GRANT_READ_URI_PERMISSION`); never pass write flags.
+            flags: 1,
+            type: openMime,
+          })
+        }
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
-        if (!controller.signal.aborted) Alert.alert(t.tools.openExternal, t.tools.openExternalUnavailable)
+        if (!controller.signal.aborted) Alert.alert(externalLabel, t.tools.openExternalUnavailable)
       }
     } catch (e) {
       if (!controller.signal.aborted) {
         Alert.alert(
-          action === 'video' ? t.tools.playVideo : t.tools.openExternal,
+          action === 'video' ? t.tools.playVideo : externalLabel,
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
@@ -675,7 +683,7 @@ export function WorkspaceFileViewer({
                 )}
                 {!ios && progress}
                 {!ios && <Button
-                  label={t.tools.openExternal}
+                  label={externalLabel}
                   variant="secondary"
                   disabled={tooLargeToSave || sharing || downloading}
                   loading={opening === 'external' && transferProgress === undefined}
@@ -874,7 +882,7 @@ export function WorkspaceFileViewer({
                   <ExternalLink size={18} color={colors.ink} strokeWidth={1.9} />
                 )}
                 <Text style={[styles.menuRowText, { color: colors.ink }]}>
-                  {t.tools.openExternal}
+                  {externalLabel}
                 </Text>
               </Pressable>
             </>}

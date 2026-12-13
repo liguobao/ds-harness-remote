@@ -716,6 +716,7 @@ const deDE = {
     pdfPage: (page: number, total: number) => `Seite ${page} von ${total}`,
     pdfLoading: "PDF rendern…",
     pdfPassword: "Verschlüsselte oder passwortgeschützte PDFs werden nicht unterstützt.",
+    chooseVideoPlayer: "Videoplayer auswählen",
     openExternal: "Mit anderer App öffnen",
     shareFile: 'Teilen',
     saveToFiles: 'In „Dateien“ sichern',

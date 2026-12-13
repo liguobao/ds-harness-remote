@@ -716,6 +716,7 @@ const esES = {
     pdfPage: (page: number, total: number) => `Página ${page} de ${total}`,
     pdfLoading: "Renderizando PDF…",
     pdfPassword: "No se admiten archivos PDF cifrados o protegidos con contraseña.",
+    chooseVideoPlayer: "Elegir reproductor de vídeo",
     openExternal: "Abrir con otra aplicación",
     shareFile: 'Compartir',
     saveToFiles: 'Guardar en Archivos',

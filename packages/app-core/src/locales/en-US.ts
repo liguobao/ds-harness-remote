@@ -716,6 +716,7 @@ const enUS = {
     pdfPage: (page: number, total: number) => `Page ${page} of ${total}`,
     pdfLoading: 'Rendering PDF…',
     pdfPassword: 'Encrypted or password-protected PDFs are not supported.',
+    chooseVideoPlayer: 'Choose a video player',
     openExternal: 'Open in another app',
     shareFile: 'Share',
     saveToFiles: 'Save to Files',

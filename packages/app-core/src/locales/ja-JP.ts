@@ -716,6 +716,7 @@ const jaJP = {
     pdfPage: (page: number, total: number) => `ページ ${page}/${total}`,
     pdfLoading: "PDF をレンダリング中…",
     pdfPassword: "暗号化またはパスワードで保護された PDF はサポートされていません。",
+    chooseVideoPlayer: "動画プレーヤーを選択",
     openExternal: "他のアプリで開く",
     shareFile: '共有',
     saveToFiles: '「ファイル」に保存',

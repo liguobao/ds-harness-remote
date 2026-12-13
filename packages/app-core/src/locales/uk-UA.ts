@@ -727,6 +727,7 @@ const ukUA = {
     pdfPage: (page: number, total: number) => `Сторінка ${page} з ${total}`,
     pdfLoading: 'Відображення PDF…',
     pdfPassword: 'Зашифровані або захищені паролем PDF не підтримуються.',
+    chooseVideoPlayer: 'Вибрати відеопрогравач',
     openExternal: 'Відкрити в іншому застосунку',
     shareFile: 'Поділитися',
     saveToFiles: 'Зберегти у «Файли»',

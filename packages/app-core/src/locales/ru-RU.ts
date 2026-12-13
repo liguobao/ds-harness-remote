@@ -724,6 +724,7 @@ const ruRU = {
     pdfPage: (page: number, total: number) => `Страница ${page} из ${total}`,
     pdfLoading: 'Отрисовка PDF…',
     pdfPassword: 'Зашифрованные и защищённые паролем PDF не поддерживаются.',
+    chooseVideoPlayer: 'Выбрать видеоплеер',
     openExternal: 'Открыть в другом приложении',
     shareFile: 'Поделиться',
     saveToFiles: 'Сохранить в «Файлы»',
