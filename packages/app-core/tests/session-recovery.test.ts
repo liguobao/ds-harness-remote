@@ -9,6 +9,7 @@ import { inboxQueuedItems, mergeHistoryAndLive, prependHistory, reconcileDeliver
 import { workspaceStableKey } from '../src/lib/workspace-key'
 import { ForegroundConnectionRecovery } from '../src/services/connection-recovery'
 import { readTimeline } from '../src/lib/harness-timeline'
+import { browseScope, getCachedSessionMessages, saveSessionMessagesSnapshot, useBrowseMemory } from '../src/services/browse-memory'
 
 const { proxy, transport, storage, authenticate, acp, codex, botDispatch, network } = vi.hoisted(() => ({
   proxy: { sessionHistory: vi.fn(), messageFeedbackList: vi.fn(), sessionModels: vi.fn(), sessionSelectModel: vi.fn(),
@@ -1566,6 +1567,72 @@ describe('session restore state machine', () => {
       await restore(history(after))
       expect(acp.prompt).toHaveBeenCalledTimes(1)
     } })), prepareScenario1).finally(() => { delete historyClient.loadSessionDetails })
+  })
+
+  it('does not duplicate consecutive AGY prompts or resurrect zombie snapshot rows across offline/online reopen', async () => {
+    const historyClient = acp as typeof acp & Partial<Pick<AgentAcpClient, 'loadSessionDetails'>>
+    historyClient.loadSessionDetails = AgentAcpClient.prototype.loadSessionDetails
+    try {
+      const selected: RemoteSession = { ...session, backend: 'antigravity', sessionId: 'antigravity:zombies', nativeId: 'zombies' }
+      const config = { baseUrl: 'https://example.invalid', account: 'alice' } as never
+      const selectedDevice = { deviceId: 'host', identityKey: 'host-key' } as never
+      useAppStore.setState({ selectedSession: selected, sessions: [selected], config, selectedDevice })
+      transport.hasAntigravity.mockReturnValue(true)
+
+      const initialEvents = [
+        entry('user/message', 0, { id: 'user-0', source: { kind: 'user' }, content: [{ type: 'text', text: 'earlier' }] }),
+        entry('assistant/message', 1, { turn: 1, message: { id: 'answer-0', content: [{ type: 'text', text: 'ok' }] } }),
+        entry('turn/end', 2, { turn: 1, reason: { kind: 'completed' } }),
+      ]
+      acp.transferCall.mockResolvedValueOnce({ events: initialEvents, running: false })
+      expect(await useAppStore.getState().openSession(selected)).toBe(true)
+
+      // Send 3 consecutive AGY prompts where streaming/whitespace prevented reply signature match,
+      // and interleave user_message_chunk echoes to ensure live echoes never break acpPromptAfter chaining.
+      for (const promptText of ['prompt 1', 'prompt 2', 'prompt 3']) {
+        expect(await useAppStore.getState().sendMessage(promptText)).toBe('sent')
+        const receive = acp.openStream.mock.calls.at(-1)![1]
+        receive({ streamId: 'acp-test', frame: { method: 'session/update', params: { sessionId: 'zombies', update: { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: promptText } } } } })
+        receive({ streamId: 'acp-test', frame: { method: 'session/update', params: { sessionId: 'zombies', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `reply ${promptText}` } } } } })
+      }
+      const nextEvents = [
+        ...initialEvents,
+        entry('user/message', 10, { id: 'user-1', source: { kind: 'user' }, content: [{ type: 'text', text: 'prompt 1' }] }),
+        entry('assistant/message', 11, { turn: 2, message: { id: 'answer-1', content: [{ type: 'text', text: 'reply prompt 1' }] } }),
+        entry('turn/end', 12, { turn: 2, reason: { kind: 'completed' } }),
+        entry('user/message', 20, { id: 'user-2', source: { kind: 'user' }, content: [{ type: 'text', text: 'prompt 2' }] }),
+        entry('assistant/message', 21, { turn: 3, message: { id: 'answer-2', content: [{ type: 'text', text: 'reply prompt 2' }] } }),
+        entry('turn/end', 22, { turn: 3, reason: { kind: 'completed' } }),
+        entry('user/message', 30, { id: 'user-3', source: { kind: 'user' }, content: [{ type: 'text', text: 'prompt 3' }] }),
+        entry('assistant/message', 31, { turn: 4, message: { id: 'answer-3', content: [{ type: 'text', text: 'reply prompt 3' }] } }),
+        entry('turn/end', 32, { turn: 4, reason: { kind: 'completed' } }),
+      ]
+      acp.transferCall.mockResolvedValueOnce({ events: nextEvents, running: false })
+      expect(await useAppStore.getState().openSession(selected)).toBe(true)
+      const firstRestore = useAppStore.getState().messages[selected.sessionId]!.filter(item => item.kind === 'message' && item.role === 'user')
+      expect(firstRestore.map(item => item.id)).toEqual(['user-0', 'user-1', 'user-2', 'user-3'])
+
+      // Simulate an already-corrupted encrypted disk snapshot from an older build, opened offline first then reconnected.
+      const scope = browseScope({ config, selectedDevice })
+      const cleanBaseline = useAppStore.getState().messages[selected.sessionId]!
+      saveSessionMessagesSnapshot(scope, selected.sessionId, [
+        ...cleanBaseline,
+        { kind: 'message', id: 'local:z1', sessionId: selected.sessionId, role: 'user', text: 'prompt 1', createdAt: 10 },
+        { kind: 'message', id: 'local:z2', sessionId: selected.sessionId, role: 'user', text: 'prompt 2', createdAt: 20 },
+        { kind: 'message', id: 'local:z3', sessionId: selected.sessionId, role: 'user', text: 'prompt 3', createdAt: 30 },
+      ])
+      useAppStore.setState({ messages: {}, connection: { phase: 'offline' } as never })
+      expect(await useAppStore.getState().openSession(selected)).toBe(true)
+      useAppStore.setState({ connection: { phase: 'connected', stats: { mode: 'Relay', connected: true } } as never })
+      acp.transferCall.mockResolvedValueOnce({ events: nextEvents, running: false })
+      expect(await useAppStore.getState().openSession(selected)).toBe(true)
+      const healedUsers = useAppStore.getState().messages[selected.sessionId]!.filter(item => item.kind === 'message' && item.role === 'user')
+      expect(healedUsers.map(item => item.id)).toEqual(['user-0', 'user-1', 'user-2', 'user-3'])
+      expect(getCachedSessionMessages(scope, selected.sessionId)?.some(item => item.id.startsWith('local:'))).toBe(false)
+      useBrowseMemory.setState({ entries: {} })
+    } finally {
+      delete historyClient.loadSessionDetails
+    }
   })
 
   it('marks empty Host history for every non-Cursor ACP backend so the first prompt is confirmed instead of duplicated', async () => {

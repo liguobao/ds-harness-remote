@@ -210,8 +210,18 @@ export function applyCursorFrame(messages: ChatItem[], sessionId: string, frame:
   return messages
 }
 
+export interface ReconcileAcpCachedPromptsOptions {
+  snapshotItems?: ReadonlySet<ChatItem> | WeakSet<ChatItem>
+  historyRunning?: boolean
+  historyHasMore?: boolean
+}
+
 /** Align pre-open prompts with their turns in the fresh transcript. */
-export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[]): {
+export function reconcileAcpCachedPrompts(
+  history: ChatItem[],
+  cached: ChatItem[],
+  options?: ReconcileAcpCachedPromptsOptions,
+): {
   history: ChatItem[]
   confirmedIds: Set<string>
   retainedIds: Set<string>
@@ -222,40 +232,64 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   const supersededIds = new Set<string>()
   if (!cached.some(item => item.id.startsWith('local:'))) return { history, confirmedIds, retainedIds, supersededIds }
 
+  type ReconcileTurn = {
+    prompt: ChatMessage
+    index: number
+    reply: string
+    reasoning: string
+    replyImages: number
+    toolId?: string
+    completed: boolean
+    replyIds: string[]
+  }
   const turns = (items: ChatItem[]) => {
-    const result: Array<{ prompt: ChatMessage; index: number; reply: string; reasoning: string; toolId?: string; completed: boolean; replyIds: string[] }> = []
-    let turn: (typeof result)[number] | undefined
+    const result: ReconcileTurn[] = []
+    let turn: ReconcileTurn | undefined
     for (const [index, item] of items.entries()) {
       if (item.kind === 'message' && item.role === 'user') {
         if (turn?.prompt.id.startsWith('local:') && item.id.startsWith('cursor-user:')
-          && turn.replyIds.length === 0 && turn.prompt.text === item.text) continue
-        turn = { prompt: item, index, reply: '', reasoning: '', completed: false, replyIds: [] }
+          && turn.replyIds.length === 0 && turn.prompt.text.trim() === item.text.trim()) continue
+        turn = { prompt: item, index, reply: '', reasoning: '', replyImages: 0, completed: false, replyIds: [] }
         result.push(turn)
       } else if (turn && (item.kind === 'tool' || (item.kind === 'message' && item.role === 'assistant'))) {
-        if (item.kind === 'tool') turn.toolId ??= item.id.replace(/^cursor-tool:acp-live:\d+:/u, '')
-        else {
+        if (item.kind === 'tool') {
+          const rawToolId = item.id.replace(/^cursor-tool:acp-live:\d+:/u, '')
+          // AGY live tool calls use numeric step_index (`"5"`), while transcript replay appends `:<toolName>`.
+          turn.toolId ??= /^\d+$/u.test(rawToolId) && item.toolName ? `${rawToolId}:${item.toolName}` : rawToolId
+        } else {
           turn.reply += item.text
           turn.reasoning += item.reasoning ?? ''
+          turn.replyImages += item.images?.length ?? 0
         }
         turn.replyIds.push(item.id)
-        turn.completed ||= item.turnEnd?.reason === 'completed' || item.turnEnd?.reason === 'stopped'
+        turn.completed ||= item.turnEnd?.reason === 'completed' || item.turnEnd?.reason === 'stopped' || item.turnEnd?.reason === 'failed'
       }
     }
     return result
   }
-  const signature = (turn: ReturnType<typeof turns>[number]) => {
-    if (!turn.reply && !turn.reasoning && !turn.toolId) return undefined
-    // Replay can add trailing whitespace to a finished response. Normalize
-    // only the comparison key, never the prompt, partial reply or displayed text.
-    const reply = turn.completed ? turn.reply.trimEnd() || turn.reply : turn.reply
-    return JSON.stringify([turn.prompt.text, turn.prompt.images?.length ?? 0, reply, reply ? '' : turn.reasoning,
-      reply || turn.reasoning ? '' : turn.toolId])
+  const normalizeText = (value: string) => value.replace(/\s+/gu, '')
+  const signature = (turn: ReconcileTurn) => {
+    if (!turn.reply && !turn.reasoning && turn.replyImages === 0 && !turn.toolId) return undefined
+    // AGY transcript hydration trims each response/thought segment individually and omits
+    // thinking on tool-only steps, while live streaming emits raw chunks. Key tool-only
+    // turns by normalized toolId so live thinking does not break signature matching.
+    const reply = turn.completed ? normalizeText(turn.reply) : turn.reply
+    const reasoning = turn.completed ? normalizeText(turn.reasoning) : turn.reasoning
+    const hasReply = Boolean(reply || turn.replyImages > 0)
+    return JSON.stringify([
+      turn.prompt.text.trim(),
+      turn.prompt.images?.length ?? 0,
+      reply,
+      turn.replyImages,
+      !hasReply && !turn.toolId ? reasoning : '',
+      !hasReply ? (turn.toolId ?? '') : '',
+    ])
   }
   const samePrompt = (local: ChatMessage, saved: ChatMessage) => {
     const images = saved.images ?? []
     const sentImages = local.promptImages ?? []
-    return local.text === saved.text && (local.images?.length ?? 0) === images.length
-      && (images.length === 0 || (sentImages.length === images.length && images.every((image, index) => {
+    return local.text.trim() === saved.text.trim() && (local.images?.length ?? 0) === images.length
+      && (images.length === 0 || sentImages.length === 0 || (sentImages.length === images.length && images.every((image, index) => {
         const sent = sentImages[index]!
         return image.uri === `data:${sent.mediaType};base64,${sent.data}`
       })))
@@ -265,8 +299,10 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   const cachedTurns = turns(cached)
   const historyTurnsById = new Map(historyTurns.map(turn => [turn.prompt.id, turn]))
   const cachedTurnsById = new Map(cachedTurns.map(turn => [turn.prompt.id, turn]))
+  const lastNativeTurnIndexInCached = cachedTurns.reduce((max, turn) =>
+    turn.prompt.nativeSeq !== undefined ? Math.max(max, turn.index) : max, -1)
   const historyTail = historyTurns.at(-1)
-  const candidates = new Map<string, typeof historyTurns>()
+  const candidates = new Map<string, ReconcileTurn[]>()
   for (const turn of historyTurns) {
     const key = signature(turn)
     if (key === undefined) continue
@@ -277,7 +313,8 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
 
   let lastMatchedIndex = -1
   const claimedHistoryPrompts = new Set<string>()
-  const unmatchedTail: typeof historyTurns = []
+  const matchedHistoryTurnByCachedId = new Map<string, ReconcileTurn>()
+  const unmatchedTail: ReconcileTurn[] = []
   // A later match places these completed turns before the live tail, even if
   // pagination excluded them. They are not individual delivery confirmations.
   const advanceHistory = (index: number) => {
@@ -285,6 +322,92 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
     lastMatchedIndex = index
     for (const turn of unmatchedTail) supersededIds.add(turn.prompt.id)
     unmatchedTail.length = 0
+  }
+  const matchByAnchor = (turn: ReconcileTurn): ReconcileTurn | undefined => {
+    const prompt = turn.prompt
+    const after = prompt.acpPromptAfter
+    if (after === undefined || prompt.sendState !== undefined) return undefined
+    const anchor = after === null ? undefined : (historyTurnsById.get(after) ?? matchedHistoryTurnByCachedId.get(after))
+    const cachedAnchor = after === null || after.startsWith('local:') ? undefined : cachedTurnsById.get(after)
+    const anchorValid = after === null
+      ? historyTurns[0]?.index === 0 && lastMatchedIndex < 0
+      : anchor !== undefined && (
+        cachedAnchor === undefined
+        || (anchor.prompt.nativeSeq !== undefined
+          && anchor.prompt.nativeTime === cachedAnchor.prompt.nativeTime
+          && anchor.prompt.text.trim() === cachedAnchor.prompt.text.trim())
+      )
+    if (!anchorValid) return undefined
+    const next = after === null
+      ? historyTurns[0]
+      : historyTurns.find(candidate => candidate.index > anchor!.index && candidate.index > lastMatchedIndex)
+    if (!next) return undefined
+    if ((next !== historyTail || next.completed || !turn.completed)
+      && !claimedHistoryPrompts.has(next.prompt.id) && samePrompt(prompt, next.prompt)
+      && !historyTurns.some(candidate => candidate.index > next.index && samePrompt(prompt, candidate.prompt))) {
+      return next
+    }
+    return undefined
+  }
+  const earliestHistoryNativeTime = history.reduce<number | undefined>((min, item) =>
+    item.nativeTime !== undefined && item.nativeTime > 0
+      ? (min === undefined ? item.nativeTime : Math.min(min, item.nativeTime))
+      : min,
+    undefined)
+  const firstTurnPagedOut = options?.historyHasMore === true
+    || (historyTurns[0] !== undefined && historyTurns[0].index > 0)
+  const hasPersistedPredecessorInCached = (turn: ReconcileTurn): boolean => {
+    const prompt = turn.prompt
+    const after = prompt.acpPromptAfter
+    for (const earlier of cachedTurns) {
+      if (earlier.index >= turn.index) break
+      if (earlier.prompt.nativeSeq === undefined || !samePrompt(prompt, earlier.prompt)) continue
+      if (after === null) return true
+      if (after === undefined) {
+        const predatesNative = earlier.prompt.nativeTime !== undefined && earlier.prompt.nativeTime > 0
+          && prompt.createdAt > 0 && prompt.createdAt <= earlier.prompt.nativeTime
+        const strandedBeforeLaterTurns = earlier.index < lastNativeTurnIndexInCached
+        if (predatesNative || strandedBeforeLaterTurns) return true
+        continue
+      }
+      const anchorInCached = cachedTurnsById.get(after)
+      if (anchorInCached !== undefined && anchorInCached.index < earlier.index) return true
+      const anchorInHistory = historyTurnsById.get(after) ?? matchedHistoryTurnByCachedId.get(after)
+      const earlierInHistory = historyTurnsById.get(earlier.prompt.id)
+      if (anchorInHistory !== undefined && earlierInHistory !== undefined && anchorInHistory.index < earlierInHistory.index) {
+        return true
+      }
+    }
+    return false
+  }
+  const isStaleSnapshotZombie = (turn: ReconcileTurn): boolean => {
+    const prompt = turn.prompt
+    if (prompt.sendState !== undefined) return false
+    if (prompt.acpPromptAfter === null && firstTurnPagedOut && history.length > 0) return true
+    if (!options?.snapshotItems?.has(prompt)) return false
+    if (hasPersistedPredecessorInCached(turn)) return true
+    if (turn.replyIds.length > 0) return false
+    const after = prompt.acpPromptAfter
+    if (options.historyHasMore === true && options.historyRunning === false && after === undefined
+      && earliestHistoryNativeTime !== undefined && prompt.createdAt > 0
+      && prompt.createdAt < earliestHistoryNativeTime - 60_000) {
+      return true
+    }
+    if (historyTurns.length === 0) return false
+    const anchor = typeof after === 'string'
+      ? (historyTurnsById.get(after) ?? matchedHistoryTurnByCachedId.get(after))
+      : undefined
+    const matchingHistory = historyTurns.find(candidate =>
+      (anchor === undefined || candidate.index > anchor.index)
+      && !claimedHistoryPrompts.has(candidate.prompt.id)
+      && samePrompt(prompt, candidate.prompt),
+    )
+    if (matchingHistory === undefined) return false
+    if (anchor !== undefined && historyTurns.some(candidate => candidate.index > matchingHistory.index && samePrompt(prompt, candidate.prompt))) {
+      return false
+    }
+    claimedHistoryPrompts.add(matchingHistory.prompt.id)
+    return true
   }
   const nextCandidate = new Map<string, number>()
   for (const turn of cachedTurns) {
@@ -294,31 +417,22 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
       // Previously loaded turns reserve their places, including when a later
       // user turn has exactly the same prompt and reply.
       const previous = historyTurnsById.get(prompt.id)
-      if (previous && signature(previous) === key && previous.prompt.text === prompt.text) {
+      if (previous && (signature(previous) === key || previous.prompt.text.trim() === prompt.text.trim())) {
+        matchedHistoryTurnByCachedId.set(prompt.id, previous)
+        claimedHistoryPrompts.add(previous.prompt.id)
         advanceHistory(previous.index)
       }
       continue
     }
     if (prompt.sendState !== undefined || !turn.completed || key === undefined) {
-      // A later saved prompt marks the boundary even if the earlier reply has
-      // not been flushed. Use the predecessor recorded when the Host accepted
-      // the prompt, since a restore may already have inserted more history.
-      const after = prompt.acpPromptAfter
-      if (after !== undefined && prompt.sendState === undefined && turn.replyIds.length === 0
-        && !prompt.files?.length && !prompt.images?.length) {
-        const cachedAnchor = after === null ? undefined : cachedTurnsById.get(after)
-        const anchor = after === null ? undefined : historyTurnsById.get(after)
-        const anchored = anchor && cachedAnchor && anchor.prompt.nativeSeq !== undefined
-          && anchor.prompt.nativeTime === cachedAnchor.prompt.nativeTime
-          && anchor.prompt.text === cachedAnchor.prompt.text && signature(anchor) === signature(cachedAnchor)
-        const next = anchored ? historyTurns.find(candidate => candidate.index > anchor.index)
-          : after === null && historyTurns[0]?.index === 0 ? historyTurns[0] : undefined
-        if (next && (next !== historyTail || next.completed) && !claimedHistoryPrompts.has(next.prompt.id) && samePrompt(prompt, next.prompt)
-          && !historyTurns.some(candidate => candidate.index > next.index && samePrompt(prompt, candidate.prompt))) {
-          advanceHistory(next.index)
-          claimedHistoryPrompts.add(next.prompt.id)
-          confirmedIds.add(prompt.id)
-        }
+      const anchored = matchByAnchor(turn)
+      if (anchored) {
+        advanceHistory(anchored.index)
+        claimedHistoryPrompts.add(anchored.prompt.id)
+        matchedHistoryTurnByCachedId.set(prompt.id, anchored)
+        confirmedIds.add(prompt.id)
+      } else if (isStaleSnapshotZombie(turn)) {
+        supersededIds.add(prompt.id)
       }
       continue
     }
@@ -331,20 +445,33 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
     }
     const match = matches[offset]
     if (!match) {
+      const anchored = matchByAnchor(turn)
+      if (anchored && anchored.completed) {
+        advanceHistory(anchored.index)
+        claimedHistoryPrompts.add(anchored.prompt.id)
+        matchedHistoryTurnByCachedId.set(prompt.id, anchored)
+        confirmedIds.add(prompt.id)
+        continue
+      }
+      if (isStaleSnapshotZombie(turn)) {
+        supersededIds.add(prompt.id)
+        continue
+      }
       unmatchedTail.push(turn)
       continue
     }
     nextCandidate.set(key, offset + 1)
     advanceHistory(match.index)
     claimedHistoryPrompts.add(match.prompt.id)
+    matchedHistoryTurnByCachedId.set(prompt.id, match)
     confirmedIds.add(prompt.id)
   }
   const firstCachedTail = unmatchedTail[0]
-  if (historyTail && firstCachedTail && historyTail.toolId === undefined
+  if (historyTail && firstCachedTail
     && lastMatchedIndex === (historyTurns.at(-2)?.index ?? -1)
     && samePrompt(firstCachedTail.prompt, historyTail.prompt)
-    && firstCachedTail.reply.startsWith(historyTail.reply)
-    && firstCachedTail.reasoning.startsWith(historyTail.reasoning)) {
+    && firstCachedTail.reply.trimStart().startsWith(historyTail.reply.trimStart())
+    && firstCachedTail.reasoning.trimStart().startsWith(historyTail.reasoning.trimStart())) {
     // The read reached the next user message before its full reply was persisted.
     // Keep the completed local reply in place of the unfinished history rows.
     confirmedIds.add(firstCachedTail.prompt.id)
@@ -358,10 +485,24 @@ export function reconcileAcpCachedPrompts(history: ChatItem[], cached: ChatItem[
   }
   // A snapshot that ends at an earlier matched turn can lag the live stream.
   // Keep the completed local suffix so the next read still has its reply anchors.
-  if (history.length === 0 || (historyTail && lastMatchedIndex === historyTail.index)) {
+  const anchoredAfterTail = (turn: ReconcileTurn) =>
+    historyTail !== undefined && turn.prompt.acpPromptAfter === historyTail.prompt.id
+  if (history.length === 0 || (historyTail && lastMatchedIndex === historyTail.index)
+    || unmatchedTail.some(anchoredAfterTail)) {
     for (const turn of unmatchedTail) {
       retainedIds.add(turn.prompt.id)
       for (const id of turn.replyIds) retainedIds.add(id)
+    }
+  } else if (historyTurns.length > 0 && lastMatchedIndex >= 0) {
+    // Another turn landed on Host after lastMatchedIndex, but these local turns
+    // completed locally and still await replay — keep them with their replies.
+    for (const turn of unmatchedTail) {
+      retainedIds.add(turn.prompt.id)
+      for (const id of turn.replyIds) retainedIds.add(id)
+    }
+  } else if (historyTurns.length > 0) {
+    for (const turn of unmatchedTail) {
+      if (isStaleSnapshotZombie(turn)) supersededIds.add(turn.prompt.id)
     }
   }
   return { history, confirmedIds, retainedIds, supersededIds }
