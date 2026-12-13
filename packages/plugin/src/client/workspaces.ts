@@ -8,6 +8,7 @@ import { renderBodyPortal } from './portal.js'
 import QRCode from 'qrcode'
 import type { Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
+import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
 import { compareVersions } from '../version-compare.js'
 import { deepSeekWorkspaceIcon, gptWorkspaceIcon } from './icons.js'
@@ -31,7 +32,6 @@ import type {
   PluginSettingsView,
   PortalRenderer,
   SidebarEntryPreference,
-  SidebarEntryStyle,
 } from './types.js'
 
 const hostedServerUrl = 'https://dsh.r2049.cn'
@@ -212,7 +212,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     )
     React.useEffect(() => {
       void props.control<PluginSettingsView>('settings.get')
-        .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? 'standard'))
+        .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY))
         .catch(() => undefined)
     }, [props.control, props.sidebarEntry])
 

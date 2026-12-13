@@ -9,12 +9,14 @@ describe('plugin config', () => {
       hostControl: { enabled: true },
       terminal: { enabled: true },
       remoteTools: { enabled: true },
+      sidebar: { entry: 'compact' },
       forceRelay: false,
       reconnect: { enabled: true, initialDelayMs: 4_000, maxDelayMs: 30_000, jitter: 0.2 },
       codex: { enabled: true, binary: 'codex' },
       cursor: { enabled: false, binary: 'agent' },
     })
     expect(resolveConfig({}, { DSH_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
+    expect(resolveConfig({ sidebar: { entry: 'standard' } }, {}).sidebar.entry).toBe('standard')
   })
 
   it('keeps Remote Tools enabled by default while allowing an explicit opt-out', () => {

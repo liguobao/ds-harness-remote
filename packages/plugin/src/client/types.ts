@@ -1,5 +1,6 @@
 import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { LocaleKey } from '../client-locale.js'
+import type { SidebarEntryStyle } from '../sidebar-entry.js'
 
 export interface ControlResult<T = unknown> {
   ok: boolean
@@ -223,12 +224,6 @@ interface PluginSettings {
   acp?: { enabled?: boolean; backends?: Array<{ id: string; enabled?: boolean; command?: string; args?: string[]; cwd?: string }> }
   sidebar?: { entry?: SidebarEntryStyle }
 }
-
-/**
- * Where the Remote entry lives in the Desktop sidebar: among the footer actions
- * (Standard) or as an icon at the end of the account row (Compact).
- */
-export type SidebarEntryStyle = 'standard' | 'compact'
 
 /**
  * The entry style shared between the settings page and the sidebar entry, so a

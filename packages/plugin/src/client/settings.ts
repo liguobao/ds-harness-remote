@@ -8,6 +8,7 @@ import { createModelSharingSection } from './model-sharing.js'
 import QRCode from 'qrcode'
 import type { LocalizedMessage, Translate } from '../client-locale.js'
 import type { OAuthProviderInfo } from '../server-api.js'
+import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from '../sidebar-entry.js'
 import type { StatusFeed } from '../status-stream.js'
 import {
   connectionErrorMessage,
@@ -34,7 +35,6 @@ import type {
   RemoteStatus,
   RemoteToolsPreference,
   SidebarEntryPreference,
-  SidebarEntryStyle,
 } from './types.js'
 
 type SettingsLoginMethod = LoginMethod | 'device_pairing'
@@ -110,7 +110,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [resetBusy, setResetBusy] = React.useState(false)
     const [retryStartupBusy, setRetryStartupBusy] = React.useState(false)
     const [terminalBusy, setTerminalBusy] = React.useState(false)
-    const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? 'standard')
+    const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
     const [acpBackends, setAcpBackends] = React.useState<Array<{ id: string; enabled: boolean }>>([])
     const [acpAvailability, setAcpAvailability] = React.useState<Record<string, boolean>>({})
@@ -180,8 +180,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const nextRemoteToolsEnabled = view.config.remoteTools?.enabled !== false
       setRemoteToolsEnabled(nextRemoteToolsEnabled)
       props.remoteTools?.publish(nextRemoteToolsEnabled)
-      setSidebarEntry(view.config.sidebar?.entry ?? 'standard')
-      props.sidebarEntry?.publish(view.config.sidebar?.entry ?? 'standard')
+      const nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
+      setSidebarEntry(nextSidebarEntry)
+      props.sidebarEntry?.publish(nextSidebarEntry)
       setAcpBackends((view.config.acp?.backends ?? []).map(item => ({ id: item.id, enabled: item.enabled !== false })))
       setAcpAvailability(view.acpAvailability ?? {})
       setAcpDiagnostics(view.acpDiagnostics ?? {})
@@ -1075,8 +1076,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           React.createElement('div', { className: 'dshRemoteAcpRowMain' },
             React.createElement('div', { className: 'dshRemoteAcpRowInfo' },
               React.createElement('strong', { className: 'dshRemoteAcpName' }, builtin?.name ?? item.id),
-              implementation && React.createElement('span', { className: 'dshRemoteAcpImplementation', title: implementation }, implementation),
-              statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label)),
+              implementation && React.createElement('span', { className: 'dshRemoteAcpImplementation', title: implementation }, implementation)),
+            React.createElement('div', { className: 'dshRemoteAcpResult', role: 'status' },
+              statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label),
+              diagDetail === '' ? null : React.createElement('span', { className: 'dshRemoteAcpDiag' }, diagDetail)),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
               builtin ? null : React.createElement('button', {
                 type: 'button',
@@ -1103,8 +1106,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               'aria-label': item.id,
               disabled: busy || !writable || checking || !available,
               onChange: (event: Event) => void props.control<PluginSettingsView>('settings.acp.set', { backend: item.id, enabled: (event.target as HTMLInputElement).checked }).then(view => { applyView(view); setAcpBackends((view.config.acp?.backends ?? []).map(v => ({ id: v.id, enabled: v.enabled !== false }))) }).catch(reason => reportError(reason)),
-            })),
-          diagDetail === '' ? null : React.createElement('p', { className: 'dshRemoteAcpDiag', role: 'status' }, diagDetail))
+            })))
       })),
       !writable ? null : !addAcpFormOpen
         ? React.createElement('button', {

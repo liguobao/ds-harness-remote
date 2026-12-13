@@ -22,13 +22,13 @@ import type {
   RemoteWorkspaceSelection,
   SessionsClientServiceLike,
   SidebarEntryPreference,
-  SidebarEntryStyle,
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
+import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
 import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
 import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
@@ -373,7 +373,7 @@ window.__ModuleLoader__.load({
       }
       // Entry style shared by the settings page and the sidebar entry, so the
       // toggle moves the entry without a reload.
-      let sidebarEntryStyle: SidebarEntryStyle = 'standard'
+      let sidebarEntryStyle: SidebarEntryStyle = DEFAULT_SIDEBAR_ENTRY
       const sidebarEntryListeners = new Set<() => void>()
       const sidebarEntry: SidebarEntryPreference = {
         read: () => sidebarEntryStyle,
