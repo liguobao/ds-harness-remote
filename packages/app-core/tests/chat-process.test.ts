@@ -5,10 +5,13 @@ import {
   aggregateTurnUsageByTurn,
   processDetail,
   processSegments,
+  processSummary,
   resolveUncachedInputTokens,
   shouldShowTurnResponseActions,
   toolActivity,
+  type ProcessActivity,
 } from '../src/screens/chat-process'
+import enUS from '../src/locales/en-US'
 import { applyCursorFrame } from '../src/services/cursor'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
@@ -277,5 +280,30 @@ describe('chat process turn footer & usage aggregation', () => {
       expect(toolActivity(item)).toBe(c.activity)
       expect(processDetail(item)).toBe(c.detail)
     }
+  })
+
+  it('formats processSummary consistently and pluralizes English activity copy', () => {
+    const counts = new Map<ProcessActivity, number>([
+      ['read', 2],
+      ['search', 1],
+      ['commands', 3],
+    ])
+    const summary = processSummary(counts)
+    expect(summary).toContain('× 2')
+    expect(summary).toContain('× 3')
+    expect(summary).not.toContain('× 1')
+
+    expect(enUS.chat.failed).toBe('Failed')
+    expect(enUS.chatProcess.toolCallCount(1)).toBe('1 tool call')
+    expect(enUS.chatProcess.toolCallCount(7)).toBe('7 tool calls')
+    expect(enUS.chatProcess.failedCount(1)).toBe('1 failed')
+    expect(enUS.chatProcess.failedCount(3)).toBe('3 failed')
+    expect(enUS.chatProcess.completedRatio(6, 7)).toBe('6/7 completed')
+    expect(enUS.chatProcess.activityCounts.read(1)).toBe('1 file read')
+    expect(enUS.chatProcess.activityCounts.read(2)).toBe('2 file reads')
+    expect(enUS.chatProcess.activityCounts.commands(1)).toBe('1 command')
+    expect(enUS.chatProcess.activityCounts.commands(4)).toBe('4 commands')
+    expect(enUS.chatProcess.activityCounts.edit(1)).toBe('1 file edit')
+    expect(enUS.chatProcess.activityCounts.edit(3)).toBe('3 file edits')
   })
 })

@@ -202,3 +202,275 @@ export function shouldCommitEdgeSwipeBack(
   }
   return dx > Math.max(72, screenWidth * 0.28) || (dx > 24 && vx > 0.55)
 }
+
+export type ToolLifecycleState = 'pending' | 'running' | 'finished' | 'failed'
+
+/**
+ * Unified 5-phase task-lifecycle motion tokens shared by ChatActivityGroup,
+ * ToolRow, and ReasoningDisclosure:
+ * 1. `entrance` — live step/group arrival (skipped on historical mounts)
+ * 2. `execution` — calm continuous momentum (progress rail + tool micro-motion)
+ * 3. `statusMorph` — critically damped state-transition settle
+ * 4. `completion` — one-shot completion confirmation sweep + subtle halo
+ * 5. `disclosure` & `press` — coordinated expand/collapse and tactile press
+ *
+ * Kept pure (no `react-native` import) so reduced-motion & phase contracts stay
+ * unit-testable in Node.
+ */
+export const toolMotionTokens = {
+  curves: {
+    enter: [0.22, 1, 0.36, 1] as const,
+    exit: [0.4, 0, 1, 1] as const,
+    standard: [0.25, 0.1, 0.25, 1] as const,
+  },
+  entrance: {
+    duration: 220,
+    translateY: 6,
+    fromScale: 0.985,
+  },
+  disclosure: {
+    duration: 200,
+    exitDuration: 130,
+    translateY: -4,
+    exitTranslateY: -3,
+    spring: { bounciness: 0, speed: 22 },
+  },
+  press: {
+    pressedScale: 0.99,
+    pressedOpacity: 0.88,
+    reducedPressedOpacity: 0.78,
+    spring: { bounciness: 0, speed: 30 },
+  },
+  orbital: {
+    duration: 1050,
+  },
+  progressRail: {
+    sweepDuration: 1350,
+    completeDuration: 240,
+    holdDuration: 180,
+    fadeDuration: 280,
+  },
+  labelPulse: {
+    duration: 1100,
+    minOpacity: 0.62,
+  },
+  pendingPulse: {
+    duration: 1200,
+    minOpacity: 0.48,
+  },
+  statusMorph: {
+    fromScale: 0.84,
+    fromOpacity: 0.35,
+    duration: 200,
+    spring: { bounciness: 0, speed: 24 },
+  },
+  completion: {
+    haloDuration: 380,
+    haloFromScale: 0.82,
+    haloToScale: 1.45,
+    haloPeakOpacity: 0.42,
+  },
+} as const
+
+export interface ToolEntranceMotionConfig {
+  animated: boolean
+  duration: number
+  translateY: number
+  fromScale: number
+}
+
+export function resolveToolEntranceMotion(reduceMotion: boolean): ToolEntranceMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      duration: 0,
+      translateY: 0,
+      fromScale: 1,
+    }
+  }
+  return {
+    animated: true,
+    duration: toolMotionTokens.entrance.duration,
+    translateY: toolMotionTokens.entrance.translateY,
+    fromScale: toolMotionTokens.entrance.fromScale,
+  }
+}
+
+/**
+ * Only animate entrance for live/active items entering the stream; historical
+ * or already-settled transcript items mount statically to avoid scroll flicker.
+ */
+export function shouldAnimateToolEntrance(
+  state: ToolLifecycleState,
+  reduceMotion: boolean,
+): boolean {
+  if (reduceMotion) return false
+  return state === 'running' || state === 'pending'
+}
+
+export interface ToolDisclosureMotionConfig {
+  animated: boolean
+  duration: number
+  exitDuration: number
+  translateY: number
+  exitTranslateY: number
+  spring: { readonly bounciness: number; readonly speed: number }
+}
+
+export function resolveToolDisclosureMotion(reduceMotion: boolean): ToolDisclosureMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      duration: 0,
+      exitDuration: 0,
+      translateY: 0,
+      exitTranslateY: 0,
+      spring: toolMotionTokens.disclosure.spring,
+    }
+  }
+  return {
+    animated: true,
+    duration: toolMotionTokens.disclosure.duration,
+    exitDuration: toolMotionTokens.disclosure.exitDuration,
+    translateY: toolMotionTokens.disclosure.translateY,
+    exitTranslateY: toolMotionTokens.disclosure.exitTranslateY,
+    spring: toolMotionTokens.disclosure.spring,
+  }
+}
+
+export interface ToolPressMotionConfig {
+  animated: boolean
+  pressedScale: number
+  pressedOpacity: number
+  spring: { readonly bounciness: number; readonly speed: number }
+}
+
+export function resolveToolPressMotion(reduceMotion: boolean): ToolPressMotionConfig {
+  if (reduceMotion) {
+    return {
+      animated: false,
+      pressedScale: 1,
+      pressedOpacity: toolMotionTokens.press.reducedPressedOpacity,
+      spring: toolMotionTokens.press.spring,
+    }
+  }
+  return {
+    animated: true,
+    pressedScale: toolMotionTokens.press.pressedScale,
+    pressedOpacity: toolMotionTokens.press.pressedOpacity,
+    spring: toolMotionTokens.press.spring,
+  }
+}
+
+export interface ToolLiveEffectConfig {
+  spinIcon: boolean
+  progressRail: boolean
+  pendingPulse: boolean
+  labelPulse: boolean
+  morphOnSettle: boolean
+}
+
+/**
+ * Coordinates continuous lifecycle effects by state and reduced-motion preference:
+ * - `running`: active tool micro-motion, progress rail, and subtle label cadence
+ * - `pending`: calm waiting-for-user amber pulse only (no spinner/progress sweep)
+ * - `finished` / `failed`: zero continuous motion; allows one-shot settle morph
+ */
+export function resolveToolLiveEffect(
+  state: ToolLifecycleState,
+  reduceMotion: boolean,
+): ToolLiveEffectConfig {
+  if (reduceMotion) {
+    return {
+      spinIcon: false,
+      progressRail: false,
+      pendingPulse: false,
+      labelPulse: false,
+      morphOnSettle: false,
+    }
+  }
+  if (state === 'running') {
+    return {
+      spinIcon: true,
+      progressRail: true,
+      pendingPulse: false,
+      labelPulse: true,
+      morphOnSettle: false,
+    }
+  }
+  if (state === 'pending') {
+    return {
+      spinIcon: false,
+      progressRail: false,
+      pendingPulse: true,
+      labelPulse: false,
+      morphOnSettle: false,
+    }
+  }
+  return {
+    spinIcon: false,
+    progressRail: false,
+    pendingPulse: false,
+    labelPulse: false,
+    morphOnSettle: true,
+  }
+}
+
+/**
+ * Only animate a status-glyph morph on genuine live lifecycle transitions
+ * (`running -> finished | failed`, `pending -> running | finished | failed`),
+ * avoiding pop-in noise on initial mount or historical transcript renders.
+ */
+export function shouldAnimateStatusTransition(
+  prevState: ToolLifecycleState | undefined,
+  nextState: ToolLifecycleState,
+  reduceMotion: boolean,
+): boolean {
+  if (reduceMotion || prevState === undefined || prevState === nextState) return false
+  if (prevState === 'running') {
+    return nextState === 'finished' || nextState === 'failed' || nextState === 'pending'
+  }
+  if (prevState === 'pending') {
+    return nextState === 'running' || nextState === 'finished' || nextState === 'failed'
+  }
+  return false
+}
+
+export type ProgressRailSettlingOutcome = 'finished' | 'failed' | null
+
+export interface ProgressRailSettleAction {
+  kind: 'start' | 'clear'
+  outcome: ProgressRailSettlingOutcome
+  fromScale: number
+}
+
+/**
+ * Resolves the `ToolProgressRail` settle effect on `state` / `reduceMotion` changes.
+ * Keeping `ratio` outside the effect dependency array avoids cancelling an active
+ * settle sweep when late tools join the group, while non-transition reruns (e.g.
+ * enabling `reduceMotion` mid-settle) always clear stale `settlingOutcome` state.
+ */
+export function resolveProgressRailSettleAction(params: {
+  prevState: ToolLifecycleState | undefined
+  nextState: ToolLifecycleState
+  reduceMotion: boolean
+  ratio?: number
+}): ProgressRailSettleAction {
+  const { prevState, nextState, reduceMotion, ratio } = params
+  if (
+    shouldAnimateStatusTransition(prevState, nextState, reduceMotion)
+    && (nextState === 'finished' || nextState === 'failed')
+  ) {
+    return {
+      kind: 'start',
+      outcome: nextState,
+      fromScale: ratio !== undefined && ratio > 0.1 ? Math.min(0.92, ratio) : 0.35,
+    }
+  }
+  return {
+    kind: 'clear',
+    outcome: null,
+    fromScale: 0,
+  }
+}
+
