@@ -108,6 +108,7 @@ interface PendingTunnel {
 const DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS = 12_000
 const MIN_WEBRTC_NEGOTIATE_TIMEOUT_MS = 2_000
 const MAX_WEBRTC_NEGOTIATE_TIMEOUT_MS = 60_000
+const CREDENTIAL_REFRESH_RETRY_MAX_DELAY_MS = 5_000
 
 export function resolveWebRtcNegotiateTimeoutMs(hint: unknown): number {
   if (typeof hint !== 'number' || !Number.isSafeInteger(hint) || hint <= 0) {
@@ -126,6 +127,8 @@ export class HostServerConnection {
   private readonly tunnels = new Map<string, PendingTunnel>()
   private terminalError?: string
   private lastActiveAt?: number
+  private pingsReceived = 0
+  private pongsSent = 0
   private reconnectRequested = false
   private resumeQueued = false
   private authRecoveryAttempted = false
@@ -237,6 +240,7 @@ export class HostServerConnection {
   private async run(): Promise<void> {
     this.authRecoveryAttempted = false
     while (!this.stopped) {
+      let retryCap = this.config.reconnect.maxDelayMs
       try {
         await this.connectOnce()
       } catch (error) {
@@ -244,6 +248,9 @@ export class HostServerConnection {
         const code = errorCode(error)
         if (code === 'CREDENTIALS_REFRESHED') continue
         this.terminalError = code
+        if (error instanceof ServerApiError && error.phase === 'credential_refresh') {
+          retryCap = Math.min(retryCap, CREDENTIAL_REFRESH_RETRY_MAX_DELAY_MS)
+        }
         this.logger.warn('server control connection failed', {
           code, retryable: isRetryable(error),
           ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
@@ -272,10 +279,10 @@ export class HostServerConnection {
       }
       if (!this.config.reconnect.enabled) return
       // Every close, including the first, waits a full-jitter draw from
-      // [0, maxDelayMs]. A restarted Server therefore gets the whole fleet
+      // [0, retryCap]. A restarted Server therefore gets the whole fleet
       // spread over the widest window, and an ordinary network drop cannot
       // turn into a tight reconnect loop either.
-      await this.waitBeforeRetry()
+      await this.waitBeforeRetry(retryCap)
       if (this.reconnectRequested) {
         this.reconnectRequested = false
         continue
@@ -303,6 +310,8 @@ export class HostServerConnection {
     this.socket = socket
     this.controlFrameLimits = {}
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
+    this.pingsReceived = 0
+    this.pongsSent = 0
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
     let reroute = false
     let acknowledged = false
@@ -496,14 +505,22 @@ export class HostServerConnection {
       this.forceCloseSocket = closeSocket
       const armLiveness = (): void => {
         clearLiveness()
+        this.pingsReceived = 0
+        this.pongsSent = 0
+        const armedAt = Date.now()
         const timeoutMs = Math.max(15_000, this.heartbeatIntervalMs * 3)
         livenessTimer = setTimeout(() => {
           livenessTimer = undefined
           if (this.stopped || settled || closing || this.socket !== socket) return
-          const silentMs = this.lastActiveAt === undefined ? timeoutMs : Math.max(0, Date.now() - this.lastActiveAt)
+          const now = Date.now()
+          const silentMs = this.lastActiveAt === undefined ? timeoutMs : Math.max(0, now - this.lastActiveAt)
+          const overdueMs = Math.max(0, now - armedAt - timeoutMs)
           this.logger.warn('server control heartbeat timeout; reconnecting', {
             silentMs,
             heartbeatIntervalMs: this.heartbeatIntervalMs,
+            pingsReceived: this.pingsReceived,
+            pongsSent: this.pongsSent,
+            overdueMs,
           })
           closeSocket(4009, 'heartbeat timeout')
         }, timeoutMs)
@@ -641,7 +658,9 @@ export class HostServerConnection {
     if (frame.type === 'ping') {
       const nonce = objectValue(frame.payload, 'nonce')
       if (typeof nonce !== 'string') throw new ControlConnectionError('INVALID_MESSAGE', 'Control ping has no nonce.')
+      this.pingsReceived += 1
       this.sendControl('pong', { nonce })
+      this.pongsSent += 1
       return
     }
     if (frame.type === 'connection.lease.ack') {
@@ -1637,13 +1656,12 @@ export class HostServerConnection {
     }
   }
 
-  private waitBeforeRetry(): Promise<void> {
-    // Full jitter over the configured maximum (AWS "full jitter"): every
-    // retry draws uniformly from [0, maxDelayMs], so the fleet spreads out
-    // even when the Server restarts. `reconnect.initialDelayMs` and
-    // `reconnect.jitter` remain accepted configuration but no longer shape
-    // the delay; only `maxDelayMs` bounds it.
-    const delay = Math.round(Math.random() * this.config.reconnect.maxDelayMs)
+  private waitBeforeRetry(cap = this.config.reconnect.maxDelayMs): Promise<void> {
+    // Full jitter over the supplied cap (AWS "full jitter"): every retry
+    // draws uniformly from [0, cap], so the fleet spreads out even when the
+    // Server restarts. `reconnect.initialDelayMs` and `reconnect.jitter`
+    // remain accepted configuration but no longer shape the delay.
+    const delay = Math.round(Math.random() * cap)
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.retryWake = undefined; resolve() }, delay)
       this.retryWake = () => { clearTimeout(timer); resolve() }

@@ -2011,7 +2011,9 @@ Control ping/pong 的 nonce 可用于估计 Server RTT。
 **重连退避**：任何掉线都必须退避，不得立即重试形成重连风暴。统一采用 **全抖动（AWS full
 jitter）**：第 n 次重试的等待恒为 `[0, cap]` 内的均匀随机值，`cap` 为该循环的最大延迟——
 Host 端 `reconnect.maxDelayMs`（默认 30s）、Client 载体重连同样是 `reconnect.maxDelayMs`、
-WebRTC/Relay 控制面固定 15s。首次与后续重试使用同一窗口，不再按 `server shutdown` 区分：
+WebRTC/Relay 控制面固定 15s。Host 在 `credential_refresh` 阶段失败后的重试 cap 取
+`min(reconnect.maxDelayMs, 5s)`，避免授权端点变慢时恢复被拖满整个重连窗口。
+首次与后续重试使用同一窗口，不再按 `server shutdown` 区分：
 重启本身就是最坏情况，同样落在该窗口内。默认 30s 是有意偏保守：每次重连都会触发认证与
 设备发现请求，宁可拉长持续宕机时的重试间隔，也不在 Server 刚恢复时制造请求洪峰。
 
