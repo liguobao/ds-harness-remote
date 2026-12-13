@@ -255,7 +255,7 @@ export function processSummary(counts: ReadonlyMap<ProcessActivity, number>): st
   const ranked = [...merged].sort((a, b) => b[1] - a[1])
   if (ranked.length === 0) return completedProcessTitle([])
   return ranked.map(([kind, count]) => {
-    if (kind === 'commands' || kind === 'read' || kind === 'edit') return strings.chatProcess.activityCounts[kind](count)
-    return `${strings.chatProcess.processActivity[kind].done} × ${count}`
+    const label = strings.chatProcess.processActivity[kind].done
+    return count > 1 ? `${label} × ${count}` : label
   }).join(' · ')
 }

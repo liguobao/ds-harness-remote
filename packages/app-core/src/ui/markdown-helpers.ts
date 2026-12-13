@@ -275,3 +275,89 @@ export function createMarkdownStyles(
     tableText: { ...t.small, fontSize: m.tableFontSize, lineHeight: m.tableLineHeight, letterSpacing: m.letterSpacing, color: colors.ink },
   })
 }
+
+/**
+ * Compact, visually subordinate markdown stylesheet for reasoning disclosures
+ * and tool-detail markdown blocks so thinking text stays smaller than the main
+ * assistant prose and inline code chips have comfortable vertical breathing room.
+ */
+export function createCompactMarkdownStyles(
+  colors: ThemeColors,
+  appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
+) {
+  const base = createMarkdownStyles(colors, appearance)
+  const m = resolveChatMetrics(appearance)
+  const bodySize = Math.min(12.5, Math.max(11.5, m.bodyFontSize - 3))
+  const bodyLineHeight = Math.round(bodySize * 1.6)
+  const inlineCodeSize = Math.max(10.5, bodySize - 1)
+  const codeSize = Math.max(11, bodySize - 1)
+  const codeLineHeight = Math.round(codeSize * 1.48)
+  const gap = 6
+  return {
+    ...base,
+    ...StyleSheet.create({
+      paragraph: {
+        ...base.paragraph,
+        fontSize: bodySize,
+        lineHeight: bodyLineHeight,
+        color: colors.muted,
+        marginBottom: gap,
+      },
+      heading: {
+        ...base.heading,
+        color: colors.ink,
+        marginTop: 8,
+        marginBottom: 4,
+      },
+      h1: { ...base.h1, fontSize: bodySize + 2.5, lineHeight: bodyLineHeight + 2 },
+      h2: { ...base.h2, fontSize: bodySize + 1.5, lineHeight: bodyLineHeight + 1 },
+      h3: { ...base.h3, fontSize: bodySize + 0.5, lineHeight: bodyLineHeight },
+      h4: { ...base.h4, fontSize: bodySize, lineHeight: bodyLineHeight },
+      inlineCode: {
+        ...base.inlineCode,
+        fontSize: inlineCodeSize,
+        paddingHorizontal: 4,
+        paddingVertical: 1,
+        borderRadius: 4,
+        backgroundColor: colors.surfaceStrong,
+      },
+      codeBlock: {
+        ...base.codeBlock,
+        borderRadius: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        marginBottom: gap,
+      },
+      code: {
+        ...base.code,
+        fontSize: codeSize,
+        lineHeight: codeLineHeight,
+      },
+      list: {
+        ...base.list,
+        gap: 4,
+        marginBottom: gap,
+      },
+      listMarker: {
+        ...base.listMarker,
+        fontSize: bodySize,
+        lineHeight: bodyLineHeight,
+        width: Math.max(16, m.listMarkerWidth - 4),
+      },
+      blockquote: {
+        ...base.blockquote,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        marginBottom: gap,
+      },
+      blockquoteContent: {
+        marginBottom: -gap,
+      },
+      rule: {
+        ...base.rule,
+        marginTop: 6,
+        marginBottom: gap,
+      },
+    }),
+  }
+}

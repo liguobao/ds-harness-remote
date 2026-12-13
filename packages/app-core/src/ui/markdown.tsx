@@ -49,6 +49,7 @@ import {
   parseCalloutNode,
   parseCallout,
   headingStyle,
+  createCompactMarkdownStyles,
   createMarkdownStyles,
 } from './markdown-helpers'
 
@@ -181,6 +182,7 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   suppressReferencedFiles = false,
   referencedFilesOverride,
   searchHighlight,
+  compact = false,
 }: {
   text: string
   colors?: ThemeColors
@@ -189,6 +191,8 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   suppressReferencedFiles?: boolean
   referencedFilesOverride?: readonly { path: string; name?: string }[]
   searchHighlight?: SearchHighlightState
+  /** Use compact, visually subordinate typography (e.g. inside reasoning or tool cards). */
+  compact?: boolean
 }) {
   const theme = useTheme()
   // A caller can paint one block on a dark surface (a user bubble) without touching the theme.
@@ -200,7 +204,10 @@ export const NativeMarkdown = memo(function NativeMarkdown({
   // chunk would duplicate the entire message under a `transformText` provider.
   const usePreparsed = preparsedNodes !== undefined
   const source = useMemo(() => (usePreparsed ? '' : (transformText?.(text) ?? text)), [usePreparsed, text, transformText])
-  const styles = useMemo(() => getCachedThemedStyles(createStyles, colors, theme.appearance), [colors, theme.appearance])
+  const styles = useMemo(
+    () => getCachedThemedStyles(compact ? createCompactMarkdownStyles : createStyles, colors, theme.appearance),
+    [colors, compact, theme.appearance],
+  )
   const cacheRef = useRef<BlockParseCache | undefined>(undefined)
   // Normalize CR / CRLF to LF
   const nodes = useMemo(
