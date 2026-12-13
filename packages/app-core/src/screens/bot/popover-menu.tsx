@@ -216,7 +216,7 @@ const createPopoverStyles = (colors: ThemeColors) =>
       borderRadius: 24,
       paddingVertical: 8,
       paddingHorizontal: 6,
-      shadowColor: '#000',
+      shadowColor: colors.shadow,
       shadowOpacity: 0.14,
       shadowRadius: 24,
       shadowOffset: { width: 0, height: 10 },

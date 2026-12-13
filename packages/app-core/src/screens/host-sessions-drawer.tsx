@@ -158,7 +158,7 @@ export const HostSessionsDrawer = memo(function HostSessionsDrawer({
             StyleSheet.absoluteFill,
             styles.overlay,
             backdropBlurTarget && styles.overlayGlass,
-            cappedDrawer && (scheme === 'dark' ? styles.overlayCappedDark : styles.overlayCappedLight),
+            cappedDrawer && styles.overlayCapped,
             { opacity: motion.overlayOpacity },
           ]}
         >

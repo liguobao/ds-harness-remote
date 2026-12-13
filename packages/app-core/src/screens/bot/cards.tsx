@@ -151,7 +151,7 @@ const createCardStyles = (colors: ThemeColors) =>
       paddingBottom: 16,
       borderRadius: 24,
       gap: 14,
-      shadowColor: '#000',
+      shadowColor: colors.shadow,
       shadowOpacity: 0.06,
       shadowRadius: 16,
       shadowOffset: { width: 0, height: 4 },

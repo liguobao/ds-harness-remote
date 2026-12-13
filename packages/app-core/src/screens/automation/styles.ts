@@ -509,7 +509,7 @@ export function createStyles(colors: ThemeColors) {
     },
     pickerBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(15, 15, 15, 0.12)',
+      backgroundColor: colors.menuDismiss,
     },
     pickerCard: {
       maxHeight: 260,

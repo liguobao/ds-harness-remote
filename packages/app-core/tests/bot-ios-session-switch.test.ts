@@ -515,6 +515,8 @@ vi.mock('../src/ui/theme-context', () => ({
       danger: '#ff3b30',
       modalBackdrop: 'rgba(15, 15, 15, 0.42)',
       scrim: 'rgba(0, 0, 0, 0.38)',
+      menuDismiss: 'rgba(0, 0, 0, 0.14)',
+      shadow: '#000000',
     },
     scheme: 'light',
   }),
@@ -539,6 +541,8 @@ vi.mock('../src/ui/use-themed-styles', () => ({
       danger: '#ff3b30',
       modalBackdrop: 'rgba(15, 15, 15, 0.42)',
       scrim: 'rgba(0, 0, 0, 0.38)',
+      menuDismiss: 'rgba(0, 0, 0, 0.14)',
+      shadow: '#000000',
     }),
 }))
 

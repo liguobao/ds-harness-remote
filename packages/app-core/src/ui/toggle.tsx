@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Animated, Easing, Platform, Pressable, StyleSheet, Switch, View } from 'react-native'
 import { triggerLightHaptic } from './haptics'
+import { isDarkHex } from './theme'
 import { useTheme, type ThemeColors } from './theme-context'
 import { useReduceMotion } from './use-reduce-motion'
 import { useThemedStyles } from './use-themed-styles'
@@ -22,6 +23,7 @@ interface ToggleProps {
 
 export function Toggle({ value, onValueChange, disabled = false, accessibilityLabel }: ToggleProps) {
   const { colors } = useTheme()
+  const needsDarkThumb = colors.onPrimary !== undefined && isDarkHex(colors.onPrimary)
   if (Platform.OS === 'ios') {
     return (
       <Switch
@@ -30,6 +32,7 @@ export function Toggle({ value, onValueChange, disabled = false, accessibilityLa
         disabled={disabled}
         accessibilityLabel={accessibilityLabel}
         trackColor={{ false: colors.disabled, true: colors.primary }}
+        thumbColor={needsDarkThumb ? (value ? colors.onPrimary : colors.white) : undefined}
         ios_backgroundColor={colors.disabled}
       />
     )
@@ -88,7 +91,9 @@ function AndroidToggle({ value, onValueChange, disabled = false, accessibilityLa
     >
       <View style={styles.track}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.trackActive, { opacity: progress }]} />
-        <Animated.View style={[styles.thumb, { transform: [{ translateX }] }]} />
+        <Animated.View style={[styles.thumb, { transform: [{ translateX }] }]}>
+          <Animated.View style={[StyleSheet.absoluteFill, styles.thumbActive, { opacity: progress }]} />
+        </Animated.View>
       </View>
     </Pressable>
   )
@@ -119,6 +124,10 @@ function createStyles(colors: ThemeColors) {
       shadowOpacity: 0.14,
       shadowRadius: 2,
       elevation: 1,
+    },
+    thumbActive: {
+      borderRadius: THUMB_SIZE / 2,
+      backgroundColor: colors.onPrimary ?? colors.white,
     },
     disabled: { opacity: 0.5 },
   })

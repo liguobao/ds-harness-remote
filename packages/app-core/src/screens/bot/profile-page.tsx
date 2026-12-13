@@ -498,7 +498,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       flex: 1,
     },
     modalBackdrop: {
-      backgroundColor: 'rgba(0, 0, 0, 0.14)',
+      backgroundColor: colors.menuDismiss,
     },
     page: {
       flex: 1,
@@ -524,7 +524,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       borderRadius: 20,
       alignItems: 'center',
       justifyContent: 'center',
-      shadowColor: '#000',
+      shadowColor: colors.shadow,
       shadowOpacity: 0.06,
       shadowRadius: 8,
       shadowOffset: { width: 0, height: 2 },
@@ -603,7 +603,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
     segmentedTabActive: {
-      shadowColor: '#000',
+      shadowColor: colors.shadow,
       shadowOpacity: 0.06,
       shadowRadius: 4,
       shadowOffset: { width: 0, height: 1 },
@@ -661,7 +661,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
     },
     permOptionActive: {
-      shadowColor: '#000',
+      shadowColor: colors.shadow,
       shadowOpacity: 0.06,
       shadowRadius: 3,
       shadowOffset: { width: 0, height: 1 },

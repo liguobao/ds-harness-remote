@@ -125,7 +125,7 @@ export function WorkspaceFileViewer({
   railOpen?: boolean
   onRailOpenChange?: (open: boolean) => void
 }) {
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const insets = useSafeAreaInsets()
   const { width: windowWidth } = useWindowDimensions()
   const [text, setText] = useState<string>()
@@ -648,7 +648,7 @@ export function WorkspaceFileViewer({
                   paddingBottom: Math.max(spacing.xl, insets.bottom),
                 }]}
               >
-                <DshFileTypeIcon path={file} size={42} />
+                <DshFileTypeIcon path={file} size={42} scheme={scheme} />
                 <Text style={[styles.unsupportedTitle, { color: colors.ink }]} numberOfLines={2}>
                   {filename}
                 </Text>
@@ -808,7 +808,7 @@ export function WorkspaceFileViewer({
           >
             <View style={styles.menuFileHeader}>
               <View style={[styles.menuFileIconBox, { backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong }]}>
-                <DshFileTypeIcon path={file} size={24} />
+                <DshFileTypeIcon path={file} size={24} scheme={scheme} />
               </View>
               <View style={styles.menuFileCopy}>
                 <Text numberOfLines={2} style={[styles.menuFileName, { color: colors.ink }]}>
@@ -955,7 +955,7 @@ function FileTransferProgress({ receivedBytes, totalBytes }: WorkspaceDownloadPr
         <ActivityIndicator size="small" color={colors.muted} />
       ) : (
         <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
-          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.ink }} />
+          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.statusActive ?? colors.primary }} />
         </View>
       )}
     </View>

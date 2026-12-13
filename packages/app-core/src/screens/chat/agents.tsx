@@ -403,17 +403,17 @@ const createCardStyles = (colors: ThemeColors) =>
     },
     statusProvisioning: {
       ...typography.caption,
-      color: colors.warning ?? '#F59E0B',
+      color: colors.warning,
     },
     statusFailed: {
       ...typography.caption,
-      color: colors.danger ?? '#EF4444',
+      color: colors.danger,
     },
     statusIdle: {
       ...typography.caption,
       color: colors.muted,
     },
     errorText: {
-      color: colors.danger ?? '#EF4444',
+      color: colors.danger,
     },
   })

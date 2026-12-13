@@ -55,7 +55,7 @@ export const ActivityStatusGlyph = memo(function ActivityStatusGlyph({
           <Circle cx="8" cy="8" r="7" fill={colors.success} />
           <Path
             d="M4.5 8.2L6.8 10.5L11.5 5.5"
-            stroke={colors.onSuccess ?? colors.white ?? '#FFFFFF'}
+            stroke={colors.onSuccess ?? colors.white}
             strokeWidth={1.6}
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -68,7 +68,7 @@ export const ActivityStatusGlyph = memo(function ActivityStatusGlyph({
   if (isSpinning) {
     const spin = spinAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] })
     const isWarn = visual === 'warning-spin'
-    const stroke = isWarn ? (colors.warning ?? '#F59E0B') : colors.muted
+    const stroke = isWarn ? colors.warning : colors.muted
     return (
       <Animated.View style={[boxStyle, { transform: [{ rotate: spin }] }]} testID={testID}>
         <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
@@ -102,10 +102,10 @@ export const ActivityStatusGlyph = memo(function ActivityStatusGlyph({
     return (
       <View style={boxStyle} testID={testID}>
         <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
-          <Circle cx="8" cy="8" r="7" fill={colors.danger ?? '#EF4444'} />
+          <Circle cx="8" cy="8" r="7" fill={colors.danger} />
           <Path
             d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5"
-            stroke={colors.onDanger ?? colors.white ?? '#FFFFFF'}
+            stroke={colors.onDanger ?? colors.white}
             strokeWidth={1.6}
             strokeLinecap="round"
           />

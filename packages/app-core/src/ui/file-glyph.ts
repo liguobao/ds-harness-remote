@@ -262,23 +262,42 @@ export function classifyDshWebBrand(rawUrl: string): DshLinkIconKind | undefined
   return 'globe'
 }
 
-export function getDshCategoryTheme(category: DshFileCategory): DshCategoryTheme {
+export function getDshCategoryTheme(
+  category: DshFileCategory,
+  scheme: 'light' | 'dark' = 'light',
+): DshCategoryTheme {
+  const dark = scheme === 'dark'
+  const tintAlpha = dark ? 0.18 : 0.12
   switch (category) {
-    case 'image':
-      return { category: 'image', color: 'rgb(139, 118, 246)', bgTint: 'rgba(139, 118, 246, 0.12)', label: 'Image' }
-    case 'code':
-      return { category: 'code', color: 'rgb(24, 96, 236)', bgTint: 'rgba(24, 96, 236, 0.12)', label: 'Code' }
-    case 'markdown':
-      return { category: 'markdown', color: 'rgb(24, 96, 236)', bgTint: 'rgba(24, 96, 236, 0.12)', label: 'Markdown' }
+    case 'image': {
+      const rgb = dark ? '139, 118, 246' : '124, 92, 237'
+      return { category: 'image', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Image' }
+    }
+    case 'code': {
+      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      return { category: 'code', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Code' }
+    }
+    case 'markdown': {
+      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      return { category: 'markdown', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Markdown' }
+    }
     case 'excel':
-      return { category: 'excel', color: 'rgb(16, 185, 129)', bgTint: 'rgba(16, 185, 129, 0.12)', label: 'Spreadsheet' }
-    case 'pdf':
-      return { category: 'pdf', color: 'rgb(239, 68, 68)', bgTint: 'rgba(239, 68, 68, 0.12)', label: 'PDF' }
-    case 'ppt':
-      return { category: 'ppt', color: 'rgb(245, 158, 11)', bgTint: 'rgba(245, 158, 11, 0.12)', label: 'Presentation' }
-    case 'word':
-      return { category: 'word', color: 'rgb(59, 130, 246)', bgTint: 'rgba(59, 130, 246, 0.12)', label: 'Document' }
-    default:
-      return { category: 'other', color: 'rgb(148, 163, 184)', bgTint: 'rgba(148, 163, 184, 0.12)', label: 'File' }
+      return { category: 'excel', color: 'rgb(5, 150, 105)', bgTint: `rgba(5, 150, 105, ${tintAlpha})`, label: 'Spreadsheet' }
+    case 'pdf': {
+      const rgb = dark ? '239, 68, 68' : '220, 38, 38'
+      return { category: 'pdf', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'PDF' }
+    }
+    case 'ppt': {
+      const rgb = dark ? '217, 119, 6' : '180, 83, 9'
+      return { category: 'ppt', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Presentation' }
+    }
+    case 'word': {
+      const rgb = dark ? '59, 130, 246' : '37, 99, 235'
+      return { category: 'word', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Document' }
+    }
+    default: {
+      const rgb = dark ? '115, 130, 152' : '100, 116, 139'
+      return { category: 'other', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'File' }
+    }
   }
 }

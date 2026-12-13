@@ -13,7 +13,7 @@ import {
 import * as Clipboard from 'expo-clipboard'
 import { SelectableText } from './selectable-text'
 import { useTheme } from './theme-context'
-import { COLOR_PALETTES, hexToRgba, resolveChatMetrics } from './theme'
+import { SEARCH_HIGHLIGHT_TOKENS, SEMANTIC_SUCCESS_TOKENS, resolveChatMetrics } from './theme'
 import { monoFontFamily } from './platform-style'
 import { formatCodeLanguageLabel, highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
 import { IconCopyOutline, IconCheckOutline } from './dsh-icons'
@@ -119,10 +119,11 @@ function renderHighlightedLineTokens(
       token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
     )
   }
-  const amber = COLOR_PALETTES.amber.scale
-  const activeBg = amber[400]
-  const activeFg = COLOR_PALETTES.paper.scale[900]
-  const inactiveBg = scheme === 'dark' ? hexToRgba(amber[400], 0.34) : hexToRgba(amber[200], 0.62)
+  const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
+  const activeBg = searchTokens.activeBg
+  const activeFg = searchTokens.activeFg
+  const inactiveBg = searchTokens.bg
+  const inactiveFg = searchTokens.fg
   const out: React.ReactNode[] = []
   let pos = 0
   let rangeIdx = 0
@@ -161,7 +162,7 @@ function renderHighlightedLineTokens(
                 tokenStyles[token.kind],
                 {
                   backgroundColor: isActive ? activeBg : inactiveBg,
-                  color: isActive ? activeFg : (token.kind === 'plain' ? palette.plain : palette[token.kind]),
+                  color: isActive ? activeFg : inactiveFg,
                   fontWeight: isActive ? '700' : undefined,
                 },
               ]}
@@ -326,7 +327,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
           ]}
         >
           {copied ? (
-            <IconCheckOutline size={16} color={colors.success} />
+            <IconCheckOutline size={16} color={SEMANTIC_SUCCESS_TOKENS[codeScheme].success} />
           ) : (
             <IconCopyOutline size={16} color={palette.headerText} />
           )}
