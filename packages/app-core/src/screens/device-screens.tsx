@@ -300,7 +300,6 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
   const webAvailable = isConnected && requireConnectionRpc().supportsDshWeb
   const serviceAvailable = isConnected && requireConnectionRpc().supportsDshWebService
   const [webPorts, setWebPorts] = useState<number[]>([])
-  const [webPortsRevision, setWebPortsRevision] = useState(0)
   useEffect(() => {
     setWebPorts([])
     if (!serviceAvailable) return
@@ -311,7 +310,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
       if (parsed.success) setWebPorts(parsed.data.ports)
     }).catch(() => undefined)
     return () => stop.abort()
-  }, [serviceAvailable, device.deviceId, webPortsRevision])
+  }, [serviceAvailable, device.deviceId])
   useEffect(() => {
     if (!isConnected) setWeb(undefined)
   }, [isConnected])
@@ -371,7 +370,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                     <Button label={zhCN.devices.secureConnect} onPress={onConnect} disabled={!device.online} />
                   </View>
                 : <>
-                    {(onWorkspaces !== undefined || webAvailable || serviceAvailable) && (
+                    {(onWorkspaces !== undefined || webAvailable || webPorts.length > 0) && (
                       <View style={styles.quickActions}>
                         {onWorkspaces !== undefined && (
                           <Button label={zhCN.devices.viewWorkspaces} icon={MessageSquareText} onPress={onWorkspaces} />
@@ -382,10 +381,6 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                             variant={onWorkspaces !== undefined ? 'tinted' : 'primary'}
                             onPress={() => setWeb(current => current ?? { rpc: requireConnectionRpc() })}
                           />
-                        )}
-                        {serviceAvailable && (
-                          <Button label={`Web · ${zhCN.common.refresh}`} variant="tinted"
-                            onPress={() => setWebPortsRevision(revision => revision + 1)} />
                         )}
                         {webPorts.map(port => (
                           <Button key={port} label={`Web · ${port}`} variant="tinted"
