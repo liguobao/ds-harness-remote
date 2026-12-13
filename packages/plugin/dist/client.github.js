@@ -4995,7 +4995,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   var DEFAULT_SIDEBAR_ENTRY = "compact";
 
   // packages/plugin/src/client/settings.ts
-  var sidebarEntryChoices = [
+  var ACP_CHECK_MIN_VISIBLE_MS = 750, acpCheckStatuses = {
+    checking: { cls: "isChecking", label: "checkingAcp" },
+    passed: { cls: "isPassed", label: "acpCheckPassed" },
+    failed: { cls: "isFailed", label: "acpCheckFailed" }
+  }, sidebarEntryChoices = [
     { value: "standard", label: "sidebarEntryStandard" },
     { value: "compact", label: "sidebarEntryCompact" }
   ], BUILTIN_AGENT_BACKENDS = {
@@ -5017,7 +5021,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecking, setAcpChecking] = React.useState({}), [acpInstalling, setAcpInstalling] = React.useState({}), [acpCheckResults, setAcpCheckResults] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -5251,20 +5255,34 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         } finally {
           setRemoteToolsBusy(!1);
         }
-      }, checkAcp = async (backend) => {
-        if (!acpChecking[backend]) {
-          setAcpChecking((current) => ({ ...current, [backend]: !0 })), setAcpCheckResults((current) => ({ ...current, [backend]: void 0 })), setError(void 0);
-          try {
-            let view = await props.control("settings.get");
-            applyView(view);
-            let available = view.acpAvailability?.[backend] === !0;
-            !available && view.writable && view.config.acp?.backends?.some((item) => item.id === backend && item.enabled !== !1) && applyView(await props.control("settings.acp.set", { backend, enabled: !1 })), setAcpCheckResults((current) => ({ ...current, [backend]: available })), setNotice({ key: available ? "acpAvailable" : "acpUnavailable" }), setTimeout(() => setAcpCheckResults((current) => ({ ...current, [backend]: void 0 })), 5e3);
-          } catch (reason) {
-            reportError(reason);
-          } finally {
-            setAcpChecking((current) => ({ ...current, [backend]: !1 }));
-          }
+      };
+      React.useEffect(() => {
+        let timers = acpCheckTimers.current;
+        return () => {
+          for (let timer of timers.values()) clearTimeout(timer);
+          timers.clear();
+        };
+      }, []);
+      let checkAcp = async (backend) => {
+        if (acpChecks[backend] === "checking") return;
+        let timers = acpCheckTimers.current;
+        clearTimeout(timers.get(backend)), setAcpChecks((current) => ({ ...current, [backend]: "checking" })), setError(void 0), setNotice(void 0);
+        let minimumVisible = new Promise((resolve) => {
+          timers.set(backend, setTimeout(resolve, ACP_CHECK_MIN_VISIBLE_MS));
+        }), outcome;
+        try {
+          let view = await props.control("settings.get");
+          applyView(view);
+          let available = view.acpAvailability?.[backend] === !0;
+          !available && view.writable && view.config.acp?.backends?.some((item) => item.id === backend && item.enabled !== !1) && applyView(await props.control("settings.acp.set", { backend, enabled: !1 })), outcome = { available };
+        } catch (reason) {
+          outcome = { error: reason };
         }
+        if (await minimumVisible, !timers.has(backend)) return;
+        let passed = "available" in outcome && outcome.available;
+        setAcpChecks((current) => ({ ...current, [backend]: passed ? "passed" : "failed" })), "error" in outcome ? reportError(outcome.error) : setNotice({ key: passed ? "acpAvailable" : "acpUnavailable" }), timers.set(backend, setTimeout(() => {
+          timers.delete(backend), setAcpChecks((current) => ({ ...current, [backend]: void 0 }));
+        }, 5e3));
       }, removeAcp = async (backend) => {
         setBusy(!0), setError(void 0);
         try {
@@ -5715,7 +5733,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           )
         ),
         acpBackends.length === 0 ? null : React.createElement("div", { className: "dshRemoteAcpList dshRemoteAgentList" }, acpBackends.map((item) => {
-          let diag = acpDiagnostics?.[item.id], builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : void 0, implementation = builtin && t("backendImplementation", { implementation: builtin.implementation }), available = acpAvailability[item.id] === !0, checking = acpChecking[item.id] === !0, installing = acpInstalling[item.id] === !0, checkResult = acpCheckResults[item.id], showConfigure = writable && !busy && !available && builtin !== void 0, statusMeta = checking ? { cls: " isChecking", label: t("checkingAcp") } : checkResult !== void 0 ? { cls: checkResult ? " isPassed" : " isFailed", label: t(checkResult ? "acpCheckPassed" : "acpCheckFailed") } : void 0, diagDetail = diag && (diag.auth.authStatus === "auth_required" || diag.state === "unavailable") ? [
+          let diag = acpDiagnostics?.[item.id], builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : void 0, implementation = builtin && t("backendImplementation", { implementation: builtin.implementation }), available = acpAvailability[item.id] === !0, checkResult = acpChecks[item.id], checking = checkResult === "checking", installing = acpInstalling[item.id] === !0, showConfigure = writable && !busy && !checking && !available && builtin !== void 0, statusMeta = checkResult === void 0 ? void 0 : acpCheckStatuses[checkResult], diagDetail = !checking && diag && (diag.auth.authStatus === "auth_required" || diag.state === "unavailable") ? [
             diag.auth.authStatus === "auth_required" ? `${t("acpAuthRequired")}: ` : "",
             diag.auth.guidance ?? diag.errorCode ?? "",
             diag.auth.loginCommand ? ` \xB7 ${t("acpLoginCommand", { command: diag.auth.loginCommand })}` : ""
@@ -5735,7 +5753,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               React.createElement(
                 "div",
                 { className: "dshRemoteAcpResult", role: "status" },
-                statusMeta === void 0 ? null : React.createElement("span", { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label),
+                statusMeta === void 0 ? null : React.createElement("span", { className: `dshRemoteAcpStatus ${statusMeta.cls}` }, t(statusMeta.label)),
                 diagDetail === "" ? null : React.createElement("span", { className: "dshRemoteAcpDiag" }, diagDetail)
               ),
               React.createElement(
@@ -5744,7 +5762,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 builtin ? null : React.createElement("button", {
                   type: "button",
                   className: "dshRemoteAcpRemoveBtn",
-                  disabled: busy || !writable,
+                  disabled: busy || !writable || checking,
                   onClick: () => void removeAcp(item.id)
                 }, t("removeAcp")),
                 showConfigure ? React.createElement("button", {
@@ -5754,10 +5772,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                   onClick: () => void installOrConfigureAcp(item.id)
                 }, installing ? t("installingAcp") : BUILTIN_ACP_SCAN_ONLY.has(item.id) ? t("configureAcp") : t("installAcp")) : React.createElement("button", {
                   type: "button",
-                  className: `dshRemoteAcpActionBtn${checking ? " isChecking" : ""}`,
+                  className: "dshRemoteAcpActionBtn",
                   disabled: checking,
                   onClick: () => void checkAcp(item.id)
-                }, t(checking ? "checkingAcp" : "checkAcp"))
+                }, t("checkAcp"))
               ),
               React.createElement("input", {
                 type: "checkbox",
@@ -6356,6 +6374,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteAcpResult:not(:empty) { margin-top: 4px; }
     .dshRemoteAcpResult .dshRemoteAcpStatus { white-space: normal; overflow-wrap: anywhere; }
+    @media (prefers-reduced-motion: no-preference) {
+      .dshRemoteAcpStatus.isChecking::before { animation: dshRemoteLoginPulse 750ms ease-in-out infinite; }
+    }
     @container (min-width: 740px) {
       .dshRemoteAgentList .dshRemoteAcpRowMain { grid-template-columns: 46% minmax(0, 1fr) auto 38px; }
       .dshRemoteAgentList .dshRemoteAcpResult { grid-column: 2; grid-row: 1; margin-top: 0; }

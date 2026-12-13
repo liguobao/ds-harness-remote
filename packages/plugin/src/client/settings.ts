@@ -39,6 +39,14 @@ import type {
 
 type SettingsLoginMethod = LoginMethod | 'device_pairing'
 
+const ACP_CHECK_MIN_VISIBLE_MS = 750
+const acpCheckStatuses = {
+  checking: { cls: 'isChecking', label: 'checkingAcp' },
+  passed: { cls: 'isPassed', label: 'acpCheckPassed' },
+  failed: { cls: 'isFailed', label: 'acpCheckFailed' },
+} as const
+type AcpCheckState = keyof typeof acpCheckStatuses
+
 const sidebarEntryChoices: ReadonlyArray<{ value: SidebarEntryStyle; label: 'sidebarEntryStandard' | 'sidebarEntryCompact' }> = [
   { value: 'standard', label: 'sidebarEntryStandard' },
   { value: 'compact', label: 'sidebarEntryCompact' },
@@ -115,9 +123,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [acpBackends, setAcpBackends] = React.useState<Array<{ id: string; enabled: boolean }>>([])
     const [acpAvailability, setAcpAvailability] = React.useState<Record<string, boolean>>({})
     const [acpDiagnostics, setAcpDiagnostics] = React.useState<PluginSettingsView['acpDiagnostics']>({})
-    const [acpChecking, setAcpChecking] = React.useState<Record<string, boolean>>({})
+    const [acpChecks, setAcpChecks] = React.useState<Record<string, AcpCheckState | undefined>>({})
+    const acpCheckTimers = React.useRef(new Map<string, ReturnType<typeof setTimeout>>())
     const [acpInstalling, setAcpInstalling] = React.useState<Record<string, boolean>>({})
-    const [acpCheckResults, setAcpCheckResults] = React.useState<Record<string, boolean | undefined>>({})
     const [newAcpId, setNewAcpId] = React.useState('')
     const [newAcpCommand, setNewAcpCommand] = React.useState('')
     const [newAcpArgs, setNewAcpArgs] = React.useState('acp')
@@ -571,11 +579,26 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       finally { setRemoteToolsBusy(false) }
     }
 
+    React.useEffect(() => {
+      const timers = acpCheckTimers.current
+      return () => {
+        for (const timer of timers.values()) clearTimeout(timer)
+        timers.clear()
+      }
+    }, [])
+
     const checkAcp = async (backend: string): Promise<void> => {
-      if (acpChecking[backend]) return
-      setAcpChecking(current => ({ ...current, [backend]: true }))
-      setAcpCheckResults(current => ({ ...current, [backend]: undefined }))
+      if (acpChecks[backend] === 'checking') return
+      const timers = acpCheckTimers.current
+      clearTimeout(timers.get(backend))
+      setAcpChecks(current => ({ ...current, [backend]: 'checking' }))
       setError(undefined)
+      setNotice(undefined)
+      // Run the check immediately. Only the visible feedback has a minimum duration.
+      const minimumVisible = new Promise<void>(resolve => {
+        timers.set(backend, setTimeout(resolve, ACP_CHECK_MIN_VISIBLE_MS))
+      })
+      let outcome: { available: boolean } | { error: unknown }
       try {
         const view = await props.control<PluginSettingsView>('settings.get')
         applyView(view)
@@ -583,14 +606,20 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         if (!available && view.writable && view.config.acp?.backends?.some(item => item.id === backend && item.enabled !== false)) {
           applyView(await props.control<PluginSettingsView>('settings.acp.set', { backend, enabled: false }))
         }
-        setAcpCheckResults(current => ({ ...current, [backend]: available }))
-        setNotice({ key: available ? 'acpAvailable' : 'acpUnavailable' })
-        setTimeout(() => setAcpCheckResults(current => ({ ...current, [backend]: undefined })), 5_000)
+        outcome = { available }
       } catch (reason) {
-        reportError(reason)
-      } finally {
-        setAcpChecking(current => ({ ...current, [backend]: false }))
+        outcome = { error: reason }
       }
+      await minimumVisible
+      if (!timers.has(backend)) return
+      const passed = 'available' in outcome && outcome.available
+      setAcpChecks(current => ({ ...current, [backend]: passed ? 'passed' : 'failed' }))
+      if ('error' in outcome) reportError(outcome.error)
+      else setNotice({ key: passed ? 'acpAvailable' : 'acpUnavailable' })
+      timers.set(backend, setTimeout(() => {
+        timers.delete(backend)
+        setAcpChecks(current => ({ ...current, [backend]: undefined }))
+      }, 5_000))
     }
 
     const removeAcp = async (backend: string): Promise<void> => {
@@ -1056,16 +1085,12 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         const builtin = Object.hasOwn(BUILTIN_AGENT_BACKENDS, item.id) ? BUILTIN_AGENT_BACKENDS[item.id] : undefined
         const implementation = builtin && t('backendImplementation', { implementation: builtin.implementation })
         const available = acpAvailability[item.id] === true
-        const checking = acpChecking[item.id] === true
+        const checkResult = acpChecks[item.id]
+        const checking = checkResult === 'checking'
         const installing = acpInstalling[item.id] === true
-        const checkResult = acpCheckResults[item.id]
-        const showConfigure = writable && !busy && !available && builtin !== undefined
-        const statusMeta = checking
-          ? { cls: ' isChecking', label: t('checkingAcp') }
-          : checkResult !== undefined
-            ? { cls: checkResult ? ' isPassed' : ' isFailed', label: t(checkResult ? 'acpCheckPassed' : 'acpCheckFailed') }
-            : undefined
-        const diagDetail = diag && (diag.auth.authStatus === 'auth_required' || diag.state === 'unavailable')
+        const showConfigure = writable && !busy && !checking && !available && builtin !== undefined
+        const statusMeta = checkResult === undefined ? undefined : acpCheckStatuses[checkResult]
+        const diagDetail = !checking && diag && (diag.auth.authStatus === 'auth_required' || diag.state === 'unavailable')
           ? [
               diag.auth.authStatus === 'auth_required' ? `${t('acpAuthRequired')}: ` : '',
               diag.auth.guidance ?? diag.errorCode ?? '',
@@ -1078,13 +1103,13 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               React.createElement('strong', { className: 'dshRemoteAcpName' }, builtin?.name ?? item.id),
               implementation && React.createElement('span', { className: 'dshRemoteAcpImplementation', title: implementation }, implementation)),
             React.createElement('div', { className: 'dshRemoteAcpResult', role: 'status' },
-              statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus${statusMeta.cls}` }, statusMeta.label),
+              statusMeta === undefined ? null : React.createElement('span', { className: `dshRemoteAcpStatus ${statusMeta.cls}` }, t(statusMeta.label)),
               diagDetail === '' ? null : React.createElement('span', { className: 'dshRemoteAcpDiag' }, diagDetail)),
             React.createElement('div', { className: 'dshRemoteAcpRowActions' },
               builtin ? null : React.createElement('button', {
                 type: 'button',
                 className: 'dshRemoteAcpRemoveBtn',
-                disabled: busy || !writable,
+                disabled: busy || !writable || checking,
                 onClick: () => void removeAcp(item.id),
               }, t('removeAcp')),
               showConfigure
@@ -1096,10 +1121,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                 }, installing ? t('installingAcp') : (BUILTIN_ACP_SCAN_ONLY.has(item.id) ? t('configureAcp') : t('installAcp')))
                 : React.createElement('button', {
                   type: 'button',
-                  className: `dshRemoteAcpActionBtn${checking ? ' isChecking' : ''}`,
+                  className: 'dshRemoteAcpActionBtn',
                   disabled: checking,
                   onClick: () => void checkAcp(item.id),
-                }, checking ? t('checkingAcp') : t('checkAcp'))),
+                }, t('checkAcp'))),
             React.createElement('input', {
               type: 'checkbox', role: 'switch', className: 'dshRemoteSwitch',
               checked: settingsView?.config.acp?.enabled === true && item.enabled && available,

@@ -95,6 +95,9 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteAcpResult:not(:empty) { margin-top: 4px; }
     .dshRemoteAcpResult .dshRemoteAcpStatus { white-space: normal; overflow-wrap: anywhere; }
+    @media (prefers-reduced-motion: no-preference) {
+      .dshRemoteAcpStatus.isChecking::before { animation: dshRemoteLoginPulse 750ms ease-in-out infinite; }
+    }
     @container (min-width: 740px) {
       .dshRemoteAgentList .dshRemoteAcpRowMain { grid-template-columns: 46% minmax(0, 1fr) auto 38px; }
       .dshRemoteAgentList .dshRemoteAcpResult { grid-column: 2; grid-row: 1; margin-top: 0; }
