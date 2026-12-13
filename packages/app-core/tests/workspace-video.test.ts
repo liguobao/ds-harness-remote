@@ -1,0 +1,92 @@
+import { beforeEach, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { orphanedVideo, playWorkspaceVideo, VideoUnavailable } from '../src/services/workspace-video'
+
+const { files, platform, player } = vi.hoisted(() => ({
+  files: new Map<string, Uint8Array>(),
+  platform: { OS: 'ios' },
+  player: { playVideo: vi.fn(async (_uri: string) => {}), stopVideo: vi.fn(async (_uri: string) => {}) },
+}))
+vi.mock('react-native', () => ({ Platform: platform, NativeModules: { DshRemoteDownloads: player } }))
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => player }))
+vi.mock('expo-crypto', () => ({ randomUUID: () => crypto.randomUUID() }))
+vi.mock('expo-file-system', () => ({
+  FileMode: { ReadOnly: 'r' },
+  Paths: { cache: 'file:///cache/' },
+  File: class {
+    uri: string
+    constructor(root: string, name: string) { this.uri = root + name }
+    get size() { return files.get(this.uri)?.length ?? 0 }
+    get exists() { return files.has(this.uri) }
+    delete() { files.delete(this.uri) }
+    open() {
+      return { readBytes: (n: number) => files.get(this.uri)!.subarray(0, n), close() {} }
+    }
+  },
+}))
+
+const mp4 = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex')
+function reset() {
+  platform.OS = 'ios'
+  files.clear()
+  vi.clearAllMocks()
+}
+beforeEach(reset)
+
+it('keeps only an opaque local file for the life of playback and stops the same player on abort', async () => {
+  const controller = new AbortController()
+  const done = Promise.withResolvers<void>()
+  player.playVideo.mockImplementationOnce(async uri => {
+    expect(files.get(uri)).toEqual(mp4)
+    expect(uri).toMatch(/^file:\/\/\/cache\/remote-video-[a-f0-9-]+\.mp4$/)
+    expect(orphanedVideo(uri.split('/').at(-1)!)).toBe(false)
+    controller.abort()
+    return done.promise
+  })
+  player.stopVideo.mockImplementationOnce(async () => done.resolve())
+  await playWorkspaceVideo('private/clip.MP4', async file => { files.set(file.uri, mp4) }, controller.signal)
+  expect(player.stopVideo).toHaveBeenCalledWith(player.playVideo.mock.calls[0]![0])
+  expect(files.size).toBe(0)
+})
+
+it('does not pass remote references, renamed playlists or incomplete downloads to a decoder', async () => {
+  await runScenarios([
+    { name: 'playlist', run: async () => {
+      const populate = vi.fn(async () => {})
+      await expect(playWorkspaceVideo('stream.m3u8', populate, new AbortController().signal)).rejects.toThrow(VideoUnavailable)
+      expect(populate).not.toHaveBeenCalled()
+    } },
+    { name: 'playlist renamed to mp4', run: async () => {
+      await expect(playWorkspaceVideo('clip.mp4', async file => {
+        files.set(file.uri, Buffer.from('#EXTM3U\nhttps://example.org/movie.ts'))
+      }, new AbortController().signal)).rejects.toThrow(VideoUnavailable)
+    } },
+    { name: 'cancel during transfer', run: async () => {
+      const controller = new AbortController()
+      await playWorkspaceVideo('clip.mp4', async file => {
+        files.set(file.uri, mp4)
+        controller.abort()
+      }, controller.signal)
+    } },
+    { name: 'file changed', run: async () => {
+      await expect(playWorkspaceVideo('clip.mp4', async file => {
+        files.set(file.uri, mp4)
+        throw new Error('changed')
+      }, new AbortController().signal)).rejects.toThrow('changed')
+    } },
+  ].map(({ name, run }) => ({ name, run: async () => {
+    await run()
+    expect(player.playVideo).not.toHaveBeenCalled()
+    expect(files.size).toBe(0)
+  } })), reset)
+})
+
+it('removes a staged Android video on decoder failure without exposing the native error', async () => {
+  platform.OS = 'android'
+  player.playVideo.mockRejectedValueOnce(new Error('private'))
+  await expect(playWorkspaceVideo('example.webm', async file => {
+    files.set(file.uri, Buffer.from('1a45dfa39f4286810142f7810142f28104', 'hex'))
+  }, new AbortController().signal)).rejects.toThrow(VideoUnavailable)
+  expect(player.playVideo).toHaveBeenCalledOnce()
+  expect(files.size).toBe(0)
+})

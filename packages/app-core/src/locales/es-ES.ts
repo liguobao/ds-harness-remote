@@ -698,6 +698,8 @@ const esES = {
     "notText": "Este archivo no es texto UTF-8 y no se puede obtener una vista previa.",
     "tooLarge": "El archivo o página excede el límite de lectura del Host.",
     previewUnsupported: "La vista previa no está disponible para este tipo de archivo.",
+    playVideo: "Reproducir vídeo",
+    videoPlaybackFailed: "No se puede reproducir este vídeo. Es posible que el archivo esté dañado o que el dispositivo no admita el formato.",
     textPreviewTooLarge: 'El archivo supera el límite de 8 MiB de la vista previa de texto. Puedes descargar el original.',
     previewTooLarge: "El archivo supera los límites de vista previa. Los PDF admiten 32 MiB y los archivos de Office, 50 MiB.",
     fileOutsideWorkspace: 'Esta sesión no tiene permiso para leer archivos fuera de su espacio de trabajo. Abre el archivo desde su propio espacio de trabajo o en el ordenador.',

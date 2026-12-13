@@ -12,6 +12,15 @@ export function isPhotosPermissionDenied(error: unknown): boolean {
 const directoryPrefix = 'remote-export-'
 const staleExportMs = 10 * 60_000
 let exporting = false
+const caching = new Set<string>()
+
+function removeExport(directory: Directory) {
+  try {
+    if (directory.exists) directory.delete()
+  } catch {
+    // A future export can clean up the staging directory.
+  }
+}
 
 export async function exportIosFile(
   name: string,
@@ -30,10 +39,10 @@ export async function exportIosFile(
     }>('RemoteFileExport')
     if (!native) throw new Error('File export is unavailable')
     if (signal?.aborted) return false
-    // Only one export can be active, so stale directories belong to earlier runs.
+    // A previous export may still be reading its staged file for the offline copy.
     try {
       for (const entry of Paths.cache.list()) {
-        if (entry instanceof Directory && entry.name.startsWith(directoryPrefix)
+        if (entry instanceof Directory && entry.name.startsWith(directoryPrefix) && !caching.has(entry.name)
           && Date.now() - (entry.info().modificationTime ?? 0) >= staleExportMs) {
           entry.delete()
         }
@@ -46,14 +55,20 @@ export async function exportIosFile(
     await populate(file)
     if (signal?.aborted) return false
     const exported = await native.exportFile(file.uri, destination)
-    if (exported && !signal?.aborted && destination !== 'share') await onSaved?.(file)
+    if (exported && !signal?.aborted && destination !== 'share' && onSaved) {
+      // The picker has finished. Keep the file alive for the cache, without
+      // holding the picker lock or delaying the save result.
+      caching.add(directory.name)
+      void Promise.resolve().then(() => onSaved(file)).catch(() => {
+        // A cache error cannot undo the system save.
+      }).finally(() => {
+        caching.delete(directory.name)
+        removeExport(directory)
+      })
+    }
     return exported
   } finally {
-    try {
-      if (directory.exists) directory.delete()
-    } catch {
-      // A future export can clean up the staging directory.
-    }
     exporting = false
+    if (!caching.has(directory.name)) removeExport(directory)
   }
 }

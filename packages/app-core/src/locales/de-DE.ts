@@ -698,6 +698,8 @@ const deDE = {
     "notText": "Diese Datei ist kein UTF-8-Text und kann nicht in der Vorschau angezeigt werden.",
     "tooLarge": "Die Datei oder Seite überschreitet das Leselimit des Hosts.",
     previewUnsupported: "Für diesen Dateityp ist keine Vorschau verfügbar.",
+    playVideo: "Video abspielen",
+    videoPlaybackFailed: "Dieses Video kann nicht abgespielt werden. Die Datei ist möglicherweise beschädigt oder das Gerät unterstützt das Format nicht.",
     textPreviewTooLarge: 'Die Datei überschreitet das Limit von 8 MiB für die Textvorschau. Die Originaldatei kann heruntergeladen werden.',
     previewTooLarge: "Die Datei überschreitet das Vorschaulimit. Für PDFs gelten 32 MiB und für Office-Dateien 50 MiB.",
     fileOutsideWorkspace: 'Diese Sitzung darf keine Dateien außerhalb ihres Arbeitsbereichs lesen. Öffnen Sie die Datei in ihrem Arbeitsbereich oder am Computer.',

@@ -696,6 +696,8 @@ const zhTW = {
     "notText": "此檔案不是 UTF-8 文字，暫不支援預覽。",
     "tooLarge": "檔案或頁面超過 Host 讀取限制。",
     previewUnsupported: '此檔案暫不支援預覽。',
+    playVideo: '播放影片',
+    videoPlaybackFailed: '無法播放此影片。檔案可能已損毀，或裝置不支援此格式。',
     textPreviewTooLarge: '檔案超過 8 MiB，無法在應用程式內預覽。可下載原始檔。',
     previewTooLarge: '檔案超過預覽限制。PDF 最多 32 MiB，Office 原始檔最多 50 MiB。',
     fileOutsideWorkspace: '目前的對話無權讀取工作區外的檔案。請在檔案所屬的工作區開啟，或在電腦端查看。',

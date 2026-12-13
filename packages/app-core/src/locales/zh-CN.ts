@@ -696,6 +696,8 @@ const zhCN = {
     "notText": "此文件不是 UTF-8 文本，暂不支持预览。",
     "tooLarge": "文件或页面超过 Host 读取限制。",
     previewUnsupported: '此文件暂不支持预览。',
+    playVideo: '播放视频',
+    videoPlaybackFailed: '无法播放此视频。文件可能已损坏，或设备不支持该格式。',
     textPreviewTooLarge: '文件超过 8 MiB，无法在应用内预览。可下载原文件。',
     previewTooLarge: '文件超过预览限制。PDF 最多 32 MiB，Office 源文件最多 50 MiB。',
     fileOutsideWorkspace: '当前会话无权读取工作区外的文件。请在文件所属的工作区打开，或在电脑端查看。',

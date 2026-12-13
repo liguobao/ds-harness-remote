@@ -5,7 +5,7 @@ import { MAX_PDF_PREVIEW_BYTES, type SessionTools, type WorkspaceFileStat } from
 import { decodeUtf8Bytes } from './utf8'
 
 export type WorkspaceReader = Pick<SessionTools, 'downloads' | 'downloadLimit' | 'statFile' | 'readBytes' | 'officeGeneration' | 'renderOfficePdf'>
-export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'unsupported'
+export type PreviewKind = 'text' | 'image' | 'pdf' | 'office' | 'video' | 'unsupported'
 
 /** Local image decoding budget. File transfers use the current connection limit. */
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
@@ -38,6 +38,19 @@ export interface WorkspaceDownloadProgress {
 
 /** Types the Host converts through officeKit / officeToPdf; nothing else is sent for conversion. */
 const OFFICE_EXTENSIONS = new Set(['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx'])
+
+// Only local containers. Playlists may reference other resources, and .ts/.mts
+// are source files in the workspace viewer.
+const VIDEO_TYPES = {
+  mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', '3gp': 'video/3gpp',
+  webm: 'video/webm', mkv: 'video/x-matroska',
+}
+
+export function workspaceVideoExtension(path: string, platform: string): string | undefined {
+  const ext = extensionOf(path)
+  if (!ext || !Object.hasOwn(VIDEO_TYPES, ext)) return
+  if (platform === 'android' || (platform === 'ios' && ext !== 'webm' && ext !== 'mkv')) return ext
+}
 
 /** SVG and HTML are previewed as inert text; no renderer ever executes them. */
 const TEXT_EXTENSIONS = new Set([
@@ -385,6 +398,7 @@ function extensionKind(extension: string | undefined): PreviewKind | undefined {
   if (extension === undefined) return undefined
   if (IMAGE_EXTENSION_TYPES[extension] !== undefined) return 'image'
   if (extension === 'pdf') return 'pdf'
+  if (Object.hasOwn(VIDEO_TYPES, extension)) return 'video'
   if (OFFICE_EXTENSIONS.has(extension)) return 'office'
   if (TEXT_EXTENSIONS.has(extension)) return 'text'
   return undefined
@@ -472,6 +486,10 @@ export async function loadWorkspaceDownload(
 const SAFE_OPEN_MIME_TYPES: Readonly<Record<string, string>> = {
   pdf: 'application/pdf',
   ...IMAGE_EXTENSION_TYPES,
+  ...VIDEO_TYPES,
+  avi: 'video/x-msvideo',
+  wmv: 'video/x-ms-wmv',
+  flv: 'video/x-flv',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel',
@@ -511,6 +529,6 @@ export function sanitizeOpenFileName(rawName: string): string {
 }
 
 export function safeOpenMimeType(fileName: string): string {
-  const ext = fileName.split('.').at(-1)?.toLowerCase() ?? ''
-  return SAFE_OPEN_MIME_TYPES[ext] ?? 'application/octet-stream'
+  const ext = extensionOf(fileName)
+  return ext && Object.hasOwn(SAFE_OPEN_MIME_TYPES, ext) ? SAFE_OPEN_MIME_TYPES[ext]! : 'application/octet-stream'
 }

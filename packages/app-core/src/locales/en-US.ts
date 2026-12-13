@@ -698,6 +698,8 @@ const enUS = {
     "notText": "This file is not UTF-8 text and cannot be previewed.",
     "tooLarge": "The file or page exceeds the Host read limit.",
     previewUnsupported: 'Preview isn’t available for this file type.',
+    playVideo: 'Play video',
+    videoPlaybackFailed: 'This video can’t be played. The file may be damaged or your device may not support its format.',
     textPreviewTooLarge: 'This file exceeds the 8 MiB text preview limit. You can download the original.',
     previewTooLarge: 'File exceeds preview limits. PDFs allow 32 MiB and Office sources allow 50 MiB.',
     fileOutsideWorkspace: 'This session cannot read files outside its workspace. Open the file from its own workspace or on your computer.',

@@ -698,6 +698,8 @@ const frFR = {
     "notText": "Ce fichier n'est pas du texte UTF-8 et ne peut pas être prévisualisé.",
     "tooLarge": "Le fichier ou la page dépasse la limite de lecture de l'hôte.",
     previewUnsupported: "L'aperçu n'est pas disponible pour ce type de fichier.",
+    playVideo: "Lire la vidéo",
+    videoPlaybackFailed: "Impossible de lire cette vidéo. Le fichier est peut-être endommagé ou le format n’est pas pris en charge par votre appareil.",
     textPreviewTooLarge: 'Ce fichier dépasse la limite de 8 Mio de l’aperçu de texte. Vous pouvez télécharger le fichier original.',
     previewTooLarge: "Le fichier dépasse les limites de prévisualisation. Les PDF sont limités à 32 Mio et les fichiers Office à 50 Mio.",
     fileOutsideWorkspace: 'Cette session ne peut pas lire les fichiers hors de son espace de travail. Ouvrez le fichier depuis son espace de travail ou sur votre ordinateur.',

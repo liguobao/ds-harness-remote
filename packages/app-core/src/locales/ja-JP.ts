@@ -698,6 +698,8 @@ const jaJP = {
     "notText": "このファイルは UTF-8 テキストではないため、プレビューできません。",
     "tooLarge": "ファイルまたはページがホストの読み取り制限を超えています。",
     previewUnsupported: "このファイル形式ではプレビューは利用できません。",
+    playVideo: "動画を再生",
+    videoPlaybackFailed: "この動画を再生できません。ファイルが破損しているか、この端末が形式に対応していない可能性があります。",
     textPreviewTooLarge: 'テキストプレビューの上限（8 MiB）を超えています。元のファイルはダウンロードできます。',
     previewTooLarge: "プレビューの上限を超えています。PDF は 32 MiB、Office ファイルは 50 MiB までです。",
     fileOutsideWorkspace: 'このセッションにはワークスペース外のファイルを読み取る権限がありません。ファイルが属するワークスペースか、パソコンで開いてください。',
