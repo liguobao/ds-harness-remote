@@ -1,3 +1,4 @@
+import { GATEWAY_CACHE_MS } from '@ds-harness-remote/protocol'
 import { generateKeyPair } from '@ds-harness-remote/crypto'
 import * as Application from 'expo-application'
 import * as Crypto from 'expo-crypto'
@@ -140,17 +141,24 @@ export async function loadLastConnectedDeviceId(): Promise<string | undefined> {
 }
 
 async function gatewayStorageKey(scope: string): Promise<string> {
-  return 'dshremote.gateway.v1.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
+  return 'dshremote.gateway.v2.' + await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, scope)
 }
 
 export async function loadHostGateway(scope: string): Promise<string | null> {
-  return SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
+  const raw = await SecureStore.getItemAsync(await gatewayStorageKey(scope), secureOptions)
+  if (!raw) return null
+  try {
+    const { origin, savedAt } = JSON.parse(raw) as { origin?: unknown; savedAt?: unknown }
+    if (typeof savedAt !== 'number' || typeof origin !== 'string') return null
+    const age = Date.now() - savedAt
+    return age >= 0 && age < GATEWAY_CACHE_MS ? origin : null
+  } catch { return null }
 }
 
 export async function saveHostGateway(scope: string, origin: string | null): Promise<void> {
   const key = await gatewayStorageKey(scope)
   if (origin === null) await SecureStore.deleteItemAsync(key, secureOptions)
-  else await SecureStore.setItemAsync(key, origin, secureOptions)
+  else await SecureStore.setItemAsync(key, JSON.stringify({ origin, savedAt: Date.now() }), secureOptions)
 }
 
 export async function saveLastConnectedDeviceId(deviceId: string): Promise<void> {

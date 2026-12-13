@@ -2,7 +2,7 @@ import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
 import { fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
-import { deviceTokenPairSchema, parseRtcIceServer, sharedGatewayOrigin, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import { GATEWAY_CACHE_MS, deviceTokenPairSchema, parseRtcIceServer, sharedGatewayOrigin, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import type { RtcIceServer } from '@ds-harness-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
 import {
@@ -616,11 +616,11 @@ export class HostServerApi {
   async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
     this.bindIdentity(identity)
     const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached === 'pro') return this.proGatewayBaseUrl
-    // A standard lane cache cannot distinguish the original server from a shared gateway.
+    if (cached?.lane === 'pro') return this.proGatewayBaseUrl
+    if (cached?.origin) return cached.origin === this.baseUrl ? undefined : cached.origin
     const route = await this.discoverGateway('/api/v1/routing/host')
-    if (route?.lane === 'pro') {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, 'pro').catch(() => undefined)
+    if (route) {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin ?? this.baseUrl).catch(() => undefined)
     }
     return route?.origin
   }
@@ -865,7 +865,7 @@ export class HostServerApi {
     }
   }
 
-  private requireIdentity(): HostIdentity {
+  protected requireIdentity(): HostIdentity {
     if (this.identity === undefined) throw new ServerApiError('IDENTITY_INVALID', 'The device identity is not loaded.', false)
     return this.identity
   }
@@ -896,14 +896,35 @@ export class ClientServerApi extends HostServerApi {
     super(serverUrl, store, fetchImplementation, 'client', httpServerAllowlist)
   }
 
+  private readonly peerRoutes = new Map<string, { origin: string; savedAt: number }>()
+
+  override resetCachedCredentials(): void {
+    this.peerRoutes.clear()
+    super.resetCachedCredentials()
+  }
+
+  forgetPeerGateway(hostId: string, origin: string): void {
+    if (this.peerRoutes.get(hostId)?.origin === origin) this.peerRoutes.delete(hostId)
+  }
+
   async discoverPeerGateway(hostId: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted()
+    // Each API instance is bound to one Server and Client identity.
+    const identity = this.requireIdentity()
+    const cached = this.peerRoutes.get(hostId)
+    const now = Date.now()
+    if (cached && now >= cached.savedAt && now - cached.savedAt < GATEWAY_CACHE_MS) return cached.origin
+    this.peerRoutes.delete(hostId)
     const route = await this.discoverGateway('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
-    if (route?.origin) return route.origin
-    if (route?.lane === 'standard') {
-      if (this.baseUrl === 'https://test-pro.r2049.cn') return 'https://test-dsh.r2049.cn'
-      if (this.baseUrl === 'https://pro.r2049.cn') return 'https://dsh.r2049.cn'
+    signal?.throwIfAborted()
+    if (!route) return this.baseUrl
+    let origin = route.origin ?? this.baseUrl
+    if (!route.origin && route.lane === 'standard') {
+      if (this.baseUrl === 'https://test-pro.r2049.cn') origin = 'https://test-dsh.r2049.cn'
+      if (this.baseUrl === 'https://pro.r2049.cn') origin = 'https://dsh.r2049.cn'
     }
-    return this.baseUrl
+    if (this.requireIdentity().deviceId === identity.deviceId) this.peerRoutes.set(hostId, { origin, savedAt: now })
+    return origin
   }
 }
 

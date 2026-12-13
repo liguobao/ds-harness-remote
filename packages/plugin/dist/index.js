@@ -65336,19 +65336,23 @@ function parseRtcIceServer(value) {
 }
 
 // packages/protocol/dist/index.js
-function sharedGatewayOrigin(server, id7, api, ws) {
-  if (typeof id7 !== "string" || !id7.trim() || typeof api !== "string")
-    return void 0;
+var GATEWAY_CACHE_MS = 5 * 6e4;
+function isGatewayOrigin(server, api) {
+  if (typeof api !== "string")
+    return false;
+  if (api === server)
+    return true;
   try {
     const url2 = new URL(api);
-    if (url2.origin !== api || url2.protocol !== "https:" && !(url2.protocol === "http:" && api === server))
-      return void 0;
-    if (ws !== api.replace(/^http/, "ws") + "/ws/v1/connect")
-      return void 0;
-    return api;
+    return url2.origin === api && url2.protocol === "https:";
   } catch {
-    return void 0;
+    return false;
   }
+}
+function sharedGatewayOrigin(server, id7, api, ws) {
+  if (typeof id7 !== "string" || !id7.trim() || !isGatewayOrigin(server, api))
+    return void 0;
+  return ws === api.replace(/^http/, "ws") + "/ws/v1/connect" ? api : void 0;
 }
 var WEBRTC_RESUME_CAPABILITY = "transport.webrtc.resume.v1";
 var RELAY_RESUME_CAPABILITY = "transport.relay.resume.v1";
@@ -74479,12 +74483,22 @@ var ServerCredentialStore = class {
     return join(dirname(this.generationPath), "host-gateway.json");
   }
   async cachedGateway(serverUrl, deviceId) {
-    const cache = external_exports.object({ serverUrl: external_exports.string(), deviceId: external_exports.string(), lane: external_exports.enum(["standard", "pro"]), savedAt: external_exports.number() }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
+    const cache = external_exports.object({
+      serverUrl: external_exports.string(),
+      deviceId: external_exports.string(),
+      lane: external_exports.enum(["standard", "pro"]),
+      origin: external_exports.string().optional(),
+      savedAt: external_exports.number()
+    }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
-    return cache.data.lane;
+    const { lane, origin, savedAt } = cache.data;
+    if (lane === "pro") return { lane };
+    const age = Date.now() - savedAt;
+    if (age < 0 || age >= GATEWAY_CACHE_MS || !isGatewayOrigin(serverUrl, origin)) return void 0;
+    return { lane, origin };
   }
-  async saveGateway(serverUrl, deviceId, lane) {
-    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, savedAt: Date.now() }));
+  async saveGateway(serverUrl, deviceId, lane, origin) {
+    await atomicWritePrivate(this.gatewayCachePath, JSON.stringify({ serverUrl, deviceId, lane, origin, savedAt: Date.now() }));
   }
   async forgetGateway() {
     await rm(this.gatewayCachePath, { force: true });
@@ -76468,10 +76482,11 @@ var HostServerApi = class {
   async discoverHostGateway(identity3) {
     this.bindIdentity(identity3);
     const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
-    if (cached2 === "pro") return this.proGatewayBaseUrl;
+    if (cached2?.lane === "pro") return this.proGatewayBaseUrl;
+    if (cached2?.origin) return cached2.origin === this.baseUrl ? void 0 : cached2.origin;
     const route = await this.discoverGateway("/api/v1/routing/host");
-    if (route?.lane === "pro") {
-      await this.store.saveGateway(this.baseUrl, identity3.deviceId, "pro").catch(() => void 0);
+    if (route) {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route.lane, route.origin ?? this.baseUrl).catch(() => void 0);
     }
     return route?.origin;
   }
@@ -76705,14 +76720,31 @@ var ClientServerApi = class extends HostServerApi {
   constructor(serverUrl, store, fetchImplementation = fetch, httpServerAllowlist = []) {
     super(serverUrl, store, fetchImplementation, "client", httpServerAllowlist);
   }
+  peerRoutes = /* @__PURE__ */ new Map();
+  resetCachedCredentials() {
+    this.peerRoutes.clear();
+    super.resetCachedCredentials();
+  }
+  forgetPeerGateway(hostId, origin) {
+    if (this.peerRoutes.get(hostId)?.origin === origin) this.peerRoutes.delete(hostId);
+  }
   async discoverPeerGateway(hostId, signal) {
+    signal?.throwIfAborted();
+    const identity3 = this.requireIdentity();
+    const cached2 = this.peerRoutes.get(hostId);
+    const now = Date.now();
+    if (cached2 && now >= cached2.savedAt && now - cached2.savedAt < GATEWAY_CACHE_MS) return cached2.origin;
+    this.peerRoutes.delete(hostId);
     const route = await this.discoverGateway("/api/v1/routing/hosts/" + encodeURIComponent(hostId), signal);
-    if (route?.origin) return route.origin;
-    if (route?.lane === "standard") {
-      if (this.baseUrl === "https://test-pro.r2049.cn") return "https://test-dsh.r2049.cn";
-      if (this.baseUrl === "https://pro.r2049.cn") return "https://dsh.r2049.cn";
+    signal?.throwIfAborted();
+    if (!route) return this.baseUrl;
+    let origin = route.origin ?? this.baseUrl;
+    if (!route.origin && route.lane === "standard") {
+      if (this.baseUrl === "https://test-pro.r2049.cn") origin = "https://test-dsh.r2049.cn";
+      if (this.baseUrl === "https://pro.r2049.cn") origin = "https://dsh.r2049.cn";
     }
-    return this.baseUrl;
+    if (this.requireIdentity().deviceId === identity3.deviceId) this.peerRoutes.set(hostId, { origin, savedAt: now });
+    return origin;
   }
 };
 var ServerApiError = class extends SafeCodedError {
@@ -87359,6 +87391,7 @@ var ClientConnection = class {
     let closeError;
     let releaseGatewayGate;
     let connectSucceeded = false;
+    let invalidateGateway;
     let observedParallelConnections;
     const onAbort = () => {
       void client?.close().catch(() => void 0);
@@ -87388,6 +87421,8 @@ var ClientConnection = class {
           targetDeviceId: shortId(target3.deviceId)
         });
       }
+      const forgetRoute = () => this.context.server.forgetPeerGateway?.(targetDeviceId, gatewayBaseUrl);
+      invalidateGateway = forgetRoute;
       const createTransport = (attempt, hooks = {}) => new AdaptiveTransport(
         websocketUrl(gatewayBaseUrl),
         {
@@ -87402,6 +87437,10 @@ var ClientConnection = class {
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
           fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
           ...hooks,
+          onDisconnect: (event2) => {
+            if (event2.rediscoverGateway) forgetRoute();
+            hooks.onDisconnect?.(event2);
+          },
           onConnectAccepted: (info) => {
             observedParallelConnections = info.parallelConnections;
             hooks.onConnectAccepted?.(info);
@@ -87450,6 +87489,7 @@ var ClientConnection = class {
         stopProgressTimer();
         stopProgressTimer = () => void 0;
       }
+      invalidateGateway = void 0;
       const connectedClient = client;
       const connectedTransport = transport;
       const connectedPreference = transportPreferenceForMode(connectedClient.getStats().mode);
@@ -87489,6 +87529,7 @@ var ClientConnection = class {
         ...serverDevice.harnessVersion === void 0 ? {} : { harnessVersion: serverDevice.harnessVersion }
       };
     } catch (error62) {
+      if (!signal?.aborted) invalidateGateway?.();
       this.clearConnectionProgress(progressRunId);
       const failure4 = closed && closeError !== void 0 ? closeError : error62;
       await client?.close().catch(() => void 0);
@@ -129821,7 +129862,7 @@ var HostServerConnection = class {
           protocols: [PROTOCOL_VERSION],
           clientVersion: PLUGIN_VERSION,
           ...this.harnessVersion === void 0 ? {} : { harnessVersion: this.harnessVersion },
-          capabilities: offeredCapabilities,
+          capabilities: [.../* @__PURE__ */ new Set([...offeredCapabilities, "gateway.discovery.v1"])],
           ...recoveryTickets.length ? { recoveryTickets } : {}
         });
       };

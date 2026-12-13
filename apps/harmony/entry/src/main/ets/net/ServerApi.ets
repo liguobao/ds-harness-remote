@@ -165,7 +165,18 @@ export function normalizeServerUrl(input: string): string {
   return `${scheme}://${hostPort}${pathPart}`;
 }
 
-export function hostedPrefix(baseUrl: string): string | undefined {
+export function isGatewayOrigin(server: string, candidate: string): boolean {
+  if (candidate === '') return false;
+  if (candidate === server) return true;
+  try {
+    const parsed = url.URL.parseURL(candidate);
+    return parsed.protocol === 'https:' && parsed.origin === candidate;
+  } catch {
+    return false;
+  }
+}
+
+function hostedPrefix(baseUrl: string): string | undefined {
   if (baseUrl === 'https://dsh.r2049.cn' || baseUrl === 'https://pro.r2049.cn') return '';
   if (baseUrl === 'https://test-dsh.r2049.cn' || baseUrl === 'https://test-pro.r2049.cn') return 'test-';
   return undefined;
@@ -507,15 +518,7 @@ export class RemoteServerApi {
       peer = proGateway(this.baseUrl);
     } else if (lane === 'standard' && typeof id === 'string' && id.trim() !== '') {
       const advertised = jsonStr(route, 'apiBaseUrl', '');
-      try {
-        const parsed = url.URL.parseURL(advertised);
-        if (parsed.origin === advertised && (parsed.protocol === 'https:' ||
-          (parsed.protocol === 'http:' && advertised === this.baseUrl))) {
-          peer = advertised;
-        }
-      } catch {
-        throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
-      }
+      if (isGatewayOrigin(this.baseUrl, advertised)) peer = advertised;
     }
     if (peer === '' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
       throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);

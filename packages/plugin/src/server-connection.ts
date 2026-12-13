@@ -528,7 +528,7 @@ export class HostServerConnection {
           protocols: [PROTOCOL_VERSION],
           clientVersion: PLUGIN_VERSION,
           ...(this.harnessVersion === undefined ? {} : { harnessVersion: this.harnessVersion }),
-          capabilities: offeredCapabilities,
+          capabilities: [...new Set([...offeredCapabilities, 'gateway.discovery.v1'])],
           ...(recoveryTickets.length ? { recoveryTickets } : {}),
         })
       }

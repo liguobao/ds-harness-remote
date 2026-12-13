@@ -221,6 +221,8 @@ it('restores gateway assignments independently after recreating the store', asyn
   await restarted.saveHostGateway('alice-host-1', '')
   expect(store.loadHostGateway('alice-host-1')).toBe('')
   expect(store.loadHostGateway('alice-host-2')).toBe('https://dsh.r2049.cn')
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
+  try { expect(restarted.loadHostGateway('alice-host-2')).toBe('') } finally { clock.mockRestore() }
 })
 
 describe('legacy private key migration', () => {

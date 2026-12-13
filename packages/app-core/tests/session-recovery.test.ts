@@ -897,22 +897,23 @@ describe('session restore state machine', () => {
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
   })
 
-  it.each(['https://dsh.r2049.cn', 'https://self.example'])('rediscovers shared hosts on %s and keeps TURN on the selected route', async primary => {
-    const routes = ['https://gw01.r2049.cn', 'https://gw06.r2049.cn', primary]
-    let saved: string | null = primary
+  it.each(['https://dsh.r2049.cn', 'https://self.example'])('caches shared hosts on %s until a rediscovery hint and keeps TURN on the selected route', async primary => {
+    const routes = ['https://gw01.r2049.cn', 'https://gw01.r2049.cn', 'https://gw06.r2049.cn', primary]
+    let saved: string | null = null
     storage.loadHostGateway.mockImplementation(async () => saved)
     storage.saveHostGateway.mockImplementation(async (_, value) => { saved = value })
     const api = { discoverHostGateway: vi.fn(), turnCredentials: vi.fn().mockResolvedValue([]) }
     authenticate.mockResolvedValue({ api, credentials: { accessToken: 'device-token' } })
     useAppStore.setState({ config: { baseUrl: primary } as never, identity: {} as never })
     for (const [i, gateway] of routes.entries()) {
-      api.discoverHostGateway.mockResolvedValueOnce(gateway)
+      if (i >= 2) transport.connect.mock.calls[i - 1]![5].onClose({ retryable: true, rediscoverGateway: true })
+      api.discoverHostGateway.mockResolvedValue(gateway)
       expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
       expect(transport.connect.mock.calls[i]![0]).toBe(gateway)
       await transport.connect.mock.calls[i]![5].fetchIceServers('connection')
       expect(api.turnCredentials).toHaveBeenLastCalledWith('connection', gateway)
     }
-    expect(api.discoverHostGateway).toHaveBeenCalledTimes(routes.length)
+    expect(api.discoverHostGateway).toHaveBeenCalledTimes(3)
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
   })
 
@@ -922,7 +923,7 @@ describe('session restore state machine', () => {
     let saved: string | null = standard
     storage.loadHostGateway.mockImplementation(async () => saved)
     storage.saveHostGateway.mockImplementation(async (_, value) => { saved = value })
-    const api = { discoverHostGateway: vi.fn().mockResolvedValueOnce(standard).mockResolvedValue(pro) }
+    const api = { discoverHostGateway: vi.fn().mockResolvedValue(pro) }
     authenticate.mockResolvedValue({ api, credentials: { accessToken: 'device-token' } })
     useAppStore.setState({ config: { baseUrl: standard } as never, identity: {} as never })
     const recovery = new ForegroundConnectionRecovery(useAppStore.getState, options => useAppStore.getState().reconnect(options))
@@ -937,7 +938,7 @@ describe('session restore state machine', () => {
       await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)
       await vi.waitFor(() => expect(useAppStore.getState().connection.phase).toBe('connected'))
       expect(transport.connect.mock.calls.map(call => call[0])).toEqual([standard, pro])
-      expect(api.discoverHostGateway.mock.calls).toEqual([['host'], ['host']])
+      expect(api.discoverHostGateway.mock.calls).toEqual([['host']])
       expect(saved).toBe(pro)
     } finally {
       unsubscribe()

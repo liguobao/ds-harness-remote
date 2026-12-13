@@ -886,11 +886,16 @@ export class SecureStore {
   }
 
   loadHostGateway(scope: string): string {
-    return this.getSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), '');
+    const raw = this.getSync('hostGateway.v2.' + bytesToHex(sha256(utf8Encode(scope))), '');
+    const split = raw.indexOf('|');
+    if (split <= 0) return '';
+    const age = Date.now() - Number(raw.substring(0, split));
+    return age >= 0 && age < 5 * 60000 ? raw.substring(split + 1) : '';
   }
 
   async saveHostGateway(scope: string, origin: string): Promise<void> {
-    await this.putSync('hostGateway.v1.' + bytesToHex(sha256(utf8Encode(scope))), origin);
+    const value = origin === '' ? '' : Date.now().toString() + '|' + origin;
+    await this.putSync('hostGateway.v2.' + bytesToHex(sha256(utf8Encode(scope))), value);
   }
 
   saveLastHost(deviceId: string): void {
