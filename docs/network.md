@@ -40,7 +40,7 @@ Remote Server 负责账号授权、设备在线状态、连接协调、WebRTC si
 
 ### 按 Host 发现网关
 
-Android、iOS 和 HarmonyOS 在官方服务上建立普通线路连接时，每次都向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。旧版普通线路缓存不会阻止切换。服务端返回 `lane=standard` 且包含 `gatewayId` 时，客户端校验同环境的 gw01 至 gw06、HTTPS 地址和 WSS 路径。没有 ID 时使用原普通入口。Pro 与自部署入口沿用已有缓存策略。
+Android、iOS 和 HarmonyOS 建立普通线路连接时，每次都向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。旧版普通线路缓存不会阻止切换。服务端返回 `lane=standard` 且包含 `gatewayId` 时，客户端直接采用所配 Server 下发的域名与端口，跨站时校验 HTTPS 地址和同主机、同端口的 WSS 路径 `/ws/v1/connect`。节点 ID 独立于域名，扩容无需更新客户端名单。没有 ID 时使用原普通入口。自部署普通线路同样在建连时重新发现。Pro 沿用已有缓存策略。
 
 控制 WebSocket 和本次连接的 TURN 请求使用选中的网关。登录、设备身份和令牌刷新始终使用配置的 Server。切换分配后，下一次建连会重新选路。旧客户端可通过已配置跨网关转发的原入口连接共享 Host。
 

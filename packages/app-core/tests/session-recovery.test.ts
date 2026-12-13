@@ -897,8 +897,7 @@ describe('session restore state machine', () => {
     expect(authenticate.mock.calls.every(([origin]) => origin === primary)).toBe(true)
   })
 
-  it('rediscovers shared hosts on each dial and keeps TURN on the selected route', async () => {
-    const primary = 'https://dsh.r2049.cn'
+  it.each(['https://dsh.r2049.cn', 'https://self.example'])('rediscovers shared hosts on %s and keeps TURN on the selected route', async primary => {
     const routes = ['https://gw01.r2049.cn', 'https://gw06.r2049.cn', primary]
     let saved: string | null = primary
     storage.loadHostGateway.mockImplementation(async () => saved)

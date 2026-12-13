@@ -3,7 +3,7 @@ import { connectionLog } from './connection-log'
 // equal expo.version in both apps/android/app.json and apps/ios/app.json, so
 // this stays correct for either platform without importing an app's config.
 import appPackage from '../../package.json'
-import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, sharedGatewayOrigin, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import { RemoteApiError } from '../lib/errors'
 import { gatewayLane, hostedPrefix, normalizeServerUrl, proGateway, websocketUrl } from '../lib/server-url'
 import type {
@@ -348,15 +348,17 @@ export class RemoteServerApi {
       throw error
     }
     if (!isRecord(route)) invalidResponse('Host gateway')
-    const prefix = hostedPrefix(this.baseUrl)
-    const id = route.gatewayId
-    if (route.lane === 'standard' && id === undefined) {
-      return prefix === undefined ? this.baseUrl : `https://${prefix}dsh.r2049.cn`
+    if (route.lane === 'standard') {
+      if (route.gatewayId === undefined) {
+        const prefix = hostedPrefix(this.baseUrl)
+        return prefix === undefined ? this.baseUrl : `https://${prefix}dsh.r2049.cn`
+      }
+      const origin = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl)
+      if (!origin) invalidResponse('Host gateway')
+      return origin
     }
-    const peer = route.lane === 'pro' && id === undefined ? proGateway(this.baseUrl)
-      : route.lane === 'standard' && prefix !== undefined && typeof id === 'string' && /^gw0[1-6]$/.test(id)
-        ? `https://${prefix}${id}.r2049.cn` : undefined
-    if (!peer || route.apiBaseUrl !== peer || route.deviceWsUrl !== websocketUrl(peer)) {
+    const peer = proGateway(this.baseUrl)
+    if (route.lane !== 'pro' || route.gatewayId !== undefined || route.apiBaseUrl !== peer || route.deviceWsUrl !== websocketUrl(peer)) {
       invalidResponse('Host gateway')
     }
     return peer

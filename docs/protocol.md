@@ -200,7 +200,7 @@ REST/Control JSON 中的 key、nonce、handshake 和 ciphertext 使用无 paddin
 
 Host 和 Client 的首次账号归属必须携带由同一 Server 签发的站点账号 Bearer token；
 同一安装的相反角色可按 §8.1.2 从已有 device credential 继承 owner。插件默认连接
-`https://dsh.r2049.cn`，也可以由用户配置自定义 Server；登录、注册和 refresh 使用配置的账号 Server。支持分线路由时，Host 通过 `GET /api/v1/routing/host`、Client 通过 `GET /api/v1/routing/hosts/{hostId}` 查询该 Host 的 Gateway。Control WebSocket 和连接专属 TURN 请求走经校验的线路。官方部署只接受预设的同环境 Gateway，自部署默认使用配置的站点，不能把凭据发往响应提供的任意地址。注册成功后，Server 为同一账号下的 Host 与 Client 自动
+`https://dsh.r2049.cn`，也可以由用户配置自定义 Server；登录、注册和 refresh 使用配置的账号 Server。支持分线路由时，Host 通过 `GET /api/v1/routing/host`、Client 通过 `GET /api/v1/routing/hosts/{hostId}` 查询该 Host 的 Gateway。Control WebSocket 和连接专属 TURN 请求走经校验的线路。配置的 Server 负责为共享 Gateway 指定地址，节点 ID 独立于域名。跨站 Gateway 必须使用 HTTPS 和同主机、同端口的 WSS。仅用户已配置的 HTTP 站点可以继续使用原站点的 HTTP 和 WS。注册成功后，Server 为同一账号下的 Host 与 Client 自动
 建立或恢复 membership。
 
 请求：

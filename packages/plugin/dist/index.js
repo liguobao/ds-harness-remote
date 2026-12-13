@@ -65336,6 +65336,20 @@ function parseRtcIceServer(value) {
 }
 
 // packages/protocol/dist/index.js
+function sharedGatewayOrigin(server, id7, api, ws) {
+  if (typeof id7 !== "string" || !id7.trim() || typeof api !== "string")
+    return void 0;
+  try {
+    const url2 = new URL(api);
+    if (url2.origin !== api || url2.protocol !== "https:" && !(url2.protocol === "http:" && api === server))
+      return void 0;
+    if (ws !== api.replace(/^http/, "ws") + "/ws/v1/connect")
+      return void 0;
+    return api;
+  } catch {
+    return void 0;
+  }
+}
 var WEBRTC_RESUME_CAPABILITY = "transport.webrtc.resume.v1";
 var RELAY_RESUME_CAPABILITY = "transport.relay.resume.v1";
 var WEBRTC_LEASE_MS = 3e5;
@@ -76455,17 +76469,11 @@ var HostServerApi = class {
     this.bindIdentity(identity3);
     const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
     if (cached2 === "pro") return this.proGatewayBaseUrl;
-    if (cached2 === "standard" && this.hostedPrefix === void 0) return void 0;
     const route = await this.discoverGateway("/api/v1/routing/host");
-    if (route?.lane === "pro" || this.hostedPrefix === void 0) {
-      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route?.lane ?? "standard").catch(() => void 0);
+    if (route?.lane === "pro") {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, "pro").catch(() => void 0);
     }
     return route?.origin;
-  }
-  get hostedPrefix() {
-    if (this.baseUrl === "https://dsh.r2049.cn" || this.baseUrl === "https://pro.r2049.cn") return "";
-    if (this.baseUrl === "https://test-dsh.r2049.cn" || this.baseUrl === "https://test-pro.r2049.cn") return "test-";
-    return void 0;
   }
   get proGatewayBaseUrl() {
     if (this.baseUrl === "https://test-dsh.r2049.cn") return "https://test-pro.r2049.cn";
@@ -76480,14 +76488,16 @@ var HostServerApi = class {
       if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
       throw error62;
     }
-    if (route?.lane === "standard" && route.gatewayId === void 0) return { lane: "standard" };
-    const prefix = this.hostedPrefix;
-    const id7 = route?.gatewayId;
-    const origin = route?.lane === "pro" && id7 === void 0 ? this.proGatewayBaseUrl : route?.lane === "standard" && prefix !== void 0 && typeof id7 === "string" && /^gw0[1-6]$/.test(id7) ? `https://${prefix}${id7}.r2049.cn` : void 0;
-    if (!origin || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, "ws") + "/ws/v1/connect") {
+    if (route?.lane === "standard") {
+      if (route.gatewayId === void 0) return { lane: "standard" };
+      const origin2 = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl);
+      if (origin2) return { lane: "standard", origin: origin2 };
+    }
+    const origin = this.proGatewayBaseUrl;
+    if (route?.lane !== "pro" || route.gatewayId !== void 0 || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, "ws") + "/ws/v1/connect") {
       throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
     }
-    return { lane: route.lane === "pro" ? "pro" : "standard", origin };
+    return { lane: "pro", origin };
   }
   forgetHostGateway() {
     return this.store.forgetGateway();

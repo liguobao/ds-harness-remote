@@ -64,7 +64,8 @@ export function hostedPrefix(baseUrl: string): string | undefined {
 
 export function gatewayLane(baseUrl: string, gateway: string): string {
   const prefix = hostedPrefix(baseUrl)
-  if (prefix === undefined || gateway === `https://${prefix}dsh.r2049.cn`) return 'primary'
+  if (prefix === undefined) return gateway === baseUrl ? 'primary' : 'shared'
+  if (gateway === `https://${prefix}dsh.r2049.cn`) return 'primary'
   return gateway === proGateway(baseUrl) ? 'pro' : 'shared'
 }
 

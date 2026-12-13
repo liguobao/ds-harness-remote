@@ -1,4 +1,5 @@
 import { http } from '@kit.NetworkKit';
+import { url } from '@kit.ArkTS';
 import { bundleManager } from '@kit.AbilityKit';
 import { jsonStr, jsonNum, jsonBool, jsonArr, asArray, asRecord } from '../protocol/Types';
 import { AccountLoginResult, TokenPair, RemoteHostDevice, AuthorizedPeerDevice, DeviceIdentity } from '../model/Types';
@@ -164,7 +165,7 @@ export function normalizeServerUrl(input: string): string {
   return `${scheme}://${hostPort}${pathPart}`;
 }
 
-function hostedPrefix(baseUrl: string): string | undefined {
+export function hostedPrefix(baseUrl: string): string | undefined {
   if (baseUrl === 'https://dsh.r2049.cn' || baseUrl === 'https://pro.r2049.cn') return '';
   if (baseUrl === 'https://test-dsh.r2049.cn' || baseUrl === 'https://test-pro.r2049.cn') return 'test-';
   return undefined;
@@ -504,8 +505,17 @@ export class RemoteServerApi {
     let peer: string = '';
     if (lane === 'pro' && id === undefined) {
       peer = proGateway(this.baseUrl);
-    } else if (lane === 'standard' && prefix !== undefined && typeof id === 'string' && /^gw0[1-6]$/.test(id)) {
-      peer = `https://${prefix}${id}.r2049.cn`;
+    } else if (lane === 'standard' && typeof id === 'string' && id.trim() !== '') {
+      const advertised = jsonStr(route, 'apiBaseUrl', '');
+      try {
+        const parsed = url.URL.parseURL(advertised);
+        if (parsed.origin === advertised && (parsed.protocol === 'https:' ||
+          (parsed.protocol === 'http:' && advertised === this.baseUrl))) {
+          peer = advertised;
+        }
+      } catch {
+        throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
+      }
     }
     if (peer === '' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
       throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);

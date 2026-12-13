@@ -12,15 +12,15 @@ it('selects only verified shared routes for Harmony control and TURN', async () 
       name: 'kit-stubs',
       setup(builder) {
         builder.onResolve({ filter: /^@kit\./ }, args => ({ path: args.path, namespace: 'kit' }))
-        builder.onLoad({ filter: /.*/, namespace: 'kit' }, () => ({ contents: 'export const http = {}, bundleManager = {}' }))
+        builder.onLoad({ filter: /.*/, namespace: 'kit' }, () => ({ contents: 'export const http = {}, bundleManager = {}, url = { URL: { parseURL: value => new URL(value) } }' }))
       },
     }],
   })
   const url = 'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0]!.contents).toString('base64')
   const { RemoteServerApi, websocketUrl } = await import(/* @vite-ignore */ url)
-  const base = 'https://test-dsh.r2049.cn'
-  const gateway = 'https://test-gw06.r2049.cn'
-  const shared = { lane: 'standard', gatewayId: 'gw06', apiBaseUrl: gateway, deviceWsUrl: 'wss://test-gw06.r2049.cn/ws/v1/connect' }
+  const base = 'https://self.example'
+  const gateway = 'https://node.example.net:8443'
+  const shared = { lane: 'standard', gatewayId: 'west-1', apiBaseUrl: gateway, deviceWsUrl: 'wss://node.example.net:8443/ws/v1/connect' }
   const api = new RemoteServerApi(base, 'token')
   const request = vi.fn().mockResolvedValueOnce(JSON.stringify(shared)).mockResolvedValueOnce('{"iceServers":[]}')
     .mockResolvedValueOnce('{"lane":"standard"}')
@@ -32,9 +32,9 @@ it('selects only verified shared routes for Harmony control and TURN', async () 
   expect(request.mock.calls[1]).toEqual(['/api/v1/turn/credentials?connection_id=conn', 'GET', undefined, 'token', gateway])
   expect(await api.discoverHostGateway('host')).toBe(base)
   await runScenarios([
-    { server: 'https://dsh.r2049.cn', route: shared },
-    { server: 'https://self.example', route: shared },
-    { server: base, route: { ...shared, gatewayId: 'gw01' } },
+    { server: base, route: { ...shared, gatewayId: '' } },
+    { server: base, route: { ...shared, deviceWsUrl: 'wss://other.example/ws/v1/connect' } },
+    { server: base, route: { ...shared, apiBaseUrl: 'http://example.net', deviceWsUrl: 'ws://example.net/ws/v1/connect' } },
     { server: base, route: { ...shared, deviceWsUrl: shared.deviceWsUrl + '/extra' } },
     { server: base, route: { ...shared, apiBaseUrl: gateway + '.invalid' } },
   ].map(({ server, route }) => ({

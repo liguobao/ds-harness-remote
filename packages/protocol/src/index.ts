@@ -26,6 +26,19 @@ export { BINARY_WORKSPACE_READ_CAPABILITY } from './binary-workspace-read.js'
 import { encodeBinaryUpload, decodeBinaryUpload } from './binary-upload.js'
 export { BINARY_UPLOAD_CAPABILITY, BINARY_UPLOAD_CHUNK_BYTES } from './binary-upload.js'
 export * from './loopback.js'
+
+/** The authenticated discovery response owns the mapping. Never derive a hostname from the opaque ID. */
+export function sharedGatewayOrigin(server: string, id: unknown, api: unknown, ws: unknown): string | undefined {
+  if (typeof id !== 'string' || !id.trim() || typeof api !== 'string') return undefined
+  try {
+    const url = new URL(api)
+    // Only an already configured HTTP server may continue using its own plaintext origin.
+    if (url.origin !== api || (url.protocol !== 'https:' && !(url.protocol === 'http:' && api === server))) return undefined
+    if (ws !== api.replace(/^http/, 'ws') + '/ws/v1/connect') return undefined
+    return api
+  } catch { return undefined }
+}
+
 import { parseWireJson } from './wire-json.js'
 export { parseWireJson } from './wire-json.js'
 import {

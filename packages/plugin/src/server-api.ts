@@ -2,7 +2,7 @@ import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
 import { fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
-import { deviceTokenPairSchema, parseRtcIceServer, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import { deviceTokenPairSchema, parseRtcIceServer, sharedGatewayOrigin, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import type { RtcIceServer } from '@ds-harness-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
 import {
@@ -617,20 +617,12 @@ export class HostServerApi {
     this.bindIdentity(identity)
     const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
     if (cached === 'pro') return this.proGatewayBaseUrl
-    // A legacy "standard" entry cannot distinguish the primary from a shared
-    // instance. Resolve on each hosted dial so switches and failover take effect.
-    if (cached === 'standard' && this.hostedPrefix === undefined) return undefined
+    // A standard lane cache cannot distinguish the original server from a shared gateway.
     const route = await this.discoverGateway('/api/v1/routing/host')
-    if (route?.lane === 'pro' || this.hostedPrefix === undefined) {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, route?.lane ?? 'standard').catch(() => undefined)
+    if (route?.lane === 'pro') {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, 'pro').catch(() => undefined)
     }
     return route?.origin
-  }
-
-  private get hostedPrefix(): string | undefined {
-    if (this.baseUrl === 'https://dsh.r2049.cn' || this.baseUrl === 'https://pro.r2049.cn') return ''
-    if (this.baseUrl === 'https://test-dsh.r2049.cn' || this.baseUrl === 'https://test-pro.r2049.cn') return 'test-'
-    return undefined
   }
 
   protected get proGatewayBaseUrl(): string {
@@ -649,16 +641,17 @@ export class HostServerApi {
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
       throw error
     }
-    if (route?.lane === 'standard' && route.gatewayId === undefined) return { lane: 'standard' }
-    const prefix = this.hostedPrefix
-    const id = route?.gatewayId
-    const origin = route?.lane === 'pro' && id === undefined ? this.proGatewayBaseUrl
-      : route?.lane === 'standard' && prefix !== undefined && typeof id === 'string' && /^gw0[1-6]$/.test(id)
-        ? `https://${prefix}${id}.r2049.cn` : undefined
-    if (!origin || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, 'ws') + '/ws/v1/connect') {
+    if (route?.lane === 'standard') {
+      if (route.gatewayId === undefined) return { lane: 'standard' }
+      const origin = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl)
+      if (origin) return { lane: 'standard', origin }
+    }
+    const origin = this.proGatewayBaseUrl
+    if (route?.lane !== 'pro' || route.gatewayId !== undefined || route.apiBaseUrl !== origin
+      || route.deviceWsUrl !== origin.replace(/^http/, 'ws') + '/ws/v1/connect') {
       throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
     }
-    return { lane: route.lane === 'pro' ? 'pro' : 'standard', origin }
+    return { lane: 'pro', origin }
   }
 
   forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }

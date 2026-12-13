@@ -91,35 +91,36 @@ describe('HostServerApi', () => {
       } finally { api.close() }
     })
 
-  it('retains the existing lane cache for self-hosted servers', async () => {
+  it('rediscovers a self-hosted standard assignment and uses its own gateway origin for Host, Client and TURN', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-gateway-cache-'))
     directories.push(directory)
     const primary = 'https://self.example'
-    const pro = primary
     const identity = hostIdentity()
     const store = new ServerCredentialStore(directory)
-    const start = Date.now()
-    const day = 86_400_000
-    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account',
-      ...tokens({ accessTokenExpiresAt: start + 31 * day, refreshTokenExpiresAt: start + 32 * day }) })
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    await store.saveGateway(primary, identity.deviceId, 'standard')
+    const gateway = 'https://west.example.net:9443'
+    const route = { lane: 'standard', gatewayId: 'node-29', apiBaseUrl: gateway, deviceWsUrl: 'wss://west.example.net:9443/ws/v1/connect' }
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ lane: 'standard', ttlSeconds: 15 }))
-      .mockResolvedValueOnce(json({ lane: 'pro', apiBaseUrl: pro, deviceWsUrl: 'wss://self.example/ws/v1/connect' }))
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
-    const startHost = () => new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
+      .mockResolvedValueOnce(json({ lane: 'standard' }))
+      .mockResolvedValueOnce(json(route))
+      .mockResolvedValueOnce(json(route))
+      .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(json({ lane: 'standard' }))
+    const host = new HostServerApi(primary, store, fetcher)
+    const client = new ClientServerApi(primary, store, fetcher)
+    client.bindIdentity(identity)
     try {
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
-      clock.mockReturnValue(start + day - 1)
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
-      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      expect(await host.discoverHostGateway(identity)).toBe(gateway)
+      const origin = await client.discoverPeerGateway('target')
+      expect(origin).toBe(gateway)
+      await client.turnCredentials('conn', origin)
+      expect(fetcher.mock.calls[3]?.[0]).toBe(gateway + '/api/v1/turn/credentials?connection_id=conn')
+      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      expect(fetcher).toHaveBeenCalledTimes(5)
       expect(await store.cachedGateway(primary, 'another-host')).toBeUndefined()
-      clock.mockReturnValue(start + 30 * day)
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBeUndefined()
-      expect(fetcher).toHaveBeenCalledTimes(1)
-      await store.forgetGateway()
-      await expect(startHost().discoverHostGateway(identity)).resolves.toBe(pro)
-      expect(fetcher).toHaveBeenCalledTimes(2)
-    } finally { clock.mockRestore() }
+    } finally { host.close(); client.close() }
   })
 
   it.each(['', 'test-'])('routes Host, Client and TURN to a validated %sshared gateway and rediscovers on reconnect', async prefix => {
@@ -150,13 +151,13 @@ describe('HostServerApi', () => {
       expect(await host.discoverHostGateway(identity)).toBe(shared('gw06').apiBaseUrl)
       expect(await host.discoverHostGateway(identity)).toBeUndefined()
       for (const invalid of [
-        shared('gw00'), shared('gw07'), shared('gw01.evil'), { ...shared('gw01'), lane: 'pro' },
-        { ...shared('gw01'), gatewayId: 'gw02' }, { ...shared('gw01'), apiBaseUrl: 'https://evil.example' },
+        { ...shared('gw01'), gatewayId: '' }, { ...shared('gw01'), lane: 'pro' },
+        { ...shared('gw01'), apiBaseUrl: 'https://evil.example' },
         { ...shared('gw01'), deviceWsUrl: shared('gw02').deviceWsUrl },
         { ...shared('gw01'), deviceWsUrl: shared('gw01').deviceWsUrl + '?other' },
         { ...shared('gw01'), apiBaseUrl: shared('gw01').apiBaseUrl + ':8443' },
-        { ...shared('gw01'), apiBaseUrl: `https://${prefix ? '' : 'test-'}gw01.r2049.cn`,
-          deviceWsUrl: `wss://${prefix ? '' : 'test-'}gw01.r2049.cn/ws/v1/connect` },
+        { ...shared('gw01'), apiBaseUrl: 'http://other.example', deviceWsUrl: 'ws://other.example/ws/v1/connect' },
+        { ...shared('gw01'), apiBaseUrl: 'https://a@b.example', deviceWsUrl: 'wss://a@b.example/ws/v1/connect' },
       ]) {
         fetcher.mockResolvedValueOnce(json(invalid))
         await expect(client.discoverPeerGateway('target')).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
