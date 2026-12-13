@@ -65,7 +65,7 @@ export function createStyles(colors: ThemeColors) {
       ...floatingShadow(colors),
     },
     segmentText: { ...type.small, fontSize: 14, color: colors.muted, fontWeight: '600' },
-    segmentTextActive: { color: colors.ink, fontWeight: '600' },
+    segmentTextActive: { color: colors.primary, fontWeight: '600' },
     emptyScroll: {
       flexGrow: 1,
       alignItems: 'center',
@@ -183,9 +183,9 @@ export function createStyles(colors: ThemeColors) {
       borderBottomWidth: 2,
       borderBottomColor: 'transparent',
     },
-    tabItemActive: { borderBottomColor: colors.ink },
+    tabItemActive: { borderBottomColor: colors.primary },
     tabText: { ...type.body, color: colors.muted },
-    tabTextActive: { ...type.bodyStrong, color: colors.ink },
+    tabTextActive: { ...type.bodyStrong, color: colors.primary },
     detailContent: { padding: spacing.md, paddingBottom: spacing.xxl },
     card: {
       backgroundColor: colors.card,
@@ -477,7 +477,7 @@ export function createStyles(colors: ThemeColors) {
       color: colors.muted,
     },
     triggerSegmentTextActive: {
-      color: colors.ink,
+      color: colors.primary,
       fontWeight: '600',
     },
     weekdayRow: {

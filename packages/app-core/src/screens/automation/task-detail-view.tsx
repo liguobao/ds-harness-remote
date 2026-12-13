@@ -80,9 +80,10 @@ export function TaskDetailView({
       </View>
 
       {/* Detail Tabs */}
-      <View style={styles.tabBar}>
+      <View style={styles.tabBar} accessibilityRole="tablist">
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === 'rule' }}
           onPress={() => onSelectTab('rule')}
           style={[styles.tabItem, activeTab === 'rule' && styles.tabItemActive]}
         >
@@ -91,7 +92,8 @@ export function TaskDetailView({
           </Text>
         </Pressable>
         <Pressable
-          accessibilityRole="button"
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === 'records' }}
           onPress={() => onSelectTab('records')}
           style={[styles.tabItem, activeTab === 'records' && styles.tabItemActive]}
         >
