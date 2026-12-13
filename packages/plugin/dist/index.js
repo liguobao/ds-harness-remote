@@ -85520,9 +85520,20 @@ function normalizeAcpTodos(value) {
 var VIRTUAL_ACP_HOST_PAGE_SIZE = 60;
 var STRICT_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
 var IMAGE_ATTACHMENT_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
-function isNativeEventEntry(value) {
-  if (!isRecord6(value) || value.type !== "event" || !isRecord6(value.event)) return false;
-  return typeof value.event.type === "string" && typeof value.event.seq === "number" && typeof value.event.time === "number";
+function normalizeNativeEventEntry(value) {
+  if (!isRecord6(value) || value.type !== "event" || !isRecord6(value.event)) return void 0;
+  const { event: event2 } = value;
+  if (typeof event2.type !== "string" || typeof event2.seq !== "number" || !Number.isFinite(event2.seq)) {
+    return void 0;
+  }
+  if (typeof event2.time === "number" && Number.isFinite(event2.time)) {
+    return value;
+  }
+  return {
+    ...value,
+    type: "event",
+    event: { ...event2, type: event2.type, seq: event2.seq, time: 0 }
+  };
 }
 function eventContentBlocks(entry) {
   const data2 = record5(entry.event.data);
@@ -85623,7 +85634,7 @@ var AcpVirtualHistory = class {
     if (details2.permissionPreset !== void 0 && isAcpPermissionPreset(details2.permissionPreset) && !this.ctx.selectedPermissions.has(session2.sessionId)) {
       this.ctx.selectedPermissions.set(session2.sessionId, details2.permissionPreset);
     }
-    session2.hostHistoryHasMore = paginated && details2.hasMore === true && typeof details2.oldestSeq === "number";
+    session2.hostHistoryHasMore = paginated && details2.hasMore === true && typeof details2.oldestSeq === "number" && Number.isFinite(details2.oldestSeq);
     session2.hostHistoryOldestSeq = session2.hostHistoryHasMore ? details2.oldestSeq : void 0;
   }
   async loadLegacySessionHistory(session2) {
@@ -85646,9 +85657,15 @@ var AcpVirtualHistory = class {
     return void 0;
   }
   applyHydratedEvents(session2, rawEvents) {
+    const events = [];
+    for (const rawEntry of rawEvents) {
+      const entry = normalizeNativeEventEntry(rawEntry);
+      if (entry !== void 0) events.push(entry);
+    }
+    if (events.length === 0) return;
     session2.hydrated = true;
     session2.staleHistory = false;
-    session2.events = rawEvents.filter(isNativeEventEntry);
+    session2.events = events;
     this.cacheEventsImages(session2.sessionId, session2.events);
     this.syncSessionCache(session2, void 0, true);
     const firstUser = session2.events.find((entry) => entry.event.type === "user/message");
@@ -85676,8 +85693,9 @@ var AcpVirtualHistory = class {
     );
     const seenSeq = new Set(session2.events.map((entry) => entry.event.seq));
     const prepended = [];
-    for (const entry of details2.events) {
-      if (!isNativeEventEntry(entry) || seenSeq.has(entry.event.seq)) continue;
+    for (const rawEntry of details2.events) {
+      const entry = normalizeNativeEventEntry(rawEntry);
+      if (entry === void 0 || seenSeq.has(entry.event.seq)) continue;
       seenSeq.add(entry.event.seq);
       prepended.push(entry);
     }
@@ -85685,8 +85703,8 @@ var AcpVirtualHistory = class {
       session2.events = [...prepended, ...session2.events].sort((a, b) => a.event.seq - b.event.seq);
       this.cacheEventsImages(session2.sessionId, prepended);
     }
-    const nextOldest = typeof details2.oldestSeq === "number" ? details2.oldestSeq : prepended[0]?.event.seq;
-    const advanced = details2.hasMore === true && typeof nextOldest === "number" && nextOldest < cursorBefore;
+    const nextOldest = typeof details2.oldestSeq === "number" && Number.isFinite(details2.oldestSeq) ? details2.oldestSeq : prepended[0]?.event.seq;
+    const advanced = details2.hasMore === true && typeof nextOldest === "number" && Number.isFinite(nextOldest) && nextOldest < cursorBefore;
     session2.hostHistoryHasMore = advanced;
     session2.hostHistoryOldestSeq = advanced ? nextOldest : void 0;
     this.syncSessionCache(session2, void 0, prepended.length > 0);
@@ -86550,7 +86568,7 @@ var AcpWorkspaceSessions = class {
   async workspaceForSession(request2) {
     const sessionId = string4(request2.sessionId);
     const workspace2 = [...this.ctx.workspaceById.values()].find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
-    return workspace2 === void 0 ? failure2("workspace-not-found", "The Cursor virtual Workspace was not found.") : success2({ workspace: nativeWorkspace(workspace2) });
+    return workspace2 === void 0 ? this.workspaceNotFound() : success2({ workspace: nativeWorkspace(workspace2) });
   }
   async preferredSessionId(preferred = this.openedWorkspaceSessions.get(this._selectedWorkspaceId ?? "")) {
     const selected = this._selectedWorkspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(this._selectedWorkspaceId);
@@ -86642,7 +86660,7 @@ var AcpWorkspaceSessions = class {
     const workspaceId = string4(request2.workspaceId) ?? this._selectedWorkspaceId;
     const workspace2 = workspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(workspaceId);
     const cwd2 = string4(request2.cwd) ?? workspace2?.path;
-    if (cwd2 === void 0) return failure2("workspace-not-found", "The Cursor virtual Workspace was not found.");
+    if (cwd2 === void 0) return this.workspaceNotFound();
     const requestedSessionId = string4(request2.sessionId);
     const reusable = requestedSessionId === void 0 ? void 0 : this.ctx.sessions.get(requestedSessionId);
     if (reusable !== void 0 && reusable.cwd === cwd2 && reusable.blank && !reusable.running) return success2({ sessionId: reusable.sessionId });

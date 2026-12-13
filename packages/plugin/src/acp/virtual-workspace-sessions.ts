@@ -183,7 +183,7 @@ export class AcpWorkspaceSessions {
     const sessionId = string(request.sessionId)
     const workspace = [...this.ctx.workspaceById.values()].find(item => sessionId !== undefined && item.sessionIds.includes(sessionId))
     return workspace === undefined
-      ? failure('workspace-not-found', 'The Cursor virtual Workspace was not found.')
+      ? this.workspaceNotFound()
       : success({ workspace: nativeWorkspace(workspace) })
   }
 
@@ -284,7 +284,7 @@ export class AcpWorkspaceSessions {
     const workspaceId = string(request.workspaceId) ?? this._selectedWorkspaceId
     const workspace = workspaceId === undefined ? undefined : this.ctx.workspaceById.get(workspaceId)
     const cwd = string(request.cwd) ?? workspace?.path
-    if (cwd === undefined) return failure('workspace-not-found', 'The Cursor virtual Workspace was not found.')
+    if (cwd === undefined) return this.workspaceNotFound()
     const requestedSessionId = string(request.sessionId)
     const reusable = requestedSessionId === undefined ? undefined : this.ctx.sessions.get(requestedSessionId)
     if (reusable !== undefined && reusable.cwd === cwd && reusable.blank && !reusable.running) return success({ sessionId: reusable.sessionId })

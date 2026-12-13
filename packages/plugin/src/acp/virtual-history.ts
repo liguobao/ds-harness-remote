@@ -43,7 +43,27 @@ export type ImageAttachmentEntry = { sessionId: string; attachment: unknown; dat
 
 export function isNativeEventEntry(value: unknown): value is NativeEventEntry {
   if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return false
-  return typeof value.event.type === 'string' && typeof value.event.seq === 'number' && typeof value.event.time === 'number'
+  return typeof value.event.type === 'string'
+    && typeof value.event.seq === 'number'
+    && Number.isFinite(value.event.seq)
+    && typeof value.event.time === 'number'
+    && Number.isFinite(value.event.time)
+}
+
+export function normalizeNativeEventEntry(value: unknown): NativeEventEntry | undefined {
+  if (!isRecord(value) || value.type !== 'event' || !isRecord(value.event)) return undefined
+  const { event } = value
+  if (typeof event.type !== 'string' || typeof event.seq !== 'number' || !Number.isFinite(event.seq)) {
+    return undefined
+  }
+  if (typeof event.time === 'number' && Number.isFinite(event.time)) {
+    return value as NativeEventEntry
+  }
+  return {
+    ...value,
+    type: 'event',
+    event: { ...event, type: event.type, seq: event.seq, time: 0 } as NativeEvent,
+  }
 }
 
 interface CacheSyncCursor { version: number; eventsRef: AcpSessionState['events']; length: number }
@@ -191,7 +211,7 @@ export class AcpVirtualHistory {
     if (details.permissionPreset !== undefined && isAcpPermissionPreset(details.permissionPreset) && !this.ctx.selectedPermissions.has(session.sessionId)) {
       this.ctx.selectedPermissions.set(session.sessionId, details.permissionPreset)
     }
-    session.hostHistoryHasMore = paginated && details.hasMore === true && typeof details.oldestSeq === 'number'
+    session.hostHistoryHasMore = paginated && details.hasMore === true && typeof details.oldestSeq === 'number' && Number.isFinite(details.oldestSeq)
     session.hostHistoryOldestSeq = session.hostHistoryHasMore ? details.oldestSeq : undefined
   }
 
@@ -217,9 +237,15 @@ export class AcpVirtualHistory {
   }
 
   private applyHydratedEvents(session: AcpSessionState, rawEvents: unknown[]): void {
+    const events: NativeEventEntry[] = []
+    for (const rawEntry of rawEvents) {
+      const entry = normalizeNativeEventEntry(rawEntry)
+      if (entry !== undefined) events.push(entry)
+    }
+    if (events.length === 0) return
     session.hydrated = true
     session.staleHistory = false
-    session.events = rawEvents.filter(isNativeEventEntry)
+    session.events = events
     this.cacheEventsImages(session.sessionId, session.events)
     this.syncSessionCache(session, undefined, true)
     const firstUser = session.events.find(entry => entry.event.type === 'user/message')
@@ -242,8 +268,9 @@ export class AcpVirtualHistory {
     )
     const seenSeq = new Set(session.events.map(entry => entry.event.seq))
     const prepended: NativeEventEntry[] = []
-    for (const entry of details.events) {
-      if (!isNativeEventEntry(entry) || seenSeq.has(entry.event.seq)) continue
+    for (const rawEntry of details.events) {
+      const entry = normalizeNativeEventEntry(rawEntry)
+      if (entry === undefined || seenSeq.has(entry.event.seq)) continue
       seenSeq.add(entry.event.seq)
       prepended.push(entry)
     }
@@ -251,8 +278,10 @@ export class AcpVirtualHistory {
       session.events = [...prepended, ...session.events].sort((a, b) => a.event.seq - b.event.seq)
       this.cacheEventsImages(session.sessionId, prepended)
     }
-    const nextOldest = typeof details.oldestSeq === 'number' ? details.oldestSeq : prepended[0]?.event.seq
-    const advanced = details.hasMore === true && typeof nextOldest === 'number' && nextOldest < cursorBefore
+    const nextOldest = typeof details.oldestSeq === 'number' && Number.isFinite(details.oldestSeq)
+      ? details.oldestSeq
+      : prepended[0]?.event.seq
+    const advanced = details.hasMore === true && typeof nextOldest === 'number' && Number.isFinite(nextOldest) && nextOldest < cursorBefore
     session.hostHistoryHasMore = advanced
     session.hostHistoryOldestSeq = advanced ? nextOldest : undefined
     this.syncSessionCache(session, undefined, prepended.length > 0)
