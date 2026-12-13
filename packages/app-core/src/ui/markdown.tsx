@@ -766,6 +766,30 @@ function renderBlock(
   const { token, key, children } = node
   if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
   if (token.type === 'paragraph_open') {
+    // A native image preview inside selectable Text can overlap neighbouring
+    // lines on iOS. Give top-level images their own space in the paragraph.
+    const tokens = children.length === 1 && children[0]?.token.type === 'inline'
+      ? children[0].token.children : undefined
+    if (tokens?.some(isParagraphImage)) {
+      const parts: ReactNode[] = []
+      let start = 0
+      const flushText = (end: number) => {
+        const run = tokens.slice(start, end)
+        if (!run.length) return
+        const text = run.map(part => part.type === 'softbreak' || part.type === 'hardbreak' ? '\n' : part.content).join('')
+        parts.push(<SelectableText key={start} selectionText={text} style={styles.paragraph}>
+          {renderInline(run, styles, `p:${key}:${start}`, onLinkPress, search)}
+        </SelectableText>)
+      }
+      tokens.forEach((part, index) => {
+        if (!isParagraphImage(part)) return
+        flushText(index)
+        parts.push(...renderInline([part], styles, `image:${key}:${index}`, onLinkPress, search))
+        start = index + 1
+      })
+      flushText(tokens.length)
+      return <View key={key}>{parts}</View>
+    }
     return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</SelectableText>
   }
   if (token.type === 'heading_open') {
@@ -885,6 +909,10 @@ function renderListItem(
       <View style={styles.listContent}>{task.children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
     </View>
   )
+}
+
+function isParagraphImage(token: Token): boolean {
+  return token.type === 'image' && token.level === 0
 }
 
 function renderInlineChildren(

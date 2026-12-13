@@ -89,6 +89,16 @@ export function chatImageWorkspacePath(value: string): string | undefined {
   } catch { return undefined }
 }
 
+/** Comparison only. Never use the resolved key to read a file or infer access. */
+export function workspaceImageKey(source: string, cwd?: string): string | undefined {
+  if (source.startsWith('data:')) return undefined
+  const path = chatImageWorkspacePath(source)
+  if (!path) return undefined
+  const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/u.test(path)
+  const full = !absolute && cwd ? `${cwd}/${path}` : path
+  return full.replace(/\\/gu, '/').split('/').filter((part, i) => part !== '.' && (i === 0 || part !== '')).join('/')
+}
+
 /** Resolve preview images relative to the Markdown file, keeping Host authority checks. */
 export function markdownImageSource(source: string, file?: string): string | undefined {
   if (file === undefined || source.startsWith('data:')) return source

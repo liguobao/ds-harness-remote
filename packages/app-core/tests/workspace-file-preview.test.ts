@@ -921,3 +921,21 @@ it('streams a converted XLSX above the secure frame size and saves only the orig
   expect(saved).toBe(original.length)
   expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.close')).toHaveLength(2)
 }, 15000)
+
+it('reads Codex workspace images through scoped Base64 chunks even on a binary-capable Host', async () => {
+  const data = png(40, 30)
+  const source = stat({ bytes: data.length })
+  const rpc = vi.fn(async (method: string, request: { endpoint: string; payload: { args: { workspaceFileScopeId: string; path: string } } }) => {
+    expect(method).toBe('harness.remote.call')
+    expect(request.payload.args).toMatchObject({ workspaceFileScopeId: 'codex:thread', path: IMAGE_PATH })
+    if (request.endpoint === 'workspaceFiles/stat') return { ok: true, value: source }
+    expect(request.endpoint).toBe('workspaceFiles/readBytes')
+    return { ok: true, value: chunk(data, 0, true, { bytes: data.length }) }
+  })
+  const core = { rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore
+  const tools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core, ['workspace.download.binary.v1']))
+  expect(tools.downloads?.binary).toBe(true)
+  await expect(loadWorkspacePreview(tools, 'codex:thread', IMAGE_PATH, 'image'))
+    .resolves.toMatchObject({ data: base64(data), mimeType: 'image/png' })
+  expect(rpc).toHaveBeenCalledTimes(3)
+})

@@ -1,7 +1,16 @@
 import { MAX_DOWNLOAD_BYTES } from '../src/services/workspace-file-preview'
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { chatImageAttachmentReference, chatImageWorkspacePath, createChatImageLoader, validatedImageDataUri } from '../src/services/chat-image-loader'
+import { chatImageAttachmentReference, chatImageWorkspacePath, createChatImageLoader, validatedImageDataUri, workspaceImageKey } from '../src/services/chat-image-loader'
+
+it('matches workspace image references by session directory without equating unrelated files or remote URLs', () => {
+  const key = workspaceImageKey('./images/my%20icon.png#preview', '/work')
+  expect(key).toBe('/work/images/my icon.png')
+  expect(workspaceImageKey('file:///work/images/my%20icon.png')).toBe(key)
+  expect(workspaceImageKey('images/my%20icon.png', '/elsewhere')).not.toBe(key)
+  expect(workspaceImageKey('https://example.test/images/my%20icon.png', '/work')).toBeUndefined()
+  expect(workspaceImageKey('icon.png', 'C:\\work')).toBe('C:/work/icon.png')
+})
 
 const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
 const uri = `data:image/png;base64,${data}`

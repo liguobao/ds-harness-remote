@@ -183,7 +183,10 @@ async function readBoundedChunks(
   let ended = false
   assertActive(signal)
   onProgress?.({ receivedBytes: read, totalBytes: total })
-  if (tools.downloads?.binary) {
+  // CodexWorkspaceBridge returns Base64 for readBytes. The Host's binary
+  // download endpoint requires Uint8Array, even when advertised globally.
+  // The scoped readBytes path below decodes and validates each bounded chunk.
+  if (tools.downloads?.binary && !sessionId.startsWith('codex:')) {
     await tools.downloads.stream({ sessionId, path, maxBytes: limit, expectedBytes: total, signal }, async (bytes, offset, totalBytes) => {
       await write(bytes)
       assertActive(signal)

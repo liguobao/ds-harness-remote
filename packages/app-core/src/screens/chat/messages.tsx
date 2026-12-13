@@ -1,5 +1,6 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
+import { workspaceImageKey } from '../../services/chat-image-loader'
 import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
@@ -547,7 +548,7 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       ]}
     >
       {showReasoning && <ReasoningDisclosure item={item} />}
-      {showImages && <ChatImages images={item.images!} />}
+      {showImages && <ReplyImages item={item} />}
       <View style={styles.assistantProseWrap}>
         <NativeMarkdown
           text=""
@@ -1281,7 +1282,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     return (
       <View style={styles.assistantBlock}>
         {showReasoning && <ReasoningDisclosure item={item} />}
-        {showImages && <ChatImages images={item.images!} />}
+        {showImages && <ReplyImages item={item} />}
         {showText && (
           <AssistantMessageCallout item={item} searchHighlight={searchHighlight} />
         )}
@@ -1599,6 +1600,34 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
       )}
     </ToolLifecycleEntrance>
   )
+}
+
+function ReplyImages({ item }: { item: ChatMessage }) {
+  const cwd = useAppStore(state => state.selectedSession?.sessionId === item.sessionId ? state.selectedSession.cwd : undefined)
+  const images = useMemo(() => {
+    const all = item.images ?? []
+    if (!item.sessionId.startsWith('codex:') || !item.text.includes('![')) return all
+    // A view_image result is useful while streaming. Once the reply embeds
+    // the same file, keep only the author's inline placement.
+    const embedded = new Set<string>()
+    const nodes = [...parseMarkdownBlocks(item.text)]
+    while (nodes.length) {
+      const node = nodes.pop()!
+      nodes.push(...node.children)
+      if (node.token.type !== 'inline') continue
+      for (const child of node.token.children ?? []) {
+        if (child.type !== 'image') continue
+        const key = workspaceImageKey(child.attrGet('src') ?? '', cwd)
+        if (key) embedded.add(key)
+      }
+    }
+    return all.filter(image => {
+      if (image.attachmentId || !image.uri) return true
+      const key = workspaceImageKey(image.uri, cwd)
+      return !key || !embedded.has(key)
+    })
+  }, [item.images, item.sessionId, item.text, cwd])
+  return images.length ? <ChatImages images={images} /> : null
 }
 
 export function ChatImages({ images, alignEnd = false, tool = false }: { images: ChatImage[]; alignEnd?: boolean; tool?: boolean }) {
