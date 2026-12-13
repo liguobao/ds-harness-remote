@@ -43,7 +43,7 @@ WebSocket: wss://{serverHost}/ws/v1/connect
 
 切换 Server 时，不得把旧 Server 的账号 token、设备 token、deviceId 或账号授权状态发送给新 Server。建议按规范化后的 `serverUrl` 隔离本地凭证和设备身份。
 
-Host 在普通线路缓存未命中时向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`，忽略旧版仅标记为 `standard` 的缓存。Client 按目标 Host 缓存，未命中时查询 `GET /api/v1/routing/hosts/{id}`。普通线路未带 `gatewayId` 时沿用默认入口。带 ID 时直接使用服务端下发的共享地址，支持自部署域名与端口。跨站网关需要 HTTPS 和同主机、同端口的 WSS 路径 `/ws/v1/connect`。客户端不根据 ID 推导域名。普通线路缓存 5 分钟，命中不续期，自部署相同。Host 在本地按 Server 和设备保存，桌面 Client 在当前身份的内存中按 Host 保存。Host 的 Pro 缓存沿用原策略。收到 `1013 / rediscover gateway` 或握手失败时清除相应缓存，下一次建连重新发现。控制 WebSocket 和该连接的 TURN 凭据请求使用选中的 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
+Host 在普通线路缓存未命中时向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`，附带 `X-DSH-Shared-Gateway: 1` 表示能使用共享节点地址。旧 Host 不带此请求头，继续使用原普通或 Pro 入口。新版忽略旧版仅标记为 `standard` 的缓存。Client 按目标 Host 缓存，未命中时查询 `GET /api/v1/routing/hosts/{id}`。普通线路未带 `gatewayId` 时沿用默认入口。带 ID 时直接使用服务端下发的共享地址，支持自部署域名与端口。跨站网关需要 HTTPS 和同主机、同端口的 WSS 路径 `/ws/v1/connect`。客户端不根据 ID 推导域名。普通线路缓存 5 分钟，命中不续期，自部署相同。Host 在本地按 Server 和设备保存，桌面 Client 在当前身份的内存中按 Host 保存。Host 的 Pro 缓存沿用原策略。收到 `1013 / rediscover gateway` 或握手失败时清除相应缓存，下一次建连重新发现。控制 WebSocket 和该连接的 TURN 凭据请求使用选中的 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
 
 ## 3. 账号登录
 

@@ -46,6 +46,9 @@ describe('HostServerApi', () => {
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 404, code: 'DEVICE_NOT_FOUND' })
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503 })
     await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    for (const [url, init] of fetcher.mock.calls) {
+      expect(new Headers(init?.headers).get('X-DSH-Shared-Gateway')).toBe(String(url).endsWith('/routing/host') ? '1' : null)
+    }
     const requests = fetcher.mock.calls.map(([url]) => String(url))
     expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
     expect(requests.filter((_, i) => i !== 1)).toEqual(Array(5).fill(primary + '/api/v1/routing/host'))

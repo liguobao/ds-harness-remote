@@ -634,7 +634,8 @@ export class HostServerApi {
   protected async discoverGateway(path: string, signal?: AbortSignal): Promise<{ lane: 'standard' | 'pro'; origin?: string } | undefined> {
     let route: { lane?: unknown; gatewayId?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
     try {
-      route = await this.request(path, { redirect: 'error', cache: 'no-store', signal })
+      const headers = path === '/api/v1/routing/host' ? { 'X-DSH-Shared-Gateway': '1' } : undefined
+      route = await this.request(path, { redirect: 'error', cache: 'no-store', signal, headers })
     } catch (error) {
       if (error instanceof ServerApiError && error.status === 404 &&
           (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||

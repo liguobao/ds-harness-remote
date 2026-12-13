@@ -76498,7 +76498,8 @@ var HostServerApi = class {
   async discoverGateway(path, signal) {
     let route;
     try {
-      route = await this.request(path, { redirect: "error", cache: "no-store", signal });
+      const headers = path === "/api/v1/routing/host" ? { "X-DSH-Shared-Gateway": "1" } : void 0;
+      route = await this.request(path, { redirect: "error", cache: "no-store", signal, headers });
     } catch (error62) {
       if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
       throw error62;
