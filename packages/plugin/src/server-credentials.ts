@@ -66,8 +66,7 @@ export class ServerCredentialStore {
       .safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => undefined))
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return undefined
     const { lane, origin, savedAt } = cache.data
-    if (lane === 'pro') return { lane }
-    // Older standard entries recorded no origin and cannot identify a shared node.
+    // Lane-only entries cannot identify an endpoint. Expire both lanes after a deployment change.
     const age = Date.now() - savedAt
     if (age < 0 || age >= GATEWAY_CACHE_MS || !isGatewayOrigin(serverUrl, origin)) return undefined
     return { lane, origin }

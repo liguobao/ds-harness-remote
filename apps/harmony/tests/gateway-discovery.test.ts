@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
 import { expect, it, vi } from 'vitest'
@@ -31,6 +32,19 @@ it('selects only verified shared routes for Harmony control and TURN', async () 
   await api.iceServersJson('conn', origin)
   expect(request.mock.calls[1]).toEqual(['/api/v1/turn/credentials?connection_id=conn', 'GET', undefined, 'token', gateway])
   expect(await api.discoverHostGateway('host')).toBe(base)
+  const vectors: { name: string; server: string; route: unknown; origin: string | null }[] = JSON.parse(readFileSync(
+    new URL('../../../packages/protocol/fixtures/protocol/v1/account/gateway-discovery.json', import.meta.url), 'utf8',
+  ))
+  await runScenarios(vectors.map(({ name, server, route, origin }) => ({
+    name,
+    run: async () => {
+      const client = new RemoteServerApi(server, 'token')
+      client.requestText = vi.fn().mockResolvedValue(JSON.stringify(route))
+      const found = client.discoverHostGateway('host')
+      if (origin === null) await expect(found).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      else await expect(found).resolves.toBe(origin)
+    },
+  })))
   await runScenarios([
     { server: base, route: { ...shared, gatewayId: '' } },
     { server: base, route: { ...shared, deviceWsUrl: 'wss://other.example/ws/v1/connect' } },

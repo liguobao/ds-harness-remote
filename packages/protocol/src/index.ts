@@ -32,17 +32,29 @@ export const GATEWAY_CACHE_MS = 5 * 60_000
 
 export function isGatewayOrigin(server: string, api: unknown): api is string {
   if (typeof api !== 'string') return false
-  if (api === server) return true
   try {
     const url = new URL(api)
-    return url.origin === api && url.protocol === 'https:'
+    return url.origin === api && url.port !== '0'
+      && (url.protocol === 'https:' || (url.protocol === 'http:' && api === server))
   } catch { return false }
 }
 
-/** The authenticated discovery response owns the mapping. Never derive a hostname from the opaque ID. */
-export function sharedGatewayOrigin(server: string, id: unknown, api: unknown, ws: unknown): string | undefined {
-  if (typeof id !== 'string' || !id.trim() || !isGatewayOrigin(server, api)) return undefined
-  return ws === api.replace(/^http/, 'ws') + '/ws/v1/connect' ? api : undefined
+export interface GatewayRoute {
+  lane: 'standard' | 'pro'
+  origin: string
+}
+
+/** Trust only the authenticated Server's complete endpoint pair. IDs are opaque. */
+export function parseGatewayRoute(server: string, value: unknown): GatewayRoute | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const { lane, gatewayId, apiBaseUrl, deviceWsUrl } = value as Record<string, unknown>
+  if (lane !== 'standard' && lane !== 'pro') return undefined
+  if (gatewayId !== undefined && (lane !== 'standard' || typeof gatewayId !== 'string' || !gatewayId.trim())) return undefined
+  // Legacy standard responses may omit endpoints. Never infer a different origin.
+  if (lane === 'standard' && gatewayId === undefined && deviceWsUrl === undefined
+    && (apiBaseUrl === undefined || apiBaseUrl === server)) return { lane, origin: server }
+  if (!isGatewayOrigin(server, apiBaseUrl) || deviceWsUrl !== apiBaseUrl.replace(/^http/, 'ws') + '/ws/v1/connect') return undefined
+  return { lane, origin: apiBaseUrl }
 }
 
 import { parseWireJson } from './wire-json.js'

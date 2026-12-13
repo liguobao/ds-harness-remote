@@ -2,7 +2,7 @@ import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import type { PairingAuthorization, PairingCredentials } from './pairing-contract.js'
 import { platform } from 'node:os'
 import { fromBase64Url, toBase64Url } from '@ds-harness-remote/crypto'
-import { GATEWAY_CACHE_MS, deviceTokenPairSchema, parseRtcIceServer, sharedGatewayOrigin, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import { GATEWAY_CACHE_MS, deviceTokenPairSchema, parseRtcIceServer, parseGatewayRoute, type GatewayRoute, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import type { RtcIceServer } from '@ds-harness-remote/webrtc'
 import type { HostIdentity } from './identity-store.js'
 import {
@@ -616,23 +616,16 @@ export class HostServerApi {
   async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
     this.bindIdentity(identity)
     const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached?.lane === 'pro') return this.proGatewayBaseUrl
-    if (cached?.origin) return cached.origin === this.baseUrl ? undefined : cached.origin
+    if (cached) return cached.origin === this.baseUrl ? undefined : cached.origin
     const route = await this.discoverGateway('/api/v1/routing/host')
     if (route) {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin ?? this.baseUrl).catch(() => undefined)
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin).catch(() => undefined)
     }
-    return route?.origin
+    return route?.origin === this.baseUrl ? undefined : route?.origin
   }
 
-  protected get proGatewayBaseUrl(): string {
-    if (this.baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn'
-    if (this.baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn'
-    return this.baseUrl
-  }
-
-  protected async discoverGateway(path: string, signal?: AbortSignal): Promise<{ lane: 'standard' | 'pro'; origin?: string } | undefined> {
-    let route: { lane?: unknown; gatewayId?: unknown; apiBaseUrl?: unknown; deviceWsUrl?: unknown }
+  protected async discoverGateway(path: string, signal?: AbortSignal): Promise<GatewayRoute | undefined> {
+    let route: unknown
     try {
       const headers = path === '/api/v1/routing/host' ? { 'X-DSH-Shared-Gateway': '1' } : undefined
       route = await this.request(path, { redirect: 'error', cache: 'no-store', signal, headers })
@@ -642,17 +635,9 @@ export class HostServerApi {
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
       throw error
     }
-    if (route?.lane === 'standard') {
-      if (route.gatewayId === undefined) return { lane: 'standard' }
-      const origin = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl)
-      if (origin) return { lane: 'standard', origin }
-    }
-    const origin = this.proGatewayBaseUrl
-    if (route?.lane !== 'pro' || route.gatewayId !== undefined || route.apiBaseUrl !== origin
-      || route.deviceWsUrl !== origin.replace(/^http/, 'ws') + '/ws/v1/connect') {
-      throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
-    }
-    return { lane: 'pro', origin }
+    const gateway = parseGatewayRoute(this.baseUrl, route)
+    if (!gateway) throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
+    return gateway
   }
 
   forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
@@ -919,11 +904,7 @@ export class ClientServerApi extends HostServerApi {
     const route = await this.discoverGateway('/api/v1/routing/hosts/' + encodeURIComponent(hostId), signal)
     signal?.throwIfAborted()
     if (!route) return this.baseUrl
-    let origin = route.origin ?? this.baseUrl
-    if (!route.origin && route.lane === 'standard') {
-      if (this.baseUrl === 'https://test-pro.r2049.cn') origin = 'https://test-dsh.r2049.cn'
-      if (this.baseUrl === 'https://pro.r2049.cn') origin = 'https://dsh.r2049.cn'
-    }
+    const { origin } = route
     if (this.requireIdentity().deviceId === identity.deviceId) this.peerRoutes.set(hostId, { origin, savedAt: now })
     return origin
   }

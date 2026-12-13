@@ -21,24 +21,27 @@ describe('HostServerApi', () => {
     directories.push(directory)
     const identity = hostIdentity()
     const store = new ServerCredentialStore(directory)
-    const primary = 'https://test-dsh.r2049.cn'
-    const pro = 'https://test-pro.r2049.cn'
+    const primary = 'https://account.example:8443'
+    const pro = 'https://dedicated.example.net:9443'
+    const moved = 'https://replacement.example.net'
     await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
     const route = (base: string) => ({ lane: 'pro', apiBaseUrl: base, deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(json(route(pro)))
       .mockResolvedValueOnce(json({ iceServers: [] }))
+      .mockResolvedValueOnce(json(route(moved)))
       .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
       .mockResolvedValueOnce(errorJson('DEVICE_NOT_FOUND', 'device missing', 404))
       .mockResolvedValueOnce(errorJson('CONNECTION_FAILED', 'temporarily unavailable', 503))
-      .mockResolvedValueOnce(json(route('https://other.example')))
+      .mockResolvedValueOnce(json({ ...route('https://other.example'), deviceWsUrl: 'wss://other.example:9443/ws/v1/connect' }))
+    await store.saveGateway(primary, identity.deviceId, 'pro') // Legacy lane-only cache must be rediscovered.
     const api = new HostServerApi(primary, store, fetcher)
     expect(await api.discoverHostGateway(identity)).toBe(pro)
     const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
     expect(await restarted.discoverHostGateway(identity)).toBe(pro)
     await api.turnCredentials('connection', pro)
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86_400_000)
-    try { expect(await restarted.discoverHostGateway(identity)).toBe(pro) }
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
+    try { expect(await restarted.discoverHostGateway(identity)).toBe(moved) }
     finally { clock.mockRestore() }
     await api.forgetHostGateway()
     expect(await api.discoverHostGateway(identity)).toBeUndefined()
@@ -51,16 +54,16 @@ describe('HostServerApi', () => {
     }
     const requests = fetcher.mock.calls.map(([url]) => String(url))
     expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
-    expect(requests.filter((_, i) => i !== 1)).toEqual(Array(5).fill(primary + '/api/v1/routing/host'))
+    expect(requests.filter((_, i) => i !== 1)).toEqual(Array(6).fill(primary + '/api/v1/routing/host'))
     expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
   })
 
-  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn'])(
+  it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn', 'https://issuer.example:7443'])(
     'caches each Host on the issuing server %s and rediscovers after invalidation', async issuer => {
       const directory = await mkdtemp(join(tmpdir(), 'dsh-client-discovery-'))
       directories.push(directory)
-      const primary = 'https://test-dsh.r2049.cn'
-      const pro = 'https://test-pro.r2049.cn'
+      const primary = 'https://entry.example:7443'
+      const pro = 'https://premium.example.org:8443'
       const route = (lane: 'standard' | 'pro', base: string) => ({ lane, apiBaseUrl: base,
         deviceWsUrl: base.replace('https:', 'wss:') + '/ws/v1/connect' })
       const identity = hostIdentity()
@@ -72,7 +75,7 @@ describe('HostServerApi', () => {
         .mockResolvedValueOnce(errorJson('METHOD_NOT_FOUND', 'old server', 404))
         .mockResolvedValueOnce(errorJson('HOST_OFFLINE', 'offline', 409))
         .mockResolvedValueOnce(errorJson('MEMBERSHIP_REQUIRED', 'no access', 403))
-        .mockResolvedValueOnce(json(route('pro', 'https://untrusted.example')))
+        .mockResolvedValueOnce(json({ ...route('pro', 'https://untrusted.example'), deviceWsUrl: 'ws://untrusted.example/ws/v1/connect' }))
         .mockResolvedValueOnce(json({ ...route('pro', pro), deviceWsUrl: 'wss://untrusted.example/ws/v1/connect' }))
       const api = new ClientServerApi(issuer, store, fetcher)
       api.bindIdentity(identity)

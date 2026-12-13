@@ -65340,19 +65340,26 @@ var GATEWAY_CACHE_MS = 5 * 6e4;
 function isGatewayOrigin(server, api) {
   if (typeof api !== "string")
     return false;
-  if (api === server)
-    return true;
   try {
     const url2 = new URL(api);
-    return url2.origin === api && url2.protocol === "https:";
+    return url2.origin === api && url2.port !== "0" && (url2.protocol === "https:" || url2.protocol === "http:" && api === server);
   } catch {
     return false;
   }
 }
-function sharedGatewayOrigin(server, id7, api, ws) {
-  if (typeof id7 !== "string" || !id7.trim() || !isGatewayOrigin(server, api))
+function parseGatewayRoute(server, value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
     return void 0;
-  return ws === api.replace(/^http/, "ws") + "/ws/v1/connect" ? api : void 0;
+  const { lane, gatewayId, apiBaseUrl, deviceWsUrl } = value;
+  if (lane !== "standard" && lane !== "pro")
+    return void 0;
+  if (gatewayId !== void 0 && (lane !== "standard" || typeof gatewayId !== "string" || !gatewayId.trim()))
+    return void 0;
+  if (lane === "standard" && gatewayId === void 0 && deviceWsUrl === void 0 && (apiBaseUrl === void 0 || apiBaseUrl === server))
+    return { lane, origin: server };
+  if (!isGatewayOrigin(server, apiBaseUrl) || deviceWsUrl !== apiBaseUrl.replace(/^http/, "ws") + "/ws/v1/connect")
+    return void 0;
+  return { lane, origin: apiBaseUrl };
 }
 var WEBRTC_RESUME_CAPABILITY = "transport.webrtc.resume.v1";
 var RELAY_RESUME_CAPABILITY = "transport.relay.resume.v1";
@@ -74513,7 +74520,6 @@ var ServerCredentialStore = class {
     }).safeParse(await readPrivateJson(this.gatewayCachePath).catch(() => void 0));
     if (!cache.success || cache.data.serverUrl !== serverUrl || cache.data.deviceId !== deviceId) return void 0;
     const { lane, origin, savedAt } = cache.data;
-    if (lane === "pro") return { lane };
     const age = Date.now() - savedAt;
     if (age < 0 || age >= GATEWAY_CACHE_MS || !isGatewayOrigin(serverUrl, origin)) return void 0;
     return { lane, origin };
@@ -76506,18 +76512,12 @@ var HostServerApi = class {
   async discoverHostGateway(identity3) {
     this.bindIdentity(identity3);
     const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
-    if (cached2?.lane === "pro") return this.proGatewayBaseUrl;
-    if (cached2?.origin) return cached2.origin === this.baseUrl ? void 0 : cached2.origin;
+    if (cached2) return cached2.origin === this.baseUrl ? void 0 : cached2.origin;
     const route = await this.discoverGateway("/api/v1/routing/host");
     if (route) {
-      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route.lane, route.origin ?? this.baseUrl).catch(() => void 0);
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route.lane, route.origin).catch(() => void 0);
     }
-    return route?.origin;
-  }
-  get proGatewayBaseUrl() {
-    if (this.baseUrl === "https://test-dsh.r2049.cn") return "https://test-pro.r2049.cn";
-    if (this.baseUrl === "https://dsh.r2049.cn") return "https://pro.r2049.cn";
-    return this.baseUrl;
+    return route?.origin === this.baseUrl ? void 0 : route?.origin;
   }
   async discoverGateway(path, signal) {
     let route;
@@ -76528,16 +76528,9 @@ var HostServerApi = class {
       if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
       throw error62;
     }
-    if (route?.lane === "standard") {
-      if (route.gatewayId === void 0) return { lane: "standard" };
-      const origin2 = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl);
-      if (origin2) return { lane: "standard", origin: origin2 };
-    }
-    const origin = this.proGatewayBaseUrl;
-    if (route?.lane !== "pro" || route.gatewayId !== void 0 || route.apiBaseUrl !== origin || route.deviceWsUrl !== origin.replace(/^http/, "ws") + "/ws/v1/connect") {
-      throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
-    }
-    return { lane: "pro", origin };
+    const gateway = parseGatewayRoute(this.baseUrl, route);
+    if (!gateway) throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
+    return gateway;
   }
   forgetHostGateway() {
     return this.store.forgetGateway();
@@ -76763,11 +76756,7 @@ var ClientServerApi = class extends HostServerApi {
     const route = await this.discoverGateway("/api/v1/routing/hosts/" + encodeURIComponent(hostId), signal);
     signal?.throwIfAborted();
     if (!route) return this.baseUrl;
-    let origin = route.origin ?? this.baseUrl;
-    if (!route.origin && route.lane === "standard") {
-      if (this.baseUrl === "https://test-pro.r2049.cn") origin = "https://test-dsh.r2049.cn";
-      if (this.baseUrl === "https://pro.r2049.cn") origin = "https://dsh.r2049.cn";
-    }
+    const { origin } = route;
     if (this.requireIdentity().deviceId === identity3.deviceId) this.peerRoutes.set(hostId, { origin, savedAt: now });
     return origin;
   }
@@ -136014,7 +136003,7 @@ Waiting for authorization...
 }
 async function status(args, runtime) {
   if (args.length !== 0) throw new CliUsageError("Usage: ds-harness-remote status");
-  const serverUrl = selectedServer();
+  const serverUrl = selectedServer(runtime.env);
   const root2 = await prepareDefaultIdentityDirectory({ env: runtime.env });
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const lines = [
@@ -136064,7 +136053,7 @@ Run "ds-harness-remote login" to authorize this Host.
 }
 async function logout(args, runtime) {
   if (args.length !== 0) throw new CliUsageError("Usage: ds-harness-remote logout");
-  const serverUrl = selectedServer();
+  const serverUrl = selectedServer(runtime.env);
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname5();
   let root2;
   try {
@@ -136119,7 +136108,7 @@ async function resetIdentity(args, runtime) {
   if (roleArg !== void 0 && roleArg !== "host" && roleArg !== "client" && roleArg !== "all") {
     throw new CliUsageError("Usage: ds-harness-remote reset-identity [host|client|all]");
   }
-  const serverUrl = selectedServer();
+  const serverUrl = selectedServer(runtime.env);
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname5();
   const roles = roleArg === "client" ? ["client"] : roleArg === "host" ? ["host"] : ["host", "client"];
   await resetDefaultIdentityRoles(roles, serverUrl, deviceName, {
@@ -136185,7 +136174,7 @@ async function modelShareCommand(args, runtime) {
   throw new CliUsageError(`Unknown model-share command: ${action}`);
 }
 async function hostContext(runtime) {
-  const serverUrl = selectedServer();
+  const serverUrl = selectedServer(runtime.env);
   const root2 = await prepareDefaultIdentityDirectory({ env: runtime.env });
   const directory = serverStorageDirectory(root2, serverUrl, "host");
   const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname5();
@@ -136194,8 +136183,8 @@ async function hostContext(runtime) {
   const api = runtime.createHostApi(serverUrl, new ServerCredentialStore(directory));
   return { api, identities, identity: identity3, deviceName };
 }
-function selectedServer() {
-  return normalizeServerUrl(DEFAULT_REMOTE_SERVER_URL);
+function selectedServer(env) {
+  return normalizeServerUrl(env.DSH_REMOTE_SERVER ?? DEFAULT_REMOTE_SERVER_URL);
 }
 function resolveDependencies(input4) {
   return {
@@ -136252,7 +136241,7 @@ function helpText() {
     "  ds-harness-remote reset-identity [host|client|all]",
     "",
     "login uses an available QR provider (preferring Zhihu). Use login list to see available providers.",
-    `The Server is ${DEFAULT_REMOTE_SERVER_URL}.`,
+    `Set DSH_REMOTE_SERVER to select the Server (default ${DEFAULT_REMOTE_SERVER_URL}).`,
     "Host configuration is not exposed by this CLI yet. Restart the Harness instance after login or logout.",
     ""
   ].join("\n");

@@ -14,10 +14,10 @@ const identity: DeviceIdentity = {
 describe('Remote Server API compatibility', () => {
   it('discovers each target independently and sends TURN to its verified gateway', async () => {
     const primary = 'https://dsh.r2049.cn'
-    const peer = 'https://pro.r2049.cn'
+    const peer = 'https://premium.example.net:8443'
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(jsonResponse({ lane: 'standard' }))
-      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: peer, deviceWsUrl: 'wss://pro.r2049.cn/ws/v1/connect' }))
+      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: peer, deviceWsUrl: 'wss://premium.example.net:8443/ws/v1/connect' }))
       .mockResolvedValueOnce(jsonResponse({ iceServers: [] }))
     const api = new RemoteServerApi(primary, 'token', fetcher)
     expect(await api.discoverHostGateway('old')).toBe(primary)
@@ -71,7 +71,7 @@ describe('Remote Server API compatibility', () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response('Not found', { status: 404 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: 'DEVICE_NOT_FOUND' } }), { status: 404 }))
-      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: 'https://evil.example', deviceWsUrl: 'wss://evil.example/ws/v1/connect' }))
+      .mockResolvedValueOnce(jsonResponse({ lane: 'pro', apiBaseUrl: 'https://evil.example', deviceWsUrl: 'wss://evil.example/ws/v1/connect?redirect=1' }))
     const api = new RemoteServerApi(base, 'token', fetcher)
     expect(await api.discoverHostGateway('legacy')).toBe(base)
     await expect(api.discoverHostGateway('missing')).rejects.toMatchObject({ code: 'DEVICE_NOT_FOUND' })

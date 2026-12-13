@@ -38,6 +38,31 @@ describe('Remote CLI', () => {
     expect(output.text).not.toContain(original.privateKey)
   })
 
+  it('routes CLI authentication and local identities by the configured origin without falling back on invalid input', async () => {
+    const home = join(tmpdir(), `ds-harness-remote-cli-origin-${crypto.randomUUID()}`)
+    directories.push(home)
+    const origin = 'https://login.example.net:9443'
+    const env = { DSH_HOME: home, DSH_REMOTE_SERVER: origin + '/' }
+    const fetcher = vi.fn(async () => json({ items: [] }))
+    const dependencies = {
+      env, stdout: writer(), stderr: writer(),
+      createHostApi: (server: string, store: ServerCredentialStore) => new HostServerApi(server, store, fetcher),
+    }
+    expect(await runCli(['login', 'list'], dependencies)).toBe(0)
+    expect(fetcher).toHaveBeenCalledWith(origin + '/api/v1/auth/oauth/providers', expect.anything())
+    const root = join(home, 'ds-harness-remote')
+    const device = (server: string) => join(serverStorageDirectory(root, server, 'host'), 'device.json')
+    const before = await readFile(device(origin))
+    await expect(stat(device('https://dsh.r2049.cn'))).rejects.toMatchObject({ code: 'ENOENT' })
+    env.DSH_REMOTE_SERVER = 'https://login.example.net:8443'
+    expect(await runCli(['reset-identity', 'host'], dependencies)).toBe(0)
+    expect(await readFile(device(env.DSH_REMOTE_SERVER))).not.toEqual(before)
+    expect(await readFile(device(origin))).toEqual(before)
+    env.DSH_REMOTE_SERVER = 'http://public.example.net'
+    expect(await runCli(['login', 'list'], dependencies)).toBe(1)
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('authorizes the Host through the selected OAuth QR provider', async () => {
     const dshHome = join(tmpdir(), `dsh-remote-cli-${crypto.randomUUID()}`)
     directories.push(dshHome)

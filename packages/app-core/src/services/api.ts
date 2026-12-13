@@ -3,9 +3,9 @@ import { connectionLog } from './connection-log'
 // equal expo.version in both apps/android/app.json and apps/ios/app.json, so
 // this stays correct for either platform without importing an app's config.
 import appPackage from '../../package.json'
-import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, sharedGatewayOrigin, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
+import { MAX_DEVICE_NAME_LENGTH, attentionDigestSchema, deviceTokenPairSchema, parseRtcIceServers, parseGatewayRoute, type AttentionDigest, type DeviceTokenPair as TokenPair } from '@ds-harness-remote/protocol'
 import { RemoteApiError } from '../lib/errors'
-import { gatewayLane, hostedPrefix, normalizeServerUrl, proGateway, websocketUrl } from '../lib/server-url'
+import { gatewayLane, normalizeServerUrl } from '../lib/server-url'
 import type {
   DeviceCredentials,
   DeviceIdentity,
@@ -347,21 +347,9 @@ export class RemoteServerApi {
         ['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'].includes(error.code)) return this.baseUrl
       throw error
     }
-    if (!isRecord(route)) invalidResponse('Host gateway')
-    if (route.lane === 'standard') {
-      if (route.gatewayId === undefined) {
-        const prefix = hostedPrefix(this.baseUrl)
-        return prefix === undefined ? this.baseUrl : `https://${prefix}dsh.r2049.cn`
-      }
-      const origin = sharedGatewayOrigin(this.baseUrl, route.gatewayId, route.apiBaseUrl, route.deviceWsUrl)
-      if (!origin) invalidResponse('Host gateway')
-      return origin
-    }
-    const peer = proGateway(this.baseUrl)
-    if (route.lane !== 'pro' || route.gatewayId !== undefined || route.apiBaseUrl !== peer || route.deviceWsUrl !== websocketUrl(peer)) {
-      invalidResponse('Host gateway')
-    }
-    return peer
+    const gateway = parseGatewayRoute(this.baseUrl, route)
+    if (!gateway) invalidResponse('Host gateway')
+    return gateway.origin
   }
 
   async turnCredentials(connectionId: string, gateway = this.baseUrl): Promise<RtcIceServer[]> {

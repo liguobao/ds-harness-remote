@@ -40,7 +40,7 @@ Remote Server 负责账号授权、设备在线状态、连接协调、WebRTC si
 
 ### 按 Host 发现网关
 
-Android、iOS 和 HarmonyOS 在本地没有有效线路缓存时向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。旧版普通线路缓存不会阻止切换。服务端返回 `lane=standard` 且包含 `gatewayId` 时，客户端直接采用所配 Server 下发的域名与端口，跨站时校验 HTTPS 地址和同主机、同端口的 WSS 路径 `/ws/v1/connect`。节点 ID 独立于域名，扩容无需更新客户端名单。没有 ID 时使用原普通入口。缓存按 Server、账号、Client 设备和目标 Host 隔离，成功建连后保存 5 分钟，命中不续期。收到 `1013 / rediscover gateway` 或网关建连失败后清除该记录，下次连接重新查询。自部署使用相同规则。
+Android、iOS 和 HarmonyOS 在本地没有有效线路缓存时向原 Server 查询 `GET /api/v1/routing/hosts/{id}`。普通和 Pro 线路均使用该 Server 下发的 API 与 WebSocket 地址。跨站只接受 HTTPS 和同主机、同端口的 WSS，路径固定为 `/ws/v1/connect`。普通线路可携带独立于域名的 `gatewayId`。只有旧版普通线路省略端点或旧 Server 不支持发现时才沿用配置地址。缓存按 Server、账号、Client 设备和目标 Host 隔离，成功建连后保存 5 分钟，命中不续期。收到 `1013 / rediscover gateway` 或网关建连失败后清除该记录，下次连接重新查询。自部署使用相同规则。
 
 控制 WebSocket 和本次连接的 TURN 请求使用选中的网关。登录、设备身份和令牌刷新始终使用配置的 Server。缓存到期不打断现有会话。旧客户端可通过已配置跨网关转发的原入口连接共享 Host。
 

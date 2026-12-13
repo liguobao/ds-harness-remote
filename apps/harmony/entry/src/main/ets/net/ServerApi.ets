@@ -167,25 +167,13 @@ export function normalizeServerUrl(input: string): string {
 
 export function isGatewayOrigin(server: string, candidate: string): boolean {
   if (candidate === '') return false;
-  if (candidate === server) return true;
   try {
     const parsed = url.URL.parseURL(candidate);
-    return parsed.protocol === 'https:' && parsed.origin === candidate;
+    return parsed.origin === candidate && parsed.port !== '0' &&
+      (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && candidate === server));
   } catch {
     return false;
   }
-}
-
-function hostedPrefix(baseUrl: string): string | undefined {
-  if (baseUrl === 'https://dsh.r2049.cn' || baseUrl === 'https://pro.r2049.cn') return '';
-  if (baseUrl === 'https://test-dsh.r2049.cn' || baseUrl === 'https://test-pro.r2049.cn') return 'test-';
-  return undefined;
-}
-
-export function proGateway(baseUrl: string): string {
-  if (baseUrl === 'https://dsh.r2049.cn') return 'https://pro.r2049.cn';
-  if (baseUrl === 'https://test-dsh.r2049.cn') return 'https://test-pro.r2049.cn';
-  return baseUrl;
 }
 
 export function websocketUrl(baseUrl: string): string {
@@ -493,10 +481,6 @@ export class RemoteServerApi {
     return peer;
   }
 
-  /**
-   * 拉取本连接的短期 ICE 配置（STUN/TURN）。
-   * 直连（lan/p2p/turn）的前提就是这个接口能返回 iceServers；返回空数组说明服务端没配 TURN。
-   */
   async discoverHostGateway(hostId: string): Promise<string> {
     let text: string;
     try {
@@ -506,24 +490,26 @@ export class RemoteServerApi {
         ['NOT_FOUND', 'METHOD_NOT_FOUND', 'REQUEST_FAILED', 'INVALID_MESSAGE'].includes(error.code)) return this.baseUrl;
       throw error as Error;
     }
-    const route = JSON.parse(text) as Record<string, Object>;
+    let route: Record<string, Object> | undefined;
+    try {
+      route = asRecord(JSON.parse(text) as Object);
+    } catch {
+      throw new RemoteApiError('INVALID_MESSAGE', 'Invalid Host gateway response.', 0);
+    }
+    if (route === undefined) throw new RemoteApiError('INVALID_MESSAGE', 'Invalid Host gateway response.', 0);
     const lane = jsonStr(route, 'lane', '');
-    const prefix = hostedPrefix(this.baseUrl);
     const id = route['gatewayId'];
-    if (lane === 'standard' && id === undefined) {
-      return prefix === undefined ? this.baseUrl : `https://${prefix}dsh.r2049.cn`;
+    const api = route['apiBaseUrl'];
+    const ws = route['deviceWsUrl'];
+    if (lane === 'standard' && id === undefined && ws === undefined && (api === undefined || api === this.baseUrl)) {
+      return this.baseUrl;
     }
-    let peer: string = '';
-    if (lane === 'pro' && id === undefined) {
-      peer = proGateway(this.baseUrl);
-    } else if (lane === 'standard' && typeof id === 'string' && id.trim() !== '') {
-      const advertised = jsonStr(route, 'apiBaseUrl', '');
-      if (isGatewayOrigin(this.baseUrl, advertised)) peer = advertised;
-    }
-    if (peer === '' || jsonStr(route, 'apiBaseUrl', '') !== peer || jsonStr(route, 'deviceWsUrl', '') !== websocketUrl(peer)) {
+    if ((lane !== 'standard' && lane !== 'pro') ||
+      (id !== undefined && (lane !== 'standard' || typeof id !== 'string' || id.trim() === '')) ||
+      typeof api !== 'string' || !isGatewayOrigin(this.baseUrl, api) || ws !== websocketUrl(api)) {
       throw new RemoteApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', 0);
     }
-    return peer;
+    return api;
   }
 
   async iceServersJson(connectionId: string, gateway: string = this.baseUrl): Promise<string> {

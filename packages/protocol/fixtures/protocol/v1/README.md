@@ -37,6 +37,10 @@ Fixture files must remain valid JSON. Do not use comments or language-specific n
 
 An omitted `negotiated` field represents a legacy Server without a capability list.
 
+The [gateway discovery vectors](account/gateway-discovery.json) cover the authenticated
+routing response separately from the control manifest. The protocol and HarmonyOS tests
+use the same cases. A null origin means the response must be rejected.
+
 The [binary workspace response vector](workspace/binary-read.json) pins the encrypted-channel
 message codec separately from the control conformance manifest. `frameHex` represents the
 plaintext RPC frame before secure fragmentation and Noise encryption.

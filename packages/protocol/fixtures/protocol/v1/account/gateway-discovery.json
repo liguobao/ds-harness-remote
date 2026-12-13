@@ -1,0 +1,21 @@
+[
+  { "name": "legacy standard", "server": "https://account.example", "route": { "lane": "standard" }, "origin": "https://account.example" },
+  { "name": "standard without node id", "server": "https://account.example", "route": { "lane": "standard", "apiBaseUrl": "https://entry.example:8443", "deviceWsUrl": "wss://entry.example:8443/ws/v1/connect" }, "origin": "https://entry.example:8443" },
+  { "name": "opaque node id", "server": "https://account.example", "route": { "lane": "standard", "gatewayId": "west-7", "apiBaseUrl": "https://node.example.net", "deviceWsUrl": "wss://node.example.net/ws/v1/connect" }, "origin": "https://node.example.net" },
+  { "name": "Pro on another domain", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://premium.example.net:9443", "deviceWsUrl": "wss://premium.example.net:9443/ws/v1/connect" }, "origin": "https://premium.example.net:9443" },
+  { "name": "configured private HTTP", "server": "http://127.0.0.1:8080", "route": { "lane": "standard", "apiBaseUrl": "http://127.0.0.1:8080", "deviceWsUrl": "ws://127.0.0.1:8080/ws/v1/connect" }, "origin": "http://127.0.0.1:8080" },
+  { "name": "missing response", "server": "https://account.example", "route": null, "origin": null },
+  { "name": "zero port", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://node.example:0", "deviceWsUrl": "wss://node.example:0/ws/v1/connect" }, "origin": null },
+  { "name": "unknown lane", "server": "https://account.example", "route": { "lane": "other", "apiBaseUrl": "https://node.example", "deviceWsUrl": "wss://node.example/ws/v1/connect" }, "origin": null },
+  { "name": "Pro with shared id", "server": "https://account.example", "route": { "lane": "pro", "gatewayId": "west", "apiBaseUrl": "https://node.example", "deviceWsUrl": "wss://node.example/ws/v1/connect" }, "origin": null },
+  { "name": "missing Pro endpoints", "server": "https://account.example", "route": { "lane": "pro" }, "origin": null },
+  { "name": "incomplete standard", "server": "https://account.example", "route": { "lane": "standard", "apiBaseUrl": "https://node.example" }, "origin": null },
+  { "name": "cross-origin plaintext", "server": "http://127.0.0.1:8080", "route": { "lane": "pro", "apiBaseUrl": "http://127.0.0.1:8081", "deviceWsUrl": "ws://127.0.0.1:8081/ws/v1/connect" }, "origin": null },
+  { "name": "mismatched host", "server": "https://account.example", "route": { "lane": "standard", "apiBaseUrl": "https://node.example", "deviceWsUrl": "wss://other.example/ws/v1/connect" }, "origin": null },
+  { "name": "mismatched port", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://node.example:9443", "deviceWsUrl": "wss://node.example/ws/v1/connect" }, "origin": null },
+  { "name": "plaintext socket", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://node.example", "deviceWsUrl": "ws://node.example/ws/v1/connect" }, "origin": null },
+  { "name": "wrong path", "server": "https://account.example", "route": { "lane": "standard", "apiBaseUrl": "https://node.example", "deviceWsUrl": "wss://node.example/ws/v1/connect/extra" }, "origin": null },
+  { "name": "query", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://node.example", "deviceWsUrl": "wss://node.example/ws/v1/connect?next=1" }, "origin": null },
+  { "name": "credentials", "server": "https://account.example", "route": { "lane": "pro", "apiBaseUrl": "https://user@node.example", "deviceWsUrl": "wss://user@node.example/ws/v1/connect" }, "origin": null },
+  { "name": "api path", "server": "https://account.example", "route": { "lane": "standard", "apiBaseUrl": "https://node.example/path", "deviceWsUrl": "wss://node.example/path/ws/v1/connect" }, "origin": null }
+]
