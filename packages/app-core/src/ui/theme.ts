@@ -55,7 +55,6 @@ export interface ThemeColors {
   inverse: string
   onInverse: string
   onlineDot: string
-  statusActive?: string
   brand?: string
   brandSoft?: string
   success: string
@@ -502,12 +501,6 @@ export const SEARCH_HIGHLIGHT_TOKENS: Readonly<Record<ColorScheme, SearchHighlig
   },
 }
 
-/** Fixed active-progress color so running bars never collide with Amber/Sage themes. */
-export const STATUS_ACTIVE_COLORS: Readonly<Record<ColorScheme, string>> = {
-  light: '#2563EB',
-  dark: '#60A5FA',
-}
-
 /** Fixed brand colors for the DeepSeek whale identity independent of user theme accent. */
 export const BRAND_COLORS: Readonly<Record<ColorScheme, { readonly fg: string; readonly soft: string }>> = {
   light: { fg: '#3B5AFE', soft: '#EEF2FF' },
@@ -763,13 +756,11 @@ export function buildThemeFromPalette(
   const dangerTokens = SEMANTIC_DANGER_TOKENS[scheme]
   const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
   const brandTokens = BRAND_COLORS[scheme]
-  const statusActive = STATUS_ACTIVE_COLORS[scheme]
   const neutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
   const highlight = paletteHighlightTokens(resolvedId, scheme)
 
   const semantic = {
     onlineDot: successTokens.onlineDot,
-    statusActive,
     brand: brandTokens.fg,
     brandSoft: brandTokens.soft,
     success: successTokens.success,

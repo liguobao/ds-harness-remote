@@ -508,7 +508,7 @@ export function createStyles(
     toolPlanBarFill: {
       height: '100%',
       borderRadius: 2,
-      backgroundColor: colors.success,
+      backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary,
     },
     toolName: { ...t.caption, fontWeight: '500', color: colors.ink, flexShrink: 1 },
     toolSummary: { ...t.caption, color: colors.muted, flex: 1 },

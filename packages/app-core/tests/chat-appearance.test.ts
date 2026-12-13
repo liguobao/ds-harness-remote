@@ -480,13 +480,13 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(bubbles.soft.searchMatchActiveFg!, bubbles.soft.searchMatchActiveBg!, softBackdrop)).toBeGreaterThanOrEqual(4.5)
           }
 
-          // Independent statusActive, chart series, and heatmap scales do not collide.
-          expect(colors.statusActive).toBeDefined()
-          expect(colors.statusActive).not.toBe(colors.warning)
-          expect(colors.statusActive).not.toBe(colors.success)
-          expect(colors.statusActive).not.toBe(colors.danger)
-          expect(colors.statusActive).not.toBe(colors.border)
-          expect(contrastRatio(colors.statusActive!, colors.card)).toBeGreaterThanOrEqual(3.0)
+          // Progress strong stop, chart series, and heatmap scales do not collide with semantics.
+          expect(colors.progressDone).toBeDefined()
+          expect(colors.progressDone).not.toBe(colors.warning)
+          expect(colors.progressDone).not.toBe(colors.success)
+          expect(colors.progressDone).not.toBe(colors.danger)
+          expect(colors.progressDone).not.toBe(colors.border)
+          expect(contrastRatio(colors.progressDone!, colors.card)).toBeGreaterThanOrEqual(3.0)
 
           const chart = chartSeriesPalette(scheme)
           expect(chart).toHaveLength(8)

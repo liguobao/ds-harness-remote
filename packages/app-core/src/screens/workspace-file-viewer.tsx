@@ -963,7 +963,7 @@ function FileTransferProgress({ receivedBytes, totalBytes }: WorkspaceDownloadPr
         <ActivityIndicator size="small" color={colors.muted} />
       ) : (
         <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
-          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.statusActive ?? colors.primary }} />
+          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary }} />
         </View>
       )}
     </View>
