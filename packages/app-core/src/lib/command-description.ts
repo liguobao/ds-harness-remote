@@ -6,11 +6,15 @@ export function isCommandTool(key: string): boolean {
   ].includes(name)
 }
 
-/** Harness/Claude use description, while native AGY uses lower-camel toolSummary. */
+/** Select the first nonblank explanation in backend field priority order. */
 export function commandDescription(input: unknown): string | undefined {
   if (input === null || typeof input !== 'object' || Array.isArray(input)) return undefined
   const fields = input as Record<string, unknown>
-  for (const key of ['description', 'toolSummary', 'ToolSummary', 'tool_summary']) {
+  for (const key of [
+    'description', // Harness Bash and Kimi Bash. Also supports Claude Code's Bash input shape.
+    'toolSummary', // Native Antigravity (AGY) run_command, alongside CommandLine.
+    'ToolSummary', 'tool_summary', // Compatibility aliases without a confirmed backend.
+  ]) {
     const value = fields[key]
     if (typeof value !== 'string') continue
     const text = value.replace(/\s+/g, ' ').trim()

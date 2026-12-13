@@ -574,6 +574,8 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
       || previous?.state === 'failed' ? 'failed'
       : exitCode !== undefined || statusStr === 'completed' || (kind === 'tool_call_update' && update.output !== undefined) ? 'finished'
         : previous?.state ?? 'running'
+    // OpenCode and native AGY send rawInput. AGY also mirrors it in args.
+    // Keep parameters for compatible ACP adapters. Kimi streams JSON in content instead.
     const rawInput = update.rawInput ?? update.parameters ?? update.args
     const kimiInput = rawInput == null ? kimiCommandInput(sessionId, previous, update) : undefined
     const input = rawInput ?? kimiInput

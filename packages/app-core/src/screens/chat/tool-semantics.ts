@@ -338,7 +338,12 @@ export function extractToolSemanticView(tool: ToolActivity): ToolSemanticView {
   }
 
   if (archetype === 'terminal' || archetype === 'codeRun') {
-    const command = readStringField(args, ['command', 'cmd', 'CommandLine', 'script', 'code'])
+    const command = readStringField(args, [
+      'command', // Harness, Kimi, OpenCode and Codex history. Pi's title is mapped here too.
+      'cmd', // Generic shell alias.
+      'CommandLine', // Antigravity (AGY) run_command.
+      'script', 'code', // Script and code execution tools.
+    ])
     const cwd = readStringField(args, ['cwd', 'workdir', 'working_directory', 'DirectoryPath'])
     // Codex projects the first command line into summary. Older Harness rows
     // may also carry the working directory there. Neither is explanatory text.
