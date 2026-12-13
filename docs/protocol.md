@@ -1685,7 +1685,9 @@ active turn owner，并以 Host 生成的 opaque `requestHandle` 暴露。`codex
 Remote frame。
 
 Host 在最后一个 Codex stream 关闭或所属 Peer 断开后，自动对空闲 Thread 发送
-`thread/unsubscribe`。连接断开只撤销 mutation lease，不代表上游 Turn 已结束；运行状态独立
+`thread/unsubscribe`。由当前连接 `thread/start` 创建且尚未开始首轮的 Thread 可能没有持久化记录，
+关闭 stream 后仍保留，直到首轮开始、归档成功、创建方显式退订或断开连接。保留状态不授予访问权限。
+连接断开只撤销 mutation lease，不代表上游 Turn 已结束；运行状态独立
 保留，直到收到上游 `turn/completed` 或 terminal Thread status。未决审批同样阻止释放。
 释放前通过 Host 内部的 `thread/goal/get` 确认 Goal，并跟踪 `thread/goal/updated|cleared`；
 `active` Goal 跨 Turn 空闲期仍保留，完成、暂停、阻塞或预算/额度停止后还需等待当前 Turn 收尾。

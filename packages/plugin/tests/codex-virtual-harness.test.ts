@@ -1125,6 +1125,28 @@ describe('CodexVirtualHarness', () => {
     ])
   }, 10000)
 
+  it('removes an archived blank Thread even when it never appeared in thread/list', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    client.request.mockImplementation(async (method, ...args) =>
+      method === 'thread/list' ? { data: [] } : original(method, ...args))
+    const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
+    const signal = new AbortController().signal
+    const workspaceId = 'codex-workspace:project:repo-project'
+    try {
+      await target.selectWorkspace(workspaceId)
+      await target.dispatch('session/create', { args: { request: { workspaceId } } }, signal)
+      const sessionId = 'codex:new_1'
+      await vi.waitFor(async () => {
+        expect(await target.dispatch('session/list', { args: {} }, signal))
+          .toMatchObject({ value: { items: [{ sessionId }] } })
+      })
+      expect(await target.dispatch('workspace/archiveSession', { args: { request: { sessionId } } }, signal))
+        .toMatchObject({ ok: true, value: { archivedSessionIds: [sessionId] } })
+      expect(await target.dispatch('session/list', { args: {} }, signal)).toMatchObject({ value: { items: [] } })
+    } finally { await target.close() }
+  })
+
   it('starts the first turn in a freshly created CodeX Thread without resuming it first', async () => {
     const client = fakeCodex()
     const target = new CodexVirtualHarness(client, { deviceId: 'host-1', name: 'Host' })
@@ -1192,7 +1214,9 @@ describe('CodexVirtualHarness', () => {
       projections: { values: { sessionListMetadata: { blank: true } } },
     })
     await iterator.return?.()
+    expect(client.request).not.toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
     await target.close()
+    expect(client.request).toHaveBeenCalledWith('thread/unsubscribe', { threadId: 'new_1' })
   })
 
   it('restores catalog sessions without busy-read probes or cross-workspace navigation', async () => {
