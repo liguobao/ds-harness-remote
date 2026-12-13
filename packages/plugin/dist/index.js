@@ -73832,7 +73832,7 @@ function fromBase64Url(value) {
 }
 
 // packages/plugin/src/server-credentials.ts
-import { chmod, link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open as openPrivateFile, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 
 // packages/plugin/src/ids.ts
@@ -74180,10 +74180,30 @@ async function ownerExited(pid) {
 async function atomicWritePrivate(path, contents) {
   await mkdir(dirname(path), { recursive: true, mode: 448 });
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
-  await writeFile(temporary, contents, { encoding: "utf8", mode: 384, flag: "wx" });
-  await chmod(temporary, 384);
-  await rename(temporary, path);
-  await chmod(path, 384);
+  const file2 = await openPrivateFile(temporary, "wx", 384);
+  try {
+    try {
+      await file2.writeFile(contents, "utf8");
+      await file2.chmod(384);
+      await file2.sync();
+    } finally {
+      await file2.close();
+    }
+    await rename(temporary, path);
+  } catch (error62) {
+    await rm(temporary, { force: true });
+    throw error62;
+  }
+  if (process.platform !== "win32") {
+    const directory = await openPrivateFile(dirname(path), "r");
+    try {
+      await directory.sync();
+    } catch (error62) {
+      if (!["EINVAL", "ENOTSUP", "EOPNOTSUPP"].includes(error62.code ?? "")) throw error62;
+    } finally {
+      await directory.close();
+    }
+  }
 }
 async function exists(path) {
   try {
@@ -94887,7 +94907,7 @@ var savedPairingSchema = external_exports.object({
 
 // packages/plugin/src/identity-store.ts
 import { createHash as createHash5 } from "node:crypto";
-import { chmod as chmod2, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { chmod, lstat as lstat4, mkdir as mkdir3, readFile as readFile4, readdir as readdir2, rename as rename2, rm as rm3, stat as stat2, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
 import { basename as basename4, dirname as dirname5, join as join6 } from "node:path";
 var identitySchema = external_exports.object({
@@ -95633,9 +95653,9 @@ async function atomicTextWrite(path, value, mode2) {
   await mkdir3(dirname5(path), { recursive: true, mode: 448 });
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
   await writeFile2(temporary, value, { encoding: "utf8", mode: mode2, flag: "wx" });
-  await chmod2(temporary, mode2);
+  await chmod(temporary, mode2);
   await rename2(temporary, path);
-  await chmod2(path, mode2);
+  await chmod(path, mode2);
 }
 async function exists2(path) {
   try {
@@ -95806,7 +95826,7 @@ async function canAutoHealClientIdentity(directory, allowServersDirectory = fals
 }
 async function ensureDirectory(directory) {
   await mkdir3(directory, { recursive: true, mode: 448 });
-  await chmod2(directory, 448);
+  await chmod(directory, 448);
 }
 async function removeIdentityRecords(directory) {
   const entries = await readdir2(directory);
