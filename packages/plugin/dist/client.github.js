@@ -4392,6 +4392,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/pairing.ts
   init_page_globals();
   var import_qrcode = __toESM(require_browser(), 1);
+
+  // packages/plugin/src/client/pairing-errors.ts
+  init_page_globals();
   function pairingFailureMessage(reason, t) {
     let source = reason, code = typeof source?.details?.remoteCode == "string" ? source.details.remoteCode : typeof source?.code == "string" ? source.code : void 0;
     switch (code) {
@@ -4418,6 +4421,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return code === void 0 ? messageOf(reason, t) : t("pairingRequestRejected", { code });
     }
   }
+
+  // packages/plugin/src/client/pairing.ts
   function createHostPairingPanel(React) {
     return function(props) {
       let { t } = props, [view, setView] = React.useState(void 0), [image, setImage] = React.useState(void 0), [now, setNow] = React.useState(Date.now()), [code, setCode] = React.useState(""), [busy, setBusy] = React.useState(!1), [locked, setLocked] = React.useState(!1), [error, setError] = React.useState(void 0), mounted = React.useRef(!1), flight = React.useRef(!1), epoch = React.useRef(0), hydratedServer = React.useRef(void 0), prevServerUrl = React.useRef(props.serverUrl), attempts = React.useRef(/* @__PURE__ */ new Set()), completed = React.useRef(void 0), completing = React.useRef(void 0), completion = React.useRef(props.onComplete);
