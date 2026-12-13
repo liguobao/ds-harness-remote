@@ -75,7 +75,8 @@ import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity } from '../chat-process'
+export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
 import { SelectableText } from '../../ui/selectable-text'
 import { IntelligentUiCard } from '../intelligent-ui-card'
@@ -2015,12 +2016,4 @@ export function ReplyStatusDots() {
       ))}
     </View>
   )
-}
-
-export function isActiveChatItem(item: ChatItem): boolean {
-  if (item.turnEnd !== undefined) return false
-  if (item.kind === 'message') return item.streaming === true
-  if (item.kind === 'tool') return item.state === 'running'
-  if (item.kind === 'approval' || item.kind === 'question') return item.outcome === undefined
-  return false
 }

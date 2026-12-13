@@ -61,6 +61,14 @@ export function shouldShowTurnResponseActions(options: {
   return !options.isTurnRunning && !options.hasActiveItem
 }
 
+export function isActiveChatItem(item: ChatItem): boolean {
+  if (item.turnEnd !== undefined) return false
+  if (item.kind === 'message') return item.streaming === true
+  if (item.kind === 'tool') return item.state === 'running'
+  if (item.kind === 'approval' || item.kind === 'question') return item.outcome === undefined
+  return false
+}
+
 /**
  * Resolve uncached input tokens consistently across Harness and ACP payloads.
  * Native Harness reports `inputTokens` excluding cached prompt tokens
