@@ -87636,8 +87636,10 @@ function canReconnect(error62) {
     "HOST_OFFLINE",
     "CONNECTION_FAILED",
     "CONNECTION_NOT_FOUND",
-    "TRANSPORT_CLOSED",
     "RPC_TIMEOUT",
+    // A failed dial clears the cached gateway. Retry discovery on the next backoff.
+    "TRANSPORT_SETUP_FAILED",
+    "TRANSPORT_CLOSED",
     "P2P_FAILED",
     "TURN_UNAVAILABLE",
     "RELAY_UNAVAILABLE",
