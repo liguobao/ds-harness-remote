@@ -15,7 +15,6 @@ import {
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg'
 import { ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react-native'
 import {
-  resolveProgressRailSettleAction,
   resolveToolDisclosureMotion,
   resolveToolEntranceMotion,
   resolveToolLiveEffect,
@@ -23,7 +22,6 @@ import {
   shouldAnimateStatusTransition,
   shouldAnimateToolEntrance,
   toolMotionTokens,
-  type ProgressRailSettlingOutcome,
   type ToolLifecycleState,
 } from '../../ui/motion'
 import { hexToRgba, isDarkHex, type ThemeColors } from '../../ui/theme'
@@ -103,184 +101,6 @@ export const ToolLifecycleEntrance = memo(function ToolLifecycleEntrance({
     >
       {children}
     </Animated.View>
-  )
-})
-
-/**
- * Phase 2 & 4 (Execution Progress & Completion Settle):
- * Razor-thin 2px top progress rail for `ChatActivityGroup`.
- * - `running`: calm indeterminate beam (or determinate progress bar + subtle sweep)
- * - `pending`: calm static amber waiting hairline
- * - `running -> finished`: one-shot 100% `colors.success` sweep then graceful fade-out
- * - `running -> failed`: brief `colors.danger` settle then fade-out
- *
- * All animations run on `useNativeDriver: true` via `translateX`, `scaleX`, `opacity`.
- */
-export const ToolProgressRail = memo(function ToolProgressRail({
-  state,
-  ratio,
-  colors,
-  reduceMotion,
-}: {
-  state: ToolLifecycleState
-  /** Optional 0..1 step completion ratio when multi-step progress is known. */
-  ratio?: number
-  colors: ThemeColors
-  reduceMotion: boolean
-}) {
-  const [width, setWidth] = useState(0)
-  const [settlingOutcome, setSettlingOutcome] = useState<ProgressRailSettlingOutcome>(null)
-  const prevStateRef = useRef<ToolLifecycleState | undefined>(undefined)
-  const ratioRef = useRef(ratio)
-  ratioRef.current = ratio
-  const sweep = useRef(new Animated.Value(0)).current
-  const settleOpacity = useRef(new Animated.Value(0)).current
-  const settleScale = useRef(new Animated.Value(0)).current
-  const effect = resolveToolLiveEffect(state, reduceMotion)
-  const dark = isDarkHex(colors.background)
-
-  const handleLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextWidth = event.nativeEvent.layout.width
-    if (nextWidth > 0 && Math.abs(nextWidth - width) > 1) {
-      setWidth(nextWidth)
-    }
-  }, [width])
-
-  useEffect(() => {
-    const prev = prevStateRef.current
-    prevStateRef.current = state
-    const action = resolveProgressRailSettleAction({
-      prevState: prev,
-      nextState: state,
-      reduceMotion,
-      ratio: ratioRef.current,
-    })
-    if (action.kind === 'start' && action.outcome !== null) {
-      setSettlingOutcome(action.outcome)
-      settleOpacity.setValue(1)
-      settleScale.setValue(action.fromScale)
-      const enterEasing = getEnterEasing()
-      const exitEasing = getExitEasing()
-      const { completeDuration, holdDuration, fadeDuration } = toolMotionTokens.progressRail
-      const anim = Animated.sequence([
-        Animated.timing(settleScale, {
-          toValue: 1,
-          duration: completeDuration,
-          easing: enterEasing,
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.delay(holdDuration),
-        Animated.timing(settleOpacity, {
-          toValue: 0,
-          duration: fadeDuration,
-          easing: exitEasing,
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-      ])
-      anim.start(({ finished }) => {
-        if (finished) setSettlingOutcome(null)
-      })
-      return () => anim.stop()
-    }
-    setSettlingOutcome(null)
-    settleOpacity.setValue(0)
-    settleScale.setValue(0)
-    return undefined
-  }, [reduceMotion, settleOpacity, settleScale, state])
-
-  useEffect(() => {
-    if (!effect.progressRail || width <= 0) {
-      sweep.setValue(0)
-      return
-    }
-    sweep.setValue(0)
-    const anim = Animated.loop(
-      Animated.timing(sweep, {
-        toValue: 1,
-        duration: toolMotionTokens.progressRail.sweepDuration,
-        easing: Easing.inOut(Easing.cubic),
-        useNativeDriver: true,
-        isInteraction: false,
-      }),
-    )
-    anim.start()
-    return () => anim.stop()
-  }, [effect.progressRail, sweep, width])
-
-  const visible = state === 'running' || state === 'pending' || settlingOutcome !== null
-  if (!visible) return null
-
-  const trackColor = state === 'pending'
-    ? hexToRgba(colors.warning, dark ? 0.24 : 0.18)
-    : hexToRgba(colors.ink, dark ? 0.08 : 0.06)
-  const beamWidth = Math.max(44, width * 0.34)
-  const translateX = sweep.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-beamWidth, Math.max(width, beamWidth)],
-  })
-  const clampedRatio = ratio !== undefined ? Math.min(1, Math.max(0.08, ratio)) : undefined
-  const activeBeamColor = hexToRgba(colors.ink, dark ? 0.58 : 0.45)
-  const determinateFillColor = hexToRgba(colors.ink, dark ? 0.26 : 0.18)
-  const settleColor = settlingOutcome === 'failed' ? colors.danger : colors.success
-  // Pair scaleX with translateX so the bar fills from the left edge (x = 0)
-  // rather than expanding outward from its horizontal center.
-  const settleTranslateX = width > 0
-    ? settleScale.interpolate({
-        inputRange: [0, 1],
-        outputRange: [-width / 2, 0],
-      })
-    : 0
-
-  return (
-    <View
-      onLayout={handleLayout}
-      style={[localStyles.progressTrack, { backgroundColor: settlingOutcome !== null ? 'transparent' : trackColor }]}
-      importantForAccessibility="no-hide-descendants"
-    >
-      {state === 'pending' && (
-        <View style={[localStyles.progressFillFull, { backgroundColor: hexToRgba(colors.warning, dark ? 0.65 : 0.58) }]} />
-      )}
-      {state === 'running' && clampedRatio !== undefined && width > 0 && (
-        <View
-          style={[
-            localStyles.progressFillDeterminate,
-            {
-              width: width * clampedRatio,
-              backgroundColor: determinateFillColor,
-            },
-          ]}
-        />
-      )}
-      {state === 'running' && effect.progressRail && width > 0 && (
-        <Animated.View
-          style={[
-            localStyles.progressBeam,
-            {
-              width: beamWidth,
-              backgroundColor: activeBeamColor,
-              transform: [{ translateX }],
-            },
-          ]}
-        />
-      )}
-      {state === 'running' && !effect.progressRail && (
-        <View style={[localStyles.progressFillDeterminate, { width: clampedRatio !== undefined && width > 0 ? width * clampedRatio : '42%', backgroundColor: activeBeamColor }]} />
-      )}
-      {settlingOutcome !== null && (
-        <Animated.View
-          style={[
-            localStyles.progressFillFull,
-            {
-              backgroundColor: settleColor,
-              opacity: settleOpacity,
-              transform: [{ translateX: settleTranslateX }, { scaleX: settleScale }],
-            },
-          ]}
-        />
-      )}
-    </View>
   )
 })
 
@@ -1131,33 +951,6 @@ const localStyles = StyleSheet.create({
   },
   disclosureCollapseClip: {
     overflow: 'hidden',
-  },
-  progressTrack: {
-    height: 2,
-    marginHorizontal: 10,
-    borderRadius: 1,
-    overflow: 'hidden',
-    position: 'relative',
-  },
-  progressFillFull: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    bottom: 0,
-  },
-  progressFillDeterminate: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-  },
-  progressBeam: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 1,
   },
   terminalCursor: {
     position: 'absolute',

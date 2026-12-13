@@ -209,9 +209,9 @@ export type ToolLifecycleState = 'pending' | 'running' | 'finished' | 'failed'
  * Unified 5-phase task-lifecycle motion tokens shared by ChatActivityGroup,
  * ToolRow, and ReasoningDisclosure:
  * 1. `entrance` — live step/group arrival (skipped on historical mounts)
- * 2. `execution` — calm continuous momentum (progress rail + tool micro-motion)
+ * 2. `execution` — calm continuous momentum (tool micro-motion)
  * 3. `statusMorph` — critically damped state-transition settle
- * 4. `completion` — one-shot completion confirmation sweep + subtle halo
+ * 4. `completion` — one-shot completion confirmation + subtle halo
  * 5. `disclosure` & `press` — coordinated expand/collapse and tactile press
  *
  * Kept pure (no `react-native` import) so reduced-motion & phase contracts stay
@@ -243,12 +243,6 @@ export const toolMotionTokens = {
   },
   orbital: {
     duration: 1050,
-  },
-  progressRail: {
-    sweepDuration: 1350,
-    completeDuration: 240,
-    holdDuration: 180,
-    fadeDuration: 280,
   },
   labelPulse: {
     duration: 1100,
@@ -364,7 +358,6 @@ export function resolveToolPressMotion(reduceMotion: boolean): ToolPressMotionCo
 
 export interface ToolLiveEffectConfig {
   spinIcon: boolean
-  progressRail: boolean
   pendingPulse: boolean
   labelPulse: boolean
   morphOnSettle: boolean
@@ -372,8 +365,8 @@ export interface ToolLiveEffectConfig {
 
 /**
  * Coordinates continuous lifecycle effects by state and reduced-motion preference:
- * - `running`: active tool micro-motion, progress rail, and subtle label cadence
- * - `pending`: calm waiting-for-user amber pulse only (no spinner/progress sweep)
+ * - `running`: active tool micro-motion and subtle label cadence
+ * - `pending`: calm waiting-for-user amber pulse only (no spinner)
  * - `finished` / `failed`: zero continuous motion; allows one-shot settle morph
  */
 export function resolveToolLiveEffect(
@@ -383,7 +376,6 @@ export function resolveToolLiveEffect(
   if (reduceMotion) {
     return {
       spinIcon: false,
-      progressRail: false,
       pendingPulse: false,
       labelPulse: false,
       morphOnSettle: false,
@@ -392,7 +384,6 @@ export function resolveToolLiveEffect(
   if (state === 'running') {
     return {
       spinIcon: true,
-      progressRail: true,
       pendingPulse: false,
       labelPulse: true,
       morphOnSettle: false,
@@ -401,7 +392,6 @@ export function resolveToolLiveEffect(
   if (state === 'pending') {
     return {
       spinIcon: false,
-      progressRail: false,
       pendingPulse: true,
       labelPulse: false,
       morphOnSettle: false,
@@ -409,7 +399,6 @@ export function resolveToolLiveEffect(
   }
   return {
     spinIcon: false,
-    progressRail: false,
     pendingPulse: false,
     labelPulse: false,
     morphOnSettle: true,
@@ -435,42 +424,3 @@ export function shouldAnimateStatusTransition(
   }
   return false
 }
-
-export type ProgressRailSettlingOutcome = 'finished' | 'failed' | null
-
-export interface ProgressRailSettleAction {
-  kind: 'start' | 'clear'
-  outcome: ProgressRailSettlingOutcome
-  fromScale: number
-}
-
-/**
- * Resolves the `ToolProgressRail` settle effect on `state` / `reduceMotion` changes.
- * Keeping `ratio` outside the effect dependency array avoids cancelling an active
- * settle sweep when late tools join the group, while non-transition reruns (e.g.
- * enabling `reduceMotion` mid-settle) always clear stale `settlingOutcome` state.
- */
-export function resolveProgressRailSettleAction(params: {
-  prevState: ToolLifecycleState | undefined
-  nextState: ToolLifecycleState
-  reduceMotion: boolean
-  ratio?: number
-}): ProgressRailSettleAction {
-  const { prevState, nextState, reduceMotion, ratio } = params
-  if (
-    shouldAnimateStatusTransition(prevState, nextState, reduceMotion)
-    && (nextState === 'finished' || nextState === 'failed')
-  ) {
-    return {
-      kind: 'start',
-      outcome: nextState,
-      fromScale: ratio !== undefined && ratio > 0.1 ? Math.min(0.92, ratio) : 0.35,
-    }
-  }
-  return {
-    kind: 'clear',
-    outcome: null,
-    fromScale: 0,
-  }
-}
-
