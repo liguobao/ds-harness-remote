@@ -254,14 +254,21 @@ describe('chat appearance settings and syntax highlighting', () => {
     expect(normalizeChatAppearance({ accent: 'sky' }).accent).toBe('sky')
   })
 
-  it('folds retired stone/graphite/slate into paper and coral into crimson while preserving other appearance preferences', () => {
-    expect(THEME_PALETTE_IDS).toEqual(['paper', 'indigo', 'sky', 'crimson', 'amber', 'sage'])
-    for (const retired of ['stone', 'graphite', 'slate', 'coral'] as const) {
+  it('preserves current accents and migrates retired ids without changing other preferences', () => {
+    expect(THEME_PALETTE_IDS).toEqual([
+      'paper', 'indigo', 'sky', 'crimson', 'amber', 'sage',
+      'orange', 'teal', 'violetPurple', 'pink', 'olive', 'blue',
+    ])
+    for (const accent of THEME_PALETTE_IDS) {
+      expect(normalizeChatAppearance({ accent }).accent).toBe(accent)
+    }
+    for (const retired of ['stone', 'graphite', 'slate', 'coral', 'violet'] as const) {
       expect(THEME_PALETTE_IDS).not.toContain(retired)
       expect(isThemePaletteId(retired)).toBe(false)
     }
 
-    const migrations: Array<{ legacy: string; target: 'paper' | 'crimson' }> = [
+    const migrations: Array<{ legacy: string; target: 'paper' | 'crimson' | 'indigo' }> = [
+      { legacy: 'violet', target: 'indigo' },
       { legacy: 'stone', target: 'paper' },
       { legacy: 'graphite', target: 'paper' },
       { legacy: 'slate', target: 'paper' },
@@ -290,7 +297,7 @@ describe('chat appearance settings and syntax highlighting', () => {
     }
   })
 
-  it('exposes 4-tier accent tokens, compatible aliases, WCAG contrast, and decoupled semantic/data colors across all 6 themes', async () => {
+  it('exposes 4-tier accent tokens, compatible aliases, WCAG contrast, and decoupled semantic/data colors across all themes', async () => {
     const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
       (['light', 'dark'] as const).map((scheme: ColorScheme) => ({
         name: `${paletteId}:${scheme}`,
@@ -644,7 +651,7 @@ describe('chat appearance settings and syntax highlighting', () => {
     }
   })
 
-  it('maintains WCAG >= 3:1 Toggle thumb/track contrast on iOS and Android across all 6 themes and schemes', async () => {
+  it('maintains WCAG >= 3:1 Toggle thumb/track contrast on iOS and Android across all themes and schemes', async () => {
     const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
       (['light', 'dark'] as const).flatMap(scheme =>
         ([false, true] as const).flatMap(value =>
