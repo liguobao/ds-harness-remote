@@ -913,10 +913,11 @@ it('streams a converted XLSX above the secure frame size and saves only the orig
   expect(preview.missingFonts).toEqual(['Example'])
   expect(Buffer.from(preview.data, 'base64').equals(pdf)).toBe(true)
   let saved = 0
-  await loadWorkspaceDownload(tools, 's1', path, chunk => {
+  const downloaded = await loadWorkspaceDownload(tools, 's1', path, chunk => {
     expect(Buffer.from(chunk).equals(original)).toBe(true)
     saved += chunk.length
   })
+  expect(downloaded).toEqual(source)
   expect(saved).toBe(original.length)
   expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.close')).toHaveLength(2)
 }, 15000)

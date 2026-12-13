@@ -60,6 +60,7 @@ import {
 } from '../services/storage'
 import type { ServerConfig, WorkspaceShortcut } from '../types'
 import type { AppState, QrLoginStart, QrProviderList, StoreAccess } from './store-state'
+import { clearDownloads } from '../services/download-cache'
 import { clearBrowseMemory, hostListScope, pruneHiddenOfflineHosts } from '../services/browse-memory'
 import { useAttentionStore } from './attention-store'
 import { initialData } from './store-state'
@@ -592,6 +593,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     async resetLocalData() {
       await get().disconnect()
       useAttentionStore.getState().reset()
+      await clearDownloads().catch(() => {})
       await clearBrowseMemory()
       await serverSession.clearCredentials(clearLocalData)
       const identity = await loadOrCreateIdentity()
@@ -622,6 +624,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       const { config, identity, languagePreference, themePreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory } = get()
       await get().disconnect()
       useAttentionStore.getState().reset()
+      await clearDownloads().catch(() => {})
       await clearBrowseMemory()
       if (config !== undefined && identity !== undefined) {
         try {
