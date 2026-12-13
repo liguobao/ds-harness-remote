@@ -760,7 +760,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: spacing.sm,
       backgroundColor: colors.dangerSoft,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: `${colors.danger}33`,
+      borderColor: colors.dangerBorder ?? colors.danger,
     },
     errorBannerInline: {
       flexDirection: 'row',
@@ -806,7 +806,7 @@ function createStyles(colors: ThemeColors) {
     errorRetryButton: {
       backgroundColor: colors.surface,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: `${colors.danger}44`,
+      borderColor: colors.dangerBorder ?? colors.danger,
     },
     errorDismissButton: {
       paddingHorizontal: spacing.sm,

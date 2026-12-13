@@ -10,7 +10,7 @@ import type { Token } from 'markdown-it'
 import { installMath } from './markdown-math'
 import { MathFormula } from './math-formula'
 import { MermaidBlock } from './mermaid/mermaid-block'
-import { COLOR_PALETTES } from './theme'
+import { SEARCH_HIGHLIGHT_TOKENS, isDarkHex } from './theme'
 import { useTheme } from './theme-context'
 import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
@@ -464,11 +464,17 @@ interface ActiveMarkdownSearch {
 function renderSearchHighlightedRuns(
   text: string,
   search: ActiveMarkdownSearch | undefined,
+  colors: ThemeColors,
   keyPrefix: string,
 ): ReactNode {
   if (search === undefined || text.length === 0) return text
   const runs = splitHighlightRuns(text, search.query)
   if (runs.length === 1 && runs[0]!.matchOffset === null) return text
+  const fallback = SEARCH_HIGHLIGHT_TOKENS[isDarkHex(colors.background) ? 'dark' : 'light']
+  const bg = colors.searchMatchBg ?? fallback.bg
+  const fg = colors.searchMatchFg ?? fallback.fg
+  const activeBg = colors.searchMatchActiveBg ?? fallback.activeBg
+  const activeFg = colors.searchMatchActiveFg ?? fallback.activeFg
   return runs.map((run, idx) => {
     if (run.matchOffset === null) return run.text
     const localIndex = search.counter.current++
@@ -477,8 +483,8 @@ function renderSearchHighlightedRuns(
       <Text
         key={`${keyPrefix}:hl:${localIndex}:${idx}`}
         style={{
-          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
-          color: COLOR_PALETTES.paper.scale[900],
+          backgroundColor: isActive ? activeBg : bg,
+          color: isActive ? activeFg : fg,
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -517,7 +523,7 @@ function CalloutCard({
       counter: { current: searchHighlight.baseIndex },
     }
     : undefined
-  const renderedTitle = renderSearchHighlightedRuns(callout.title, localSearch, `${keyPrefix ?? 'callout'}:title`)
+  const renderedTitle = renderSearchHighlightedRuns(callout.title, localSearch, colors, `${keyPrefix ?? 'callout'}:title`)
 
   const iconStroke = isWarning
     ? (colors.onWarning ?? colors.white)
@@ -870,7 +876,7 @@ function renderBlock(
   if (token.type === 'table_open') return renderTable(node, styles, colors, onLinkPress, search)
   if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, colors, `block:${key}`, onLinkPress, search)}</SelectableText>
   if (children.length > 0) return <View key={key}>{children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
-  if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</SelectableText>
+  if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, colors, `block:${key}`)}</SelectableText>
   return null
 }
 
@@ -945,11 +951,11 @@ function renderInline(
     const token = tokens[index]!
     const key = `${prefix}:${index}`
     if (token.type === 'math_inline') output.push(<MathFormula key={key} source={token.content} color={colors.ink} />)
-    else if (token.type === 'text') output.push(renderSearchHighlightedRuns(token.content, search, key))
+    else if (token.type === 'text') output.push(renderSearchHighlightedRuns(token.content, search, colors, key))
     else if (token.type === 'softbreak' || token.type === 'hardbreak') output.push('\n')
     else if (token.type === 'code_inline') {
       const isMention = token.content.startsWith('/') || token.content.startsWith('@')
-      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode]}>{renderSearchHighlightedRuns(token.content, search, key)}</Text>)
+      output.push(<Text key={key} style={[styles.inlineCode, isMention && styles.mentionCode]}>{renderSearchHighlightedRuns(token.content, search, colors, key)}</Text>)
     }
     else if (token.type === 'image') {
       const alt = token.content || token.children?.map(child => child.content).join('') || '图片'
@@ -1001,7 +1007,7 @@ function renderInline(
             >
               <Text style={styles.citationText}>
                 {linkInfo.citationIndex
-                  ? renderSearchHighlightedRuns(`[${linkInfo.citationIndex}]`, search, `${key}:cite`)
+                  ? renderSearchHighlightedRuns(`[${linkInfo.citationIndex}]`, search, colors, `${key}:cite`)
                   : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
               </Text>
             </Text>
@@ -1032,7 +1038,7 @@ function renderInline(
               ))}
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
               {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
-                ? renderSearchHighlightedRuns(linkInfo.displayText, search, `${key}:disp`)
+                ? renderSearchHighlightedRuns(linkInfo.displayText, search, colors, `${key}:disp`)
                 : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
             </Text>
           )
@@ -1040,7 +1046,7 @@ function renderInline(
       }
       else output.push(...renderInline(innerTokens, styles, colors, key, onLinkPress, search))
       index = closing
-    } else if (token.content.length > 0) output.push(renderSearchHighlightedRuns(token.content, search, key))
+    } else if (token.content.length > 0) output.push(renderSearchHighlightedRuns(token.content, search, colors, key))
   }
   return output
 }

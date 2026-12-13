@@ -65,7 +65,7 @@ import {
   TopBar,
 } from '../../ui/components'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../../ui/responsive'
-import { radius, spacing } from '../../ui/theme'
+import { BRAND_COLORS, radius, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { Toggle } from '../../ui/toggle'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -136,7 +136,7 @@ const FALLBACK_PREVIEW_STATE: BotState = parseBotState({
       name: 'Chief',
       role: 'Chief of Staff',
       main: true,
-      color: '#4D6BFE',
+      color: BRAND_COLORS.light.fg,
     },
   ],
   rooms: [],
@@ -338,8 +338,8 @@ export function DsBotSettingsModal({
   )
 
   const usageView = useMemo(
-    () => buildDsBotUsageView(usageData, usageRange),
-    [usageData, usageRange, language],
+    () => buildDsBotUsageView(usageData, usageRange, scheme),
+    [usageData, usageRange, scheme, language],
   )
   const activityYear = useMemo(
     () => buildDsBotActivityYear(usageData, 53),
@@ -1056,7 +1056,7 @@ export function DsBotSettingsModal({
                             bot={bot}
                             size={42}
                             showMainStar
-                            badgeBorderColor={isDark ? colors.cardOpaque : '#FFFFFF'}
+                            badgeBorderColor={colors.cardOpaque}
                           />
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>

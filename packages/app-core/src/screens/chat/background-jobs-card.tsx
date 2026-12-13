@@ -297,9 +297,9 @@ export const BackgroundJobItem = memo(function BackgroundJobItem({
               testID={`${testID}-kill-btn`}
             >
               {isStopping ? (
-                <ActivityIndicator size={12} color={colors.warning ?? '#F59E0B'} />
+                <ActivityIndicator size={12} color={colors.warning} />
               ) : (
-                <Square size={12} color={colors.danger ?? '#EF4444'} fill={colors.danger ?? '#EF4444'} />
+                <Square size={12} color={colors.danger} fill={colors.danger} />
               )}
               <Text
                 style={[
@@ -561,7 +561,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     stopBtnText: {
       ...typography.caption,
-      color: colors.danger ?? '#EF4444',
+      color: colors.danger,
       fontWeight: '600',
     },
     logsBtn: {
@@ -604,7 +604,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     logLostNotice: {
       ...typography.caption,
-      color: colors.warning ?? '#F59E0B',
+      color: colors.warning,
       fontSize: 11,
     },
     logLoadingRow: {

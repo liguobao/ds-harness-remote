@@ -404,7 +404,7 @@ const createStyles = (colors: ThemeColors) =>
     cardLight: {
       backgroundColor: colors.elevated,
       borderWidth: StyleSheet.hairlineWidth,
-      borderColor: 'rgba(0, 0, 0, 0.06)',
+      borderColor: colors.separator,
     },
     cardDark: {
       backgroundColor: colors.elevated,

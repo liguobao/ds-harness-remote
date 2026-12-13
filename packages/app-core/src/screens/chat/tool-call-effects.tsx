@@ -984,7 +984,7 @@ export const ToolLeadingGlyph = memo(function ToolLeadingGlyph({
                 width: size,
                 height: size,
                 borderRadius: size / 2,
-                backgroundColor: hexToRgba(colors.danger, dark ? 0.2 : 0.12),
+                backgroundColor: colors.dangerSoft,
               },
             ]}
           >

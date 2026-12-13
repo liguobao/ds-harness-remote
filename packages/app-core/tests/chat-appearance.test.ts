@@ -1,6 +1,72 @@
 import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
+const toggleHarness = vi.hoisted(() => ({
+  colors: null as unknown as ThemeColors,
+  scheme: 'light' as ColorScheme,
+  platformOS: 'ios' as 'ios' | 'android',
+}))
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useRef: <T>(initial: T) => ({ current: initial }),
+    useEffect: () => undefined,
+  }
+})
+
+vi.mock('react-native', () => ({
+  Platform: {
+    get OS() {
+      return toggleHarness.platformOS
+    },
+  },
+  StyleSheet: {
+    create: <T,>(styles: T) => styles,
+    absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  },
+  Animated: {
+    Value: class {
+      value: number
+      constructor(value: number) {
+        this.value = value
+      }
+      setValue(value: number) {
+        this.value = value
+      }
+      interpolate() {
+        return 0
+      }
+    },
+    View: 'Animated.View',
+    timing: () => ({ start: () => undefined, stop: () => undefined }),
+  },
+  Easing: {
+    out: () => () => 0,
+    cubic: () => 0,
+  },
+  Pressable: 'Pressable',
+  Switch: 'Switch',
+  View: 'View',
+}))
+
+vi.mock('../src/ui/haptics', () => ({
+  triggerLightHaptic: vi.fn(),
+}))
+
+vi.mock('../src/ui/use-reduce-motion', () => ({
+  useReduceMotion: () => true,
+}))
+
+vi.mock('../src/ui/theme-context', () => ({
+  useTheme: () => ({ colors: toggleHarness.colors, scheme: toggleHarness.scheme }),
+}))
+
+vi.mock('../src/ui/use-themed-styles', () => ({
+  useThemedStyles: <T,>(factory: (colors: ThemeColors) => T) => factory(toggleHarness.colors),
+}))
+
 vi.mock('lucide-react-native', () => ({
   Activity: 'Activity',
   AlertCircle: 'AlertCircle',
@@ -10,10 +76,16 @@ vi.mock('lucide-react-native', () => ({
 }))
 
 import {
+  BRAND_COLORS,
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
   DEFAULT_THEME_PALETTE,
+  PALETTE_STOPS,
+  SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
+  SEMANTIC_INFO_TOKENS,
+  SEMANTIC_SUCCESS_TOKENS,
+  SEMANTIC_WARNING_TOKENS,
   THEME_PALETTE_IDS,
   activityHeatmapScale,
   buildThemeFromPalette,
@@ -27,8 +99,13 @@ import {
   resolveThemePaletteId,
   type ChatAccentPreset,
   type ColorScheme,
+  type ThemeColors,
 } from '../src/ui/theme'
+import { Toggle } from '../src/ui/toggle'
+import { getDshCategoryTheme, type DshFileCategory } from '../src/ui/file-glyph'
+import { resolveAttentionBackendIdentity } from '../src/lib/attention-backend'
 import { attentionSurfacePalette } from '../src/screens/attention-inbox/theme'
+import { buildDsBotUsageView } from '../src/screens/bot/ds-bot-usage-data'
 import { highlightCode } from '../src/ui/syntax-highlight'
 
 function parseHexRgb(hex: string): [number, number, number] {
@@ -68,6 +145,76 @@ function contrastRatio(fg: string, bg: string, backdrop = '#FFFFFF'): number {
   const l1 = relativeLuminance(fgRgb)
   const l2 = relativeLuminance(bgRgb)
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)
+}
+
+function srgbToOklab(rgb: [number, number, number]): [number, number, number] {
+  const [r, g, b] = rgb.map(channel => {
+    const srgb = channel / 255
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  return [
+    0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+  ]
+}
+
+function oklabDistance(colorA: string, colorB: string, backdrop = '#FFFFFF'): number {
+  const [l1, a1, b1] = srgbToOklab(compositeColor(colorA, backdrop))
+  const [l2, a2, b2] = srgbToOklab(compositeColor(colorB, backdrop))
+  return 100 * Math.hypot(l1 - l2, a1 - a2, b1 - b2)
+}
+
+interface RenderedNode {
+  type?: unknown
+  props?: Record<string, unknown>
+}
+
+function expandNode(node: unknown): unknown {
+  if (node === null || node === undefined || typeof node !== 'object') return node
+  if (Array.isArray(node)) return node.map(expandNode)
+  const el = node as RenderedNode
+  if (typeof el.type === 'function') {
+    const rendered = (el.type as (props: Record<string, unknown>) => unknown)(el.props ?? {})
+    return expandNode(rendered)
+  }
+  if (el.props && 'children' in el.props) {
+    return {
+      ...el,
+      props: {
+        ...el.props,
+        children: expandNode(el.props.children),
+      },
+    }
+  }
+  return el
+}
+
+function flattenStyle(style: unknown): Record<string, unknown> {
+  if (Array.isArray(style)) {
+    return style.reduce<Record<string, unknown>>((acc, item) => ({ ...acc, ...flattenStyle(item) }), {})
+  }
+  if (style !== null && typeof style === 'object') {
+    return style as Record<string, unknown>
+  }
+  return {}
+}
+
+function findNodes(node: unknown, targetType: unknown, out: RenderedNode[] = []): RenderedNode[] {
+  if (node === null || node === undefined || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const child of node) findNodes(child, targetType, out)
+    return out
+  }
+  const el = node as RenderedNode
+  if (el.type === targetType) out.push(el)
+  if (el.props && 'children' in el.props) {
+    findNodes(el.props.children, targetType, out)
+  }
+  return out
 }
 
 describe('chat appearance settings and syntax highlighting', () => {
@@ -149,30 +296,82 @@ describe('chat appearance settings and syntax highlighting', () => {
         name: `${paletteId}:${scheme}`,
         run: () => {
           const scale = COLOR_PALETTES[paletteId].scale
+          // Keep 50..900 perceptually monotonic without steep single-step lightness cliffs.
+          if (scheme === 'light') {
+            for (let i = 1; i < PALETTE_STOPS.length; i += 1) {
+              const prevL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i - 1]!]))[0]
+              const currL = srgbToOklab(parseHexRgb(scale[PALETTE_STOPS[i]!]))[0]
+              expect(currL).toBeLessThan(prevL)
+              expect(prevL - currL).toBeLessThanOrEqual(0.12)
+            }
+          }
           const highlight = paletteHighlightTokens(paletteId, scheme)
-          const expectedStops = scheme === 'dark'
-            ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], onPrimary: scale[900] }
-            : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], onPrimary: '#FFFFFF' }
+          const expectedStops = paletteId === 'paper'
+            ? (scheme === 'dark'
+                ? { soft: scale[900], muted: scale[800], base: scale[100], strong: scale[50], pressed: scale[200], onPrimary: scale[900] }
+                : { soft: scale[50], muted: scale[100], base: scale[900], strong: scale[800], pressed: scale[800], onPrimary: '#FFFFFF' })
+            : (scheme === 'dark'
+                ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], pressed: scale[300], onPrimary: scale[900] }
+                : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], pressed: scale[700], onPrimary: '#FFFFFF' })
 
           expect(highlight.primarySoft).toBe(expectedStops.soft)
           expect(highlight.primaryMuted).toBe(expectedStops.muted)
           expect(highlight.primary).toBe(expectedStops.base)
           expect(highlight.primaryStrong).toBe(expectedStops.strong)
+          expect(highlight.primaryPressed).toBe(expectedStops.pressed)
           expect(highlight.onPrimary).toBe(expectedStops.onPrimary)
-          expect(highlight.primaryPressed).toBe(highlight.primaryStrong)
           expect(highlight.accent).toBe(highlight.primaryStrong)
           expect(highlight.accentSoft).toBe(highlight.primaryMuted)
           expect(highlight.userBubble).toBe(highlight.primaryMuted)
 
           const colors = buildThemeFromPalette(paletteId, scheme)
           const danger = SEMANTIC_DANGER_TOKENS[scheme]
+          const success = SEMANTIC_SUCCESS_TOKENS[scheme]
+          const warning = SEMANTIC_WARNING_TOKENS[scheme]
+          const info = SEMANTIC_INFO_TOKENS[scheme]
+          const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
+          const brandTokens = BRAND_COLORS[scheme]
           const attention = attentionSurfacePalette(colors, scheme)
 
-          // Danger colors remain completely independent of the active accent palette.
+          // Semantic, search, and brand tokens remain completely independent of the active accent palette.
           expect(colors.danger).toBe(danger.danger)
           expect(colors.dangerSoft).toBe(danger.dangerSoft)
           expect(colors.dangerBorder).toBe(danger.dangerBorder)
           expect(colors.onDanger).toBe(danger.onDanger)
+          expect(colors.success).toBe(success.success)
+          expect(colors.successSoft).toBe(success.successSoft)
+          expect(colors.successBorder).toBe(success.successBorder)
+          expect(colors.onSuccess).toBe(success.onSuccess)
+          expect(colors.onlineDot).toBe(success.onlineDot)
+          expect(colors.warning).toBe(warning.warning)
+          expect(colors.warningSoft).toBe(warning.warningSoft)
+          expect(colors.warningBorder).toBe(warning.warningBorder)
+          expect(colors.onWarning).toBe(warning.onWarning)
+          expect(colors.searchMatchBg).toBe(searchTokens.bg)
+          expect(colors.searchMatchFg).toBe(searchTokens.fg)
+          expect(colors.searchMatchActiveBg).toBe(searchTokens.activeBg)
+          expect(colors.searchMatchActiveFg).toBe(searchTokens.activeFg)
+          expect(colors.brand).toBe(brandTokens.fg)
+          expect(colors.brandSoft).toBe(brandTokens.soft)
+
+          expect(attention.approval).toEqual({
+            fg: warning.warning,
+            bg: warning.warningSoft,
+            border: warning.warningBorder,
+            dot: warning.dot,
+          })
+          expect(attention.question).toEqual({
+            fg: info.fg,
+            bg: info.bg,
+            border: info.border,
+            dot: info.dot,
+          })
+          expect(attention.completed).toEqual({
+            fg: success.success,
+            bg: success.successSoft,
+            border: success.successBorder,
+            dot: success.onlineDot,
+          })
           expect(attention.failed).toEqual({
             fg: danger.inboxFg,
             bg: danger.inboxBg,
@@ -181,21 +380,62 @@ describe('chat appearance settings and syntax highlighting', () => {
           })
 
           // Primary & semantic WCAG AA checks.
+          expect(contrastRatio(colors.subtle, colors.elevated)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.onPrimary!, colors.primary, colors.background)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primary, colors.background)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primary, colors.card)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primary, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primary, colors.elevated)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primary, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primaryStrong!, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primaryStrong!, colors.primaryMuted!)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.ink, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
 
-          expect(contrastRatio(colors.danger, colors.background)).toBeGreaterThanOrEqual(4.5)
-          expect(contrastRatio(colors.danger, colors.card)).toBeGreaterThanOrEqual(4.5)
-          expect(contrastRatio(colors.danger, colors.dangerSoft)).toBeGreaterThanOrEqual(4.5)
-          expect(contrastRatio(colors.onDanger!, colors.danger)).toBeGreaterThanOrEqual(4.5)
-          expect(contrastRatio(colors.dangerBorder!, colors.surface)).toBeGreaterThanOrEqual(3.0)
-          expect(contrastRatio(colors.dangerBorder!, colors.dangerSoft)).toBeGreaterThanOrEqual(3.0)
-          expect(contrastRatio(attention.failed.fg, attention.failed.bg, colors.card)).toBeGreaterThanOrEqual(4.5)
+          for (const semanticPair of [
+            { fg: colors.danger, soft: colors.dangerSoft, border: colors.dangerBorder!, onSolid: colors.onDanger! },
+            { fg: colors.success, soft: colors.successSoft, border: colors.successBorder!, onSolid: colors.onSuccess! },
+            { fg: colors.warning, soft: colors.warningSoft, border: colors.warningBorder!, onSolid: colors.onWarning! },
+          ] as const) {
+            expect(contrastRatio(semanticPair.fg, colors.background)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.fg, colors.card)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.fg, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.fg, colors.elevated)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.fg, semanticPair.soft)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.onSolid, semanticPair.fg)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(semanticPair.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(semanticPair.border, semanticPair.soft)).toBeGreaterThanOrEqual(3.0)
+          }
+
+          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+            expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(state.border, state.bg, colors.card)).toBeGreaterThanOrEqual(3.0)
+          }
+
+          expect(contrastRatio(colors.brand!, colors.card)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.brand!, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.brand!, colors.elevated)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.brand!, colors.brandSoft!)).toBeGreaterThanOrEqual(4.5)
+
+          if (paletteId === 'crimson') {
+            expect(oklabDistance(colors.primary, colors.danger)).toBeGreaterThanOrEqual(6.0)
+          }
+          if (paletteId === 'paper') {
+            expect(oklabDistance(colors.primary, colors.muted)).toBeGreaterThanOrEqual(15.0)
+            expect(oklabDistance(colors.primary, colors.subtle)).toBeGreaterThanOrEqual(15.0)
+          }
+
+          expect(contrastRatio(searchTokens.fg, searchTokens.bg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(searchTokens.activeFg, searchTokens.activeBg, colors.codeSurface)).toBeGreaterThanOrEqual(4.5)
+          for (const codeScheme of ['light', 'dark'] as const) {
+            const codePalette = buildThemeFromPalette(paletteId, codeScheme)
+            const codeSearch = SEARCH_HIGHLIGHT_TOKENS[codeScheme]
+            expect(contrastRatio(codeSearch.fg, codeSearch.bg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(codeSearch.activeFg, codeSearch.activeBg, codePalette.codeSurface)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeSurface!)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(SEMANTIC_SUCCESS_TOKENS[codeScheme].success, codePalette.codeHeader!)).toBeGreaterThanOrEqual(3.0)
+          }
 
           // Nested bubble contrast for solid, inverse, and soft user bubbles.
           const bubbles = getUserBubblePalettes(colors)
@@ -209,9 +449,23 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(entry.palette.ink, entry.palette.surfaceStrong, entry.bg)).toBeGreaterThanOrEqual(4.5)
             expect(contrastRatio(entry.palette.ink, entry.palette.toolSurface!, entry.bg)).toBeGreaterThanOrEqual(4.5)
             expect(contrastRatio(entry.palette.onPrimary!, entry.palette.primary, entry.bg)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(entry.palette.searchMatchFg!, entry.palette.searchMatchBg!, entry.bg)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(entry.palette.searchMatchActiveFg!, entry.palette.searchMatchActiveBg!, entry.bg)).toBeGreaterThanOrEqual(4.5)
           }
+          expect(contrastRatio(bubbles.solid.searchMatchBg!, colors.primary)).toBeGreaterThanOrEqual(3.0)
+          expect(oklabDistance(bubbles.solid.searchMatchBg!, colors.primary)).toBeGreaterThanOrEqual(25.0)
+          expect(oklabDistance(bubbles.solid.searchMatchBg!, bubbles.solid.searchMatchActiveBg!)).toBeGreaterThanOrEqual(15.0)
+          expect(contrastRatio(bubbles.solid.searchMatchActiveBg!, colors.primary)).toBeGreaterThanOrEqual(3.0)
+          expect(oklabDistance(bubbles.bubble.searchMatchBg!, colors.inverse, colors.inverse)).toBeGreaterThanOrEqual(15.0)
+          expect(oklabDistance(bubbles.bubble.searchMatchActiveBg!, colors.inverse)).toBeGreaterThanOrEqual(20.0)
+
           expect(contrastRatio(bubbles.soft.primary, bubbles.soft.primarySoft, colors.userBubble!)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(bubbles.soft.primary, bubbles.soft.primarySoft, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
+          expect(oklabDistance(bubbles.soft.searchMatchBg!, colors.userBubble!, colors.userBubble!)).toBeGreaterThanOrEqual(12.0)
+          for (const softBackdrop of [colors.userBubble!, colors.primarySoft] as const) {
+            expect(contrastRatio(bubbles.soft.searchMatchFg!, bubbles.soft.searchMatchBg!, softBackdrop)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(bubbles.soft.searchMatchActiveFg!, bubbles.soft.searchMatchActiveBg!, softBackdrop)).toBeGreaterThanOrEqual(4.5)
+          }
 
           // Independent statusActive, chart series, and heatmap scales do not collide.
           expect(colors.statusActive).toBeDefined()
@@ -222,9 +476,16 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.statusActive!, colors.card)).toBeGreaterThanOrEqual(3.0)
 
           const chart = chartSeriesPalette(scheme)
+          expect(chart).toHaveLength(8)
           expect(new Set(chart).size).toBe(chart.length)
           for (const seriesColor of chart) {
             expect(contrastRatio(seriesColor, colors.card)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(seriesColor, colors.background)).toBeGreaterThanOrEqual(3.0)
+          }
+          for (let i = 0; i < chart.length; i += 1) {
+            for (let j = i + 1; j < chart.length; j += 1) {
+              expect(oklabDistance(chart[i]!, chart[j]!)).toBeGreaterThanOrEqual(9.0)
+            }
           }
 
           const heat = activityHeatmapScale(scheme)
@@ -241,43 +502,216 @@ describe('chat appearance settings and syntax highlighting', () => {
     await runScenarios(scenarios)
   })
 
-  it('keeps built theme danger tokens and attention failed state invariant when the Crimson palette scale is modified', async () => {
+  it('keeps built theme semantic tokens and attention states invariant when Crimson, Amber, Sky, or Sage scales are modified', async () => {
     vi.resetModules()
     const freshTheme = await import('../src/ui/theme')
     const freshAttention = await import('../src/screens/attention-inbox/theme')
 
     const crimsonScale = freshTheme.COLOR_PALETTES.crimson.scale as Record<number, string>
-    const original400 = crimsonScale[400]!
-    const original700 = crimsonScale[700]!
-    const original900 = crimsonScale[900]!
+    const amberScale = freshTheme.COLOR_PALETTES.amber.scale as Record<number, string>
+    const skyScale = freshTheme.COLOR_PALETTES.sky.scale as Record<number, string>
+    const sageScale = freshTheme.COLOR_PALETTES.sage.scale as Record<number, string>
+
+    const snapshots = [
+      { scale: crimsonScale, stops: [400, 700, 900] as const, orig: {} as Record<number, string> },
+      { scale: amberScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+      { scale: skyScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+      { scale: sageScale, stops: [400, 600, 900] as const, orig: {} as Record<number, string> },
+    ]
+    for (const entry of snapshots) {
+      for (const stop of entry.stops) {
+        entry.orig[stop] = entry.scale[stop]!
+      }
+    }
 
     try {
       crimsonScale[400] = '#112233'
       crimsonScale[700] = '#445566'
       crimsonScale[900] = '#010203'
+      amberScale[400] = '#123456'
+      amberScale[600] = '#234567'
+      amberScale[900] = '#020406'
+      skyScale[400] = '#223344'
+      skyScale[600] = '#334455'
+      skyScale[900] = '#030507'
+      sageScale[400] = '#335544'
+      sageScale[600] = '#224433'
+      sageScale[900] = '#040605'
 
       expect(freshTheme.paletteHighlightTokens('crimson', 'dark').primary).toBe('#112233')
       expect(freshTheme.paletteHighlightTokens('crimson', 'light').primaryStrong).toBe('#445566')
+      expect(freshTheme.paletteHighlightTokens('amber', 'dark').primary).toBe('#123456')
+      expect(freshTheme.paletteHighlightTokens('sky', 'light').primary).toBe('#334455')
+      expect(freshTheme.paletteHighlightTokens('sage', 'light').primary).toBe('#224433')
 
-      for (const scheme of ['light', 'dark'] as const) {
-        const expected = freshTheme.SEMANTIC_DANGER_TOKENS[scheme]
-        const built = freshTheme.buildThemeFromPalette('crimson', scheme)
-        expect(built.danger).toBe(expected.danger)
-        expect(built.dangerSoft).toBe(expected.dangerSoft)
-        expect(built.dangerBorder).toBe(expected.dangerBorder)
-        expect(built.onDanger).toBe(expected.onDanger)
-        expect(freshAttention.attentionSurfacePalette(built, scheme).failed).toEqual({
-          fg: expected.inboxFg,
-          bg: expected.inboxBg,
-          border: expected.inboxBorder,
-          dot: expected.inboxDot,
-        })
+      for (const paletteId of ['crimson', 'amber', 'sky', 'sage'] as const) {
+        for (const scheme of ['light', 'dark'] as const) {
+          const danger = freshTheme.SEMANTIC_DANGER_TOKENS[scheme]
+          const success = freshTheme.SEMANTIC_SUCCESS_TOKENS[scheme]
+          const warning = freshTheme.SEMANTIC_WARNING_TOKENS[scheme]
+          const info = freshTheme.SEMANTIC_INFO_TOKENS[scheme]
+          const built = freshTheme.buildThemeFromPalette(paletteId, scheme)
+          const attention = freshAttention.attentionSurfacePalette(built, scheme)
+
+          expect(built.danger).toBe(danger.danger)
+          expect(built.dangerSoft).toBe(danger.dangerSoft)
+          expect(built.dangerBorder).toBe(danger.dangerBorder)
+          expect(built.onDanger).toBe(danger.onDanger)
+          expect(built.success).toBe(success.success)
+          expect(built.successSoft).toBe(success.successSoft)
+          expect(built.successBorder).toBe(success.successBorder)
+          expect(built.onSuccess).toBe(success.onSuccess)
+          expect(built.onlineDot).toBe(success.onlineDot)
+          expect(built.warning).toBe(warning.warning)
+          expect(built.warningSoft).toBe(warning.warningSoft)
+          expect(built.warningBorder).toBe(warning.warningBorder)
+          expect(built.onWarning).toBe(warning.onWarning)
+
+          expect(attention.approval).toEqual({
+            fg: warning.warning,
+            bg: warning.warningSoft,
+            border: warning.warningBorder,
+            dot: warning.dot,
+          })
+          expect(attention.question).toEqual({
+            fg: info.fg,
+            bg: info.bg,
+            border: info.border,
+            dot: info.dot,
+          })
+          expect(attention.completed).toEqual({
+            fg: success.success,
+            bg: success.successSoft,
+            border: success.successBorder,
+            dot: success.onlineDot,
+          })
+          expect(attention.failed).toEqual({
+            fg: danger.inboxFg,
+            bg: danger.inboxBg,
+            border: danger.inboxBorder,
+            dot: danger.inboxDot,
+          })
+        }
       }
     } finally {
-      crimsonScale[400] = original400
-      crimsonScale[700] = original700
-      crimsonScale[900] = original900
+      for (const entry of snapshots) {
+        for (const stop of entry.stops) {
+          entry.scale[stop] = entry.orig[stop]!
+        }
+      }
       vi.resetModules()
+    }
+  })
+
+  it('threads scheme-aware chartSeriesPalette colors into buildDsBotUsageView and satisfies backend identity contrast', () => {
+    const rawUsage = {
+      now: '2026-12-13 12',
+      owners: [
+        { key: 'owner-a', name: 'Alpha', kind: 'bot' },
+        { key: 'owner-b', name: 'Beta', kind: 'bot' },
+      ],
+      models: [
+        { key: 'model-a', name: 'Model A', providerName: 'DeepSeek' },
+        { key: 'model-b', name: 'Model B', providerName: 'OpenAI' },
+      ],
+      rows: [
+        ['2026-12-13 12', 0, 0, 0, 200, 0, 0, 50, 2],
+        ['2026-12-13 12', 1, 1, 0, 100, 0, 0, 20, 1],
+      ],
+    }
+
+    for (const scheme of ['light', 'dark'] as const) {
+      const expected = chartSeriesPalette(scheme)
+      const view = buildDsBotUsageView(rawUsage, '24h', scheme)
+      expect(view.byOwner.map(row => row.color)).toEqual([expected[0], expected[1]])
+      expect(view.byModel.map(row => row.color)).toEqual([expected[0], expected[1]])
+
+      const surface = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme)
+      const backendSamples = [
+        { backend: 'harness' as const },
+        { backend: 'codex' as const },
+        { backend: 'ds-bot' as const },
+        ...(['antigravity', 'hermes', 'kimi', 'cursor', 'claude', 'opencode', 'pi', 'custom-agent'] as const).map(
+          acpAdapter => ({ backend: 'acp' as const, acpAdapter }),
+        ),
+      ]
+      for (const sample of backendSamples) {
+        const identity = resolveAttentionBackendIdentity(sample)
+        const accent = scheme === 'dark' ? identity.accentDark : identity.accentLight
+        expect(contrastRatio(accent, surface.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(accent, surface.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
+  it('maintains WCAG >= 3:1 Toggle thumb/track contrast on iOS and Android across all 6 themes and schemes', async () => {
+    const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
+      (['light', 'dark'] as const).flatMap(scheme =>
+        ([false, true] as const).flatMap(value =>
+          (['ios', 'android'] as const).map(platformOS => ({
+            name: `${paletteId}:${scheme}:${value ? 'on' : 'off'}:${platformOS}`,
+            run: () => {
+              const colors = buildThemeFromPalette(paletteId, scheme)
+              toggleHarness.colors = colors
+              toggleHarness.scheme = scheme
+              toggleHarness.platformOS = platformOS
+
+              const tree = expandNode(Toggle({ value }))
+              if (platformOS === 'ios') {
+                const switches = findNodes(tree, 'Switch')
+                expect(switches).toHaveLength(1)
+                const props = switches[0]!.props ?? {}
+                const trackColor = props.trackColor as { false: string; true: string }
+                const thumbColor = props.thumbColor as string | undefined
+                if (scheme === 'light') {
+                  expect(thumbColor).toBeUndefined()
+                } else {
+                  expect(thumbColor).toBe(value ? colors.onPrimary : colors.white)
+                }
+                const effectiveTrack = value ? trackColor.true : trackColor.false
+                const effectiveThumb = thumbColor ?? '#FFFFFF'
+                expect(contrastRatio(effectiveThumb, effectiveTrack, colors.card)).toBeGreaterThanOrEqual(3.0)
+              } else {
+                const views = findNodes(tree, 'View')
+                const animatedViews = findNodes(tree, 'Animated.View')
+                expect(views).toHaveLength(1)
+                expect(animatedViews).toHaveLength(3)
+                const trackStyle = flattenStyle(views[0]!.props?.style)
+                const trackActiveStyle = flattenStyle(animatedViews[0]!.props?.style)
+                const thumbStyle = flattenStyle(animatedViews[1]!.props?.style)
+                const thumbActiveStyle = flattenStyle(animatedViews[2]!.props?.style)
+
+                expect(thumbStyle.overflow).not.toBe('hidden')
+                const effectiveTrack = value
+                  ? String(trackActiveStyle.backgroundColor)
+                  : String(trackStyle.backgroundColor)
+                const effectiveThumb = value
+                  ? String(thumbActiveStyle.backgroundColor)
+                  : String(thumbStyle.backgroundColor)
+                expect(contrastRatio(effectiveThumb, effectiveTrack, colors.card)).toBeGreaterThanOrEqual(3.0)
+              }
+            },
+          })),
+        ),
+      ),
+    )
+
+    await runScenarios(scenarios)
+  })
+
+  it('maintains WCAG >= 3:1 DshFileTypeIcon glyph and tile contrast across all categories and schemes', () => {
+    const categories: readonly DshFileCategory[] = ['image', 'code', 'markdown', 'excel', 'pdf', 'ppt', 'word', 'other']
+    for (const scheme of ['light', 'dark'] as const) {
+      const surface = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme)
+      for (const category of categories) {
+        const theme = getDshCategoryTheme(category, scheme)
+        expect(contrastRatio('#FFFFFF', theme.color)).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(theme.color, surface.card)).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(theme.color, theme.bgTint, surface.card)).toBeGreaterThanOrEqual(3.0)
+        if (scheme === 'dark') {
+          expect(contrastRatio(theme.color, surface.surfaceMuted!)).toBeGreaterThanOrEqual(3.0)
+        }
+      }
     }
   })
 

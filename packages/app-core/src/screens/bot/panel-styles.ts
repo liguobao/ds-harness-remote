@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native'
-import { radius } from '../../ui/theme'
+import { hexToRgba, radius } from '../../ui/theme'
 import type { ThemeColors } from '../../ui/theme-context'
 
 export const createSharedPanelStyles = (colors: ThemeColors) =>
@@ -195,7 +195,9 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 999,
-      backgroundColor: 'rgba(239,68,68,0.12)',
+      backgroundColor: colors.dangerSoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65),
     },
     sheetHeader: {
       flexDirection: 'row',

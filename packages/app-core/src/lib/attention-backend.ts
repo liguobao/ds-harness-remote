@@ -1,4 +1,5 @@
 import type { AttentionItem } from '@ds-harness-remote/protocol'
+import { BRAND_COLORS } from '../ui/theme'
 
 export interface AttentionBackendIdentity {
   /** Stable filter key: 'harness' | 'codex' | 'antigravity' | 'hermes' | 'kimi' | 'cursor' | 'claude' | 'opencode' | 'pi' | 'ds-bot' | 'acp:<id>' */
@@ -22,8 +23,8 @@ const KNOWN_BACKENDS: Readonly<Record<string, AttentionBackendIdentity>> = {
     key: 'harness',
     label: 'DeepSeek Harness',
     shortBadge: 'D',
-    accentLight: '#3B5BDB',
-    accentDark: '#7B95FF',
+    accentLight: BRAND_COLORS.light.fg,
+    accentDark: BRAND_COLORS.dark.fg,
   },
   codex: {
     key: 'codex',
@@ -36,14 +37,14 @@ const KNOWN_BACKENDS: Readonly<Record<string, AttentionBackendIdentity>> = {
     key: 'antigravity',
     label: 'Antigravity',
     shortBadge: 'A',
-    accentLight: '#6366F1',
+    accentLight: '#4F46E5',
     accentDark: '#818CF8',
   },
   hermes: {
     key: 'hermes',
     label: 'Hermes',
     shortBadge: 'H',
-    accentLight: '#B45309',
+    accentLight: '#A94D08',
     accentDark: '#FBBF24',
   },
   kimi: {
@@ -57,21 +58,21 @@ const KNOWN_BACKENDS: Readonly<Record<string, AttentionBackendIdentity>> = {
     key: 'cursor',
     label: 'Cursor',
     shortBadge: 'U',
-    accentLight: '#0284C7',
+    accentLight: '#0369A1',
     accentDark: '#38BDF8',
   },
   claude: {
     key: 'claude',
     label: 'Claude',
     shortBadge: 'C',
-    accentLight: '#C2410C',
-    accentDark: '#FB923C',
+    accentLight: '#B84A27',
+    accentDark: '#F08C6D',
   },
   opencode: {
     key: 'opencode',
     label: 'OpenCode',
     shortBadge: 'O',
-    accentLight: '#0D9488',
+    accentLight: '#0B7285',
     accentDark: '#2DD4BF',
   },
   pi: {

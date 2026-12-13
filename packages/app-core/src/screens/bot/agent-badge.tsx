@@ -1,5 +1,6 @@
 import { View } from 'react-native'
 import Svg, { G, Path, Rect, Text as SvgText } from 'react-native-svg'
+import { BRAND_COLORS, hexRelativeLuminance } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import assets from './assets/characters.json'
 
@@ -78,10 +79,26 @@ export function isLocalRoute(ref?: string): boolean {
   return engineOfModel(ref) !== undefined
 }
 
+const LIGHT_INK_OVERRIDES: Readonly<Record<string, string>> = {
+  green: '#166534',
+  violet: '#6D28D9',
+  brown: '#7C4D2B',
+  rose: '#BE123C',
+}
+
 function resolveInkHex(inkName: string, scheme: 'light' | 'dark'): string {
+  if (scheme === 'light' && Object.hasOwn(LIGHT_INK_OVERRIDES, inkName)) {
+    return LIGHT_INK_OVERRIDES[inkName]!
+  }
   const table = assets.inks as Record<string, string[]>
   const entry = table[inkName] ?? table.deepseek
-  return entry?.[scheme === 'dark' ? 1 : 0] ?? '#4D6BFE'
+  if (entry === undefined || entry.length === 0) return BRAND_COLORS[scheme].fg
+  if (scheme === 'dark' && entry.length >= 2) {
+    const lightEntry = entry[0]!
+    const darkEntry = entry[1]!
+    return hexRelativeLuminance(darkEntry) >= hexRelativeLuminance(lightEntry) ? darkEntry : lightEntry
+  }
+  return entry[0] ?? BRAND_COLORS[scheme].fg
 }
 
 export function BotAgentBadge({ engine, size = 15 }: { engine?: string; size?: number }) {

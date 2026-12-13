@@ -66,7 +66,7 @@ import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
 import { SubmittedReviewCard } from '../../ui/review-card'
-import { COLOR_PALETTES, getUserBubblePalettes } from '../../ui/theme'
+import { SEARCH_HIGHLIGHT_TOKENS, getUserBubblePalettes, isDarkHex } from '../../ui/theme'
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -99,14 +99,26 @@ function sameSearchHighlight(a: SearchHighlightState | undefined, b: SearchHighl
   return a.query === b.query && a.activeLocalIndex === b.activeLocalIndex
 }
 
+function resolveSearchHighlightPalette(palette: ThemeColors) {
+  const fallback = SEARCH_HIGHLIGHT_TOKENS[isDarkHex(palette.background) ? 'dark' : 'light']
+  return {
+    bg: palette.searchMatchBg ?? fallback.bg,
+    fg: palette.searchMatchFg ?? fallback.fg,
+    activeBg: palette.searchMatchActiveBg ?? fallback.activeBg,
+    activeFg: palette.searchMatchActiveFg ?? fallback.activeFg,
+  }
+}
+
 function renderPlainSearchRuns(
   text: string,
   highlight: SearchHighlightState | undefined,
   keyPrefix: string,
+  palette: ThemeColors,
 ) {
   if (highlight === undefined || text.length === 0) return text
   const runs = splitHighlightRuns(text, highlight.query)
   if (runs.length === 1 && runs[0]!.matchOffset === null) return text
+  const hl = resolveSearchHighlightPalette(palette)
   return runs.map((run, idx) => {
     if (run.matchOffset === null) return run.text
     const isActive = highlight.activeLocalIndex === run.matchOffset
@@ -114,8 +126,8 @@ function renderPlainSearchRuns(
       <Text
         key={`${keyPrefix}:hl:${run.matchOffset}:${idx}`}
         style={{
-          backgroundColor: isActive ? COLOR_PALETTES.amber.scale[400] : COLOR_PALETTES.amber.scale[200],
-          color: COLOR_PALETTES.paper.scale[900],
+          backgroundColor: isActive ? hl.activeBg : hl.bg,
+          color: isActive ? hl.activeFg : hl.fg,
           fontWeight: isActive ? '700' : undefined,
         }}
       >
@@ -1182,10 +1194,12 @@ function HandoffContextCard({
 function PagedUserText({
   text,
   tint,
+  palette,
   searchHighlight,
 }: {
   text: string
   tint: string
+  palette: ThemeColors
   searchHighlight?: SearchHighlightState
 }) {
   const styles = useThemedStyles(createStyles)
@@ -1212,7 +1226,7 @@ function PagedUserText({
       }
   return <View>
     <SelectableText selectionText={slice} style={[styles.userMessageInlineText, { color: tint }]}>
-      {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`)}
+      {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`, palette)}
     </SelectableText>
     <View style={styles.userTextPagination}>
       <IconButton dense label={zhCN.tools.previous} icon={ChevronLeft} tint={tint} disabled={page === 0} onPress={() => setSelectedPage(page - 1)} />
@@ -1314,7 +1328,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     const userPalettes = getUserBubblePalettes(colors)
     const activePalette = userBubble ? userPalettes.bubble : isSolid ? userPalettes.solid : userPalettes.soft
     const pagedBody = displayBody.length > USER_MESSAGE_INLINE_LIMIT
-      ? <PagedUserText key={item.id} text={displayBody} tint={activePalette.ink} searchHighlight={searchHighlight} />
+      ? <PagedUserText key={item.id} text={displayBody} tint={activePalette.ink} palette={activePalette} searchHighlight={searchHighlight} />
       : undefined
     const userBubbleStyle = userBubble
       ? styles.userBubble
@@ -1366,7 +1380,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               {hasVisibleMessageText(displayBody) && (
                 pagedBody ?? (
                   <SelectableText selectionText={displayBody} style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
-                    {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`)}
+                    {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`, activePalette)}
                   </SelectableText>
                 )
               )}

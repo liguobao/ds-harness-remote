@@ -112,7 +112,7 @@ const badgeStyles = StyleSheet.create({
     position: 'absolute',
     right: -1,
     bottom: -1,
-    backgroundColor: '#F5A623',
+    backgroundColor: '#B45309',
     alignItems: 'center',
     justifyContent: 'center',
   },

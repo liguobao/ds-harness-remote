@@ -15,8 +15,7 @@ export const createStyles = (colors: ThemeColors) =>
     // With a real blur target the scrim comes from GlassBackdrop instead, so
     // the overlay itself stays clear and the frosted layer fades with it.
     overlayGlass: { backgroundColor: 'transparent' },
-    overlayCappedLight: { backgroundColor: 'rgba(15, 15, 15, 0.50)' },
-    overlayCappedDark: { backgroundColor: 'rgba(0, 0, 0, 0.68)' },
+    overlayCapped: { backgroundColor: colors.modalBackdrop },
     drawer: { flex: 1, width: '100%', maxWidth: '100%', backgroundColor: colors.background, overflow: 'hidden' },
     overlayDrawerShell: { flex: 1, width: '100%', maxWidth: '100%', backgroundColor: colors.background },
     drawerCapped: {

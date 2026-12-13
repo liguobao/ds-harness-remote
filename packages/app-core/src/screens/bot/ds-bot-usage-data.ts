@@ -1,5 +1,6 @@
 import { object, objects, text, type BotObject } from '../../services/bot-catalog'
 import { strings } from '../../locales/i18n'
+import { chartSeriesPalette, type ColorScheme } from '../../ui/theme'
 
 export type UsageRangeId = '24h' | '7d' | '30d' | '12w' | '12m' | 'all'
 
@@ -67,17 +68,6 @@ export interface ActivityYearSummary {
   maxTokens: number
 }
 
-const CHART_COLORS = [
-  '#4D6BFE',
-  '#10B981',
-  '#F59E0B',
-  '#8B5CF6',
-  '#EC4899',
-  '#06B6D4',
-  '#F97316',
-  '#6366F1',
-]
-
 const HOUR_MS = 3_600_000
 const DAY_MS = 24 * HOUR_MS
 
@@ -128,7 +118,9 @@ function formatShortDayLabel(dayKey: string): string {
 export function buildDsBotUsageView(
   rawUsage: BotObject | null | undefined,
   rangeId: UsageRangeId,
+  scheme: ColorScheme = 'light',
 ): UsageViewSummary {
+  const seriesPalette = chartSeriesPalette(scheme)
   const usage = object(rawUsage)
   const owners = objects(usage.owners)
   const models = objects(usage.models)
@@ -304,7 +296,7 @@ export function buildDsBotUsageView(
         kind,
         id: text(metaObj.id) || undefined,
         deleted: metaObj.deleted === true,
-        color: CHART_COLORS[i % CHART_COLORS.length]!,
+        color: seriesPalette[i % seriesPalette.length]!,
         ...agg,
         sharePct: current.tokens > 0 ? Math.round((agg.tokens / current.tokens) * 100) : 0,
       }
@@ -322,7 +314,7 @@ export function buildDsBotUsageView(
         bucketKey: String(idx),
         name: modelName,
         sub: providerName || undefined,
-        color: CHART_COLORS[i % CHART_COLORS.length]!,
+        color: seriesPalette[i % seriesPalette.length]!,
         ...agg,
         sharePct: current.tokens > 0 ? Math.round((agg.tokens / current.tokens) * 100) : 0,
       }
