@@ -83,7 +83,7 @@ jobs:
           preflight "Checking installed dsh-e2e skill"
           test -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md"
           preflight "Starting report monitor"
-          python3 .github/scripts/haru_e2e.py
+          python3 -B .github/scripts/haru_e2e.py
 
       - name: Summarize acceptance
         if: always() && env.HARU_REPORT != ''

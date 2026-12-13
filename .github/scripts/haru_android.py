@@ -1,0 +1,114 @@
+"""Choose one Haru Android target without logging ADB identifiers."""
+import json
+import os
+import shutil
+import secrets
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+DISPOSABLE = "disposable emulator"
+
+# Preloaded on Haru. Pin the SDK tools that run with access to KVM.
+IMAGE = "cimg/android@sha256:579db1dc2cf0caaf25e0776ce3d5ee6260838aff970acc0e308937906ac6250b"
+BOOT = """
+export HOME=/work ANDROID_AVD_HOME=/work/.android/avd
+mkdir -p "$ANDROID_AVD_HOME"
+echo no | avdmanager create avd -n "$AVD" -k "$SYSTEM_IMAGE" -d pixel_5
+exec timeout 85m emulator -avd "$AVD" -port "$PORT" \
+    -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072
+"""
+
+
+class DeviceError(Exception):
+    """Only fixed, non-sensitive reasons may be shown in the report."""
+
+
+def adb(*args):
+    try:
+        return subprocess.check_output(["adb", *args], stderr=subprocess.DEVNULL,
+                                       timeout=8, text=True).strip()
+    except (subprocess.SubprocessError, OSError):
+        return ""
+
+
+def connected_device(package):
+    fallback = None
+    for row in adb("devices").splitlines():
+        parts = row.split()
+        if len(parts) != 2 or parts[1] != "device":
+            continue
+        serial = parts[0]
+        shell = ("-s", serial, "shell")
+        if adb(*shell, "getprop", "sys.boot_completed") != "1":
+            continue
+        features = adb(*shell, "pm", "list", "features")
+        if not features or any("android.hardware.type." + kind in features
+                               for kind in ("automotive", "television", "watch")):
+            continue
+        # A concurrent workflow's disposable device is private to its creator.
+        if adb(*shell, "getprop", "ro.boot.qemu.avd_name").startswith("dsh-haru-"):
+            continue
+        if not adb(*shell, "pm", "path", package).startswith("package:"):
+            continue
+        if serial.startswith("emulator-") or any(
+            adb(*shell, "getprop", prop) == "1" for prop in ("ro.boot.qemu", "ro.kernel.qemu")
+        ):
+            fallback = ("emulator", serial)
+        else:
+            return "physical", serial
+    return fallback
+
+
+def launch_emulator(work, images, platform, port, avd):
+    android = Path(work) / ".android"
+    android.mkdir()
+    shutil.copyfile(Path.home() / ".android/adbkey.pub", android / "adbkey.pub")
+    return subprocess.check_output([
+        "docker", "run", "--pull=never", "--rm", "-d", "--log-driver=none",
+        "--network", "host", "--device", "/dev/kvm", "--group-add", "circleci",
+        "--group-add", str(Path("/dev/kvm").stat().st_gid), "--user", f"{os.getuid()}:{os.getgid()}",
+        "-v", f"{images}:/home/circleci/android-sdk/system-images:ro", "-v", f"{work}:/work",
+        "-e", f"PORT={port}", "-e", f"AVD={avd}",
+        "-e", f"SYSTEM_IMAGE=system-images;{platform};default;x86_64",
+        IMAGE, "bash", "-ec", BOOT,
+    ], stderr=subprocess.DEVNULL, text=True).strip()
+
+
+@contextmanager
+def android_target():
+    config = Path(os.environ["GITHUB_WORKSPACE"]) / "apps/android/app.json"
+    package = json.loads(config.read_text())["expo"]["android"]["package"]
+    device = connected_device(package)
+    if device:
+        yield device
+        return
+
+    # Never reuse an unrelated AVD or change its APK. The host's ADB server
+    # discovers the new emulator on loopback. Only its public key is needed.
+    images = Path.home() / ".cache/dsh-haru-android/sdk/system-images"
+    image = next(images.glob("android-*/default/x86_64/system.img"), None)
+    if not image:
+        raise DeviceError("no eligible device and no cached Android system image")
+    avd = "dsh-haru-" + secrets.token_hex(8)
+    occupied = {row.split()[0] for row in adb("devices").splitlines() if row.strip()}
+    port = next((str(p) for p in range(5584, 5553, -2) if f"emulator-{p}" not in occupied), None)
+    if port is None:
+        raise DeviceError("no available emulator port")
+    serial = f"emulator-{port}"
+    with tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as work:
+        container = launch_emulator(work, images, image.parents[2].name, port, avd)
+        try:
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline:
+                shell = ("-s", serial, "shell", "getprop")
+                if adb(*shell, "ro.boot.qemu.avd_name") == avd and adb(*shell, "sys.boot_completed") == "1":
+                    yield DISPOSABLE, serial
+                    return
+                time.sleep(2)
+            raise DeviceError("emulator boot timed out")
+        finally:
+            subprocess.run(["docker", "rm", "-f", container], check=True, timeout=30,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

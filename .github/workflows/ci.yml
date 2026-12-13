@@ -64,6 +64,7 @@ jobs:
           if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
             echo "required=true" >> "$GITHUB_OUTPUT"
           elif git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+            .github/scripts/haru_*.py .github/workflows/haru-e2e.yml scripts/install-android-release.sh \
             apps/server packages/{plugin,tui,tui-plugin,client-core,crypto,protocol,p2p,webrtc} \
             patches package.json pnpm-lock.yaml \
             pnpm-workspace.yaml tsconfig.base.json index.js cordis.patch.yml dsh-plugin.json \
@@ -217,6 +218,9 @@ jobs:
         run: |
           node scripts/check-repository-contracts.mjs
           node --test scripts/check-repository-contracts.test.mjs
+
+      - name: Test Haru Android device selection
+        run: python3 -B -m unittest discover -s .github/scripts -p 'test_haru*.py'
 
       - name: Run tests
         run: pnpm -r test
