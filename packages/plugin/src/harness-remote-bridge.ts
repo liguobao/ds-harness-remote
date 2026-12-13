@@ -405,6 +405,7 @@ export class HarnessRemoteBridge {
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true),
     () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+    (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true),
   )
   private readonly streams = new Map<string, ActiveRemoteStream>()
   private readonly transfers = new PeerTransferStore({
@@ -833,18 +834,20 @@ export class HarnessRemoteBridge {
   }
 
   private completeWorkspaceResponseGuard(request: HarnessRemoteCallParams, response: TypertRpcResult): (() => void) | undefined {
-    if (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload)))
-      || !response.ok || !isJsonRecord(response.value)) return
+    const office = OFFICE_RENDER_ENDPOINTS.has(request.endpoint)
+    if (!office && (request.endpoint !== 'workspaceFiles/readBytes' || !isCompleteWorkspaceRead(typertArgsEnvelope(record(request.payload))))) return
+    if (!response.ok || !isJsonRecord(response.value)) return
     const { data } = response.value
     if (typeof data !== 'string' && !isBinary(data)) return
     const bytes = typeof data === 'string' ? Buffer.byteLength(data, 'base64') : data.byteLength
-    return () => this.assertCompleteWorkspaceReadSize(bytes)
+    return () => this.assertCompleteWorkspaceReadSize(bytes, office)
   }
 
-  private assertCompleteWorkspaceReadSize(bytes: number): void {
+  private assertCompleteWorkspaceReadSize(bytes: number, office = false): void {
     const mode = this.workspaceReadTransport?.mode?.()
     const member = this.workspaceReadTransport?.member?.()
-    const limit = Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, workspaceUploadMaxBytes(mode, member))
+    const networkLimit = workspaceUploadMaxBytes(mode, member)
+    const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')
     }

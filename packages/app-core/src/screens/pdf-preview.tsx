@@ -14,7 +14,6 @@ import { isValidThumbnailDataUrl, PDF_THUMBNAIL_MAX_CACHE, ThumbnailLruCache } f
 
 const SOURCE = { html: pdfHtml, baseUrl: 'about:blank' }
 const MAX_BASE64_CHARS = Math.ceil(MAX_PDF_PREVIEW_BYTES / 3) * 4
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 /** One evaluateJavascript call must stay small; the page acknowledges every chunk before the next. */
 const CHUNK_CHARS = 64 * 1024
 const READY_TIMEOUT_MS = 30000
@@ -107,7 +106,7 @@ export function PdfPreview({
   const start = () => {
     setBusy(true)
     setError(undefined)
-    if (data.length === 0 || data.length > MAX_BASE64_CHARS || !BASE64.test(data)) {
+    if (data.length === 0 || data.length > MAX_BASE64_CHARS || data.length % 4 !== 0) {
       stop(t.tools.previewFailed)
       return
     }
@@ -117,7 +116,8 @@ export function PdfPreview({
     transfer.current = active
     session.current = id
     arm(active, CHUNK_TIMEOUT_MS)
-    send(`window.beginPdf(${JSON.stringify(id)})`)
+    const bytes = data.length / 4 * 3 - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
+    send(`window.beginPdf(${JSON.stringify(id)},${bytes})`)
   }
 
   useEffect(() => {

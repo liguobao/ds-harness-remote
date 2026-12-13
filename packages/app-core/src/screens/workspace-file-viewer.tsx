@@ -30,7 +30,6 @@ import {
   loadWorkspaceDownload,
   loadWorkspacePreview,
   loadWorkspaceTextPreview,
-  MAX_DOWNLOAD_BYTES,
   PREVIEW_CHUNK_BYTES,
   safeOpenMimeType,
   sanitizeOpenFileName,
@@ -39,7 +38,8 @@ import {
 } from '../services/workspace-file-preview'
 
 export { safeOpenMimeType, sanitizeOpenFileName }
-import { requireSessionTools } from '../state/store'
+import { workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
+import { requireSessionTools, useAppStore } from '../state/store'
 import { Alert } from '../ui/alert'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
@@ -154,7 +154,8 @@ export function WorkspaceFileViewer({
   const filename = fileBasename(file)
   const kind = classifyWorkspaceFile(file)
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
-  const tooLargeToSave = fileBytes !== undefined && fileBytes > MAX_DOWNLOAD_BYTES
+  const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
+  const tooLargeToSave = fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = isMessageFilePath(file)
 
   const showNotice = useCallback((message: string) => {

@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from 'vitest'
+import {
+  HARNESS_API_TRANSFER_CHUNK_BYTES, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
+  MEMBER_RELAY_UPLOAD_CAPABILITY,
+} from '@ds-harness-remote/protocol'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+import { WorkspaceDownloads, type RemoteClientCore } from '../src/index.js'
+
+const transferId = '018f4321-1234-7123-8123-123456789abc'
+const mib = 1024 ** 2
+const request = { sessionId: 's', path: 'report.xlsx', maxBytes: 1024 * mib }
+
+describe('workspace download client', () => {
+  it('checks negotiated sizes, path changes, aborts and malformed chunks before passing bytes to the sink', async () => {
+    await runScenarios([
+      { name: 'direct above 100 MiB', mode: 'LAN', totalBytes: 101 * mib, error: 'RPC_ABORTED', writes: 1 },
+      { name: 'relay', mode: 'Relay', totalBytes: 20 * mib + 1, error: 'WORKSPACE_TOO_LARGE' },
+      { name: 'member', mode: 'TURN', member: true, totalBytes: 100 * mib, error: 'RPC_ABORTED', writes: 1 },
+      { name: 'unknown', mode: 'Disconnected', member: true, totalBytes: 21 * mib, error: 'WORKSPACE_TOO_LARGE' },
+      { name: 'downgrade', mode: 'P2P', totalBytes: 21 * mib, error: 'WORKSPACE_TOO_LARGE' },
+      ...['index', 'transferId', 'kind', 'length', 'base64', 'metadata'].map(name =>
+        ({ name, mode: 'LAN', totalBytes: 1, error: 'INVALID_MESSAGE', writes: 0, member: false })),
+    ].map(({ name, mode, member, totalBytes, error, writes }) => ({ name, run: async () => {
+      let current = mode
+      const abort = new AbortController()
+      const rpc = vi.fn(async (method: string) => {
+        if (method === 'workspace.download.open') return { transferId, totalBytes, ...(name === 'metadata' && { office: {} }) }
+        if (method === 'workspace.download.close') return {}
+        if (name === 'downgrade') current = 'Relay'
+        return {
+          kind: name === 'kind' ? 'unexpected' : 'workspace.binary.chunk',
+          transferId: name === 'transferId' ? 'other' : transferId,
+          index: name === 'index' ? 1 : 0,
+          data: name === 'base64' ? 'AA==' : new Uint8Array(name === 'length' ? 2 : Math.min(totalBytes, HARNESS_API_TRANSFER_CHUNK_BYTES)),
+        }
+      })
+      const downloads = new WorkspaceDownloads({ rpc, getStats: () => ({ mode: current }) } as unknown as RemoteClientCore,
+        [WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY, ...(member ? [MEMBER_RELAY_UPLOAD_CAPABILITY] : [])])
+      const write = vi.fn(() => abort.abort())
+      await expect(downloads.stream({ ...request, signal: abort.signal }, write)).rejects.toMatchObject({ code: error })
+      expect(write).toHaveBeenCalledTimes(writes ?? 0)
+      expect(rpc.mock.calls.at(-1)?.[0]).toBe('workspace.download.close')
+      expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.open')).toHaveLength(1)
+    } })))
+  })
+})

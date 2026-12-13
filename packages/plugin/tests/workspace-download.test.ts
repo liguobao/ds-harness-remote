@@ -11,6 +11,53 @@ const file = { sessionId: 'session-1', path: '照片.png' }
 const mib = 1024 * 1024
 
 describe('streamed workspace downloads', () => {
+  it('checks the converted bytes, source identity and current quota on every Office chunk', async () => {
+    await runScenarios(['quota', 'version', 'oversized', 'success', 'idle'].map(name => ({ name, run: async () => {
+      let limit = workspaceUploadMaxBytes('P2P')
+      const source = { absolutePath: '/workspace/report.xlsx', version: 'v1', bytes: 200 }
+      const data = new Uint8Array(HARNESS_API_TRANSFER_CHUNK_BYTES + 3)
+      data.set([0, 255, 123], HARNESS_API_TRANSFER_CHUNK_BYTES)
+      const render = vi.fn(async () => ({ ok: true as const, value: {
+        ...source, bytes: data.length, offset: 0, eof: true, data, generation: 'g1', missingFonts: ['A'],
+      } }))
+      const peer = new WorkspaceDownloadPeer(async endpoint => {
+        expect(endpoint).toBe('stat')
+        return { ok: true, value: source }
+      }, () => limit, render)
+      const request = { sessionId: 's', path: 'report.xlsx', office: 'officeKit' }
+      if (name === 'oversized') {
+        limit = data.length - 1
+        await expect(peer.open(request)).rejects.toMatchObject({ code: 'WORKSPACE_TOO_LARGE' })
+        return
+      }
+      if (name === 'idle') vi.useFakeTimers()
+      try {
+        const opened = await peer.open(request)
+        const { transferId } = opened
+        expect(opened).toEqual({ transferId, totalBytes: data.length,
+          office: { absolutePath: source.absolutePath, version: source.version, generation: 'g1', missingFonts: ['A'] } })
+        expect(render).toHaveBeenCalledWith('officeKit', { workspaceFileScopeId: 's', path: 'report.xlsx' })
+        await peer.chunk({ transferId, index: 0 })
+        if (name === 'quota') limit = data.length - 1
+        if (name === 'version') source.version = 'v2'
+        if (name === 'idle') vi.runAllTimers()
+        const next = peer.chunk({ transferId, index: 1 })
+        if (name === 'success') {
+          const chunk = (decodeMessage(encodeMessage(createRpcResponse('test', await next))).payload as { result: unknown }).result
+          expect(chunk).toMatchObject({ data: new Uint8Array([0, 255, 123]) })
+        } else {
+          await expect(next).rejects.toMatchObject({
+            code: name === 'quota' ? 'WORKSPACE_TOO_LARGE' : name === 'idle' ? 'TRANSFER_NOT_FOUND' : 'WORKSPACE_CHANGED',
+          })
+        }
+        expect(peer.close({ transferId })).toEqual({ closed: false })
+      } finally {
+        peer.closeAll()
+        if (name === 'idle') vi.useRealTimers()
+      }
+    } })))
+  })
+
   it('bounds downloads and stops on quota loss or file replacement', async () => {
     await runScenarios([
       { name: 'ordinary Relay', limit: 20 * mib, size: 20 * mib + 1, rejectOpen: true },

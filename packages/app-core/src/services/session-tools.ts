@@ -1,4 +1,5 @@
-import { AgentAcpClient, RemoteTypertGateway, type RemoteGatewayOptions, type RemoteGatewayStream } from '@ds-harness-remote/client-core'
+import { AgentAcpClient, RemoteTypertGateway, type WorkspaceDownloads, type RemoteGatewayOptions, type RemoteGatewayStream } from '@ds-harness-remote/client-core'
+import { workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import type { AcpWorkspaceToolCallEndpoint, AcpWorkspaceToolStreamEndpoint, AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { PermissionSelect } from '../types'
 
@@ -65,7 +66,9 @@ export type TerminalFrame =
 
 /** Foreground Office conversion legitimately outlives the transport-wide RPC deadline. */
 export const OFFICE_PREVIEW_TIMEOUT_MS = 120_000
-export const OFFICE_PREVIEW_MAX_RESPONSE_BYTES = 12 * 1024 * 1024
+// The offline WebView retains the whole PDF. This budget is independent of transport framing.
+export const MAX_PDF_PREVIEW_BYTES = 32 * 1024 * 1024
+const legacyResponseBudget = (bytes: number) => 4 * Math.ceil(bytes / 3) + 64 * 1024
 
 /** Endpoint-registration errors that justify falling back from officeKit/* to legacy officeToPdf/*. */
 const OFFICE_FALLBACK_CODES = new Set([
@@ -97,6 +100,8 @@ export interface BackgroundJob {
 }
 
 export interface SessionTools {
+  readonly downloads?: WorkspaceDownloads
+  downloadLimit?(): number
   watchJobs?(sessionId: string, signal: AbortSignal): Promise<RemoteGatewayStream>
   followJob?(sessionId: string, jobId: string, signal: AbortSignal, from?: number): Promise<RemoteGatewayStream>
   killJob?(sessionId: string, jobId: string, signal?: AbortSignal): Promise<{ outcome: 'requested' | 'already-finished' }>
@@ -122,7 +127,11 @@ export interface SessionTools {
 export class HarnessSessionTools implements SessionTools {
   private officeNamespace?: 'officeKit' | 'officeToPdf'
 
-  constructor(private readonly gateway: RemoteTypertGateway) {}
+  constructor(private readonly gateway: RemoteTypertGateway, readonly downloads?: WorkspaceDownloads) {}
+
+  downloadLimit(): number {
+    return this.downloads?.maxBytes() ?? workspaceUploadMaxBytes(undefined)
+  }
 
   watchJobs(sessionId: string, signal: AbortSignal): Promise<RemoteGatewayStream> {
     return this.gateway.open('job/list', { args: { request: { sessionId } } }, signal)
@@ -237,13 +246,23 @@ export class HarnessSessionTools implements SessionTools {
     return this.callOffice('generation', { args: {} }, signal, { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS })
   }
 
-  renderOfficePdf(sessionId: string, path: string, signal?: AbortSignal): Promise<WorkspaceOfficeRender> {
-    return this.callOffice(
+  async renderOfficePdf(sessionId: string, path: string, signal?: AbortSignal): Promise<WorkspaceOfficeRender> {
+    if (this.downloads?.office) {
+      return this.downloads.render({ sessionId, path, signal, maxBytes: MAX_PDF_PREVIEW_BYTES },
+        this.officeNamespace ?? 'officeKit', OFFICE_PREVIEW_TIMEOUT_MS)
+    }
+    // Only pre-capability Hosts use the JSON carrier. Bound its wire allocation and the decoded PDF separately.
+    const maxBytes = Math.min(this.downloadLimit(), MAX_PDF_PREVIEW_BYTES)
+    const value = await this.callOffice<WorkspaceOfficeRender>(
       'render',
       { args: { workspaceFileScopeId: sessionId, path, priority: 'foreground' } },
       signal,
-      { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: OFFICE_PREVIEW_MAX_RESPONSE_BYTES },
+      { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: legacyResponseBudget(maxBytes) },
     )
+    if (value?.data instanceof Uint8Array && value.data.byteLength > this.downloadLimit()) {
+      throw Object.assign(new Error('Preview exceeds the connection limit.'), { code: 'WORKSPACE_TOO_LARGE' })
+    }
+    return value
   }
 
   terminalEnvironment(sessionId: string): Promise<{ maxInputBytes: number; maxCols: number; maxRows: number }> {
@@ -282,7 +301,7 @@ export class HarnessSessionTools implements SessionTools {
 
 /** ACP workspace/terminal carrier. The Host keeps the same path and ownership checks. */
 export class AcpSessionTools implements SessionTools {
-  constructor(private readonly client: AgentAcpClient, private readonly backend: string) {}
+  constructor(private readonly client: AgentAcpClient, private readonly backend: string, readonly downloadLimit?: () => number) {}
   private sessionScope(sessionId: string) {
     const prefix = `${this.backend}:`
     const nativeId = sessionId.startsWith(prefix) ? sessionId.slice(prefix.length) : sessionId

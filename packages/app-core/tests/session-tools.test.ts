@@ -4,7 +4,10 @@ import { RemoteTypertGateway, type AgentAcpClient, type RemoteClientCore } from 
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import { sessionPermissions } from '../src/services/session-permissions'
 import type { RemoteSession } from '../src/types'
-import { AcpSessionTools, HarnessSessionTools, OFFICE_PREVIEW_MAX_RESPONSE_BYTES, OFFICE_PREVIEW_TIMEOUT_MS } from '../src/services/session-tools'
+import { AcpSessionTools, HarnessSessionTools, OFFICE_PREVIEW_TIMEOUT_MS } from '../src/services/session-tools'
+
+// A legacy Host on an unknown path allows 20 MiB of PDF plus Base64 and metadata.
+const LEGACY_OFFICE_RESPONSE_BYTES = 4 * Math.ceil(20 * 1024 * 1024 / 3) + 64 * 1024
 
 function setup(value: unknown) {
   const rpc = vi.fn(async (..._args: unknown[]) => ({ ok: true, value }))
@@ -88,7 +91,7 @@ describe('native session tools', () => {
       undefined,
       { maxResponseBytes: 4 * Math.ceil(512 / 3) + 64 * 1024 },
       { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS },
-      { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: OFFICE_PREVIEW_MAX_RESPONSE_BYTES },
+      { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: LEGACY_OFFICE_RESPONSE_BYTES },
     ])
   })
 
@@ -127,7 +130,7 @@ describe('native session tools', () => {
             expect(rpc.mock.calls.map(call => call[3])).toEqual([
               { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS },
               { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS },
-              { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: OFFICE_PREVIEW_MAX_RESPONSE_BYTES },
+              { timeoutMs: OFFICE_PREVIEW_TIMEOUT_MS, maxResponseBytes: LEGACY_OFFICE_RESPONSE_BYTES },
             ])
           }
         },

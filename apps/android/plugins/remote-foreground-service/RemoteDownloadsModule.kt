@@ -12,6 +12,8 @@ import java.util.concurrent.Executors
 
 /** Publishes only completed, bounded app-cache transfers into system Downloads. */
 class RemoteDownloadsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+  // The transfer enforces the current network quota. Bound local publication by the largest direct transfer.
+  private val maxFileBytes = 1024L * 1024 * 1024
   private val worker = Executors.newSingleThreadExecutor()
   private val pending = mutableSetOf<Uri>()
   private var closed = false
@@ -28,7 +30,7 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
         require(sourceUri.scheme == "file")
         val file = File(requireNotNull(sourceUri.path)).canonicalFile
         require(file.parentFile == context.cacheDir.canonicalFile && file.name.startsWith("workspace-download-"))
-        require(file.isFile && file.length() <= 100L * 1024 * 1024)
+        require(file.isFile && file.length() <= maxFileBytes)
         require(name.isNotBlank() && name != "." && name != ".." && !name.any { it == '/' || it == '\\' || it.code < 32 })
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
         val values = ContentValues().apply {
@@ -46,7 +48,7 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
               val count = input.read(buffer)
               if (count < 0) break
               total += count
-              check(total <= 100L * 1024 * 1024)
+              check(total <= maxFileBytes)
               output.write(buffer, 0, count)
             }
           }

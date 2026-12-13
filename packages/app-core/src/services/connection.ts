@@ -1,4 +1,4 @@
-import { MEMBER_RELAY_UPLOAD_CAPABILITY } from '@ds-harness-remote/protocol'
+import { MEMBER_RELAY_UPLOAD_CAPABILITY, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import {
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_TURN_CAPABILITY,
@@ -27,6 +27,7 @@ import {
   HarnessAlphaClient,
   RemoteClientCore,
   RemoteTypertGateway,
+  WorkspaceDownloads,
   createAttentionRpcTransport,
   createRemoteAttentionClient,
   probeRemoteHostFeatures,
@@ -344,7 +345,7 @@ export class AndroidRemoteConnection {
       })
       this.applyBackendFeatures(core, features)
       if (features.remoteGateway) {
-        this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core))
+        this.sessionTools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core, features.capabilities))
         const alpha = new HarnessAlphaClient(
           core,
           {
@@ -576,7 +577,7 @@ export class AndroidRemoteConnection {
   requireSessionTools(sessionId?: string): SessionTools {
     for (const backend of this.acpBackends) {
       if (sessionId?.startsWith(`${backend}:`) && this.cursor !== undefined) {
-        return new AcpSessionTools(this.cursor, backend)
+        return new AcpSessionTools(this.cursor, backend, () => workspaceUploadMaxBytes(this.getStats()?.mode, this.memberRelayUpload))
       }
     }
     if (this.sessionTools === undefined) throw Object.assign(new Error('Native session tools require a compatible Host.'), { code: 'FEATURE_NOT_SUPPORTED' })

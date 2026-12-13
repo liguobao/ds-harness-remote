@@ -1,4 +1,4 @@
-import { canReplayOversizedResponse, RemoteClientError, type RemoteClientCore, type RemoteRpcOptions } from '@ds-harness-remote/client-core'
+import { canReplayOversizedResponse, RemoteClientError, WorkspaceDownloads, type RemoteClientCore, type RemoteRpcOptions } from '@ds-harness-remote/client-core'
 import {
   base64ToBytes as decodeCanonicalBase64,
   BINARY_WORKSPACE_READ_CAPABILITY,
@@ -46,7 +46,7 @@ export const WORKSPACE_BINARY_ENDPOINTS = new Set([
 /** Client-side alpha Gateway carrier over the authenticated Remote channel. */
 export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
   private frameTransfers?: boolean
-  private binaryWorkspaceReads?: boolean
+  private workspaceFeatures?: { binaryReads: boolean; downloads: WorkspaceDownloads }
   constructor(
     private readonly client: RemoteClientCore,
     private readonly compatibility?: SessionFormatCompatibility,
@@ -133,8 +133,15 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     const request = { endpoint, payload }
     const encoded = new TextEncoder().encode(JSON.stringify(request))
     let response: unknown
-    if (endpoint === 'workspaceFiles/readBytes' && isCompleteWorkspaceRead(payload)
-      && await this.supportsBinaryWorkspaceReads(signal)) {
+    const office = foregroundOfficeRequest(endpoint, payload)
+    const completeRead = endpoint === 'workspaceFiles/readBytes' && isCompleteWorkspaceRead(payload)
+    const features = office || completeRead ? await this.getWorkspaceFeatures(signal) : undefined
+    if (office && features?.downloads.office) {
+      const value = await features.downloads.render({
+        sessionId: office.sessionId, path: office.path, signal, maxBytes: MAX_HARNESS_API_TRANSFER_BYTES,
+      }, office.namespace, 120_000)
+      response = { ok: true, value }
+    } else if (completeRead && features?.binaryReads) {
       response = await this.readBinaryWorkspaceFile(payload, signal)
     } else if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES) {
       response = await this.callTransferred(encoded, signal, rpcOptions)
@@ -531,13 +538,16 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
   }
 
-  private async supportsBinaryWorkspaceReads(signal: AbortSignal): Promise<boolean> {
-    if (this.binaryWorkspaceReads === undefined) {
+  private async getWorkspaceFeatures(signal: AbortSignal) {
+    if (!this.workspaceFeatures) {
       const description = await this.client.rpc<unknown>('harness.transport.describe', {}, signal)
-      this.binaryWorkspaceReads = isRecord(description) && Array.isArray(description.capabilities)
-        && description.capabilities.includes(BINARY_WORKSPACE_READ_CAPABILITY)
+      const capabilities = isRecord(description) && Array.isArray(description.capabilities) ? description.capabilities : []
+      this.workspaceFeatures = {
+        binaryReads: capabilities.includes(BINARY_WORKSPACE_READ_CAPABILITY),
+        downloads: new WorkspaceDownloads(this.client, capabilities),
+      }
     }
-    return this.binaryWorkspaceReads
+    return this.workspaceFeatures
   }
 
   private async readBinaryWorkspaceFile(payload: unknown, signal: AbortSignal): Promise<unknown> {
@@ -768,6 +778,16 @@ function normalizeWorkspaceBinaryResult(endpoint: string, value: unknown): unkno
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value
   if (!isRecord(value) || typeof value.data !== 'string') return value
   return { ...value, data: base64ToBytes(value.data) }
+}
+
+// Only translate the exact scoped foreground call. Other Gateway options must reach the original endpoint.
+function foregroundOfficeRequest(endpoint: string, payload: unknown) {
+  if (endpoint !== 'officeKit/render' && endpoint !== 'officeToPdf/render') return
+  if (!isRecord(payload) || !isRecord(payload.args) || Object.keys(payload).length !== 1) return
+  const { workspaceFileScopeId, path, priority } = payload.args
+  if (Object.keys(payload.args).length !== 3 || priority !== 'foreground'
+    || typeof workspaceFileScopeId !== 'string' || typeof path !== 'string') return
+  return { sessionId: workspaceFileScopeId, path, namespace: endpoint === 'officeKit/render' ? 'officeKit' : 'officeToPdf' } as const
 }
 
 function isCompleteWorkspaceRead(payload: unknown): boolean {

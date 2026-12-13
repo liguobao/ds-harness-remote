@@ -635,8 +635,33 @@ export const controlCapabilities = [
  * harness.remote.v3); advertising both is a protocol violation.
  */
 export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
+export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024
+
+export const workspaceDownloadFileSchema = z.object({
+  sessionId: z.string().min(1).max(512),
+  path: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
+}).strict()
+
+export const workspaceDownloadOpenSchema = workspaceDownloadFileSchema.extend({
+  chunkBytes: z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  office: z.enum(['officeKit', 'officeToPdf']).optional(),
+})
+
+export const workspaceOfficeMetadataSchema = z.object({
+  absolutePath: z.string().min(1),
+  version: z.string().min(1),
+  generation: z.string().min(1),
+  missingFonts: z.array(z.string().min(1).max(256)).max(32),
+})
+
+export const workspaceDownloadDescriptorSchema = z.object({
+  transferId: z.string().uuid(),
+  totalBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  chunkBytes: z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  office: workspaceOfficeMetadataSchema.strict().optional(),
+}).strict()
 
 export const harnessCapabilityValues = [
   'session.transfer.export.v1',
@@ -654,6 +679,7 @@ export const harnessCapabilityValues = [
   'harness.remote.transfer.v1',
   'harness.remote.stream.transfer.v1',
   WORKSPACE_DOWNLOAD_CAPABILITY,
+  WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
   'workspace.read.binary.v1',
   'codex.appserver.v1',

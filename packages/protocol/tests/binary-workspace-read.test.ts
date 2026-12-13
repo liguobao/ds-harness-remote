@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '../src/index.js'
+import { workspaceDownloadOpenSchema, workspaceDownloadDescriptorSchema, decodeMessage, encodeMessage, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '../src/index.js'
 
 const fixture = JSON.parse(readFileSync(new URL(
   '../fixtures/protocol/v1/workspace/binary-read.json', import.meta.url,
@@ -29,4 +29,12 @@ it('rejects invalid binary workspace response frames', () => {
   const tooLarge = new Uint8Array(frame.length + WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES)
   tooLarge.set(frame)
   expect(() => decodeMessage(tooLarge)).toThrow()
+})
+
+it('negotiates Office metadata separately from the binary response frame', () => {
+  const { officeOpen, officeDescriptor } = fixture
+  expect(workspaceDownloadOpenSchema.parse(officeOpen)).toEqual(officeOpen)
+  expect(workspaceDownloadDescriptorSchema.parse(officeDescriptor)).toEqual(officeDescriptor)
+  expect(() => workspaceDownloadOpenSchema.parse({ ...officeOpen, office: 'workspaceFiles' })).toThrow()
+  expect(() => workspaceDownloadDescriptorSchema.parse({ ...officeDescriptor, office: { ...officeDescriptor.office, data: 'JVBERg==' } })).toThrow()
 })

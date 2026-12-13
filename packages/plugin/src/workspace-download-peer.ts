@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS, WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES } from '@ds-harness-remote/protocol'
+import {
+  HARNESS_API_TRANSFER_CHUNK_BYTES, MAX_ACTIVE_TRANSFERS_PER_DIRECTION, TRANSFER_IDLE_MS,
+  workspaceDownloadOpenSchema, workspaceOfficeMetadataSchema,
+} from '@ds-harness-remote/protocol'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import type { TypertRpcResult } from './typert-gateway-contract.js'
 
-export const workspaceDownloadFileSchema = z.object({
-  sessionId: z.string().min(1).max(512),
-  path: z.string().min(1).max(4096).refine(path => !path.includes('\0')),
-}).strict()
+export { workspaceDownloadFileSchema } from '@ds-harness-remote/protocol'
 
-const openRequest = workspaceDownloadFileSchema.extend({ chunkBytes: z.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional() })
+const officeResult = workspaceOfficeMetadataSchema.extend({
+  offset: z.literal(0),
+  eof: z.literal(true),
+  bytes: z.number().int().positive().optional(),
+  data: z.instanceof(Uint8Array),
+  missingFonts: z.array(z.string().min(1).max(256)).transform(fonts => fonts.slice(0, 32)),
+})
 const transferId = z.string().uuid()
 const chunkRequest = z.object({ transferId, index: z.number().int().nonnegative() }).strict()
 const closeRequest = z.object({ transferId }).strict()
@@ -29,6 +35,8 @@ type FileIdentity = z.infer<typeof fileIdentity>
 type Download = {
   args: { workspaceFileScopeId: string; path: string }
   file: FileIdentity
+  pdf?: Uint8Array
+  timer?: NodeJS.Timeout
   index: number
   chunkBytes: number
   touchedAt: number
@@ -40,11 +48,15 @@ export class WorkspaceDownloadPeer {
   private opening = 0
   private closed = false
 
-  constructor(private readonly read: ReadFile, private readonly limit: () => number) {}
+  constructor(
+    private readonly read: ReadFile,
+    private readonly limit: () => number,
+    private readonly render?: (office: 'officeKit' | 'officeToPdf', args: Download['args']) => Promise<TypertRpcResult>,
+  ) {}
 
   async open(input: unknown) {
     if (this.closed) throw new RpcError('TRANSPORT_CLOSED', 'The download connection is closed.')
-    const { sessionId, path, chunkBytes } = openRequest.parse(input)
+    const { sessionId, path, chunkBytes, office } = workspaceDownloadOpenSchema.parse(input)
     this.prune()
     if (this.opening + this.active.size >= MAX_ACTIVE_TRANSFERS_PER_DIRECTION) {
       throw new RpcError('RATE_LIMITED', 'Too many workspace downloads are active.')
@@ -53,11 +65,32 @@ export class WorkspaceDownloadPeer {
     this.opening += 1
     try {
       const file = fileIdentity.parse(unwrap(await this.read('stat', args)))
-      this.checkSize(file.bytes)
+      let pdf: Uint8Array | undefined
+      let metadata: z.infer<typeof workspaceOfficeMetadataSchema> | undefined
+      if (office) {
+        if (!this.render) throw new RpcError('FEATURE_NOT_SUPPORTED', 'Office conversion is unavailable.')
+        if (this.closed) throw new RpcError('TRANSPORT_CLOSED', 'The download connection is closed.')
+        const result = officeResult.parse(unwrap(await this.render(office, args)))
+        if (file.absolutePath !== result.absolutePath || file.version !== result.version) throw changedFile()
+        pdf = result.data
+        if (!pdf.byteLength || (result.bytes !== undefined && result.bytes !== pdf.byteLength)) {
+          throw new RpcError('INVALID_MESSAGE', 'Invalid converted document length.')
+        }
+        metadata = workspaceOfficeMetadataSchema.parse(result)
+      }
+      const totalBytes = pdf?.byteLength ?? file.bytes
+      this.checkSize(totalBytes)
       if (this.closed) throw new RpcError('TRANSPORT_CLOSED', 'The download connection is closed.')
       const transferId = randomUUID()
-      if (file.bytes > 0) this.active.set(transferId, { args, file, index: 0, chunkBytes: chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES, touchedAt: Date.now(), reading: false })
-      return { transferId, totalBytes: file.bytes, ...(chunkBytes === undefined ? {} : { chunkBytes }) }
+      if (totalBytes > 0) {
+        const download: Download = {
+          args, file, pdf, index: 0, chunkBytes: chunkBytes ?? HARNESS_API_TRANSFER_CHUNK_BYTES, touchedAt: Date.now(), reading: false,
+        }
+        this.active.set(transferId, download)
+        // A converted PDF owns a buffer even when the client abandons the open request.
+        if (pdf) download.timer = setTimeout(() => this.release(transferId), TRANSFER_IDLE_MS).unref()
+      }
+      return { transferId, totalBytes, ...(chunkBytes === undefined ? {} : { chunkBytes }), ...(metadata && { office: metadata }) }
     } finally {
       this.opening -= 1
     }
@@ -71,26 +104,34 @@ export class WorkspaceDownloadPeer {
     if (download.reading) throw new RpcError('RATE_LIMITED', 'A workspace download chunk is already pending.')
     download.reading = true
     try {
-      this.checkSize(download.file.bytes)
+      const total = download.pdf?.byteLength ?? download.file.bytes
+      this.checkSize(total)
       if (index !== download.index) throw new RpcError('INVALID_MESSAGE', 'Unexpected workspace download chunk index.')
       const offset = index * download.chunkBytes
-      const length = Math.min(download.chunkBytes, download.file.bytes - offset)
-      const chunk = fileChunk.parse(unwrap(await this.read('readBytes', { ...download.args, range: { offset, length } })))
-      const last = offset + length === download.file.bytes
-      if (!sameFile(download.file, chunk) || chunk.offset !== offset || chunk.data.byteLength !== length || chunk.eof !== last) {
+      const length = Math.min(download.chunkBytes, total - offset)
+      const last = offset + length === total
+      let data: Uint8Array
+      if (download.pdf) {
+        data = download.pdf.subarray(offset, offset + length)
+      } else {
+        const chunk = fileChunk.parse(unwrap(await this.read('readBytes', { ...download.args, range: { offset, length } })))
+        if (!sameFile(download.file, chunk) || chunk.offset !== offset || chunk.data.byteLength !== length || chunk.eof !== last) {
+          throw changedFile()
+        }
+        data = chunk.data
+      }
+      if ((download.pdf || last) && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read('stat', download.args))))) {
         throw changedFile()
       }
-      if (last && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read('stat', download.args))))) {
-        throw changedFile()
-      }
-      this.checkSize(download.file.bytes)
+      this.checkSize(total)
       if (this.active.get(transferId) !== download) throw new RpcError('TRANSFER_NOT_FOUND', 'The workspace download was closed.')
       download.index += 1
       download.touchedAt = Date.now()
-      if (last) this.active.delete(transferId)
-      return { kind: 'workspace.binary.chunk', transferId, index, data: chunk.data }
+      if (last) this.release(transferId)
+      else download.timer?.refresh()
+      return { kind: 'workspace.binary.chunk', transferId, index, data }
     } catch (error) {
-      this.active.delete(transferId)
+      this.release(transferId)
       throw error
     } finally {
       download.reading = false
@@ -98,12 +139,17 @@ export class WorkspaceDownloadPeer {
   }
 
   close(input: unknown) {
-    return { closed: this.active.delete(closeRequest.parse(input).transferId) }
+    return { closed: this.release(closeRequest.parse(input).transferId) }
   }
 
   closeAll(): void {
     this.closed = true
-    this.active.clear()
+    for (const id of this.active.keys()) this.release(id)
+  }
+
+  private release(id: string): boolean {
+    clearTimeout(this.active.get(id)?.timer)
+    return this.active.delete(id)
   }
 
   private checkSize(bytes: number): void {
@@ -115,7 +161,7 @@ export class WorkspaceDownloadPeer {
   private prune(): void {
     const now = Date.now()
     for (const [id, download] of this.active) {
-      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.active.delete(id)
+      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id)
     }
   }
 }

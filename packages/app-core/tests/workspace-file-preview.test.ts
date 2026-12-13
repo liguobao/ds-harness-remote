@@ -1,6 +1,6 @@
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
-import { RemoteTypertGateway, type RemoteClientCore } from '@ds-harness-remote/client-core'
+import { RemoteTypertGateway, WorkspaceDownloads, type RemoteClientCore } from '@ds-harness-remote/client-core'
 import { HarnessSessionTools } from '../src/services/session-tools'
 import { imagePreviewMetadata, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS } from '../src/services/image-preview-metadata'
 import {
@@ -114,6 +114,7 @@ function webp(width: number, height: number, flavor: 'lossy' | 'lossless' | 'ext
 
 function fakeTools() {
   const mocks = {
+    downloadLimit: () => 100 * 1024 * 1024,
     statFile: vi.fn(),
     readBytes: vi.fn(),
     officeGeneration: vi.fn(),
@@ -881,3 +882,41 @@ describe('open/save filename sanitization and MIME allowlist', () => {
     expect(sanitizeOpenFileName('../dir/..')).toBe('file')
   })
 })
+
+it('streams a converted XLSX above the secure frame size and saves only the original on Relay', async () => {
+  const transferId = '018f4321-1234-7123-8123-123456789abc'
+  const path = 'docs/report.xlsx'
+  const source = { absolutePath: '/workspace/docs/report.xlsx', version: VERSION, bytes: 270651 }
+  const original = new Uint8Array(source.bytes).fill(42)
+  const pdf = new Uint8Array(17 * 1024 * 1024 + 3)
+  pdf.set(encoder.encode('%PDF-1.7\n'))
+  pdf.set(encoder.encode('%%EOF\n'), pdf.length - 6)
+  const { bytes: _, ...metadata } = source
+  const office = { ...metadata, generation: 'g1', missingFonts: ['Example'] }
+  const chunkBytes = 1024 * 1024
+  let data = original
+  const rpc = vi.fn(async (method: string, args: { endpoint?: string; office?: string; index: number }) => {
+    if (method === 'harness.remote.call' && args.endpoint === 'workspaceFiles/stat') return { ok: true, value: source }
+    if (method === 'harness.remote.call' && args.endpoint === 'officeKit/generation') return { ok: true, value: 'g1' }
+    if (method === 'workspace.download.open') {
+      data = args.office === 'officeKit' ? pdf : original
+      return { transferId, chunkBytes, totalBytes: data.length, ...(args.office && { office }) }
+    }
+    if (method === 'workspace.download.close') return { closed: true }
+    if (method !== 'workspace.download.chunk') throw new Error('Unexpected fallback')
+    return { transferId, kind: 'workspace.binary.chunk', index: args.index, data: data.subarray(args.index * chunkBytes, (args.index + 1) * chunkBytes) }
+  })
+  const core = { rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore
+  const tools = new HarnessSessionTools(new RemoteTypertGateway(core), new WorkspaceDownloads(core,
+    ['workspace.download.binary.v1', 'workspace.download.chunk.1m.v1', 'workspace.download.office.v1']))
+  const preview = await loadWorkspacePreview(tools, 's1', path, 'office')
+  expect(preview.missingFonts).toEqual(['Example'])
+  expect(Buffer.from(preview.data, 'base64').equals(pdf)).toBe(true)
+  let saved = 0
+  await loadWorkspaceDownload(tools, 's1', path, chunk => {
+    expect(Buffer.from(chunk).equals(original)).toBe(true)
+    saved += chunk.length
+  })
+  expect(saved).toBe(original.length)
+  expect(rpc.mock.calls.filter(([method]) => method === 'workspace.download.close')).toHaveLength(2)
+}, 15000)

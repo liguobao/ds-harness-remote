@@ -1352,7 +1352,7 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
 
 #### `workspace.download.binary.v1`
 
-支持该能力的桌面端可从工作区文件或图片的右键菜单下载原文件。它沿用
+支持该能力的桌面端和移动端可分块下载原文件，移动端也用它读取预览内容。它沿用
 `workspaceFiles/stat` 和显式范围的 `workspaceFiles/readBytes` 权限，绕过整文件预览的
 32 MiB 缓冲。普通 Relay/TURN 与未知路径最多 20 MiB，有效会员 Relay/TURN 最多 100 MiB。
 LAN/P2P 直连每个文件最多 1 GiB。Host 不写入文件。
@@ -1365,6 +1365,11 @@ LAN/P2P 直连每个文件最多 1 GiB。Host 不写入文件。
   字节，使用同一二进制响应格式。Host 每块复核路径、文件版本、范围和当前传输额度，
   最后一块发出前再次查询文件版本。变更、额度不足或乱序时终止。完成、断线或
   `workspace.download.close` 都会释放句柄，空闲句柄按既有 transfer 超时回收。
+- 额外声明 `workspace.download.office.v1` 后，Client 可在 open 增加 `office: "officeKit" | "officeToPdf"`。
+  Host 使用相同会话和路径调用已授权的前台转换，核对源文件路径、版本和完整输出。
+  描述符增加 `office: {absolutePath,version,generation,missingFonts}`，其中路径与版本对应源文件，
+  `totalBytes` 和传输额度按 PDF 实际字节计算。数据只通过上述二进制块发送。
+  每块复核源文件权限和版本，失败后禁止改走 JSON 重试。未指定 office 时只传原文件。
 - 桌面端通过认证后的本机控制路由领取短时一次性票据，浏览器通过同源的附件响应保存文件。
   票据绑定当前 Remote 连接。浏览器取消时关闭远端下载，响应按 HTTP 背压逐块获取。
 
@@ -1377,7 +1382,7 @@ Host 固定 allowlist 仅增加该只读 endpoint；预设切换继续使用官�
 ### Native sidebar: read-only files and Host-configurable terminal
 
 Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传输；不新增 Harness wire format。
-Android 用户可显式下载工作区原文件到手机（Android 10+ 使用 MediaStore Downloads，Android 8–9 使用系统目录选择器）（每文件最多 100 MiB，包含恰好 100 MiB；独立于移动端预览上限：PDF 16 MiB、图片 8 MiB）。复用下述 `stat` / `readBytes` 分块读取及路径、版本、大小和取消校验，不新增 download RPC，不写 Host 文件；Office 下载保存原文件，转换后的 PDF 仅用于预览。
+移动端显式保存工作区原文件时按上述网络额度逐块写入，Office 转换后的 PDF 仅用于预览。离线阅读器的内存预算另计，PDF 最大 32 MiB，Office 转换源文件最大 50 MiB。旧 Host 未声明对应能力时保留范围读取或旧版转换响应，移动端仍校验当前网络额度。
 
 固定只读 allowlist：`workspaceFiles/list|stat|read|readBytes|readAll|readRelated|changes`，以及
 `officeKit/generation|render`、`officeToPdf/generation|render`。Host 官方 Session lookup、组合文件系统、分页与大小限制继续生效。

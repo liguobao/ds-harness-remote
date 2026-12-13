@@ -65589,8 +65589,29 @@ var controlCapabilities = [
   PUSH_WAKE_CAPABILITY
 ];
 var WORKSPACE_DOWNLOAD_CAPABILITY = "workspace.download.binary.v1";
+var WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = "workspace.download.office.v1";
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = "workspace.download.chunk.1m.v1";
 var WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024;
+var workspaceDownloadFileSchema = external_exports.object({
+  sessionId: external_exports.string().min(1).max(512),
+  path: external_exports.string().min(1).max(4096).refine((path) => !path.includes("\0"))
+}).strict();
+var workspaceDownloadOpenSchema = workspaceDownloadFileSchema.extend({
+  chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  office: external_exports.enum(["officeKit", "officeToPdf"]).optional()
+});
+var workspaceOfficeMetadataSchema = external_exports.object({
+  absolutePath: external_exports.string().min(1),
+  version: external_exports.string().min(1),
+  generation: external_exports.string().min(1),
+  missingFonts: external_exports.array(external_exports.string().min(1).max(256)).max(32)
+});
+var workspaceDownloadDescriptorSchema = external_exports.object({
+  transferId: external_exports.string().uuid(),
+  totalBytes: external_exports.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional(),
+  office: workspaceOfficeMetadataSchema.strict().optional()
+}).strict();
 function selectCapabilities(offered, supported) {
   const offeredCapabilities = new Set(offered);
   return [...new Set(supported)].filter((capability) => offeredCapabilities.has(capability));
@@ -80080,11 +80101,13 @@ function iceServersForAttempt(attempt, iceServers) {
 
 // packages/plugin/src/workspace-download-peer.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
-var workspaceDownloadFileSchema = external_exports.object({
-  sessionId: external_exports.string().min(1).max(512),
-  path: external_exports.string().min(1).max(4096).refine((path) => !path.includes("\0"))
-}).strict();
-var openRequest = workspaceDownloadFileSchema.extend({ chunkBytes: external_exports.literal(WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES).optional() });
+var officeResult = workspaceOfficeMetadataSchema.extend({
+  offset: external_exports.literal(0),
+  eof: external_exports.literal(true),
+  bytes: external_exports.number().int().positive().optional(),
+  data: external_exports.instanceof(Uint8Array),
+  missingFonts: external_exports.array(external_exports.string().min(1).max(256)).transform((fonts) => fonts.slice(0, 32))
+});
 var transferId = external_exports.string().uuid();
 var chunkRequest = external_exports.object({ transferId, index: external_exports.number().int().nonnegative() }).strict();
 var closeRequest = external_exports.object({ transferId }).strict();
@@ -80099,16 +80122,17 @@ var fileChunk = fileIdentity.extend({
   eof: external_exports.boolean()
 });
 var WorkspaceDownloadPeer = class {
-  constructor(read, limit) {
+  constructor(read, limit, render) {
     this.read = read;
     this.limit = limit;
+    this.render = render;
   }
   active = /* @__PURE__ */ new Map();
   opening = 0;
   closed = false;
   async open(input4) {
     if (this.closed) throw new RpcError("TRANSPORT_CLOSED", "The download connection is closed.");
-    const { sessionId, path, chunkBytes: chunkBytes2 } = openRequest.parse(input4);
+    const { sessionId, path, chunkBytes: chunkBytes2, office } = workspaceDownloadOpenSchema.parse(input4);
     this.prune();
     if (this.opening + this.active.size >= MAX_ACTIVE_TRANSFERS_PER_DIRECTION) {
       throw new RpcError("RATE_LIMITED", "Too many workspace downloads are active.");
@@ -80117,11 +80141,37 @@ var WorkspaceDownloadPeer = class {
     this.opening += 1;
     try {
       const file2 = fileIdentity.parse(unwrap(await this.read("stat", args)));
-      this.checkSize(file2.bytes);
+      let pdf;
+      let metadata;
+      if (office) {
+        if (!this.render) throw new RpcError("FEATURE_NOT_SUPPORTED", "Office conversion is unavailable.");
+        if (this.closed) throw new RpcError("TRANSPORT_CLOSED", "The download connection is closed.");
+        const result = officeResult.parse(unwrap(await this.render(office, args)));
+        if (file2.absolutePath !== result.absolutePath || file2.version !== result.version) throw changedFile();
+        pdf = result.data;
+        if (!pdf.byteLength || result.bytes !== void 0 && result.bytes !== pdf.byteLength) {
+          throw new RpcError("INVALID_MESSAGE", "Invalid converted document length.");
+        }
+        metadata = workspaceOfficeMetadataSchema.parse(result);
+      }
+      const totalBytes = pdf?.byteLength ?? file2.bytes;
+      this.checkSize(totalBytes);
       if (this.closed) throw new RpcError("TRANSPORT_CLOSED", "The download connection is closed.");
       const transferId2 = randomUUID2();
-      if (file2.bytes > 0) this.active.set(transferId2, { args, file: file2, index: 0, chunkBytes: chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES, touchedAt: Date.now(), reading: false });
-      return { transferId: transferId2, totalBytes: file2.bytes, ...chunkBytes2 === void 0 ? {} : { chunkBytes: chunkBytes2 } };
+      if (totalBytes > 0) {
+        const download = {
+          args,
+          file: file2,
+          pdf,
+          index: 0,
+          chunkBytes: chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES,
+          touchedAt: Date.now(),
+          reading: false
+        };
+        this.active.set(transferId2, download);
+        if (pdf) download.timer = setTimeout(() => this.release(transferId2), TRANSFER_IDLE_MS).unref();
+      }
+      return { transferId: transferId2, totalBytes, ...chunkBytes2 === void 0 ? {} : { chunkBytes: chunkBytes2 }, ...metadata && { office: metadata } };
     } finally {
       this.opening -= 1;
     }
@@ -80134,37 +80184,49 @@ var WorkspaceDownloadPeer = class {
     if (download.reading) throw new RpcError("RATE_LIMITED", "A workspace download chunk is already pending.");
     download.reading = true;
     try {
-      this.checkSize(download.file.bytes);
+      const total = download.pdf?.byteLength ?? download.file.bytes;
+      this.checkSize(total);
       if (index !== download.index) throw new RpcError("INVALID_MESSAGE", "Unexpected workspace download chunk index.");
       const offset2 = index * download.chunkBytes;
-      const length = Math.min(download.chunkBytes, download.file.bytes - offset2);
-      const chunk = fileChunk.parse(unwrap(await this.read("readBytes", { ...download.args, range: { offset: offset2, length } })));
-      const last = offset2 + length === download.file.bytes;
-      if (!sameFile(download.file, chunk) || chunk.offset !== offset2 || chunk.data.byteLength !== length || chunk.eof !== last) {
+      const length = Math.min(download.chunkBytes, total - offset2);
+      const last = offset2 + length === total;
+      let data2;
+      if (download.pdf) {
+        data2 = download.pdf.subarray(offset2, offset2 + length);
+      } else {
+        const chunk = fileChunk.parse(unwrap(await this.read("readBytes", { ...download.args, range: { offset: offset2, length } })));
+        if (!sameFile(download.file, chunk) || chunk.offset !== offset2 || chunk.data.byteLength !== length || chunk.eof !== last) {
+          throw changedFile();
+        }
+        data2 = chunk.data;
+      }
+      if ((download.pdf || last) && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read("stat", download.args))))) {
         throw changedFile();
       }
-      if (last && !sameFile(download.file, fileIdentity.parse(unwrap(await this.read("stat", download.args))))) {
-        throw changedFile();
-      }
-      this.checkSize(download.file.bytes);
+      this.checkSize(total);
       if (this.active.get(transferId2) !== download) throw new RpcError("TRANSFER_NOT_FOUND", "The workspace download was closed.");
       download.index += 1;
       download.touchedAt = Date.now();
-      if (last) this.active.delete(transferId2);
-      return { kind: "workspace.binary.chunk", transferId: transferId2, index, data: chunk.data };
+      if (last) this.release(transferId2);
+      else download.timer?.refresh();
+      return { kind: "workspace.binary.chunk", transferId: transferId2, index, data: data2 };
     } catch (error62) {
-      this.active.delete(transferId2);
+      this.release(transferId2);
       throw error62;
     } finally {
       download.reading = false;
     }
   }
   close(input4) {
-    return { closed: this.active.delete(closeRequest.parse(input4).transferId) };
+    return { closed: this.release(closeRequest.parse(input4).transferId) };
   }
   closeAll() {
     this.closed = true;
-    this.active.clear();
+    for (const id7 of this.active.keys()) this.release(id7);
+  }
+  release(id7) {
+    clearTimeout(this.active.get(id7)?.timer);
+    return this.active.delete(id7);
   }
   checkSize(bytes) {
     if (bytes > this.limit()) {
@@ -80174,7 +80236,7 @@ var WorkspaceDownloadPeer = class {
   prune() {
     const now = Date.now();
     for (const [id7, download] of this.active) {
-      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.active.delete(id7);
+      if (!download.reading && now - download.touchedAt >= TRANSFER_IDLE_MS) this.release(id7);
     }
   }
 };
@@ -81787,6 +81849,89 @@ function canonicalBase64ToBytes(value) {
     bytes[index] = binary.charCodeAt(index);
   return bytes;
 }
+
+// packages/client-core/dist/workspace-download.js
+function invalid() {
+  return new RemoteGatewayError("INVALID_MESSAGE", "Invalid workspace download response.");
+}
+var WorkspaceDownloads = class {
+  client;
+  binary;
+  office;
+  member;
+  chunkBytes;
+  constructor(client, capabilities) {
+    this.client = client;
+    this.member = capabilities.includes(MEMBER_RELAY_UPLOAD_CAPABILITY);
+    this.binary = capabilities.includes(WORKSPACE_DOWNLOAD_CAPABILITY);
+    this.office = this.binary && capabilities.includes(WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
+    if (capabilities.includes(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY))
+      this.chunkBytes = WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES;
+  }
+  maxBytes() {
+    return workspaceUploadMaxBytes(this.client.getStats().mode, this.member);
+  }
+  async render(request2, office, timeoutMs) {
+    let pdf;
+    const metadata = await this.stream(request2, (chunk, offset2, total) => {
+      pdf ??= new Uint8Array(total);
+      pdf.set(chunk, offset2);
+    }, { office, timeoutMs });
+    if (!metadata || !pdf)
+      throw invalid();
+    return { ...metadata, bytes: pdf.byteLength, data: pdf, offset: 0, eof: true };
+  }
+  async stream(request2, write3, render) {
+    if (!this.binary || render && !this.office)
+      throw new RemoteGatewayError("FEATURE_NOT_SUPPORTED", "Download unavailable.");
+    const { sessionId, path, signal, maxBytes: maxBytes2, expectedBytes } = request2;
+    const check2 = (total) => {
+      if (signal?.aborted)
+        throw new RemoteGatewayError("RPC_ABORTED", "Download cancelled.");
+      const limit = this.maxBytes();
+      if (total > limit)
+        throw new RemoteGatewayError("WORKSPACE_TOO_LARGE", "Download exceeds connection limit.", { maxBytes: limit });
+      if (total > maxBytes2)
+        throw new RemoteGatewayError("RESPONSE_TOO_LARGE", "Download exceeds local limit.", { maxBytes: maxBytes2 });
+      if (expectedBytes !== void 0 && total !== expectedBytes)
+        throw new RemoteGatewayError("WORKSPACE_CHANGED", "File size changed.");
+    };
+    check2(expectedBytes ?? 0);
+    const opened = await this.client.rpc("workspace.download.open", {
+      sessionId,
+      path,
+      ...this.chunkBytes && { chunkBytes: this.chunkBytes },
+      ...render && { office: render.office }
+    }, signal, render && { timeoutMs: render.timeoutMs });
+    const id7 = workspaceDownloadDescriptorSchema.shape.transferId.safeParse(opened?.transferId);
+    if (!id7.success)
+      throw invalid();
+    const transferId2 = id7.data;
+    try {
+      const parsed = workspaceDownloadDescriptorSchema.safeParse(opened);
+      if (!parsed.success)
+        throw invalid();
+      const { totalBytes, chunkBytes: chunkBytes2, office } = parsed.data;
+      if (chunkBytes2 !== this.chunkBytes || Boolean(office) !== Boolean(render) || office && !totalBytes)
+        throw invalid();
+      const step = chunkBytes2 ?? HARNESS_API_TRANSFER_CHUNK_BYTES;
+      check2(totalBytes);
+      for (let offset2 = 0, index = 0; offset2 < totalBytes; index += 1) {
+        check2(totalBytes);
+        const chunk = await this.client.rpc("workspace.download.chunk", { transferId: transferId2, index }, signal);
+        check2(totalBytes);
+        if (chunk?.kind !== "workspace.binary.chunk" || chunk.transferId !== transferId2 || chunk.index !== index || !(chunk.data instanceof Uint8Array) || chunk.data.byteLength !== Math.min(step, totalBytes - offset2))
+          throw invalid();
+        await write3(chunk.data, offset2, totalBytes);
+        offset2 += chunk.data.byteLength;
+      }
+      check2(totalBytes);
+      return office;
+    } finally {
+      await this.client.rpc("workspace.download.close", { transferId: transferId2 }, void 0, { timeoutMs: 5e3 }).catch(() => void 0);
+    }
+  }
+};
 
 // packages/client-core/dist/index.js
 var RemoteClientCore = class {
@@ -92565,7 +92710,7 @@ var RemoteTypertGateway2 = class {
     this.historyCache = historyCache;
   }
   frameTransfers;
-  binaryWorkspaceReads;
+  workspaceFeatures;
   async invoke(request2) {
     const result = await this.dispatch(
       `${request2.namespace}/${request2.method}`,
@@ -92624,7 +92769,18 @@ var RemoteTypertGateway2 = class {
     const request2 = { endpoint, payload };
     const encoded = new TextEncoder().encode(JSON.stringify(request2));
     let response;
-    if (endpoint === "workspaceFiles/readBytes" && isCompleteWorkspaceRead(payload) && await this.supportsBinaryWorkspaceReads(signal)) {
+    const office = foregroundOfficeRequest(endpoint, payload);
+    const completeRead = endpoint === "workspaceFiles/readBytes" && isCompleteWorkspaceRead(payload);
+    const features = office || completeRead ? await this.getWorkspaceFeatures(signal) : void 0;
+    if (office && features?.downloads.office) {
+      const value = await features.downloads.render({
+        sessionId: office.sessionId,
+        path: office.path,
+        signal,
+        maxBytes: MAX_HARNESS_API_TRANSFER_BYTES
+      }, office.namespace, 12e4);
+      response = { ok: true, value };
+    } else if (completeRead && features?.binaryReads) {
       response = await this.readBinaryWorkspaceFile(payload, signal);
     } else if (encoded.byteLength > DIRECT_REMOTE_CALL_BYTES2) {
       response = await this.callTransferred(encoded, signal, rpcOptions);
@@ -92958,12 +93114,16 @@ var RemoteTypertGateway2 = class {
     if (isRecord10(error62) && error62.isDSHRemoteError === true) return;
     await new Promise((resolve13) => signal.addEventListener("abort", () => resolve13(), { once: true }));
   }
-  async supportsBinaryWorkspaceReads(signal) {
-    if (this.binaryWorkspaceReads === void 0) {
+  async getWorkspaceFeatures(signal) {
+    if (!this.workspaceFeatures) {
       const description = await this.client.rpc("harness.transport.describe", {}, signal);
-      this.binaryWorkspaceReads = isRecord10(description) && Array.isArray(description.capabilities) && description.capabilities.includes(BINARY_WORKSPACE_READ_CAPABILITY);
+      const capabilities = isRecord10(description) && Array.isArray(description.capabilities) ? description.capabilities : [];
+      this.workspaceFeatures = {
+        binaryReads: capabilities.includes(BINARY_WORKSPACE_READ_CAPABILITY),
+        downloads: new WorkspaceDownloads(this.client, capabilities)
+      };
     }
-    return this.binaryWorkspaceReads;
+    return this.workspaceFeatures;
   }
   async readBinaryWorkspaceFile(payload, signal) {
     const descriptor2 = await this.client.rpc("workspace.read.binary.open", { payload }, signal);
@@ -93164,6 +93324,13 @@ function normalizeWorkspaceBinaryResult(endpoint, value) {
   if (!WORKSPACE_BINARY_ENDPOINTS.has(endpoint)) return value;
   if (!isRecord10(value) || typeof value.data !== "string") return value;
   return { ...value, data: base64ToBytes3(value.data) };
+}
+function foregroundOfficeRequest(endpoint, payload) {
+  if (endpoint !== "officeKit/render" && endpoint !== "officeToPdf/render") return;
+  if (!isRecord10(payload) || !isRecord10(payload.args) || Object.keys(payload).length !== 1) return;
+  const { workspaceFileScopeId, path, priority } = payload.args;
+  if (Object.keys(payload.args).length !== 3 || priority !== "foreground" || typeof workspaceFileScopeId !== "string" || typeof path !== "string") return;
+  return { sessionId: workspaceFileScopeId, path, namespace: endpoint === "officeKit/render" ? "officeKit" : "officeToPdf" };
 }
 function isCompleteWorkspaceRead(payload) {
   if (!isRecord10(payload) || !isRecord10(payload.args)) return false;
@@ -103155,14 +103322,14 @@ var BorrowerCoordinator = class {
 // packages/plugin/src/model-share/policy.ts
 async function setHostSharedModels(store, models) {
   const routes = [];
-  const invalid = [];
+  const invalid2 = [];
   const seen = /* @__PURE__ */ new Set();
   for (const raw of models) {
     const trimmed = raw.trim();
     if (trimmed === "") continue;
     const normalized = normalizeRoute(trimmed);
     if (normalized === void 0) {
-      invalid.push(trimmed);
+      invalid2.push(trimmed);
       continue;
     }
     if (!seen.has(normalized)) {
@@ -103170,10 +103337,10 @@ async function setHostSharedModels(store, models) {
       routes.push(normalized);
     }
   }
-  if (invalid.length > 0) {
+  if (invalid2.length > 0) {
     return {
       ok: false,
-      message: `Invalid model route(s): ${invalid.join(", ")}. Expected <provider>::<model>.`
+      message: `Invalid model route(s): ${invalid2.join(", ")}. Expected <provider>::<model>.`
     };
   }
   const next = await store.update((current) => ({
@@ -125060,23 +125227,23 @@ function permissionOptions(params) {
   return options;
 }
 function mapPermissionDecision(params, pending) {
-  const invalid = () => new RpcError("INVALID_MESSAGE", "The ACP approval result is not allowed.");
+  const invalid2 = () => new RpcError("INVALID_MESSAGE", "The ACP approval result is not allowed.");
   if (pending.method === "session/request_permission") {
-    if (params.result !== void 0) throw invalid();
+    if (params.result !== void 0) throw invalid2();
     if (params.decision === "cancel") return void 0;
     const kind = params.decision === "allow-once" ? "allow_once" : "reject_once";
     const option = pending.options.find((item) => item.kind === kind);
-    if (!option) throw invalid();
+    if (!option) throw invalid2();
     return { outcome: { outcome: "selected", optionId: option.optionId } };
   }
   if (pending.method === "cursor/ask_question" && params.decision === "allow-once") {
     if (params.result === void 0) return { outcome: { outcome: "answered" } };
-    if (!isRecord28(params.result)) throw invalid();
+    if (!isRecord28(params.result)) throw invalid2();
     const outcomeRecord = isRecord28(params.result.outcome) ? params.result.outcome : params.result;
     const outcomeKind = typeof outcomeRecord.outcome === "string" ? outcomeRecord.outcome : "answered";
-    if (outcomeKind !== "answered" && outcomeKind !== "selected") throw invalid();
+    if (outcomeKind !== "answered" && outcomeKind !== "selected") throw invalid2();
     const allowedKeys = /* @__PURE__ */ new Set(["outcome", "answers", "selectedOptionIds", "response"]);
-    if (Object.keys(outcomeRecord).some((key) => !allowedKeys.has(key))) throw invalid();
+    if (Object.keys(outcomeRecord).some((key) => !allowedKeys.has(key))) throw invalid2();
     return {
       outcome: {
         outcome: outcomeKind,
@@ -125088,7 +125255,7 @@ function mapPermissionDecision(params, pending) {
   }
   const outcome = pending.method === "cursor/create_plan" ? params.decision === "allow-once" ? "accepted" : params.decision === "cancel" ? "cancelled" : "rejected" : "cancelled";
   if (params.result !== void 0) {
-    if (!isRecord28(params.result) || Object.keys(params.result).length !== 1 || !isRecord28(params.result.outcome) || Object.keys(params.result.outcome).length !== 1 || params.result.outcome.outcome !== outcome) throw invalid();
+    if (!isRecord28(params.result) || Object.keys(params.result).length !== 1 || !isRecord28(params.result.outcome) || Object.keys(params.result.outcome).length !== 1 || params.result.outcome.outcome !== outcome) throw invalid2();
   }
   return { outcome: { outcome } };
 }
@@ -129207,6 +129374,7 @@ var STRIPPED_HOST_CAPABILITIES = /* @__PURE__ */ new Set([
   LAN_UPLOAD_CAPABILITY,
   BINARY_WORKSPACE_READ_CAPABILITY,
   WORKSPACE_DOWNLOAD_CAPABILITY,
+  WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY,
   WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY,
   LARGE_SECURE_MESSAGES_CAPABILITY
 ]);
@@ -129222,7 +129390,7 @@ function collectGatewayCapabilities(deps, hostCapabilities) {
   if (deps.enableLargeSecureMessages) extras.push(LARGE_SECURE_MESSAGES_CAPABILITY);
   if (deps.harnessRemote !== void 0 && remoteAvailable) extras.push("harness.remote.stream.transfer.v1", "harness.remote.core03.v1");
   if (remoteAvailable && deps.harnessRemote?.supportsBinaryWorkspaceRead()) {
-    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY);
+    extras.push(BINARY_WORKSPACE_READ_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY, WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY);
   }
   if (deps.compaction !== void 0) extras.push(REMOTE_COMPACTION_CAPABILITY);
   extras.push(...collectUploadCapabilities(deps, hostCapabilities));
@@ -132329,7 +132497,8 @@ var HarnessRemoteBridge = class {
   lifetime = new AbortController();
   workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true),
-    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.())
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+    (office, args) => this.call({ endpoint: office + "/render", payload: { args: { ...args, priority: "foreground" } } }, true)
   );
   streams = /* @__PURE__ */ new Map();
   transfers = new PeerTransferStore({
@@ -132687,16 +132856,19 @@ var HarnessRemoteBridge = class {
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request2, response));
   }
   completeWorkspaceResponseGuard(request2, response) {
-    if (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record12(request2.payload))) || !response.ok || !isJsonRecord(response.value)) return;
+    const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
+    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record12(request2.payload))))) return;
+    if (!response.ok || !isJsonRecord(response.value)) return;
     const { data: data2 } = response.value;
     if (typeof data2 !== "string" && !isBinary(data2)) return;
     const bytes = typeof data2 === "string" ? Buffer.byteLength(data2, "base64") : data2.byteLength;
-    return () => this.assertCompleteWorkspaceReadSize(bytes);
+    return () => this.assertCompleteWorkspaceReadSize(bytes, office);
   }
-  assertCompleteWorkspaceReadSize(bytes) {
+  assertCompleteWorkspaceReadSize(bytes, office = false) {
     const mode2 = this.workspaceReadTransport?.mode?.();
     const member = this.workspaceReadTransport?.member?.();
-    const limit = Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, workspaceUploadMaxBytes(mode2, member));
+    const networkLimit = workspaceUploadMaxBytes(mode2, member);
+    const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit);
     if (bytes > limit) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }

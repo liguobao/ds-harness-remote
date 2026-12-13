@@ -24,8 +24,9 @@ export function sessionToolsError(error: unknown, scope: 'general' | 'changes' =
     if (code === 'WORKSPACE_UNAVAILABLE') return strings.tools.changesWorkspaceUnavailable
     if (code === 'RATE_LIMITED') return strings.tools.changesRateLimited
   }
+  if (code === 'WORKSPACE_TOO_LARGE') return strings.tools.downloadTooLarge
   if (code === 'workspace-preview/too-large' || code === 'RESPONSE_TOO_LARGE') return strings.tools.previewTooLarge
-  if (code === 'workspace-preview/changed') return strings.tools.previewChanged
+  if (code === 'workspace-preview/changed' || code === 'WORKSPACE_CHANGED') return strings.tools.previewChanged
   if (code === 'workspace-preview/invalid') return strings.tools.previewInvalid
   if (code === 'workspace-preview/unsupported') return strings.tools.previewUnsupported
   if (code === 'RPC_TIMEOUT') return strings.errors.RPC_TIMEOUT
