@@ -47,15 +47,24 @@ export const createStyles = (colors: ThemeColors) =>
       paddingBottom: spacing.sm,
     },
     brandActions: { flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 0 },
-    brandTitleSlot: { flex: 1, minWidth: 0, minHeight: 40, alignItems: 'flex-start', justifyContent: 'center' },
-    brandTitleSlotStacked: { minHeight: 40, justifyContent: 'center', gap: 2 },
-    brandTitle: { ...type.heading, fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
+    brandTitleSlot: {
+      flex: 1,
+      minWidth: 0,
+      minHeight: 40,
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      alignContent: 'center',
+      columnGap: spacing.xs,
+      rowGap: 2,
+    },
+    brandTitle: { ...type.heading, maxWidth: '100%', fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
     brandTitleCompact: { fontSize: 16, lineHeight: 19 },
-    // Reuses the drawer's existing pill chip styling (`platformChip`) sized so
-    // title (19) + gap (2) + pill (19) matches the 40dp side header controls at 1x font scale.
+    // Wrap the entire chip below the title before truncating its label.
     membershipChip: {
       flexDirection: 'row',
       alignItems: 'center',
+      flexShrink: 0,
       maxWidth: '100%',
       minHeight: 19,
       borderRadius: radius.pill,
