@@ -221,8 +221,10 @@ describe('chat appearance settings and syntax highlighting', () => {
   it('normalizes invalid or legacy stored appearance payloads safely to the unified palette and typography system', () => {
     expect(normalizeChatAppearance(null)).toEqual(DEFAULT_CHAT_APPEARANCE)
     expect(normalizeChatAppearance([])).toEqual(DEFAULT_CHAT_APPEARANCE)
-    expect(DEFAULT_THEME_PALETTE).toBe('indigo')
-    expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('indigo')
+    expect(DEFAULT_THEME_PALETTE).toBe('blue')
+    expect(DEFAULT_CHAT_APPEARANCE.accent).toBe('blue')
+    expect(normalizeChatAppearance({}).accent).toBe('blue')
+    expect(normalizeChatAppearance({ accent: 'unknown' }).accent).toBe('blue')
 
     expect(normalizeChatAppearance({
       fontScale: 'huge',
@@ -256,8 +258,8 @@ describe('chat appearance settings and syntax highlighting', () => {
 
   it('preserves current accents and migrates retired ids without changing other preferences', () => {
     expect(THEME_PALETTE_IDS).toEqual([
-      'paper', 'indigo', 'sky', 'crimson', 'amber', 'sage',
-      'orange', 'teal', 'violetPurple', 'pink', 'olive', 'blue',
+      'paper', 'crimson', 'orange', 'amber', 'olive', 'sage',
+      'teal', 'sky', 'blue', 'indigo', 'violetPurple', 'pink',
     ])
     for (const accent of THEME_PALETTE_IDS) {
       expect(normalizeChatAppearance({ accent }).accent).toBe(accent)

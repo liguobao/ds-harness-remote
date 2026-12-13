@@ -101,24 +101,25 @@ export type PaletteScale = Readonly<Record<PaletteStop, string>>
 export const PALETTE_STOPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const satisfies readonly PaletteStop[]
 
 /**
- * User-selectable accent palettes. One warm neutral (`paper`) and one red
+ * Picker order: neutral Paper, then ascending OKLCH hue of each light primary (600).
+ * One warm neutral (`paper`) and one red
  * (`crimson`) are kept: `stone`, `graphite`, and `slate` differed negligibly
  * from `paper`, and `coral` overlapped `crimson` on light selection fills and
  * chat bubbles. Stored ids remain valid via `LEGACY_ACCENT_ALIASES`.
  */
 export const THEME_PALETTE_IDS = [
   'paper',
-  'indigo',
-  'sky',
   'crimson',
-  'amber',
-  'sage',
   'orange',
+  'amber',
+  'olive',
+  'sage',
   'teal',
+  'sky',
+  'blue',
+  'indigo',
   'violetPurple', // The legacy 'violet' preference still resolves to Indigo.
   'pink',
-  'olive',
-  'blue',
 ] as const
 
 export type ThemePaletteId = (typeof THEME_PALETTE_IDS)[number]
@@ -350,7 +351,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
   },
 }
 
-export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
+export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'blue'
 
 /**
  * Semantic health green (online dots, success states). Fixed across schemes and
