@@ -180,6 +180,28 @@ describe('Codex display projection', () => {
     expect(JSON.stringify(items)).not.toContain('@@')
   })
 
+  it('preserves large inline images and text on live delivery and history reload', () => {
+    // A 12 MiB image fits the prompt limit but its Base64 can exhaust Hermes' regex stack.
+    const data = 'iVBORw0KGgoA' + 'ABCD'.repeat(4 * 1024 * 1024 - 3)
+    const url = `data:image/png;base64,${data}`
+    const text = { type: 'text', text: 'inspect' }
+    const item = { id: 'u1', type: 'userMessage', content: [text, { type: 'image', url }] }
+    const live = reduceCodexTimelineFrame(createCodexTimelineState({ id: 'thread', turns: [] })!, {
+      method: 'item/started', params: { turnId: 'turn', item },
+    })
+    const history = projectCodexHistory({
+      id: 'thread',
+      turns: [{ id: 'turn', items: [{
+        ...item, content: [text, { type: 'image', mediaType: 'image/png', data }],
+      }] }],
+    })
+    for (const rows of [live.items, history]) {
+      expect(rows[0]?.text).toBe('inspect')
+      expect(rows[0]?.images).toHaveLength(1)
+      expect(rows[0]?.images?.[0]?.uri === url).toBe(true)
+    }
+  })
+
   it('keeps safe Codex message images in the display projection', () => {
     const items = projectCodexHistory({
       id: 'thr_123',
@@ -192,6 +214,12 @@ describe('Codex display projection', () => {
             content: [
               { type: 'text', text: 'Look at this' },
               { type: 'image', url: 'data:image/png;base64,aW1hZ2U=', name: 'screen.png' },
+              { type: 'image', url: 'data:image/svg+xml;base64,AAAA' },
+              { type: 'image', url: 'data:image/png;base64,' },
+              { type: 'image', url: 'data:image/png;base64,AA=A' },
+              { type: 'image', url: 'data:image/png;base64,A===' },
+              { type: 'image', url: 'data:image/png;base64,AA!A' },
+              { type: 'image', mediaType: 'image/png', data: 'AAA' },
               { type: 'image', url: 'https://example.test/not-allowed.png', name: 'external.png' },
             ],
           },

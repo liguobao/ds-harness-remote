@@ -80603,6 +80603,22 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/inline-image.js
+function isImageBase64(value) {
+  if (value.length < 4 || value.length % 4 !== 0)
+    return false;
+  const end = value.search(/[^A-Za-z0-9+/]/u);
+  return end === -1 || end === value.length - 1 && value.endsWith("=") || end === value.length - 2 && value.endsWith("==");
+}
+function isInlineImageUrl(value, mediaTypes) {
+  for (const mediaType of mediaTypes) {
+    const prefix = `data:${mediaType};base64,`;
+    if (value.startsWith(prefix))
+      return isImageBase64(value.slice(prefix.length));
+  }
+  return false;
+}
+
 // packages/client-core/dist/codex-client.js
 var codexGoalStatuses = ["active", "paused", "blocked", "usageLimited", "budgetLimited", "complete"];
 function parseCodexThreadGoal(value, threadId) {
@@ -80621,7 +80637,6 @@ function parseCodexThreadGoal(value, threadId) {
 }
 var MAX_DISPLAY_ITEM_TEXT = 256 * 1024;
 var CODEX_IMAGE_MEDIA_TYPES = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-var DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
 var CodexRemoteClient = class {
   core;
   historyPreview;
@@ -81086,26 +81101,12 @@ function isImageContent(value) {
 }
 function imageDataUri(value) {
   const url2 = typeof value.url === "string" ? value.url : typeof value.image_url === "string" ? value.image_url : isRecord2(value.image_url) && typeof value.image_url.url === "string" ? value.image_url.url : void 0;
-  const parsed = url2 === void 0 ? void 0 : parseDataImageUrl(url2);
-  if (parsed !== void 0)
-    return parsed.url;
-  if (typeof value.data !== "string" || !isCanonicalBase64(value.data))
+  if (url2 !== void 0 && isInlineImageUrl(url2, CODEX_IMAGE_MEDIA_TYPES))
+    return url2;
+  if (typeof value.data !== "string" || !isImageBase64(value.data))
     return void 0;
   const mediaType = typeof value.mediaType === "string" ? value.mediaType : typeof value.mimeType === "string" ? value.mimeType : sniffImageMediaType(value.data);
   return mediaType !== void 0 && CODEX_IMAGE_MEDIA_TYPES.has(mediaType) ? `data:${mediaType};base64,${value.data}` : void 0;
-}
-function parseDataImageUrl(value) {
-  const match = DATA_IMAGE_URL.exec(value);
-  if (match === null)
-    return void 0;
-  const mediaType = match[1];
-  const data2 = match[2];
-  if (!CODEX_IMAGE_MEDIA_TYPES.has(mediaType) || !isCanonicalBase64(data2))
-    return void 0;
-  return { url: `data:${mediaType};base64,${data2}`, mediaType, data: data2 };
-}
-function isCanonicalBase64(value) {
-  return value.length >= 4 && value.length % 4 === 0 && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value);
 }
 function sniffImageMediaType(data2) {
   const bytes = base64PrefixBytes(data2, 32);
@@ -89531,7 +89532,7 @@ function isProjectListUnsupported(error62) {
 var CODEX_IMAGE_MEDIA_TYPES2 = /* @__PURE__ */ new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 var CODEX_IMAGE_ATTACHMENT_PREFIX = "codex-image:";
 var MAX_CODEX_IMAGE_BASE64 = 288 * 1024 * 1024;
-var DATA_IMAGE_URL2 = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
+var DATA_IMAGE_URL = /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+={0,2})$/u;
 function string5(value) {
   return typeof value === "string" ? value : void 0;
 }
@@ -89608,20 +89609,20 @@ function isImageContent2(block) {
 }
 function parseImageBlock(block) {
   const url2 = string5(block.url) ?? string5(block.image_url) ?? string5(record7(block.image_url).url);
-  const parsed = url2 === void 0 ? void 0 : parseDataImageUrl2(url2);
+  const parsed = url2 === void 0 ? void 0 : parseDataImageUrl(url2);
   if (parsed !== void 0) return parsed;
   const data2 = string5(block.data);
-  if (data2 === void 0 || !isCanonicalBase642(data2)) return void 0;
+  if (data2 === void 0 || !isCanonicalBase64(data2)) return void 0;
   if (data2.length > MAX_CODEX_IMAGE_BASE64) return void 0;
   const mediaType = string5(block.mediaType) ?? string5(block.mimeType) ?? sniffImageMediaType2(data2);
   return mediaType !== void 0 && CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) ? { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` } : void 0;
 }
-function parseDataImageUrl2(value) {
-  const match = DATA_IMAGE_URL2.exec(value);
+function parseDataImageUrl(value) {
+  const match = DATA_IMAGE_URL.exec(value);
   if (match === null) return void 0;
   const mediaType = match[1];
   const data2 = match[2];
-  if (!CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) || !isCanonicalBase642(data2)) return void 0;
+  if (!CODEX_IMAGE_MEDIA_TYPES2.has(mediaType) || !isCanonicalBase64(data2)) return void 0;
   return { mediaType, data: data2, url: `data:${mediaType};base64,${data2}` };
 }
 function collectImageBlocks(value, output2 = []) {
@@ -89741,7 +89742,7 @@ function stringFromBytes(bytes, start, end) {
   for (let index = start; index < end; index += 1) output2 += String.fromCharCode(bytes[index]);
   return output2;
 }
-function isCanonicalBase642(value) {
+function isCanonicalBase64(value) {
   if (value.length < 4 || value.length % 4 !== 0) return false;
   const padding = value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0;
   return !/[^A-Za-z0-9+/]/u.test(value.slice(0, value.length - padding));
@@ -89798,7 +89799,7 @@ function codexPromptInput(content) {
       continue;
     }
     if (value.type === "image") {
-      if (typeof value.mediaType !== "string" || !CODEX_IMAGE_MEDIA_TYPES3.has(value.mediaType) || typeof value.data !== "string" || value.data.length > MAX_CODEX_IMAGE_BASE642 || !isCanonicalBase642(value.data)) return void 0;
+      if (typeof value.mediaType !== "string" || !CODEX_IMAGE_MEDIA_TYPES3.has(value.mediaType) || typeof value.data !== "string" || value.data.length > MAX_CODEX_IMAGE_BASE642 || !isCanonicalBase64(value.data)) return void 0;
       input4.push({ type: "image", mediaType: value.mediaType, data: value.data });
       continue;
     }
@@ -109544,7 +109545,7 @@ var textInput = external_exports.object({
   text: external_exports.string().min(1).max(256 * 1024)
 }).strict();
 var imageMediaType = external_exports.enum(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase642, {
+var canonicalBase64 = external_exports.string().min(4).max(288 * 1024 * 1024).refine(isCanonicalBase64, {
   message: "Image data must use canonical base64."
 });
 var imageInput = external_exports.object({
