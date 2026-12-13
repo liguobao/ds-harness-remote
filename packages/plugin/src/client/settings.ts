@@ -587,6 +587,13 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       }
     }, [])
 
+    const clearAcpCheck = (backend: string): void => {
+      const timers = acpCheckTimers.current
+      clearTimeout(timers.get(backend))
+      timers.delete(backend)
+      setAcpChecks(current => ({ ...current, [backend]: undefined }))
+    }
+
     const checkAcp = async (backend: string): Promise<void> => {
       if (acpChecks[backend] === 'checking') return
       const timers = acpCheckTimers.current
@@ -616,10 +623,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       setAcpChecks(current => ({ ...current, [backend]: passed ? 'passed' : 'failed' }))
       if ('error' in outcome) reportError(outcome.error)
       else setNotice({ key: passed ? 'acpAvailable' : 'acpUnavailable' })
-      timers.set(backend, setTimeout(() => {
-        timers.delete(backend)
-        setAcpChecks(current => ({ ...current, [backend]: undefined }))
-      }, 5_000))
+      timers.set(backend, setTimeout(() => clearAcpCheck(backend), 5_000))
     }
 
     const removeAcp = async (backend: string): Promise<void> => {
@@ -627,6 +631,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       setError(undefined)
       try {
         const view = await props.control<PluginSettingsView>('settings.acp.remove', { id: backend })
+        clearAcpCheck(backend)
         applyView(view)
       } catch (reason) {
         reportError(reason)
@@ -659,8 +664,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
 
     const installOrConfigureAcp = async (backend: string): Promise<void> => {
       if (acpInstalling[backend]) return
+      clearAcpCheck(backend)
       setAcpInstalling(current => ({ ...current, [backend]: true }))
       setError(undefined)
+      setNotice(undefined)
       try {
         const view = await props.control<PluginSettingsView>('settings.acp.installOrConfigure', { backend })
         applyView(view)

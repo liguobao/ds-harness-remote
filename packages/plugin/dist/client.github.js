@@ -5263,7 +5263,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           timers.clear();
         };
       }, []);
-      let checkAcp = async (backend) => {
+      let clearAcpCheck = (backend) => {
+        let timers = acpCheckTimers.current;
+        clearTimeout(timers.get(backend)), timers.delete(backend), setAcpChecks((current) => ({ ...current, [backend]: void 0 }));
+      }, checkAcp = async (backend) => {
         if (acpChecks[backend] === "checking") return;
         let timers = acpCheckTimers.current;
         clearTimeout(timers.get(backend)), setAcpChecks((current) => ({ ...current, [backend]: "checking" })), setError(void 0), setNotice(void 0);
@@ -5280,14 +5283,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }
         if (await minimumVisible, !timers.has(backend)) return;
         let passed = "available" in outcome && outcome.available;
-        setAcpChecks((current) => ({ ...current, [backend]: passed ? "passed" : "failed" })), "error" in outcome ? reportError(outcome.error) : setNotice({ key: passed ? "acpAvailable" : "acpUnavailable" }), timers.set(backend, setTimeout(() => {
-          timers.delete(backend), setAcpChecks((current) => ({ ...current, [backend]: void 0 }));
-        }, 5e3));
+        setAcpChecks((current) => ({ ...current, [backend]: passed ? "passed" : "failed" })), "error" in outcome ? reportError(outcome.error) : setNotice({ key: passed ? "acpAvailable" : "acpUnavailable" }), timers.set(backend, setTimeout(() => clearAcpCheck(backend), 5e3));
       }, removeAcp = async (backend) => {
         setBusy(!0), setError(void 0);
         try {
           let view = await props.control("settings.acp.remove", { id: backend });
-          applyView(view);
+          clearAcpCheck(backend), applyView(view);
         } catch (reason) {
           reportError(reason);
         } finally {
@@ -5308,7 +5309,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         }
       }, installOrConfigureAcp = async (backend) => {
         if (!acpInstalling[backend]) {
-          setAcpInstalling((current) => ({ ...current, [backend]: !0 })), setError(void 0);
+          clearAcpCheck(backend), setAcpInstalling((current) => ({ ...current, [backend]: !0 })), setError(void 0), setNotice(void 0);
           try {
             let view = await props.control("settings.acp.installOrConfigure", { backend });
             applyView(view), view.acpInstallResult?.action === "download_required" && view.acpInstallResult.downloadUrl ? setNotice({
