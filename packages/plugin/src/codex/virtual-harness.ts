@@ -382,6 +382,10 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     }
     this.pendingApprovals.clear()
     this.pendingRequestIds.clear()
+    // Switching virtual workspaces can leave the underlying peer connected.
+    // Release drafts that are about to disappear from this in-memory catalog.
+    await Promise.allSettled([...this.blankThreads].map(threadId =>
+      this.client.request('thread/unsubscribe', { threadId })))
     this.pendingThreads.clear()
     this.blankThreads.clear()
     this.selectedModels.clear()
@@ -691,6 +695,8 @@ export class CodexVirtualHarness implements RemoteTypertGatewayTarget {
     const sessionId = requiredString(request.sessionId, 'sessionId')
     const threadId = nativeThreadId(sessionId)
     await this.client.request('thread/archive', { threadId }, signal)
+    this.pendingThreads.delete(threadId)
+    this.blankThreads.delete(threadId)
     this.historyCache.removeThread(threadId)
     const catalog = await this.refreshCatalog(signal, true)
     this.publishWorkspaceBaseline(catalog)

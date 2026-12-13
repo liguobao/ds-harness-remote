@@ -91601,6 +91601,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     }
     this.pendingApprovals.clear();
     this.pendingRequestIds.clear();
+    await Promise.allSettled([...this.blankThreads].map((threadId) => this.client.request("thread/unsubscribe", { threadId })));
     this.pendingThreads.clear();
     this.blankThreads.clear();
     this.selectedModels.clear();
@@ -91868,6 +91869,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const threadId = nativeThreadId(sessionId);
     await this.client.request("thread/archive", { threadId }, signal);
+    this.pendingThreads.delete(threadId);
+    this.blankThreads.delete(threadId);
     this.historyCache.removeThread(threadId);
     const catalog = await this.refreshCatalog(signal, true);
     this.publishWorkspaceBaseline(catalog);
@@ -114700,6 +114703,7 @@ async function handleThreadStart(ctx, connectionId, params, assertCurrent, diagn
   if (typeof createdId !== "string") {
     throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread.");
   }
+  if (attached) ctx.threadLifecycle.retainDraft(createdId, connectionId);
   ctx.rememberPermission(createdId, result);
   return result;
 }
@@ -114741,6 +114745,7 @@ async function handleThreadUnsubscribe(ctx, connectionId, params, assertCurrent,
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
   ctx.getPeer(connectionId)?.removeThreadSubscriptions(threadId);
+  ctx.threadLifecycle.endDraft(threadId, connectionId);
   await ctx.releaseThread(threadId);
   if (!ctx.hasSubscriber(threadId)) ctx.frameBuffer.deleteThread(threadId);
   return { status: "unsubscribed" };
@@ -114867,6 +114872,10 @@ async function handleThreadSimpleMutation(method, ctx, connectionId, params, ass
   const threadId = params.threadId;
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope);
   assertCurrent();
+  if (method === "thread/archive" && ctx.threadLifecycle.isDraft(threadId)) {
+    await ctx.releaseThread(threadId);
+    assertCurrent();
+  }
   let result;
   try {
     result = await ctx.callUpstream(method, codexPermission(params).params);
@@ -114875,6 +114884,7 @@ async function handleThreadSimpleMutation(method, ctx, connectionId, params, ass
     throw error62;
   }
   assertCurrent();
+  if (method === "thread/archive") ctx.threadLifecycle.endDraft(threadId);
   if (method === "thread/unarchive") {
     await ctx.workspaceAuthority.assertResultThreadAllowed(result);
     assertCurrent();
@@ -114912,6 +114922,7 @@ async function handleTurnStart(ctx, connectionId, params, assertCurrent, diagnos
     }
     finishStart(true);
     assertCurrent();
+    ctx.threadLifecycle.endDraft(threadId);
     const startedTurnId = extractTurnId(result);
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId);
     ctx.approvalsAndTurns.armTurnWatchdog(threadId);
@@ -115015,6 +115026,21 @@ var CodexThreadLifecycle = class {
     this.closeTimeoutMs = closeTimeoutMs;
   }
   threads = /* @__PURE__ */ new Map();
+  // Until the first turn, unsubscribing destroys the only copy of a new
+  // Thread. Its creator can switch views without losing that Thread. This
+  // affects unloading only, never the authority check on subsequent calls.
+  retainDraft(threadId, connectionId) {
+    this.state(threadId).draftOwner = connectionId;
+  }
+  isDraft(threadId) {
+    return this.threads.get(threadId)?.draftOwner !== void 0;
+  }
+  endDraft(threadId, connectionId) {
+    const state2 = this.threads.get(threadId);
+    if (state2 !== void 0 && (connectionId === void 0 || state2.draftOwner === connectionId)) {
+      state2.draftOwner = void 0;
+    }
+  }
   async use(threadId, action) {
     const state2 = this.state(threadId);
     state2.uses += 1;
@@ -115061,6 +115087,7 @@ var CodexThreadLifecycle = class {
     const state2 = this.threads.get(threadId);
     state2?.closed?.();
     if (state2 !== void 0) {
+      state2.draftOwner = void 0;
       state2.active = false;
       state2.activityVersion += 1;
       state2.pending = false;
@@ -115086,7 +115113,7 @@ var CodexThreadLifecycle = class {
   }
   async settle(threadId, state2) {
     if (this.threads.get(threadId) !== state2 || state2.release !== void 0) return;
-    if (state2.uses > 0 || state2.active || this.retained(threadId)) return;
+    if (state2.uses > 0 || state2.active || state2.draftOwner !== void 0 || this.retained(threadId)) return;
     if (!state2.pending) {
       this.threads.delete(threadId);
       return;
@@ -115349,6 +115376,7 @@ var CodexRemoteDomain = class {
   }
   async detachPeer(connectionId) {
     const threadIds = this.peerThreads.get(connectionId) ?? /* @__PURE__ */ new Set();
+    for (const threadId of threadIds) this.threadLifecycle.endDraft(threadId, connectionId);
     this.peerThreads.delete(connectionId);
     if (this.peers.has(connectionId)) this.peers.delete(connectionId);
     this.peerDeviceIds.delete(connectionId);
@@ -115723,6 +115751,7 @@ var CodexRemoteDomain = class {
       this.threadLifecycle.active(threadId, false);
     }
     if (message.method === "turn/started" && threadId !== void 0) {
+      this.threadLifecycle.endDraft(threadId);
       this.threadLifecycle.active(threadId, true);
       this.approvalsAndTurns.handleTurnStarted(threadId, extractTurnId(message.params));
     }

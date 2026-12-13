@@ -281,6 +281,7 @@ async function handleThreadStart(
   if (typeof createdId !== 'string') {
     throw new RpcError('CODEX_INVALID_RESPONSE', 'Codex App Server returned an invalid thread.')
   }
+  if (attached) ctx.threadLifecycle.retainDraft(createdId, connectionId)
   ctx.rememberPermission(createdId, result)
   return result
 }
@@ -346,6 +347,7 @@ async function handleThreadUnsubscribe(
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
   ctx.getPeer(connectionId)?.removeThreadSubscriptions(threadId)
+  ctx.threadLifecycle.endDraft(threadId, connectionId)
   await ctx.releaseThread(threadId)
   if (!ctx.hasSubscriber(threadId)) ctx.frameBuffer.deleteThread(threadId)
   return { status: 'unsubscribed' }
@@ -512,6 +514,13 @@ async function handleThreadSimpleMutation(
   const threadId = params.threadId as string
   await authorizeThread(ctx, connectionId, threadId, assertCurrent, diagnosticScope)
   assertCurrent()
+  // Archive can unload a draft immediately, after which goal/get fails.
+  // Check the goal now. use() defers unloading until this RPC settles, and
+  // an unsuccessful archive leaves the creator's draft retention intact.
+  if (method === 'thread/archive' && ctx.threadLifecycle.isDraft(threadId)) {
+    await ctx.releaseThread(threadId)
+    assertCurrent()
+  }
   let result: unknown
   try {
     result = await ctx.callUpstream(method, codexPermission(params).params)
@@ -520,6 +529,7 @@ async function handleThreadSimpleMutation(
     throw error
   }
   assertCurrent()
+  if (method === 'thread/archive') ctx.threadLifecycle.endDraft(threadId)
   if (method === 'thread/unarchive') {
     await ctx.workspaceAuthority.assertResultThreadAllowed(result)
     assertCurrent()
@@ -566,6 +576,7 @@ async function handleTurnStart(
     }
     finishStart(true)
     assertCurrent()
+    ctx.threadLifecycle.endDraft(threadId)
     const startedTurnId = extractTurnId(result)
     ctx.approvalsAndTurns.rememberTurnId(threadId, connectionId, startedTurnId)
     ctx.approvalsAndTurns.armTurnWatchdog(threadId)

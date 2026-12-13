@@ -1,6 +1,7 @@
 import { RpcError } from '../safe-error.js'
 
 interface ThreadState {
+  draftOwner?: string
   uses: number
   active: boolean
   activityVersion: number
@@ -20,6 +21,24 @@ export class CodexThreadLifecycle {
     private readonly failed: (error: unknown) => void,
     private readonly closeTimeoutMs = 5_000,
   ) {}
+
+  // Until the first turn, unsubscribing destroys the only copy of a new
+  // Thread. Its creator can switch views without losing that Thread. This
+  // affects unloading only, never the authority check on subsequent calls.
+  retainDraft(threadId: string, connectionId: string): void {
+    this.state(threadId).draftOwner = connectionId
+  }
+
+  isDraft(threadId: string): boolean {
+    return this.threads.get(threadId)?.draftOwner !== undefined
+  }
+
+  endDraft(threadId: string, connectionId?: string): void {
+    const state = this.threads.get(threadId)
+    if (state !== undefined && (connectionId === undefined || state.draftOwner === connectionId)) {
+      state.draftOwner = undefined
+    }
+  }
 
   async use<T>(threadId: string, action: () => Promise<T>): Promise<T> {
     const state = this.state(threadId)
@@ -74,6 +93,7 @@ export class CodexThreadLifecycle {
     const state = this.threads.get(threadId)
     state?.closed?.()
     if (state !== undefined) {
+      state.draftOwner = undefined
       state.active = false
       state.activityVersion += 1
       state.pending = false
@@ -102,7 +122,7 @@ export class CodexThreadLifecycle {
 
   private async settle(threadId: string, state: ThreadState): Promise<void> {
     if (this.threads.get(threadId) !== state || state.release !== undefined) return
-    if (state.uses > 0 || state.active || this.retained(threadId)) return
+    if (state.uses > 0 || state.active || state.draftOwner !== undefined || this.retained(threadId)) return
     if (!state.pending) {
       this.threads.delete(threadId)
       return
