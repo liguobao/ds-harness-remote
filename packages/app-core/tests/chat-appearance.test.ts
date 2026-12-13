@@ -317,11 +317,11 @@ describe('chat appearance settings and syntax highlighting', () => {
           const highlight = paletteHighlightTokens(paletteId, scheme)
           const expectedStops = paletteId === 'paper'
             ? (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[100], strong: scale[50], pressed: scale[200], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[900], strong: scale[800], pressed: scale[800], onPrimary: '#FFFFFF' })
+                ? { soft: scale[900], muted: scale[800], base: scale[100], strong: scale[50], pressed: scale[200], pDone: scale[50], pActive: scale[500], onPrimary: scale[900] }
+                : { soft: scale[50], muted: scale[100], base: scale[900], strong: scale[800], pressed: scale[800], pDone: scale[800], pActive: scale[500], onPrimary: '#FFFFFF' })
             : (scheme === 'dark'
-                ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], pressed: scale[300], onPrimary: scale[900] }
-                : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], pressed: scale[700], onPrimary: '#FFFFFF' })
+                ? { soft: scale[900], muted: scale[800], base: scale[400], strong: scale[300], pressed: scale[300], pDone: scale[300], pActive: scale[500], onPrimary: scale[900] }
+                : { soft: scale[50], muted: scale[100], base: scale[600], strong: scale[700], pressed: scale[700], pDone: scale[700], pActive: scale[500], onPrimary: '#FFFFFF' })
 
           expect(highlight.primarySoft).toBe(expectedStops.soft)
           expect(highlight.primaryMuted).toBe(expectedStops.muted)
@@ -332,6 +332,8 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(highlight.accent).toBe(highlight.primaryStrong)
           expect(highlight.accentSoft).toBe(highlight.primaryMuted)
           expect(highlight.userBubble).toBe(highlight.primaryMuted)
+          expect(highlight.progressDone).toBe(expectedStops.pDone)
+          expect(highlight.progressActive).toBe(expectedStops.pActive)
 
           const colors = buildThemeFromPalette(paletteId, scheme)
           const danger = SEMANTIC_DANGER_TOKENS[scheme]
@@ -398,6 +400,8 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.primary, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primaryStrong!, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
           expect(contrastRatio(colors.primaryStrong!, colors.primaryMuted!)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.progressDone!, colors.progressActive!)).toBeGreaterThanOrEqual(1.75)
+          expect(contrastRatio(colors.progressActive!, colors.border)).toBeGreaterThanOrEqual(2.25)
           expect(contrastRatio(colors.ink, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
 
           for (const semanticPair of [

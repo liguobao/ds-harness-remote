@@ -45,6 +45,9 @@ export interface ThemeColors {
   primarySoft: string
   primaryMuted?: string
   primaryStrong?: string
+  /** Segmented progress fills from the same scale: completed uses the strong stop, active the mid 500 stop. */
+  progressDone?: string
+  progressActive?: string
   accent: string
   /** @deprecated Use `primaryMuted`. */
   accentSoft?: string
@@ -672,6 +675,8 @@ export interface PaletteHighlightTokens {
   accentSoft: string
   onPrimary: string
   userBubble: string
+  progressDone: string
+  progressActive: string
 }
 
 export function paletteHighlightTokens(
@@ -688,6 +693,8 @@ export function paletteHighlightTokens(
           primary: scale[100],
           primaryStrong: scale[50],
           primaryPressed: scale[200],
+          progressDone: scale[50],
+          progressActive: scale[500],
           accent: scale[50],
           accentSoft: scale[800],
           onPrimary: scale[900],
@@ -699,6 +706,8 @@ export function paletteHighlightTokens(
           primary: scale[900],
           primaryStrong: scale[800],
           primaryPressed: scale[800],
+          progressDone: scale[800],
+          progressActive: scale[500],
           accent: scale[800],
           accentSoft: scale[100],
           onPrimary: '#FFFFFF',
@@ -712,6 +721,8 @@ export function paletteHighlightTokens(
         primary: scale[400],
         primaryStrong: scale[300],
         primaryPressed: scale[300],
+        progressDone: scale[300],
+        progressActive: scale[500],
         accent: scale[300],
         accentSoft: scale[800],
         onPrimary: scale[900],
@@ -723,6 +734,8 @@ export function paletteHighlightTokens(
         primary: scale[600],
         primaryStrong: scale[700],
         primaryPressed: scale[700],
+        progressDone: scale[700],
+        progressActive: scale[500],
         accent: scale[700],
         accentSoft: scale[100],
         onPrimary: '#FFFFFF',
@@ -733,7 +746,7 @@ export function paletteHighlightTokens(
 /**
  * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
  * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with 4-tier palette highlights (`50/100/600/700` light,
- * `900/800/400/300` dark; high-contrast monochrome stops for `paper`) and independent semantic status / danger / brand tokens;
+ * `900/800/400/300` dark, plus progress strong/`500` stops; high-contrast monochrome stops for `paper`) and independent semantic status / danger / brand tokens;
  * memoized by resolved `(paletteId, scheme)`.
  */
 export function buildThemeFromPalette(
