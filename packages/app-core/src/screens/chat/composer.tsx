@@ -281,11 +281,11 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     disabled={sendDisabled}
                     onPress={onSubmit}
                     hitSlop={6}
-                    style={({ pressed }) => [styles.sendButton, pressed && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
+                    style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
                   >
                     {sending
-                      ? <ActivityIndicator size="small" color={colors.onInverse ?? colors.white} />
-                      : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onInverse ?? colors.white)} strokeWidth={2.4} />}
+                      ? <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
+                      : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onPrimary ?? colors.white)} strokeWidth={2.4} />}
                   </Pressable>
                 </>}
             </View>

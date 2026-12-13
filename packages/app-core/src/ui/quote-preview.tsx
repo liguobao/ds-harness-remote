@@ -10,6 +10,7 @@ import {
 import Svg, { G, Path } from 'react-native-svg'
 import { X } from 'lucide-react-native'
 import { useTheme } from './theme-context'
+import type { ThemeColors } from './theme'
 import {
   formatQuoteDraftSnippet,
   formatQuoteText,
@@ -61,6 +62,7 @@ export interface QuotePreviewProps {
   readonly text: string
   readonly removal?: QuotePreviewRemoval
   readonly compact?: boolean
+  readonly colors?: ThemeColors
   readonly style?: StyleProp<ViewStyle>
 }
 
@@ -68,8 +70,9 @@ export interface QuotePreviewProps {
  * Shared compact presentation for draft and sent text quotes.
  * Upstream deepseek-harness: packages/client/ui-primitives/src/QuotePreview.tsx
  */
-export function QuotePreview({ text, removal, compact = true, style }: QuotePreviewProps) {
-  const { colors } = useTheme()
+export function QuotePreview({ text, removal, compact = true, colors: palette, style }: QuotePreviewProps) {
+  const theme = useTheme()
+  const colors = palette ?? theme.colors
   const [expanded, setExpanded] = useState(false)
   const isCompact = compact && !expanded
 

@@ -5,6 +5,7 @@ import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg
 import { strings as s } from '../../locales/i18n'
 import { objects, text, type BotObject } from '../../services/bot-catalog'
 import { Button } from '../../ui/components'
+import { chartSeriesPalette } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { asText, resolve, type Scope } from '../../vendor/ds-bot/views.js'
@@ -13,7 +14,7 @@ import { createBotStyles } from './styles'
 /** Geometry from validated numbers only. Exact values remain available as a table. */
 export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
   const styles = useThemedStyles(createBotStyles)
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const [table, setTable] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState<number | undefined>(undefined)
   const categories = (node.categories as unknown[]).map(asText)
@@ -27,7 +28,7 @@ export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
       }),
     }
   })
-  const palette = [colors.primary, colors.accent, colors.success, colors.warning]
+  const palette = chartSeriesPalette(scheme)
   const unit = text(node.unit)
   const caption = text(node.caption)
   const kind = text(node.kind) || 'bar'

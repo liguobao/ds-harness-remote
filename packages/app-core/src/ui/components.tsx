@@ -444,7 +444,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
   const foregroundColor =
     variant === 'inverse' ? colors.onInverse
       : variant === 'primary' ? (colors.onPrimary ?? colors.white)
-        : variant === 'danger' ? (colors.onDanger ?? colors.white)
+        : variant === 'danger' ? colors.danger
           : variant === 'tinted' ? colors.primary : colors.ink
   return (
     <Pressable
@@ -737,7 +737,7 @@ function createStyles(colors: ThemeColors) {
     buttonPrimary: { backgroundColor: colors.primary },
     buttonTinted: { backgroundColor: colors.primarySoft },
     buttonSecondary: { backgroundColor: colors.surfaceStrong },
-    buttonDanger: { backgroundColor: colors.danger },
+    buttonDanger: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65) },
     buttonQuiet: { backgroundColor: 'transparent' },
     buttonInverse: { backgroundColor: colors.inverse },
     buttonPressed: { opacity: 0.82 },

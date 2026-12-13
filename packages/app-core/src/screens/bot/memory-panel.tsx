@@ -82,9 +82,15 @@ function MemoryAskBar({
         accessibilityRole="button"
         disabled={disabled}
         onPress={onSubmit}
-        style={[styles.sendCircleBtn, disabled && { opacity: 0.4 }]}
+        style={({ pressed }) => [
+          styles.sendCircleBtn,
+          pressed && !disabled && styles.sendCircleBtnPressed,
+          !asking && disabled && styles.sendCircleBtnDisabled,
+        ]}
       >
-        {asking ? <ActivityIndicator size="small" color={colors.surface} /> : <ArrowUp size={18} color={colors.surface} />}
+        {asking
+          ? <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
+          : <ArrowUp size={18} color={disabled ? colors.subtle : (colors.onPrimary ?? colors.white)} />}
       </Pressable>
     </View>
   )

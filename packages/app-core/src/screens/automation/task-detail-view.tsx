@@ -197,7 +197,7 @@ export function TaskDetailView({
                 onPress={() => onEdit(task)}
                 style={({ pressed }) => [styles.editRuleBtn, pressed && styles.pressedBg]}
               >
-                <Edit2 size={16} color={colors.ink} />
+                <Edit2 size={16} color={colors.onPrimary ?? colors.white} />
                 <Text style={styles.editRuleBtnText}>{strings.automation.editRule}</Text>
               </Pressable>
             </View>

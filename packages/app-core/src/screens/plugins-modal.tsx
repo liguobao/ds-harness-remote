@@ -228,7 +228,7 @@ function PluginIcon({ icon, remote }: { icon?: string; remote: boolean }) {
   let glyph
   if (svg !== undefined) glyph = <SvgXml xml={svg} width={26} height={26} />
   else if (icon !== undefined && !icon.startsWith('data:image/svg')) glyph = <Image source={{ uri: icon }} style={styles.iconImage} />
-  else glyph = remote ? <Smartphone size={20} color={colors.primary} /> : <Puzzle size={20} color={colors.primary} />
+  else glyph = remote ? <Smartphone size={20} color={colors.muted} /> : <Puzzle size={20} color={colors.muted} />
   return <View style={styles.icon}>{glyph}</View>
 }
 
@@ -272,7 +272,7 @@ function BundleCard({ bundle, busy, first, onToggle, onOpen }: {
           )}
           {detail && bundle.remoteFeature !== undefined && (
             <View style={styles.featureBox}>
-              <Smartphone size={14} color={colors.primary} />
+              <Smartphone size={14} color={colors.muted} />
               <Text style={styles.featureText}>{bundle.remoteFeature}</Text>
             </View>
           )}
@@ -329,7 +329,7 @@ function InstallHint({ bundle }: { bundle: PluginBundleView }) {
   return (
     <View style={[styles.card, styles.hintCard]}>
       <View style={styles.titleRow}>
-        <Download size={16} color={colors.primary} />
+        <Download size={16} color={colors.muted} />
         <Text style={styles.cardTitle}>{upgrade ? strings.plugins.upgradeTitle : strings.plugins.installTitle}</Text>
       </View>
       <Text style={styles.cardDescription}>
@@ -617,7 +617,7 @@ function createStyles(colors: ThemeColors) {
       flexDirection: 'row',
       gap: spacing.xs,
       alignItems: 'flex-start',
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,
       padding: spacing.md,
       marginTop: spacing.xs,
@@ -626,7 +626,7 @@ function createStyles(colors: ThemeColors) {
     metaWarning: { color: colors.warning },
     fieldLabel: { ...type.smallStrong, fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.ink },
     resetBtn: { alignItems: 'center', paddingVertical: spacing.sm },
-    hintCard: { backgroundColor: colors.primarySoft, borderColor: colors.primarySoft },
+    hintCard: { backgroundColor: colors.surfaceStrong, borderColor: colors.separator },
     copyRow: { gap: 4 },
     codeBox: {
       flexDirection: 'row',
@@ -665,7 +665,7 @@ function createStyles(colors: ThemeColors) {
       width: 42,
       height: 42,
       borderRadius: radius.md,
-      backgroundColor: colors.primarySoft,
+      backgroundColor: colors.surfaceStrong,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -677,8 +677,8 @@ function createStyles(colors: ThemeColors) {
       fontSize: 12,
       lineHeight: 16,
       fontWeight: '600',
-      color: colors.primary,
-      backgroundColor: colors.primarySoft,
+      color: colors.muted,
+      backgroundColor: colors.surfaceStrong,
       paddingHorizontal: 8,
       paddingVertical: 2,
       borderRadius: radius.pill,

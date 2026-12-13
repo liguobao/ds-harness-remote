@@ -342,8 +342,8 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
           onPress={() => onSave(title, text)}
           style={({ pressed }) => [styles.effortRow, { justifyContent: 'center', backgroundColor: canSave ? colors.primary : colors.surface, marginTop: 12 }, pressed && canSave && styles.plusMenuOptionPressed]}
         >
-          <Check size={16} color={canSave ? colors.surface : colors.disabled} />
-          <Text style={[styles.effortRowLabel, { color: canSave ? colors.surface : colors.disabled, marginLeft: 6 }]}>{zhCN.chat.toolPromptSave}</Text>
+          <Check size={16} color={canSave ? (colors.onPrimary ?? colors.white) : colors.disabled} />
+          <Text style={[styles.effortRowLabel, { color: canSave ? (colors.onPrimary ?? colors.white) : colors.disabled, marginLeft: 6 }]}>{zhCN.chat.toolPromptSave}</Text>
         </Pressable>
     </SheetModal>
   )

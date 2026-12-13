@@ -519,7 +519,11 @@ function CalloutCard({
     : undefined
   const renderedTitle = renderSearchHighlightedRuns(callout.title, localSearch, `${keyPrefix ?? 'callout'}:title`)
 
-  const iconStroke = colors.onPrimary ?? colors.white
+  const iconStroke = isWarning
+    ? (colors.onWarning ?? colors.white)
+    : isTip
+      ? (colors.onSuccess ?? colors.white)
+      : (colors.onPrimary ?? colors.white)
 
   return (
     <View style={[styles.calloutCard, { backgroundColor: bgColor, borderColor }]}>
@@ -764,7 +768,7 @@ function renderBlock(
   isFirstBlock = false,
 ): ReactNode {
   const { token, key, children } = node
-  if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display />
+  if (token.type === 'math_block') return <MathFormula key={key} source={token.content} display color={colors.ink} />
   if (token.type === 'paragraph_open') {
     // A native image preview inside selectable Text can overlap neighbouring
     // lines on iOS. Give top-level images their own space in the paragraph.
@@ -778,13 +782,13 @@ function renderBlock(
         if (!run.length) return
         const text = run.map(part => part.type === 'softbreak' || part.type === 'hardbreak' ? '\n' : part.content).join('')
         parts.push(<SelectableText key={start} selectionText={text} style={styles.paragraph}>
-          {renderInline(run, styles, `p:${key}:${start}`, onLinkPress, search)}
+          {renderInline(run, styles, colors, `p:${key}:${start}`, onLinkPress, search)}
         </SelectableText>)
       }
       tokens.forEach((part, index) => {
         if (!isParagraphImage(part)) return
         flushText(index)
-        parts.push(...renderInline([part], styles, `image:${key}:${index}`, onLinkPress, search))
+        parts.push(...renderInline([part], styles, colors, `image:${key}:${index}`, onLinkPress, search))
         start = index + 1
       })
       flushText(tokens.length)
@@ -840,6 +844,7 @@ function renderBlock(
         <QuotePreview
           key={key}
           text={rawQuote}
+          colors={colors}
           style={styles.blockquotePreview}
         />
       )
@@ -863,7 +868,7 @@ function renderBlock(
   }
   if (token.type === 'hr') return <View key={key} style={styles.rule} />
   if (token.type === 'table_open') return renderTable(node, styles, colors, onLinkPress, search)
-  if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, `block:${key}`, onLinkPress, search)}</SelectableText>
+  if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, colors, `block:${key}`, onLinkPress, search)}</SelectableText>
   if (children.length > 0) return <View key={key}>{children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
   if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, `block:${key}`)}</SelectableText>
   return null
@@ -923,13 +928,14 @@ function renderInlineChildren(
   search?: ActiveMarkdownSearch,
 ): ReactNode[] {
   return nodes.flatMap(node => node.token.type === 'inline'
-    ? renderInline(node.token.children ?? [], styles, `inline:${node.key}`, onLinkPress, search)
+    ? renderInline(node.token.children ?? [], styles, colors, `inline:${node.key}`, onLinkPress, search)
     : [renderBlock(node, styles, colors, onLinkPress, search)])
 }
 
 function renderInline(
   tokens: Token[],
   styles: MarkdownStyles,
+  colors: ThemeColors,
   prefix: string,
   onLinkPress?: MarkdownLinkHandler,
   search?: ActiveMarkdownSearch,
@@ -938,7 +944,7 @@ function renderInline(
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index]!
     const key = `${prefix}:${index}`
-    if (token.type === 'math_inline') output.push(<MathFormula key={key} source={token.content} />)
+    if (token.type === 'math_inline') output.push(<MathFormula key={key} source={token.content} color={colors.ink} />)
     else if (token.type === 'text') output.push(renderSearchHighlightedRuns(token.content, search, key))
     else if (token.type === 'softbreak' || token.type === 'hardbreak') output.push('\n')
     else if (token.type === 'code_inline') {
@@ -955,9 +961,9 @@ function renderInline(
       const closing = findClosingToken(tokens, index)
       if (closing < 0) continue
       const innerTokens = tokens.slice(index + 1, closing)
-      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
-      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
-      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, key, onLinkPress, search)}</Text>)
+      if (token.type === 'strong_open') output.push(<Text key={key} style={styles.strong}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
+      else if (token.type === 'em_open') output.push(<Text key={key} style={styles.emphasis}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
+      else if (token.type === 's_open') output.push(<Text key={key} style={styles.strike}>{renderInline(innerTokens, styles, colors, key, onLinkPress, search)}</Text>)
       else if (token.type === 'link_open') {
         const href = token.attrGet('href') ?? ''
         const rawText = innerTokens.map(t => t.content).join('')
@@ -981,7 +987,7 @@ function renderInline(
               accessibilityRole="none"
               accessibilityLabel={`${rawText || href} (链接已被安全阻断)`}
             >
-              {renderInline(innerTokens, styles, key, onLinkPress, search)}
+              {renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
             </Text>
           )
         } else if (linkInfo.kind === 'citation') {
@@ -996,7 +1002,7 @@ function renderInline(
               <Text style={styles.citationText}>
                 {linkInfo.citationIndex
                   ? renderSearchHighlightedRuns(`[${linkInfo.citationIndex}]`, search, `${key}:cite`)
-                  : renderInline(innerTokens, styles, key, onLinkPress, search)}
+                  : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
               </Text>
             </Text>
           )
@@ -1027,12 +1033,12 @@ function renderInline(
               {iconKind ? (Platform.OS === 'android' ? '\u00a0' : ' ') : ''}
               {linkInfo.kind === 'external' && linkInfo.displayText !== rawText && linkInfo.displayText.length > 0
                 ? renderSearchHighlightedRuns(linkInfo.displayText, search, `${key}:disp`)
-                : renderInline(innerTokens, styles, key, onLinkPress, search)}
+                : renderInline(innerTokens, styles, colors, key, onLinkPress, search)}
             </Text>
           )
         }
       }
-      else output.push(...renderInline(innerTokens, styles, key, onLinkPress, search))
+      else output.push(...renderInline(innerTokens, styles, colors, key, onLinkPress, search))
       index = closing
     } else if (token.content.length > 0) output.push(renderSearchHighlightedRuns(token.content, search, key))
   }
