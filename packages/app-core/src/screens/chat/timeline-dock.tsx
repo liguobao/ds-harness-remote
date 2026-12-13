@@ -107,7 +107,7 @@ function Panel({ view, activePlan, close }: { view: TimelineView; activePlan: Pl
             const selected = reportsTab === (index === 1)
             return <Pressable accessibilityRole="tab" accessibilityState={{ selected }} key={label}
               style={[styles.tab, selected && styles.selected]} onPress={() => { back(); setReportsTab(index === 1) }}>
-              <Text style={styles.bold}>{label}</Text>
+              <Text style={selected ? styles.tabTextSelected : styles.tabText}>{label}</Text>
             </Pressable>
           })}
         </View>
@@ -323,6 +323,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   tabs: { flexDirection: 'row', backgroundColor: colors.surfaceStrong, padding: spacing.xxs, borderRadius: radius.md },
   tab: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm },
   selected: { backgroundColor: colors.surface },
+  tabText: { ...font.small, color: colors.muted },
+  tabTextSelected: { ...font.smallStrong, color: colors.primary },
   section: { gap: spacing.xs, paddingVertical: spacing.xs },
   chip: { maxWidth: 220, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: spacing.sm, minHeight: 44 },
   chosen: { backgroundColor: colors.primarySoft },

@@ -198,7 +198,7 @@ export function ChangesFileList({
                         numberOfLines={1}
                         style={[
                           styles.scopeMiniText,
-                          { color: active ? colors.ink : colors.muted },
+                          { color: active ? colors.primary : colors.muted },
                           active && styles.scopeMiniTextActive,
                         ]}
                       >

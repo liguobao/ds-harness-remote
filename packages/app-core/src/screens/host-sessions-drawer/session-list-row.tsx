@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Pressable, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
@@ -72,6 +72,11 @@ export const SessionListRow = memo(function SessionListRow({
   onMorePress,
 }: SessionListRowProps) {
   const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme)
+  const titleStyle = StyleSheet.flatten([
+    styles.sessionText,
+    isSelected && styles.sessionTextSelected,
+    isArchived && styles.archivedText,
+  ])
   const handoffLabel = handoffSourceLabel !== undefined
     ? (handoffSourceLabel.length > 0 ? strings.handoff.badgeFrom(handoffSourceLabel) : strings.handoff.title)
     : undefined
@@ -102,16 +107,9 @@ export const SessionListRow = memo(function SessionListRow({
       ]}
     >
       <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
+        {status && <status.Icon size={13} color={titleStyle.color} strokeWidth={2.2} />}
       </View>
-      <Text
-        style={[
-          styles.sessionText,
-          isSelected && styles.sessionTextSelected,
-          isArchived && styles.archivedText,
-        ]}
-        numberOfLines={1}
-      >
+      <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}
       </Text>
       {handoffSourceLabel !== undefined && (

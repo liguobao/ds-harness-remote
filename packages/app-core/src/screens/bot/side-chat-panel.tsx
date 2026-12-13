@@ -49,6 +49,7 @@ export function BotSideChatSheet({
   const activeChatId = activeChat ? text(activeChat.id) : undefined
   const entries = activeChat ? objects(activeChat.entries) : []
   const answering = entries.some(entry => text(entry.status) === 'answering')
+  const sendDisabled = busy || answering || questionDraft.trim().length === 0
 
   const handleCreateChat = async () => {
     if (busy) return
@@ -101,7 +102,12 @@ export function BotSideChatSheet({
               const title = text(objects(chat.entries)[0]?.question) || `${s.bots.sideChat} ${idx + 1}`
               return (
                 <View key={cid || idx} style={[localStyles.tabChip, selected && localStyles.tabChipActive]}>
-                  <Pressable onPress={() => setSelectedChatId(cid)} style={{ maxWidth: 160 }}>
+                  <Pressable
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    onPress={() => setSelectedChatId(cid)}
+                    style={{ maxWidth: 160 }}
+                  >
                     <Text numberOfLines={1} style={[localStyles.tabLabel, selected && localStyles.tabLabelActive]}>{title}</Text>
                   </Pressable>
                   <Pressable
@@ -164,7 +170,8 @@ export function BotSideChatSheet({
           <IconButton
             label={s.bots.send}
             icon={Send}
-            disabled={busy || answering || questionDraft.trim().length === 0}
+            filled={!sendDisabled}
+            disabled={sendDisabled}
             onPress={() => void handleAsk()}
           />
         </View>
@@ -198,15 +205,15 @@ const createSideStyles = (colors: ThemeColors) =>
       borderColor: colors.separator,
     },
     tabChipActive: {
-      backgroundColor: colors.surfaceStrong,
-      borderColor: colors.border,
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
     },
     tabLabel: {
       ...type.caption,
       color: colors.muted,
     },
     tabLabelActive: {
-      color: colors.ink,
+      color: colors.primaryStrong ?? colors.primary,
       fontWeight: '600',
     },
     body: {
