@@ -8,7 +8,7 @@ import {
 import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import { strings } from '../../locales/i18n'
 import type { HostAttentionOverview } from '../../state/attention-store'
-import { COLOR_PALETTES, hexToRgba, type ColorScheme, type ThemeColors } from '../../ui/theme'
+import { COLOR_PALETTES, SEMANTIC_DANGER_TOKENS, hexToRgba, type ColorScheme, type ThemeColors } from '../../ui/theme'
 
 export interface AttentionToneTokens {
   fg: string
@@ -33,7 +33,7 @@ export function attentionSurfacePalette(
   const amber = COLOR_PALETTES.amber.scale
   const sky = COLOR_PALETTES.sky.scale
   const sage = COLOR_PALETTES.sage.scale
-  const crimson = COLOR_PALETTES.crimson.scale
+  const danger = SEMANTIC_DANGER_TOKENS[scheme]
 
   if (scheme === 'dark') {
     return {
@@ -62,10 +62,10 @@ export function attentionSurfacePalette(
         dot: sage[400],
       },
       failed: {
-        fg: crimson[300],
-        bg: crimson[800],
-        border: crimson[600],
-        dot: crimson[400],
+        fg: danger.inboxFg,
+        bg: danger.inboxBg,
+        border: danger.inboxBorder,
+        dot: danger.inboxDot,
       },
     }
   }
@@ -95,10 +95,10 @@ export function attentionSurfacePalette(
       dot: sage[600],
     },
     failed: {
-      fg: crimson[700],
-      bg: crimson[100],
-      border: crimson[300],
-      dot: crimson[600],
+      fg: danger.inboxFg,
+      bg: danger.inboxBg,
+      border: danger.inboxBorder,
+      dot: danger.inboxDot,
     },
   }
 }

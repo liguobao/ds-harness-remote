@@ -43,18 +43,24 @@ export interface ThemeColors {
   primary: string
   primaryPressed: string
   primarySoft: string
+  primaryMuted?: string
+  primaryStrong?: string
   accent: string
   accentSoft: string
   /** High-contrast fill for the main floating call to action (black in light, white in dark). */
   inverse: string
   onInverse: string
   onlineDot: string
+  statusActive?: string
+  brand?: string
+  brandSoft?: string
   success: string
   successSoft: string
   warning: string
   warningSoft: string
   danger: string
   dangerSoft: string
+  dangerBorder?: string
   border: string
   separator: string
   disabled: string
@@ -87,21 +93,18 @@ export type PaletteScale = Readonly<Record<PaletteStop, string>>
 export const PALETTE_STOPS = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900] as const satisfies readonly PaletteStop[]
 
 /**
- * User-selectable accent palettes. Only one warm neutral (`paper`) is kept:
- * the former `stone` / `graphite` scales differed from it by at most ~11 RGB
- * units on any highlight token (and by ≤ 6 on the primary / on-primary pair), so
- * they rendered as indistinguishable options and were folded into it. Stored ids
- * are still accepted via `LEGACY_ACCENT_ALIASES`.
+ * User-selectable accent palettes. One warm neutral (`paper`) and one red
+ * (`crimson`) are kept: `stone`, `graphite`, and `slate` differed negligibly
+ * from `paper`, and `coral` overlapped `crimson` on light selection fills and
+ * chat bubbles. Stored ids remain valid via `LEGACY_ACCENT_ALIASES`.
  */
 export const THEME_PALETTE_IDS = [
   'paper',
-  'slate',
   'indigo',
   'sky',
-  'coral',
+  'crimson',
   'amber',
   'sage',
-  'crimson',
 ] as const
 
 export type ThemePaletteId = (typeof THEME_PALETTE_IDS)[number]
@@ -131,24 +134,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       700: '#54524E',
       800: '#3C3A36',
       900: '#252420',
-    },
-  },
-  slate: {
-    id: 'slate',
-    name: 'Slate',
-    role: 'MUTED',
-    anchorStop: 600,
-    scale: {
-      50: '#F3F7FE',
-      100: '#E7EBF3',
-      200: '#D3D8E0',
-      300: '#B9BEC6',
-      400: '#9DA2A9',
-      500: '#82868E',
-      600: '#6B6F76',
-      700: '#4F5359',
-      800: '#373B41',
-      900: '#21242A',
     },
   },
   indigo: {
@@ -185,24 +170,6 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
       700: '#1E5780',
       800: '#0A3E60',
       900: '#01263F',
-    },
-  },
-  coral: {
-    id: 'coral',
-    name: 'Coral',
-    role: 'ACCENT',
-    anchorStop: 500,
-    scale: {
-      50: '#FFF4F1',
-      100: '#FFE4DE',
-      200: '#FEC9BD',
-      300: '#FFA28C',
-      400: '#EC7E65',
-      500: '#E2664B',
-      600: '#B1432C',
-      700: '#8D2E1A',
-      800: '#6A1A08',
-      900: '#470A01',
     },
   },
   amber: {
@@ -244,7 +211,7 @@ export const COLOR_PALETTES: Readonly<Record<ThemePaletteId, ColorPaletteDefinit
   crimson: {
     id: 'crimson',
     name: 'Crimson',
-    role: 'DANGER',
+    role: 'ACCENT',
     anchorStop: 600,
     scale: {
       50: '#FEF4F3',
@@ -273,6 +240,80 @@ export const DEFAULT_THEME_PALETTE: ThemePaletteId = 'indigo'
 export const STATUS_GREEN = '#16A34A'
 export const STATUS_GREEN_STRONG = '#15803D'
 
+export interface SemanticDangerTokens {
+  readonly danger: string
+  readonly dangerSoft: string
+  readonly dangerBorder: string
+  readonly onDanger: string
+  readonly inboxFg: string
+  readonly inboxBg: string
+  readonly inboxBorder: string
+  readonly inboxDot: string
+}
+
+/**
+ * Semantic danger palette decoupled from user-selectable `COLOR_PALETTES.crimson`
+ * so customizing or selecting Crimson never alters destructive or error semantics.
+ */
+export const SEMANTIC_DANGER_TOKENS: Readonly<Record<ColorScheme, SemanticDangerTokens>> = {
+  light: {
+    danger: '#C81E1E',
+    dangerSoft: '#FDF2F2',
+    dangerBorder: '#D95353',
+    onDanger: '#FFFFFF',
+    inboxFg: '#9B1C1C',
+    inboxBg: '#FDE8E8',
+    inboxBorder: '#F8B4B4',
+    inboxDot: '#C81E1E',
+  },
+  dark: {
+    danger: '#F87171',
+    dangerSoft: '#3B1219',
+    dangerBorder: '#D94A4A',
+    onDanger: '#2B080A',
+    inboxFg: '#FCA5A5',
+    inboxBg: '#451319',
+    inboxBorder: '#991B1B',
+    inboxDot: '#F87171',
+  },
+}
+
+/** Fixed active-progress color so running bars never collide with Amber/Sage themes. */
+export const STATUS_ACTIVE_COLORS: Readonly<Record<ColorScheme, string>> = {
+  light: '#2563EB',
+  dark: '#60A5FA',
+}
+
+/** Fixed brand colors for the DeepSeek whale identity independent of user theme accent. */
+export const BRAND_COLORS: Readonly<Record<ColorScheme, { readonly fg: string; readonly soft: string }>> = {
+  light: { fg: '#3B5AFE', soft: '#EEF2FF' },
+  dark: { fg: '#7E9AFF', soft: '#182042' },
+}
+
+/** Independent categorical chart series palettes per scheme (>= 3:1 on card/background). */
+export const CHART_SERIES_PALETTES: Readonly<Record<ColorScheme, readonly string[]>> = {
+  light: ['#2563EB', '#0D9488', '#C27803', '#7C3AED', '#DB2777', '#4F46E5'],
+  dark: ['#60A5FA', '#2DD4BF', '#FBBF24', '#A78BFA', '#F472B6', '#818CF8'],
+}
+
+export function chartSeriesPalette(scheme: ColorScheme): readonly string[] {
+  return CHART_SERIES_PALETTES[scheme]
+}
+
+/** Independent 5-step sequential green heatmap scale per scheme (0..4). */
+export const ACTIVITY_HEATMAP_SCALES: Readonly<
+  Record<ColorScheme, readonly [string, string, string, string, string]>
+> = {
+  light: ['#EBEDF0', '#9BE9A8', '#40C463', '#30A14E', '#216E39'],
+  dark: ['#2B2E33', '#0E4429', '#006D32', '#26A641', '#39D353'],
+}
+
+export function activityHeatmapScale(
+  scheme: ColorScheme,
+): readonly [string, string, string, string, string] {
+  return ACTIVITY_HEATMAP_SCALES[scheme]
+}
+
 /** Accent ids that older builds persisted; each maps to the palette that replaced it. */
 export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   deepseek: 'paper',
@@ -281,6 +322,8 @@ export const LEGACY_ACCENT_ALIASES: Readonly<Record<string, ThemePaletteId>> = {
   amber: 'amber',
   stone: 'paper',
   graphite: 'paper',
+  slate: 'paper',
+  coral: 'crimson',
 }
 
 export function isThemePaletteId(value: unknown): value is ThemePaletteId {
@@ -293,6 +336,10 @@ export function parseThemePaletteId(value: unknown): ThemePaletteId | undefined 
     return LEGACY_ACCENT_ALIASES[value]
   }
   return undefined
+}
+
+export function resolveThemePaletteId(value: unknown): ThemePaletteId {
+  return parseThemePaletteId(value) ?? DEFAULT_THEME_PALETTE
 }
 
 function parseHexRgb(hex: string): [number, number, number] | undefined {
@@ -395,9 +442,11 @@ export const DARK_NEUTRAL_SURFACE = {
 } as const
 
 export interface PaletteHighlightTokens {
-  primary: string
-  primaryPressed: string
   primarySoft: string
+  primaryMuted: string
+  primary: string
+  primaryStrong: string
+  primaryPressed: string
   accent: string
   accentSoft: string
   onPrimary: string
@@ -408,21 +457,26 @@ export function paletteHighlightTokens(
   paletteId: ThemePaletteId,
   scheme: ColorScheme,
 ): PaletteHighlightTokens {
-  const scale = COLOR_PALETTES[paletteId].scale
+  const resolvedId = resolveThemePaletteId(paletteId)
+  const scale = COLOR_PALETTES[resolvedId].scale
   return scheme === 'dark'
     ? {
-        primary: scale[400],
-        primaryPressed: scale[300],
         primarySoft: scale[900],
+        primaryMuted: scale[800],
+        primary: scale[400],
+        primaryStrong: scale[300],
+        primaryPressed: scale[300],
         accent: scale[300],
         accentSoft: scale[800],
         onPrimary: scale[900],
         userBubble: scale[800],
       }
     : {
-        primary: scale[600],
-        primaryPressed: scale[700],
         primarySoft: scale[50],
+        primaryMuted: scale[100],
+        primary: scale[600],
+        primaryStrong: scale[700],
+        primaryPressed: scale[700],
         accent: scale[700],
         accentSoft: scale[100],
         onPrimary: '#FFFFFF',
@@ -432,48 +486,58 @@ export function paletteHighlightTokens(
 
 /**
  * Builds the full page `ThemeColors` by pairing a near-black (dark) or white (light) neutral canvas and chrome
- * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with palette highlights & `userBubble`
- * derived from the selected 10-stop palette (`50..900`) and Sage / Amber / Crimson semantic
- * status tokens; memoized by `(paletteId, scheme)`.
+ * (`LIGHT_NEUTRAL_SURFACE` / `DARK_NEUTRAL_SURFACE`) with 4-tier palette highlights (`50/100/600/700` light,
+ * `900/800/400/300` dark) and independent semantic status / danger / brand tokens; memoized by resolved `(paletteId, scheme)`.
  */
 export function buildThemeFromPalette(
   paletteId: ThemePaletteId = DEFAULT_THEME_PALETTE,
   scheme: ColorScheme = 'light',
 ): ThemeColors {
-  const cacheKey = `${paletteId}:${scheme}`
+  const resolvedId = resolveThemePaletteId(paletteId)
+  const cacheKey = `${resolvedId}:${scheme}`
   const cached = builtThemeCache.get(cacheKey)
   if (cached !== undefined) return cached
 
   const sage = COLOR_PALETTES.sage.scale
   const amber = COLOR_PALETTES.amber.scale
-  const crimson = COLOR_PALETTES.crimson.scale
+  const dangerTokens = SEMANTIC_DANGER_TOKENS[scheme]
+  const brandTokens = BRAND_COLORS[scheme]
+  const statusActive = STATUS_ACTIVE_COLORS[scheme]
   const neutral = scheme === 'dark' ? DARK_NEUTRAL_SURFACE : LIGHT_NEUTRAL_SURFACE
-  const highlight = paletteHighlightTokens(paletteId, scheme)
+  const highlight = paletteHighlightTokens(resolvedId, scheme)
 
   const semantic = scheme === 'dark'
     ? {
         onlineDot: STATUS_GREEN,
+        statusActive,
+        brand: brandTokens.fg,
+        brandSoft: brandTokens.soft,
         success: STATUS_GREEN,
         successSoft: sage[900],
         onSuccess: sage[900],
         warning: amber[400],
         warningSoft: amber[900],
         onWarning: amber[900],
-        danger: crimson[400],
-        dangerSoft: crimson[900],
-        onDanger: crimson[900],
+        danger: dangerTokens.danger,
+        dangerSoft: dangerTokens.dangerSoft,
+        dangerBorder: dangerTokens.dangerBorder,
+        onDanger: dangerTokens.onDanger,
       }
     : {
         onlineDot: STATUS_GREEN,
+        statusActive,
+        brand: brandTokens.fg,
+        brandSoft: brandTokens.soft,
         success: STATUS_GREEN_STRONG,
         successSoft: sage[50],
         onSuccess: '#FFFFFF',
         warning: amber[700],
         warningSoft: amber[50],
         onWarning: '#FFFFFF',
-        danger: crimson[700],
-        dangerSoft: crimson[50],
-        onDanger: '#FFFFFF',
+        danger: dangerTokens.danger,
+        dangerSoft: dangerTokens.dangerSoft,
+        dangerBorder: dangerTokens.dangerBorder,
+        onDanger: dangerTokens.onDanger,
       }
 
   const built: ThemeColors = {
@@ -507,13 +571,71 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
   const cached = userBubblePaletteCache.get(colors)
   if (cached !== undefined) return cached
   const solidText = colors.onPrimary ?? colors.white
+  const solidTextDark = isDarkHex(solidText)
+  // Shift overlays away from `solidText` (lighten on light fills with dark ink; darken on saturated fills with white ink).
+  const solidChipBg = solidTextDark ? hexToRgba('#FFFFFF', 0.28) : hexToRgba('#000000', 0.22)
+  const solidQuoteBg = solidTextDark ? hexToRgba('#FFFFFF', 0.20) : hexToRgba('#000000', 0.16)
+  const solidBorder = hexToRgba(solidText, 0.36)
+
+  const invText = colors.onInverse
+  const invTextDark = isDarkHex(invText)
+  // Inverse bubbles sit on near-black or near-white, so overlays shift inward for surface separation.
+  const invChipBg = invTextDark ? hexToRgba('#000000', 0.08) : hexToRgba('#FFFFFF', 0.14)
+  const invQuoteBg = invTextDark ? hexToRgba('#000000', 0.06) : hexToRgba('#FFFFFF', 0.10)
+  const invBorder = hexToRgba(invText, 0.32)
+
   const softSurfaceStrong = isDarkHex(colors.background)
     ? hexToRgba(colors.shadow, 0.28)
     : hexToRgba(colors.ink, 0.08)
   const palettes: UserBubblePalettes = {
-    bubble: { ...colors, ink: colors.onInverse, muted: colors.onInverse, subtle: colors.onInverse, surfaceStrong: colors.inverse },
-    solid: { ...colors, ink: solidText, muted: solidText, subtle: solidText, primary: solidText, surfaceStrong: hexToRgba(solidText, 0.14) },
-    soft: { ...colors, primary: colors.accent, surfaceStrong: softSurfaceStrong },
+    bubble: {
+      ...colors,
+      ink: invText,
+      muted: invText,
+      subtle: invText,
+      primary: invText,
+      primaryStrong: invText,
+      accent: invText,
+      onPrimary: colors.inverse,
+      primarySoft: invChipBg,
+      surfaceStrong: invChipBg,
+      toolSurface: invQuoteBg,
+      border: invBorder,
+      separator: invBorder,
+      warning: invText,
+      warningSoft: invQuoteBg,
+      onWarning: colors.inverse,
+      success: invText,
+      successSoft: invQuoteBg,
+      onSuccess: colors.inverse,
+    },
+    solid: {
+      ...colors,
+      ink: solidText,
+      muted: solidText,
+      subtle: solidText,
+      primary: solidText,
+      primaryStrong: solidText,
+      accent: solidText,
+      onPrimary: colors.primary,
+      primarySoft: solidChipBg,
+      surfaceStrong: solidChipBg,
+      toolSurface: solidQuoteBg,
+      border: solidBorder,
+      separator: solidBorder,
+      warning: solidText,
+      warningSoft: solidQuoteBg,
+      onWarning: colors.primary,
+      success: solidText,
+      successSoft: solidQuoteBg,
+      onSuccess: colors.primary,
+    },
+    soft: {
+      ...colors,
+      primary: colors.primaryStrong ?? colors.accent,
+      primarySoft: softSurfaceStrong,
+      surfaceStrong: softSurfaceStrong,
+    },
   }
   userBubblePaletteCache.set(colors, palettes)
   return palettes
@@ -564,7 +686,7 @@ export function normalizeChatAppearance(raw: unknown): ChatAppearance {
 }
 
 export function resolveThemeColors(scheme: ColorScheme, accent: ChatAccentPreset = DEFAULT_THEME_PALETTE): ThemeColors {
-  const paletteId = parseThemePaletteId(accent) ?? DEFAULT_THEME_PALETTE
+  const paletteId = resolveThemePaletteId(accent)
   if (paletteId === DEFAULT_THEME_PALETTE) return colorsForScheme(scheme)
   return buildThemeFromPalette(paletteId, scheme)
 }

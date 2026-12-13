@@ -45,7 +45,7 @@ import {
   IconButton,
   SectionTitle,
 } from '../../ui/components'
-import { radius, spacing } from '../../ui/theme'
+import { activityHeatmapScale, chartSeriesPalette, radius, spacing } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ModalSurface } from '../chat/modal'
@@ -676,10 +676,12 @@ export function DsBotUsageSubpage({
   usageView: UsageViewSummary
   activityYear: ActivityYearSummary
 }) {
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [usageChartGroup, setUsageChartGroup] = useState<'owner' | 'model'>('owner')
+  const defaultSeriesColor = chartSeriesPalette(scheme)[0] ?? '#2563EB'
+  const heatmapColors = activityHeatmapScale(scheme)
 
   return (
     <>
@@ -819,7 +821,7 @@ export function DsBotUsageSubpage({
                                 style={{
                                   width: '100%',
                                   height: `${Math.max(4, Math.round((segTokens / b.tokens) * 100))}%`,
-                                  backgroundColor: colorByKey.get(segKey) ?? colors.primary,
+                                  backgroundColor: colorByKey.get(segKey) ?? defaultSeriesColor,
                                 }}
                               />
                             ))}
@@ -830,7 +832,7 @@ export function DsBotUsageSubpage({
                               styles.chartBarFill,
                               {
                                 height: `${Math.round(totalRatio * 100)}%`,
-                                backgroundColor: colors.primary,
+                                backgroundColor: defaultSeriesColor,
                               },
                             ]}
                           />
@@ -958,24 +960,15 @@ export function DsBotUsageSubpage({
               <View style={{ flexDirection: 'row', gap: 3 }}>
                 {activityYear.weeks.map((week, wIdx) => (
                   <View key={wIdx} style={{ gap: 3 }}>
-                    {week.map(cell => {
-                      const cellColors = [
-                        colors.grouped,
-                        `${colors.primary}38`,
-                        `${colors.primary}70`,
-                        `${colors.primary}B0`,
-                        colors.primary,
-                      ]
-                      return (
-                        <View
-                          key={cell.date}
-                          style={[
-                            styles.heatCell,
-                            { backgroundColor: cellColors[cell.level] },
-                          ]}
-                        />
-                      )
-                    })}
+                    {week.map(cell => (
+                      <View
+                        key={cell.date}
+                        style={[
+                          styles.heatCell,
+                          { backgroundColor: heatmapColors[cell.level] },
+                        ]}
+                      />
+                    ))}
                   </View>
                 ))}
               </View>
@@ -983,21 +976,12 @@ export function DsBotUsageSubpage({
 
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 4 }}>
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.less}</Text>
-              {[0, 1, 2, 3, 4].map(lvl => {
-                const cellColors = [
-                  colors.grouped,
-                  `${colors.primary}38`,
-                  `${colors.primary}70`,
-                  `${colors.primary}B0`,
-                  colors.primary,
-                ]
-                return (
-                  <View
-                    key={lvl}
-                    style={[styles.heatCell, { backgroundColor: cellColors[lvl] }]}
-                  />
-                )
-              })}
+              {[0, 1, 2, 3, 4].map(lvl => (
+                <View
+                  key={lvl}
+                  style={[styles.heatCell, { backgroundColor: heatmapColors[lvl] }]}
+                />
+              ))}
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.more}</Text>
             </View>
           </GroupCard>

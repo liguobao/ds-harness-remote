@@ -6,6 +6,7 @@ import {
   DEFAULT_CHAT_APPEARANCE,
   resolveColorScheme,
   resolveThemeColors,
+  resolveThemePaletteId,
   type ChatAppearance,
   type ColorScheme,
   type ThemeColors,
@@ -31,12 +32,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const appearance = useAppStore(state => state.chatAppearance)
   const systemScheme = useColorScheme()
   const scheme = resolveColorScheme(themePreference, systemScheme === 'dark' ? 'dark' : systemScheme === 'light' ? 'light' : undefined)
-  const value = useMemo<Theme>(() => ({
-    colors: resolveThemeColors(scheme, appearance.accent),
-    scheme,
-    paletteId: appearance.accent,
-    appearance,
-  }), [scheme, appearance])
+  const value = useMemo<Theme>(() => {
+    const paletteId = resolveThemePaletteId(appearance.accent)
+    return {
+      colors: resolveThemeColors(scheme, paletteId),
+      scheme,
+      paletteId,
+      appearance,
+    }
+  }, [scheme, appearance])
 
   useEffect(() => {
     if (typeof SystemUI?.setBackgroundColorAsync === 'function') {

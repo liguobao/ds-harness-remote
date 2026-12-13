@@ -61,15 +61,15 @@ export function ViewConfigPopover({
         <Text style={styles.modalSectionLabel}>{strings.sessions.groupBy}</Text>
         <Pressable style={styles.modalItem} onPress={() => { onSelectGroupBy('workspace'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.groupByWorkspace}</Text>
-          {groupBy === 'workspace' && <Check size={14} color={colors.ink} />}
+          {groupBy === 'workspace' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
         <Pressable style={styles.modalItem} onPress={() => { onSelectGroupBy('workspace-tree'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.groupByWorkspaceTree}</Text>
-          {groupBy === 'workspace-tree' && <Check size={14} color={colors.ink} />}
+          {groupBy === 'workspace-tree' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
         <Pressable style={styles.modalItem} onPress={() => { onSelectGroupBy('list'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.groupByList}</Text>
-          {groupBy === 'list' && <Check size={14} color={colors.ink} />}
+          {groupBy === 'list' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
 
         <View style={styles.modalDivider} />
@@ -77,11 +77,11 @@ export function ViewConfigPopover({
         <Text style={styles.modalSectionLabel}>{strings.sessions.orderBy}</Text>
         <Pressable style={styles.modalItem} onPress={() => { onSelectOrderBy('manual'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.orderManual}</Text>
-          {orderBy === 'manual' && <Check size={14} color={colors.ink} />}
+          {orderBy === 'manual' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
         <Pressable style={styles.modalItem} onPress={() => { onSelectOrderBy('updated'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.orderUpdated}</Text>
-          {orderBy === 'updated' && <Check size={14} color={colors.ink} />}
+          {orderBy === 'updated' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
 
         <View style={styles.modalDivider} />
@@ -89,15 +89,15 @@ export function ViewConfigPopover({
         <Text style={styles.modalSectionLabel}>{strings.sessions.filterSessions}</Text>
         <Pressable style={styles.modalItem} onPress={() => { onSelectFilterMode('hideArchived'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.filterHideArchived}</Text>
-          {filterMode === 'hideArchived' && <Check size={14} color={colors.ink} />}
+          {filterMode === 'hideArchived' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
         <Pressable style={styles.modalItem} onPress={() => { onSelectFilterMode('all'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.filterAll}</Text>
-          {filterMode === 'all' && <Check size={14} color={colors.ink} />}
+          {filterMode === 'all' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
         <Pressable style={styles.modalItem} onPress={() => { onSelectFilterMode('archivedOnly'); onClose() }}>
           <Text style={styles.modalItemText}>{strings.sessions.filterArchivedOnly}</Text>
-          {filterMode === 'archivedOnly' && <Check size={14} color={colors.ink} />}
+          {filterMode === 'archivedOnly' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
       </Animated.View>
     </View>

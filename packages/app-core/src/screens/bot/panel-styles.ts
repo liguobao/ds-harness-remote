@@ -221,9 +221,16 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       width: 38,
       height: 38,
       borderRadius: 19,
-      backgroundColor: colors.ink,
+      backgroundColor: colors.primary,
       alignItems: 'center',
       justifyContent: 'center',
+    },
+    sendCircleBtnPressed: {
+      backgroundColor: colors.primaryPressed,
+      opacity: 0.85,
+    },
+    sendCircleBtnDisabled: {
+      backgroundColor: colors.surfaceStrong,
     },
   })
 

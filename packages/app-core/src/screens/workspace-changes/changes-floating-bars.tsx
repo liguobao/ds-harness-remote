@@ -70,8 +70,8 @@ export function ChangesFloatingBars({
           ]}
         >
           <View style={styles.selectionHeaderRow}>
-            <View style={[styles.selectionAnchorPill, { backgroundColor: colors.primarySoft }]}>
-              <Text style={[styles.selectionRefText, { color: colors.primary }]} numberOfLines={1}>
+            <View style={[styles.selectionAnchorPill, { backgroundColor: colors.surfaceStrong }]}>
+              <Text style={[styles.selectionRefText, { color: colors.ink }]} numberOfLines={1}>
                 {selectedAnchorLabel}
               </Text>
             </View>
@@ -96,12 +96,12 @@ export function ChangesFloatingBars({
                 style={({ pressed }) => [
                   styles.secondaryBarButton,
                   styles.selectionActionButton,
-                  { backgroundColor: colors.primarySoft },
+                  { backgroundColor: colors.surfaceStrong },
                   pressed && styles.pressed,
                 ]}
               >
-                <MessageSquarePlus size={14} color={colors.primary} />
-                <Text style={[styles.secondaryBarButtonText, { color: colors.primary, fontWeight: '600' }]} numberOfLines={1}>
+                <MessageSquarePlus size={14} color={colors.ink} />
+                <Text style={[styles.secondaryBarButtonText, { color: colors.ink, fontWeight: '600' }]} numberOfLines={1}>
                   {t.tools.changesQuoteShort}
                 </Text>
               </Pressable>
@@ -158,7 +158,7 @@ export function ChangesFloatingBars({
                 pressed && styles.pressed,
               ]}
             >
-              <MessageSquare size={14} color={colors.primary} />
+              <MessageSquare size={14} color={colors.muted} />
               <Text style={[styles.draftSummaryText, { color: colors.ink }]} numberOfLines={1}>
                 {t.tools.changesDraftSummary(reviewCommentsCount, stagedFileCount)}
               </Text>

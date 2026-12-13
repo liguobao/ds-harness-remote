@@ -66,7 +66,7 @@ export function ConnectionHero({ secured, ready, failed }: {
   }, [done, ready])
 
   const line = failed ? colors.danger : colors.ink
-  const whale = failed ? colors.subtle : colors.primary
+  const whale = failed ? colors.subtle : (colors.brand ?? '#3B5AFE')
 
   return (
     <View style={styles.stage} accessible={false} importantForAccessibility="no-hide-descendants">
@@ -115,8 +115,8 @@ export function ConnectionHero({ secured, ready, failed }: {
 function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     stage: { width: TILE, height: TILE, alignSelf: 'center' },
-    halo: { position: 'absolute', left: 0, top: 0, width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.primarySoft },
-    tile: { width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.primarySoft },
+    halo: { position: 'absolute', left: 0, top: 0, width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.brandSoft ?? colors.surfaceStrong },
+    tile: { width: TILE, height: TILE, borderRadius: 30, backgroundColor: colors.brandSoft ?? colors.surfaceStrong },
     tileFailed: { backgroundColor: colors.dangerSoft },
     laptop: { position: 'absolute', left: LAPTOP_LEFT, top: LAPTOP_TOP },
     screen: { position: 'absolute', left: LAPTOP_LEFT + SCREEN.x, top: LAPTOP_TOP + SCREEN.y, width: SCREEN.width, height: SCREEN.height, alignItems: 'center', justifyContent: 'center' },

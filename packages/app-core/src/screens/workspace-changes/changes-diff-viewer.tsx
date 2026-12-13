@@ -302,12 +302,12 @@ export function ChangesDiffViewer({
                 }}
                 style={({ pressed }) => [
                   styles.toolbarTonalPill,
-                  { backgroundColor: colors.primarySoft },
+                  { backgroundColor: colors.surfaceStrong },
                   pressed && styles.pressed,
                 ]}
               >
-                <MessageSquarePlus size={13} color={colors.primary} />
-                <Text style={[styles.toolbarPillText, { color: colors.primary, fontWeight: '600' }]}>
+                <MessageSquarePlus size={13} color={colors.ink} />
+                <Text style={[styles.toolbarPillText, { color: colors.ink, fontWeight: '600' }]}>
                   {t.tools.changesQuoteShort}
                 </Text>
               </Pressable>

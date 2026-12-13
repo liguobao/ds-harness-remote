@@ -24,7 +24,7 @@ import { Alert } from '../ui/alert'
 import { BlurHeaderFrame, GroupCard, GroupRow, IconButton, Screen, SectionTitle, TopBar } from '../ui/components'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
-import { COLOR_PALETTES, radius, spacing, type, type ActivityDockMode } from '../ui/theme'
+import { COLOR_PALETTES, radius, resolveThemePaletteId, spacing, type, type ActivityDockMode } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { Toggle } from '../ui/toggle'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -331,7 +331,7 @@ export function SettingsScreen({
     : themePreference === 'dark'
       ? zhCN.settings.themeDark
       : zhCN.settings.themeSystem
-  const appearanceSummary = `${themeLabel} · ${COLOR_PALETTES[chatAppearance.accent].name} · ${fontLabel}`
+  const appearanceSummary = `${themeLabel} · ${COLOR_PALETTES[resolveThemePaletteId(chatAppearance.accent)].name} · ${fontLabel}`
 
   function settingsPicker<Value extends string>(
     title: string,

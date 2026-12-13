@@ -66,7 +66,7 @@ import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
 import { SubmittedFileStack } from './submitted-file-stack'
 import { SubmittedReviewCard } from '../../ui/review-card'
-import { COLOR_PALETTES, getUserBubblePalettes, hexToRgba } from '../../ui/theme'
+import { COLOR_PALETTES, getUserBubblePalettes } from '../../ui/theme'
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -1051,19 +1051,20 @@ function UserRowResend({ item, status }: { item: ChatMessage; status: string }) 
     </Pressable>
   )
 }
-function HeartbeatMessage({ text, body, searchHighlight }: { text: string; body: string; searchHighlight?: SearchHighlightState }) {
+function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: string; body: string; palette?: ThemeColors; searchHighlight?: SearchHighlightState }) {
   const [expanded, setExpanded] = useState(false)
   const { colors } = useTheme()
+  const activeColors = palette ?? colors
   const styles = useThemedStyles(createStyles)
   return <View>
-    <NativeMarkdown text={body} searchHighlight={searchHighlight} />
+    <NativeMarkdown text={body} colors={palette} searchHighlight={searchHighlight} />
     <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
       onPress={() => setExpanded(value => !value)} style={styles.reasoningHeader}>
-      <Code2 size={16} color={colors.muted} />
-      <Text style={styles.reasoningLabel}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
-      {expanded ? <ChevronUp size={17} color={colors.muted} /> : <ChevronDown size={17} color={colors.muted} />}
+      <Code2 size={16} color={activeColors.muted} />
+      <Text style={[styles.reasoningLabel, { color: activeColors.muted }]}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
+      {expanded ? <ChevronUp size={17} color={activeColors.muted} /> : <ChevronDown size={17} color={activeColors.muted} />}
     </Pressable>
-    {expanded && <Text selectable style={styles.toolDetailCode}>{text}</Text>}
+    {expanded && <Text selectable style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</Text>}
   </View>
 }
 
@@ -1089,43 +1090,33 @@ function HandoffContextCard({
   parsed,
   userBubble,
   isSolid,
-  solidText,
   palette,
   hasTrailingBody,
 }: {
   parsed: ParsedHandoffMessage
   userBubble: boolean
   isSolid: boolean
-  solidText: string
   palette: ReturnType<typeof useTheme>['colors']
   hasTrailingBody: boolean
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const [expanded, setExpanded] = useState(true)
   const { meta } = parsed
-  const darkSolidText = isSolid && !/^#(?:fff|ffffff)$/iu.test(solidText.trim())
-  const cardBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.12)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
-      : colors.surface
-  const cardBorder = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.16 : 0.22)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.14 : 0.24)
-      : palette.surfaceStrong
-  const chipBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.12 : 0.18)
-    : isSolid
-      ? (darkSolidText ? hexToRgba(solidText, 0.12) : palette.surfaceStrong)
-      : colors.surfaceStrong
+  const nestedContrastSurface = userBubble || isSolid
+  const cardBg = nestedContrastSurface
+    ? (palette.toolSurface ?? palette.surfaceStrong)
+    : colors.surface
+  const cardBorder = nestedContrastSurface
+    ? palette.border
+    : palette.surfaceStrong
+  const chipBg = nestedContrastSurface
+    ? palette.surfaceStrong
+    : colors.surfaceStrong
   const chipText = palette.ink
-  const bodyBg = userBubble
-    ? hexToRgba(colors.onInverse, scheme === 'dark' ? 0.08 : 0.16)
-    : isSolid
-      ? hexToRgba(solidText, darkSolidText ? 0.08 : 0.14)
-      : (colors.codeSurface ?? colors.surfaceStrong)
+  const bodyBg = nestedContrastSurface
+    ? 'transparent'
+    : (colors.codeSurface ?? colors.surfaceStrong)
   const stats = meta.filesCount > 0
     ? zhCN.handoff.cardStats(meta.turnsCount, meta.filesCount)
     : zhCN.handoff.cardStatsNoFiles(meta.turnsCount)
@@ -1357,12 +1348,11 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               parsed={parsedHandoff}
               userBubble={Boolean(userBubble)}
               isSolid={isSolid}
-              solidText={solidText}
               palette={activePalette}
               hasTrailingBody={hasTrailingInstruction}
             />
           )}
-          {heartbeatBody !== undefined ? <HeartbeatMessage text={item.text} body={heartbeatBody} searchHighlight={searchHighlight} /> : quotes.length > 0 ? (
+          {heartbeatBody !== undefined ? <HeartbeatMessage text={item.text} body={heartbeatBody} palette={activePalette} searchHighlight={searchHighlight} /> : quotes.length > 0 ? (
             <View style={styles.userMessageInlineWrap}>
               {quotes.map((quoteText, index) => (
                 <View key={`quote:${index}`} style={styles.composerInlineQuoteBadge}>
@@ -1795,7 +1785,7 @@ function QuestionCard({ item, busy, onRespond }: {
                 onPress={() => toggle(question.id, option.label, question.multiSelect === true)}
                 style={[styles.optionRow, chosen && styles.optionChosen]}
               >
-                <View style={[styles.optionDot, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onInverse} strokeWidth={2.5} />}</View>
+                <View style={[styles.optionDot, chosen && styles.optionDotChosen]}>{chosen && <Check size={11} color={colors.onPrimary ?? colors.white} strokeWidth={2.5} />}</View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.optionLabel}>{option.label}</Text>
                   {option.description !== undefined && option.description.trim().length > 0 && (
@@ -1823,7 +1813,7 @@ function QuestionCard({ item, busy, onRespond }: {
           />
         </View>
       ))}
-      <Button label={zhCN.chat.submitAnswer} variant="inverse" onPress={() => void onRespond(item.id, selected, custom)} loading={isBusy} disabled={!allAnswered || (item.questionState === 'open' && remaining === 0)} />
+      <Button label={zhCN.chat.submitAnswer} onPress={() => void onRespond(item.id, selected, custom)} loading={isBusy} disabled={!allAnswered || (item.questionState === 'open' && remaining === 0)} />
     </View>
   )
 }

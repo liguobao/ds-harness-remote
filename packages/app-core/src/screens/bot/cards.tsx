@@ -231,7 +231,7 @@ const createCardStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     letterBadgeActive: {
-      backgroundColor: colors.ink,
+      backgroundColor: colors.primary,
     },
     letterText: {
       fontSize: 13,
@@ -239,7 +239,7 @@ const createCardStyles = (colors: ThemeColors) =>
       color: colors.muted,
     },
     letterTextActive: {
-      color: colors.surface,
+      color: colors.onPrimary ?? colors.white,
     },
     optionBody: {
       flex: 1,

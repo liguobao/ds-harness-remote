@@ -252,12 +252,12 @@ function ExpandedComposerContent({
                 onSubmit()
                 onClose()
               }}
-              style={({ pressed }) => [styles.sendButton, pressed && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
+              style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
             >
               {sending ? (
-                <ActivityIndicator size="small" color={colors.onInverse ?? colors.white} />
+                <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
               ) : (
-                <ArrowUp size={20} color={sendDisabled ? colors.subtle : (colors.onInverse ?? colors.white)} strokeWidth={2.4} />
+                <ArrowUp size={20} color={sendDisabled ? colors.subtle : (colors.onPrimary ?? colors.white)} strokeWidth={2.4} />
               )}
             </Pressable>
           )}

@@ -36,7 +36,7 @@ function phase(status: TimelineTask['status']) {
 function Meter({ measure }: { measure: Measure }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
-  const palette = { done: colors.success, active: colors.primary, blocked: colors.warning, pending: colors.border }
+  const palette = { done: colors.success, active: colors.statusActive ?? '#2563EB', blocked: colors.warning, pending: colors.border }
   return <View style={styles.track} accessible accessibilityRole="progressbar"
     accessibilityLabel={strings.timeline.progress} accessibilityValue={{ text: percent(measure.done) }}>
     {(['done', 'active', 'blocked', 'pending'] as const).map(key => measure[key] > 0
@@ -146,7 +146,7 @@ function Choices({ items, selected, choose, revealSelected = false }: {
       } : undefined}
       accessibilityState={{ selected: item.id === selected }} onPress={() => choose(item.id)}
       style={[styles.chip, item.id === selected && styles.chosen]}>
-      <Text style={styles.small} numberOfLines={2}>{item.title}</Text>
+      <Text style={[styles.small, item.id === selected && styles.chosenText]} numberOfLines={2}>{item.title}</Text>
     </Pressable>)}
   </ScrollView>
 }
@@ -325,5 +325,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   selected: { backgroundColor: colors.surface },
   section: { gap: spacing.xs, paddingVertical: spacing.xs },
   chip: { maxWidth: 220, borderRadius: radius.md, justifyContent: 'center', paddingHorizontal: spacing.sm, minHeight: 44 },
-  chosen: { backgroundColor: colors.surfaceStrong },
+  chosen: { backgroundColor: colors.primarySoft },
+  chosenText: { color: colors.primaryStrong ?? colors.primary, fontWeight: '600' },
 })
