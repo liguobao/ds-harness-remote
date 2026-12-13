@@ -24,6 +24,11 @@ import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-fil
 import { isOutsideWorkspaceError, sessionToolsError } from './session-tools-error'
 import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
+import {
+  cacheDownload, downloadScope, DownloadUnavailable, resolveDownload, workspaceDownloadRef,
+  type DownloadRef, type OfficeCopy,
+} from '../services/download-cache'
+import type { WorkspaceFileStat } from '../services/session-tools'
 import { PdfPreview } from './pdf-preview'
 import {
   classifyWorkspaceFile,
@@ -36,10 +41,11 @@ import {
   sanitizeOpenFileName,
   WORKSPACE_PREVIEW_TOO_LARGE,
   type WorkspaceDownloadProgress,
+  type WorkspaceReader,
 } from '../services/workspace-file-preview'
 
 export { safeOpenMimeType, sanitizeOpenFileName }
-import { requireSessionTools } from '../state/store'
+import { requireSessionTools, useAppStore } from '../state/store'
 import { Alert } from '../ui/alert'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
@@ -87,9 +93,16 @@ async function sweepStaleOpenTempFiles(maxAgeMs = STALE_OPEN_CACHE_MS): Promise<
   }
 }
 
+type FileSourceProps = {
+  offline?: boolean
+  botFile?: { ref: DownloadRef; onRefresh?: () => void }
+}
+
 export function WorkspaceFileViewer({
   sessionId,
   file,
+  offline,
+  botFile,
   leadingMode,
   onLeadingPress,
   onOpenDirectory,
@@ -97,7 +110,7 @@ export function WorkspaceFileViewer({
   onMenuOpenChange,
   railOpen: controlledRailOpen,
   onRailOpenChange,
-}: {
+}: FileSourceProps & {
   sessionId: string
   file: string
   leadingMode: 'close' | 'back'
@@ -117,6 +130,10 @@ export function WorkspaceFileViewer({
   const [error, setError] = useState<{ message: string; retryable: boolean }>()
   const [notice, setNotice] = useState<string>()
   const [revision, setRevision] = useState(0)
+  const scope = useAppStore(downloadScope)
+  const [copyStatus, setCopyStatus] = useState<'localCopy' | 'remoteChanged'>()
+  const [originalOnly, setOriginalOnly] = useState(false)
+  const officeCopy = useRef<OfficeCopy | undefined>(undefined)
   const [selectingText, setSelectingText] = useState(false)
   const [fileBytes, setFileBytes] = useState<number>()
   const [downloading, setDownloading] = useState(false)
@@ -155,7 +172,23 @@ export function WorkspaceFileViewer({
   const kind = classifyWorkspaceFile(file)
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const tooLargeToSave = fileBytes !== undefined && fileBytes > MAX_DOWNLOAD_BYTES
-  const messageAttachment = isMessageFilePath(file)
+  const messageAttachment = !!botFile || isMessageFilePath(file)
+  const botRef = botFile?.ref
+  const forceRefresh = useRef(false)
+  const source = useCallback(async (signal: AbortSignal, refresh = false) => {
+    const remote = offline || botRef ? undefined : requireSessionTools(sessionId)
+    const ref = botRef ?? workspaceDownloadRef(scope, sessionId, file)
+    // Only structured, content-addressed journal attachments are immutable.
+    // A matching path in Markdown alone is not an attachment reference.
+    const attachment = isMessageFilePath(file) && useAppStore.getState().messages[sessionId]?.some(item =>
+      item.kind === 'message' && item.role === 'user' && item.files?.some(entry =>
+        entry.source === 'attachment' && entry.path === file && entry.attachmentId?.startsWith('sha256:')))
+    const { local, changed } = refresh && remote ? {} : await resolveDownload(ref,
+      remote && !attachment ? () => remote.statFile(sessionId, file, signal) : undefined)
+    if (signal.aborted || scope !== downloadScope(useAppStore.getState()) || (botRef && botRef.scope !== scope)) throw new DownloadUnavailable()
+    if (!local && !remote) throw new DownloadUnavailable()
+    return { ref, local, changed, remote }
+  }, [scope, sessionId, file, offline, botRef])
 
   const showNotice = useCallback((message: string) => {
     setNotice(message)
@@ -190,7 +223,7 @@ export function WorkspaceFileViewer({
       shareController.current?.abort()
       shareController.current = undefined
     }
-  }, [sessionId, file, setMenuOpen, setRailOpen])
+  }, [sessionId, file, scope, botRef, setMenuOpen, setRailOpen])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -198,26 +231,56 @@ export function WorkspaceFileViewer({
     setError(undefined)
     setText(undefined)
     setBinary(undefined)
-    const run = async () => {
-      const tools = requireSessionTools(sessionId)
+    setCopyStatus(undefined)
+    setFileBytes(undefined)
+    setOriginalOnly(false)
+    officeCopy.current = undefined
+    const { signal } = controller
+    const preview = async (tools: WorkspaceReader) => {
       if (kind === 'text') {
-        const result = await loadWorkspaceTextPreview(tools, sessionId, file, controller.signal)
-        if (!controller.signal.aborted) setText(result)
-      } else if (kind === 'image' || kind === 'pdf' || kind === 'office') {
-        const result = await loadWorkspacePreview(tools, sessionId, file, kind, controller.signal)
-        if (!controller.signal.aborted) setBinary(result)
-      } else if (kind === 'unsupported' && onOpenDirectoryRef.current !== undefined) {
-        // Linked paths can be folders; the stat endpoint does not report the
-        // type, so an unclassifiable path checks directory listing first.
-        try {
-          const result = await tools.listFiles(sessionId, file, controller.signal)
-          if (!controller.signal.aborted && result !== undefined) {
-            onOpenDirectoryRef.current?.(file.replace(/\/+$/u, ''))
-          }
-        } catch {
-          // Non-directory unsupported files fall through to the unsupported view.
+        const result = await loadWorkspaceTextPreview(tools, sessionId, file, signal)
+        if (!signal.aborted) setText(result)
+      } else if (kind !== 'unsupported') {
+        let origin: WorkspaceFileStat | undefined
+        const result = await loadWorkspacePreview(tools, sessionId, file, kind, signal, stat => { origin = stat })
+        if (!signal.aborted) {
+          if (origin) officeCopy.current = { source: origin, preview: result }
+          setBinary(result)
         }
       }
+    }
+    const run = async () => {
+      const refresh = forceRefresh.current
+      forceRefresh.current = false
+      const { local, remote, changed } = await source(signal, refresh)
+      if (local) {
+        setFileBytes(local.stat.bytes)
+        setCopyStatus('localCopy')
+        if (kind !== 'office' || local.office) {
+          try {
+            await preview(local.reader)
+            return
+          } catch (reason) {
+            if (signal.aborted || !remote || !(reason instanceof DownloadUnavailable)) throw reason
+          }
+        } else if (!remote) {
+          setOriginalOnly(true)
+          return
+        }
+        setCopyStatus(undefined)
+      }
+      if (!remote || signal.aborted) return
+      if (changed) setCopyStatus('remoteChanged')
+      void remote.statFile(sessionId, file, signal)
+        .then(stat => { if (!signal.aborted) setFileBytes(stat.bytes) }).catch(() => {})
+      if (kind === 'unsupported' && onOpenDirectoryRef.current !== undefined) {
+        try {
+          const result = await remote.listFiles(sessionId, file, signal)
+          if (!signal.aborted && result !== undefined) onOpenDirectoryRef.current?.(file.replace(/\/+$/u, ''))
+        } catch {
+          // Linked paths may be folders. Other paths keep the original-file actions.
+        }
+      } else await preview(remote)
     }
     void run()
       .catch(e => {
@@ -226,7 +289,8 @@ export function WorkspaceFileViewer({
         const textTooLarge = kind === 'text' && typeof e === 'object' && e !== null
           && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
         setError({
-          message: imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
+          message: e instanceof DownloadUnavailable ? t.tools.noLocalCopy
+            : imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
             : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
           retryable: !isOutsideWorkspaceError(e),
         })
@@ -235,29 +299,47 @@ export function WorkspaceFileViewer({
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [sessionId, file, kind, revision])
+  }, [sessionId, file, kind, revision, source])
 
-  useEffect(() => {
-    const controller = new AbortController()
-    setFileBytes(undefined)
-    void Promise.resolve()
-      .then(() => requireSessionTools(sessionId).statFile(sessionId, file, controller.signal))
-      .then(stat => {
-        if (!controller.signal.aborted) setFileBytes(stat.bytes)
-      })
-      .catch(() => {})
-    return () => controller.abort()
-  }, [sessionId, file, revision])
-
-  const writeDownloadedFile = async (temporary: LocalFile, signal: AbortSignal): Promise<void> => {
+  const writeDownloadedFile = async (temporary: LocalFile, signal: AbortSignal) => {
+    const { local, remote, ref } = await source(signal)
+    const write = async (tools: WorkspaceReader) => {
+      const handle = temporary.open(FileMode.Truncate)
+      try {
+        return await loadWorkspaceDownload(
+          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
+        )
+      } finally {
+        handle.close()
+      }
+    }
     temporary.create()
-    const handle = temporary.open()
+    if (local) {
+      try {
+        await write(local.reader)
+        return
+      } catch (reason) {
+        if (signal.aborted || !remote || !(reason instanceof DownloadUnavailable)) throw reason
+      }
+    }
+    if (!remote) throw new DownloadUnavailable()
+    const stat = await write(remote)
+    return { ref, stat }
+  }
+
+  type SavedSource = Awaited<ReturnType<typeof writeDownloadedFile>>
+  const remember = async (temporary: LocalFile, saved: SavedSource, signal: AbortSignal) => {
+    if (!saved || signal.aborted) return true
+    if (!saved.ref) return false
     try {
-      await loadWorkspaceDownload(
-        requireSessionTools(sessionId), sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
-      )
-    } finally {
-      handle.close()
+      const input = temporary.open(FileMode.ReadOnly)
+      try {
+        return await cacheDownload(saved.ref, saved.stat, (_, length) => input.readBytes(length), signal, officeCopy.current)
+      } finally {
+        input.close()
+      }
+    } catch {
+      return false
     }
   }
 
@@ -269,12 +351,14 @@ export function WorkspaceFileViewer({
     shareController.current = controller
     setIosDestination(destination)
     try {
+      let saved: SavedSource
+      let cached = true
       const exported = await exportIosFile(filename, destination, async temporary => {
-        await writeDownloadedFile(temporary, signal)
+        saved = await writeDownloadedFile(temporary, signal)
         if (!signal.aborted) setTransferProgress(undefined)
-      }, signal)
+      }, signal, async temporary => { cached = await remember(temporary, saved, signal) })
       if (exported && !signal.aborted && destination !== 'share') {
-        showNotice(destination === 'photos' ? t.tools.savedToPhotos : t.tools.downloaded)
+        showNotice(!cached ? t.tools.savedWithoutCache : destination === 'photos' ? t.tools.savedToPhotos : t.tools.downloaded)
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -305,12 +389,13 @@ export function WorkspaceFileViewer({
       if (controller.signal.aborted || (directory !== undefined && !directory.granted)) return
       const safeSaveName = sanitizeOpenFileName(filename)
       temporary = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeSaveName}`)
-      await writeDownloadedFile(temporary, controller.signal)
+      const saved = await writeDownloadedFile(temporary, controller.signal)
       if (controller.signal.aborted) return
       if (downloads?.supported) {
         const pending = await downloads.prepare(temporary.uri, filename)
         await downloads.finish(pending, !controller.signal.aborted)
-        if (!controller.signal.aborted) showNotice(t.tools.savedToDownloads)
+        const cached = await remember(temporary, saved, controller.signal)
+        if (!controller.signal.aborted) showNotice(cached ? t.tools.savedToDownloads : t.tools.savedWithoutCache)
         return
       }
       if (directory === undefined || !directory.granted) return
@@ -336,7 +421,8 @@ export function WorkspaceFileViewer({
       }
       if (controller.signal.aborted) return
       uri = undefined
-      if (!controller.signal.aborted) showNotice(t.tools.downloaded)
+      const cached = await remember(temporary, saved, controller.signal)
+      if (!controller.signal.aborted) showNotice(cached ? t.tools.downloaded : t.tools.savedWithoutCache)
     } catch (e) {
       if (!controller.signal.aborted) {
         Alert.alert(
@@ -430,7 +516,8 @@ export function WorkspaceFileViewer({
   }
 
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
-  const unsupportedPreview = !loading && error === undefined && kind === 'unsupported'
+  const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
+  const unsupportedPreview = !loading && error === undefined && (kind === 'unsupported' || originalOnly)
   const progress = transferProgress !== undefined && (
     <FileTransferProgress {...transferProgress} />
   )
@@ -590,6 +677,9 @@ export function WorkspaceFileViewer({
                 )}
               </View>
             )}
+            {copyStatus && !loading && !error && (
+              <Text style={[styles.caption, { color: colors.muted }]}>{t.tools[copyStatus]}</Text>
+            )}
             {(ios || (!unsupportedPreview && transferProgress !== undefined)) && (
               <View style={[styles.progressFooter, {
                 backgroundColor: colors.background,
@@ -719,15 +809,19 @@ export function WorkspaceFileViewer({
 
             <Pressable
               accessibilityRole="button"
-              disabled={loading || downloading || sharing || iosDestination !== undefined}
+              disabled={refreshDisabled}
               onPress={() => {
                 setMenuOpen(false)
-                setRevision(v => v + 1)
+                if (botFile) botFile.onRefresh?.()
+                else {
+                  forceRefresh.current = true
+                  setRevision(v => v + 1)
+                }
               }}
               style={({ pressed }) => [
                 styles.menuRow,
                 pressed && { backgroundColor: colors.surfaceStrong },
-                (loading || downloading || sharing || iosDestination !== undefined) && styles.menuRowDisabled,
+                refreshDisabled && styles.menuRowDisabled,
               ]}
             >
               <RefreshCw size={18} color={colors.ink} strokeWidth={1.9} />
@@ -786,10 +880,12 @@ export function FileViewerModal({
   visible,
   sessionId,
   file,
+  offline,
+  botFile,
   onClose,
   onDismiss,
   onOpenDirectory,
-}: {
+}: FileSourceProps & {
   visible: boolean
   sessionId: string
   file: string
@@ -835,6 +931,8 @@ export function FileViewerModal({
       {showing ? (
         <WorkspaceFileViewer
           sessionId={sessionId}
+          offline={offline}
+          botFile={botFile}
           file={file}
           leadingMode="close"
           onLeadingPress={onClose}

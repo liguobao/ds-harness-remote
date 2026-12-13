@@ -248,6 +248,7 @@ export async function saveBotDownloadedFile(file: BotDownloadedFile): Promise<bo
   }
 
   const temp = new LocalFile(Paths.cache, `bot-${Date.now()}-${safeName}`)
+  temp.create()
   const handle = temp.open(FileMode.Truncate)
   try {
     handle.writeBytes(file.bytes)
@@ -255,8 +256,8 @@ export async function saveBotDownloadedFile(file: BotDownloadedFile): Promise<bo
     handle.close()
   }
   try {
-    await Share.share({ url: temp.uri, title: safeName })
-    return true
+    const result = await Share.share({ url: temp.uri, title: safeName })
+    return result.action === Share.sharedAction
   } finally {
     try {
       if (temp.exists) temp.delete()

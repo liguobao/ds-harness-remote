@@ -10,6 +10,7 @@ import { ChatAppearanceScreen } from './chat-appearance-screen'
 import { DeviceConnectionInfo } from './device-screens'
 import { DiagnosticsScreen } from './diagnostics-screen'
 import { useUpdateCheck } from '../services/app-update'
+import { clearDownloads } from '../services/download-cache'
 import { browsePreference, useBrowseMemory } from '../services/browse-memory'
 import { connectionLogEntries, subscribeConnectionLog } from '../services/connection-log'
 import { foregroundService } from '../services/foreground-service'
@@ -285,6 +286,20 @@ export function SettingsScreen({
       onSigningOutChange?.(false)
     }
   }
+
+  const confirmClearDownloads = () => Alert.alert(
+    zhCN.tools.clearDownloads,
+    zhCN.tools.clearDownloadsBody,
+    [
+      { text: zhCN.common.cancel, style: 'cancel' },
+      { text: zhCN.common.delete, style: 'destructive', onPress: () => {
+        void clearDownloads().then(
+          () => Alert.alert(zhCN.tools.downloadsCleared),
+          () => Alert.alert(zhCN.tools.failed),
+        )
+      } },
+    ],
+  )
 
   const confirmReset = () => Alert.alert(
     zhCN.settings.resetTitle,
@@ -604,7 +619,8 @@ export function SettingsScreen({
   )
   const signOutRows = (
     <GroupCard style={styles.signOutCard}>
-      <GroupRow first icon={LogOut} label={zhCN.settings.signOut} danger chevron={false} disabled={signingOut} onPress={confirmSignOut} />
+      <GroupRow first icon={Download} label={zhCN.tools.clearDownloads} chevron={false} disabled={signingOut} onPress={confirmClearDownloads} />
+      <GroupRow icon={LogOut} label={zhCN.settings.signOut} danger chevron={false} disabled={signingOut} onPress={confirmSignOut} />
       <GroupRow icon={RotateCcw} label={zhCN.settings.resetLocal} danger chevron={false} disabled={signingOut} onPress={confirmReset} />
     </GroupCard>
   )

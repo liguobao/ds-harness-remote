@@ -18,6 +18,7 @@ export async function exportIosFile(
   destination: IosFileDestination,
   populate: (file: File) => Promise<void>,
   signal?: AbortSignal,
+  onSaved?: (file: File) => Promise<void>,
 ): Promise<boolean> {
   if (Platform.OS !== 'ios' || exporting || signal?.aborted) return false
   const directory = new Directory(Paths.cache, directoryPrefix + randomUUID())
@@ -44,7 +45,9 @@ export async function exportIosFile(
     const file = new File(directory, sanitizeOpenFileName(name))
     await populate(file)
     if (signal?.aborted) return false
-    return await native.exportFile(file.uri, destination)
+    const exported = await native.exportFile(file.uri, destination)
+    if (exported && !signal?.aborted && destination !== 'share') await onSaved?.(file)
+    return exported
   } finally {
     try {
       if (directory.exists) directory.delete()

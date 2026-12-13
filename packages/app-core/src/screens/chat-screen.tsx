@@ -1533,12 +1533,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const connected = connection.phase === 'connected' && !reconnectingSession
 
   const openWorkspaceFile = useCallback((path: string) => {
-    if (!connected) {
-      Alert.alert(strings.tools.files, strings.chat.offlineNotice)
-      return
-    }
     setPreviewFilePath(path)
-  }, [connected])
+  }, [])
 
   useEffect(() => {
     openFileLinkRef.current = openWorkspaceFile
@@ -2835,7 +2831,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
         />
       )}
       <FileViewerModal
-        visible={previewFilePath !== undefined && connected}
+        visible={previewFilePath !== undefined}
+        offline={!connected}
         sessionId={session.sessionId}
         file={previewFilePath ?? ''}
         onClose={() => setPreviewFilePath(undefined)}

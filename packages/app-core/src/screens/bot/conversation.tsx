@@ -1,10 +1,13 @@
+import { FileViewerModal } from '../workspace-file-viewer'
+import { createModalActionQueue } from '../chat/modal-action-queue'
+import { botDownloadRef, cacheDownload, downloadScope, findDownload, type DownloadRef } from '../../services/download-cache'
 import { reachedHistoryEdge } from '../chat/history-gesture'
 import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
-import { AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { Platform, AccessibilityInfo, ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, Text, TextInput, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { Image as ImageIcon, MessageCircle, Paperclip, Users, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, type CustomPrompt } from '../../services/storage'
@@ -143,6 +146,11 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     () => (selectedTaskId ? objects(bot?.tasks).find(t => text(t.id) === selectedTaskId) : undefined),
     [bot?.tasks, selectedTaskId],
   )
+  const scope = useAppStore(downloadScope)
+  const fileActions = useRef(createModalActionQueue(Platform.OS === 'ios')).current
+  const [savedFile, setSavedFile] = useState<{
+    ref: DownloadRef; file: BotObject; sessionId: string; name: string
+  }>()
   const [fileLinkPath, setFileLinkPath] = useState<string>()
   const sessions = useAppStore(store => store.sessions)
   const openSession = useAppStore(store => store.openSession)
@@ -190,9 +198,10 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     // External URLs open in browser regardless of bot readiness or connection state
     if (openSafeExternalUrl(href)) return
 
-    if (!ready || !connected) return
+    if (!ready) return
     const targetSessionId = decodeSessionMentionUri(href)
     if (targetSessionId !== undefined) {
+      if (!connected) return
       const matchedBot = state.bots.find(
         entry =>
           entry.sessionId === targetSessionId
@@ -307,7 +316,16 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     || state.readOnly !== undefined
   const disabled = busy || inputDisabled || !connected || client === undefined
   useEffect(() => { historyGesture.current = null; olderBusyRef.current = false; setEarlier([]); setCursor(undefined); setProgress([]); setSpeaking([]); setOlderBusy(false); setError(undefined); atEnd.current = true; scrolling.current = false; followEnd() }, [session.sessionId])
-  useEffect(() => { mounted.current = true; request.current = new AbortController(); return () => { mounted.current = false; request.current.abort() } }, [session.sessionId])
+  useEffect(() => {
+    mounted.current = true
+    request.current = new AbortController()
+    setSavedFile(undefined)
+    return () => {
+      mounted.current = false
+      request.current.abort()
+      fileActions.cancel()
+    }
+  }, [session.sessionId, scope, fileActions])
   useEffect(() => {
     if (room === undefined || !active || !connected || client === undefined) {
       setSpeaking([])
@@ -401,8 +419,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     }
   }
 
-  const onDownloadPresented = useCallback(async (file: BotObject, fallbackSessionId?: string) => {
-    if (!client) return
+  const onDownloadPresented = useCallback(async (file: BotObject, fallbackSessionId?: string, refresh = false) => {
     const activeRequest = request.current
     const signal = activeRequest.signal
     const fileSessionId = text(file.sessionId) || fallbackSessionId || session.sessionId
@@ -410,21 +427,36 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
     const index = typeof file.index === 'number' ? file.index : 0
     const attachmentId = text(file.attachmentId) || undefined
     const name = text(file.name) || text(file.path).split(/[\\/]/).pop() || 'file'
+    const target = { sessionId: fileSessionId, attachmentId, seq, index, name }
+    const ref = botDownloadRef(scope, target)
     try {
+      const cached = !refresh && ref ? await findDownload(ref) : undefined
+      if (!mounted.current || signal.aborted) return
+      if (cached && ref) {
+        setSavedFile({ ref, file, sessionId: fileSessionId, name: cached.stat.absolutePath })
+        return
+      }
+      if (!connected || !client) {
+        setError(s.tools.noLocalCopy)
+        return
+      }
       await client.negotiate(signal)
       if (!mounted.current || signal.aborted) return
-      const downloaded = await downloadBotFileChunked(
-        client,
-        { sessionId: fileSessionId, attachmentId, seq, index, name },
-        { chunked: client.hasCapability('file-download-chunks'), signal },
-      )
+      const downloaded = await downloadBotFileChunked(client, target, {
+        chunked: client.hasCapability('file-download-chunks'), signal,
+      })
       if (!mounted.current || signal.aborted) return
-      await saveBotDownloadedFile(downloaded)
+      if (await saveBotDownloadedFile(downloaded)) {
+        const { bytes } = downloaded
+        const cached = await cacheDownload(ref, { absolutePath: downloaded.name, version: 'bot', bytes: bytes.length },
+          (offset, length) => bytes.subarray(offset, offset + length), signal)
+        if (!cached && !signal.aborted) setError(s.tools.savedWithoutCache)
+      }
     } catch (reason) {
       if (!mounted.current || signal.aborted) return
       setError(reason instanceof Error ? reason.message : s.bots.unavailable)
     }
-  }, [client, session.sessionId])
+  }, [client, session.sessionId, scope, connected])
 
   const sendSubmission = async (rawText: string, clearDraft: boolean): Promise<boolean> => {
     if (sendingRef.current || disabled) return false
@@ -1517,6 +1549,21 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
       onBack={() => { setPromptEditing(null); setPromptsManagerOpen(true) }}
       onClose={() => setPromptEditing(null)}
       onSave={(title, text) => void savePromptEdit(title, text)}
+    />
+    <FileViewerModal
+      visible={ready && active && (savedFile !== undefined || (!connected && fileLinkPath !== undefined))}
+      sessionId={session.sessionId}
+      file={savedFile?.name ?? fileLinkPath ?? ''}
+      offline={!connected}
+      botFile={savedFile && {
+        ref: savedFile.ref,
+        onRefresh: connected && client ? () => fileActions.run(
+          () => setSavedFile(undefined),
+          () => void onDownloadPresented(savedFile.file, savedFile.sessionId, true),
+        ) : undefined,
+      }}
+      onClose={() => { setSavedFile(undefined); setFileLinkPath(undefined) }}
+      onDismiss={fileActions.onDismiss}
     />
     {fileLinkPath !== undefined && connected && ready && <SessionToolsPanel
       key={`${session.sessionId}:${fileLinkPath}`} mode="files" sessionId={session.sessionId}
