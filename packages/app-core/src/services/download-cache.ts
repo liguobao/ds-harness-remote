@@ -21,6 +21,8 @@ type Entry = {
   id: string
   stat: WorkspaceFileStat
   stored: number
+  android?: { uri: string; md5: string }
+  receiptOnly?: boolean
   office?: { size: number; missingFonts: string[] }
 }
 type Store = { fs: FS; root: string; secret: Uint8Array; entries: Entry[] }
@@ -105,7 +107,8 @@ async function publish(s: Store, entries: Entry[]) {
   const data = new TextEncoder().encode(JSON.stringify(entries))
   await s.fs.writeAsStringAsync(s.root + 'tmp', JSON.stringify(encryptFrame(s.secret, data, INDEX)))
   await s.fs.moveAsync({ from: s.root + 'tmp', to: s.root + 'index' })
-  const removed = s.entries.filter(entry => !entries.includes(entry))
+  const retainedIds = new Set(entries.map(entry => entry.id))
+  const removed = s.entries.filter(entry => !retainedIds.has(entry.id))
   s.entries = entries
   for (const entry of removed) {
     await s.fs.deleteAsync(s.root + entry.id, { idempotent: true }).catch(() => {})
@@ -180,6 +183,46 @@ export async function cacheDownload(
   }).catch(() => false)
 }
 
+// The receipt lives in the encrypted index, including for files above the offline cache budget.
+// The local checksum only detects edits to a user export. Never read that file as a trusted preview.
+export async function recordAndroidExport(
+  ref: DownloadRef | undefined, stat: WorkspaceFileStat, uri: string, staged: string, signal: AbortSignal,
+): Promise<void> {
+  if (!ref || !uri.startsWith('content://') || stat.bytes === undefined) return
+  await exclusive(async () => {
+    check(ref, signal)
+    const s = await openStore()
+    if (!(await s.fs.getInfoAsync(s.root)).exists) await s.fs.makeDirectoryAsync(s.root, { intermediates: true })
+    const info = await s.fs.getInfoAsync(staged, { md5: true })
+    if (!info.exists || info.size !== stat.bytes || !info.md5) return
+    const current = s.entries.find(item => item.key === ref.key)
+    const entry: Entry = current && sameFileIdentity(current.stat, stat)
+      ? { ...current }
+      : { key: ref.key, id: (await import('expo-crypto')).randomUUID(), stat, stored: 0, receiptOnly: true }
+    entry.android = { uri, md5: info.md5 }
+    check(ref, signal)
+    await publish(s, retainedDownloads([entry, ...s.entries.filter(item => item.key !== ref.key)]))
+  }).catch(() => {})
+}
+
+export async function currentAndroidExport(
+  ref: DownloadRef | undefined, currentStat: () => Promise<WorkspaceFileStat>, signal: AbortSignal,
+): Promise<string | undefined> {
+  if (!ref) return undefined
+  const entry = await exclusive(async () => {
+    check(ref, signal)
+    return (await openStore()).entries.find(item => item.key === ref.key)
+  }).catch(() => undefined)
+  if (!entry?.android) return undefined
+  // A failed permission/version check must propagate. Never silently reuse a revoked path.
+  if (!sameFileIdentity(entry.stat, await currentStat())) return undefined
+  check(ref, signal)
+  const fs = await import('expo-file-system/legacy')
+  const info = await fs.getInfoAsync(entry.android.uri, { md5: true }).catch(() => undefined)
+  check(ref, signal)
+  return info?.exists && info.md5 === entry.android.md5 && store?.entries.includes(entry) ? entry.android.uri : undefined
+}
+
 export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | undefined> {
   if (!ref || ref.epoch !== epoch) return
   return exclusive(async () => {
@@ -190,7 +233,7 @@ export async function findDownload(ref?: DownloadRef): Promise<LocalDownload | u
     }
     const s = await openStore()
     const entry = s.entries.find(item => item.key === ref.key)
-    if (!entry) return
+    if (!entry || entry.receiptOnly) return
     const dir = s.root + entry.id + '/'
     if (!(await s.fs.getInfoAsync(dir)).exists) {
       await publish(s, s.entries.filter(item => item !== entry))

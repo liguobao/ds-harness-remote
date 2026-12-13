@@ -4,7 +4,7 @@ import {
   loadWorkspaceDownload, loadWorkspacePreview, loadWorkspaceTextPreview, PREVIEW_CHUNK_BYTES,
 } from '../src/services/workspace-file-preview'
 
-const { files, keys } = vi.hoisted(() => ({ files: new Map<string, string>(), keys: new Map<string, string>() }))
+const { exportsByUri, files, keys } = vi.hoisted(() => ({ exportsByUri: new Map<string, {size: number; md5: string}>(), files: new Map<string, string>(), keys: new Map<string, string>() }))
 vi.mock('expo-crypto', () => ({
   getRandomBytes: (size: number) => crypto.getRandomValues(new Uint8Array(size)),
   randomUUID: () => crypto.randomUUID(),
@@ -17,7 +17,9 @@ vi.mock('expo-secure-store', () => ({
 }))
 vi.mock('expo-file-system/legacy', () => ({
   cacheDirectory: 'file:///cache/',
-  getInfoAsync: async (path: string) => ({ exists: [...files.keys()].some(name => name.startsWith(path)) }),
+  getInfoAsync: async (path: string) => exportsByUri.has(path)
+    ? { exists: true, ...exportsByUri.get(path) }
+    : { exists: [...files.keys()].some(name => name.startsWith(path)) },
   makeDirectoryAsync: async (path: string) => files.set(path, ''),
   readDirectoryAsync: async (path: string) => [...new Set([...files.keys()].map(name => name.slice(path.length).split('/')[0]))],
   readAsStringAsync: async (path: string) => files.get(path),
@@ -37,7 +39,7 @@ const data = Buffer.from('a'.repeat(PREVIEW_CHUNK_BYTES - 1) + '测试 private p
 const stat = { absolutePath: '/private/file.txt', version: 'v1', bytes: data.length }
 const read = (offset: number, length: number) => data.subarray(offset, offset + length)
 const refFor = (cache: Awaited<ReturnType<typeof load>>) => cache.workspaceDownloadRef('host', 's', 'file.txt')!
-beforeEach(() => { files.clear(); keys.clear() })
+beforeEach(() => { files.clear(); keys.clear(); exportsByUri.clear() })
 afterEach(() => { vi.restoreAllMocks() })
 
 it('reopens authenticated chunks after restart, rechecks remote versions and never masks denial', async () => {
@@ -175,3 +177,45 @@ it('re-exports a cached LAN download above the disconnected limit and preserves 
   expect(saved.bytes).toBe(bytes)
   expect(written).toBe(bytes)
 }, 15000)
+
+it('recognizes an unchanged Android export across restarts and restores deleted files from authenticated bytes', async () => {
+  const cache = await load()
+  const ref = refFor(cache)
+  const uri = 'content://media/external/downloads/12'
+  const staged = 'file:///staged'
+  const saved = { size: data.length, md5: 'first' }
+  exportsByUri.set(staged, saved)
+  exportsByUri.set(uri, saved)
+  await cache.cacheDownload(ref, stat, read, signal)
+  await cache.recordAndroidExport(ref, stat, uri, staged, signal)
+  expect(JSON.stringify([...files])).not.toContain(uri)
+  const restarted = await load()
+  const current = () => restarted.currentAndroidExport(ref, async () => stat, signal)
+  expect(await current()).toBe(uri)
+  expect(await restarted.currentAndroidExport(ref, async () => ({ ...stat, version: 'new' }), signal)).toBeUndefined()
+  await expect(restarted.currentAndroidExport(ref, async () => { throw new Error('denied') }, signal)).rejects.toThrow('denied')
+  exportsByUri.set(uri, { ...saved, md5: 'edited' })
+  expect(await current()).toBeUndefined()
+  exportsByUri.delete(uri)
+  expect(await current()).toBeUndefined()
+  const { local } = await restarted.resolveDownload(ref, async () => stat)
+  const chunks: Uint8Array[] = []
+  await loadWorkspaceDownload(local!.reader, 's', 'file.txt', bytes => { chunks.push(bytes) })
+  expect(Buffer.concat(chunks).equals(data)).toBe(true)
+})
+
+it('remembers a saved large Android file without treating its export as an offline preview', async () => {
+  const cache = await load()
+  const ref = refFor(cache)
+  const uri = 'content://media/external/downloads/13'
+  const big = { ...stat, bytes: 1024 ** 3 }
+  const info = { size: big.bytes, md5: 'large' }
+  exportsByUri.set('file:///staged', info)
+  exportsByUri.set(uri, info)
+  await cache.recordAndroidExport(ref, big, uri, 'file:///staged', signal)
+  expect(await cache.findDownload(ref)).toBeUndefined()
+  expect(await cache.currentAndroidExport(ref, async () => big, signal)).toBe(uri)
+  await cache.clearDownloads()
+  expect(await cache.currentAndroidExport(refFor(cache), async () => big, signal)).toBeUndefined()
+  expect(exportsByUri.has(uri)).toBe(true)
+})

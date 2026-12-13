@@ -20,6 +20,25 @@ class RemoteDownloadsModule(private val context: ReactApplicationContext) : Reac
   override fun getName() = "DshRemoteDownloads"
   override fun getConstants(): Map<String, Any> = mapOf("supported" to (Build.VERSION.SDK_INT >= 29))
 
+  // Pre-cache exports have no version receipt. Only detect app-owned, published files
+  // in Downloads so the UI can ask before creating another copy. Never infer identity here.
+  @ReactMethod
+  fun hasPriorExport(name: String, bytes: Double, promise: Promise) {
+    worker.execute {
+      val found = runCatching {
+        if (Build.VERSION.SDK_INT < 29 || !bytes.isFinite() || bytes < 0 || bytes > maxFileBytes) return@runCatching false
+        val columns = arrayOf(MediaStore.Downloads._ID)
+        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND ${MediaStore.Downloads.SIZE} = ? AND " +
+          "${MediaStore.Downloads.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.Downloads.IS_PENDING} = 0 AND " +
+          "${MediaStore.Downloads.RELATIVE_PATH} = ?"
+        val args = arrayOf(name, bytes.toLong().toString(), context.packageName, Environment.DIRECTORY_DOWNLOADS + "/")
+        context.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI, columns, selection, args, null)
+          ?.use { it.moveToFirst() } ?: false
+      }.getOrDefault(false)
+      promise.resolve(found)
+    }
+  }
+
   @ReactMethod
   fun prepare(source: String, name: String, promise: Promise) {
     worker.execute {

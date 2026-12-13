@@ -25,7 +25,7 @@ import { isOutsideWorkspaceError, sessionToolsError } from './session-tools-erro
 import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
 import {
-  cacheDownload, downloadScope, DownloadUnavailable, resolveDownload, workspaceDownloadRef,
+  cacheDownload, downloadScope, DownloadUnavailable, currentAndroidExport, recordAndroidExport, resolveDownload, workspaceDownloadRef,
   type DownloadRef, type OfficeCopy,
 } from '../services/download-cache'
 import type { WorkspaceFileStat } from '../services/session-tools'
@@ -58,6 +58,7 @@ import { useTheme } from '../ui/theme-context'
 
 const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads : undefined) as {
   supported: boolean
+  hasPriorExport?(name: string, bytes: number): Promise<boolean>
   prepare(source: string, name: string): Promise<string>
   finish(uri: string, publish: boolean): Promise<void>
 } | undefined
@@ -302,13 +303,15 @@ export function WorkspaceFileViewer({
     return () => controller.abort()
   }, [sessionId, file, kind, revision, source])
 
-  const writeDownloadedFile = async (temporary: LocalFile, signal: AbortSignal) => {
-    const { local, remote, ref } = await source(signal)
+  const writeDownloadedFile = async (
+    temporary: LocalFile, signal: AbortSignal, resolved?: Awaited<ReturnType<typeof source>>,
+  ) => {
+    const { local, remote, ref } = resolved ?? await source(signal)
     const write = async (tools: WorkspaceReader) => {
       const handle = temporary.open(FileMode.Truncate)
       try {
         return await loadWorkspaceDownload(
-          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
+          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, tools === local?.reader ? undefined : setTransferProgress,
         )
       } finally {
         handle.close()
@@ -317,20 +320,20 @@ export function WorkspaceFileViewer({
     temporary.create()
     if (local) {
       try {
-        await write(local.reader)
-        return
+        const stat = await write(local.reader)
+        return { ref, stat, cached: true }
       } catch (reason) {
         if (signal.aborted || !remote || !(reason instanceof DownloadUnavailable)) throw reason
       }
     }
     if (!remote) throw new DownloadUnavailable()
     const stat = await write(remote)
-    return { ref, stat }
+    return { ref, stat, cached: false }
   }
 
   type SavedSource = Awaited<ReturnType<typeof writeDownloadedFile>>
-  const remember = async (temporary: LocalFile, saved: SavedSource, signal: AbortSignal) => {
-    if (!saved || signal.aborted) return true
+  const remember = async (temporary: LocalFile, saved: SavedSource | undefined, signal: AbortSignal) => {
+    if (!saved || saved.cached || signal.aborted) return true
     if (!saved.ref) return false
     try {
       const input = temporary.open(FileMode.ReadOnly)
@@ -352,7 +355,7 @@ export function WorkspaceFileViewer({
     shareController.current = controller
     setIosDestination(destination)
     try {
-      let saved: SavedSource
+      let saved: SavedSource | undefined
       let cached = true
       const exported = await exportIosFile(filename, destination, async temporary => {
         saved = await writeDownloadedFile(temporary, signal)
@@ -376,6 +379,34 @@ export function WorkspaceFileViewer({
     }
   }
 
+  const androidSource = async (signal: AbortSignal, saving: boolean) => {
+    const resolved = await source(signal)
+    const { ref, local, remote } = resolved
+    let stat = local?.stat
+    const currentStat = async () => {
+      if (stat) return stat
+      if (!remote) throw new DownloadUnavailable()
+      stat = await remote.statFile(sessionId, file, signal)
+      return stat
+    }
+    const exported = await currentAndroidExport(ref, currentStat, signal)
+    if (signal.aborted) return
+    // Older installs did not record the Host version. A matching name and size alone
+    // cannot authorize opening a system file or silently downloading a second copy.
+    if (!exported && (saving || !local) && downloads?.supported && downloads.hasPriorExport) {
+      const size = (await currentStat()).bytes
+      if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
+        if (signal.aborted) return
+        const repeat = await new Promise<boolean>(resolve => Alert.alert(t.tools.download, t.tools.confirmRedownload, [
+          { text: t.common.cancel, style: 'cancel', onPress: () => resolve(false) },
+          { text: t.tools.redownload, onPress: () => resolve(true) },
+        ], { onDismiss: () => resolve(false) }))
+        if (!repeat || signal.aborted) return
+      }
+    }
+    return { resolved, exported }
+  }
+
   const download = async () => {
     if (Platform.OS !== 'android' || tooLargeToSave || downloadController.current || shareController.current) return
     const controller = new AbortController()
@@ -384,31 +415,46 @@ export function WorkspaceFileViewer({
     let uri: string | undefined
     let temporary: LocalFile | undefined
     try {
+      const { signal } = controller
+      const selection = await androidSource(signal, true)
+      if (!selection || signal.aborted) return
+      const { resolved, exported } = selection
+      if (exported) {
+        showNotice(t.tools.alreadySaved)
+        return
+      }
       const directory = downloads?.supported
         ? undefined
         : await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync()
       if (controller.signal.aborted || (directory !== undefined && !directory.granted)) return
       const safeSaveName = sanitizeOpenFileName(filename)
-      temporary = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeSaveName}`)
-      const saved = await writeDownloadedFile(temporary, controller.signal)
+      const staging = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeSaveName}`)
+      temporary = staging
+      const saved = await writeDownloadedFile(staging, signal, resolved)
+      const rememberExport = async (target: string) => {
+        const cached = await remember(staging, saved, signal)
+        await recordAndroidExport(saved.ref, saved.stat, target, staging.uri, signal)
+        if (cached && !signal.aborted) setCopyStatus('localCopy')
+        return cached
+      }
       if (controller.signal.aborted) return
       if (downloads?.supported) {
         const pending = await downloads.prepare(temporary.uri, filename)
         await downloads.finish(pending, !controller.signal.aborted)
-        const cached = await remember(temporary, saved, controller.signal)
+        const cached = await rememberExport(pending)
         if (!controller.signal.aborted) showNotice(cached ? t.tools.savedToDownloads : t.tools.savedWithoutCache)
         return
       }
       if (directory === undefined || !directory.granted) return
       uri = await FileSystem.StorageAccessFramework.createFileAsync(directory.directoryUri, safeSaveName, 'application/octet-stream')
       if (controller.signal.aborted) return
-      const source = temporary.open(FileMode.ReadOnly)
+      const input = temporary.open(FileMode.ReadOnly)
       try {
         const destination = new LocalFile(uri).open(FileMode.Truncate)
         try {
-          let remaining = source.size ?? temporary.size
+          let remaining = input.size ?? temporary.size
           while (remaining > 0 && !controller.signal.aborted) {
-            const bytes = source.readBytes(Math.min(PREVIEW_CHUNK_BYTES, remaining))
+            const bytes = input.readBytes(Math.min(PREVIEW_CHUNK_BYTES, remaining))
             if (bytes.byteLength === 0) throw new Error('Unexpected end of temporary download')
             destination.writeBytes(bytes)
             remaining -= bytes.byteLength
@@ -418,11 +464,12 @@ export function WorkspaceFileViewer({
           destination.close()
         }
       } finally {
-        source.close()
+        input.close()
       }
       if (controller.signal.aborted) return
+      const published = uri
       uri = undefined
-      const cached = await remember(temporary, saved, controller.signal)
+      const cached = await rememberExport(published)
       if (!controller.signal.aborted) showNotice(cached ? t.tools.downloaded : t.tools.savedWithoutCache)
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -458,11 +505,17 @@ export function WorkspaceFileViewer({
     try {
       await sweepStaleOpenTempFiles()
       const safeName = sanitizeOpenFileName(filename)
-      temporary = new LocalFile(Paths.cache, `${OPEN_CACHE_PREFIX}${randomUUID()}-${safeName}`)
-      await writeDownloadedFile(temporary, controller.signal)
-      if (controller.signal.aborted) return
+      const selection = await androidSource(controller.signal, false)
+      if (!selection || controller.signal.aborted) return
+      const { resolved, exported } = selection
+      let contentUri = exported
+      if (!contentUri) {
+        temporary = new LocalFile(Paths.cache, `${OPEN_CACHE_PREFIX}${randomUUID()}-${safeName}`)
+        await writeDownloadedFile(temporary, controller.signal, resolved)
+        if (controller.signal.aborted) return
+        contentUri = await FileSystem.getContentUriAsync(temporary.uri)
+      }
       const IntentLauncher = await import('expo-intent-launcher')
-      const contentUri = await FileSystem.getContentUriAsync(temporary.uri)
       if (controller.signal.aborted) return
       setTransferProgress(undefined)
       try {

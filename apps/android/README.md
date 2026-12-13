@@ -273,7 +273,7 @@ New Bots ask only for a name and optional model; omitted model/avatar settings u
 
 ### Saving workspace files
 
-The file preview header offers Save to phone. On Android 10 and newer it writes to the system Downloads folder using MediaStore, without directory access permission. Android 8–9 use the system directory picker. Saves allow 1 GiB on LAN or direct P2P, 20 MiB on TURN or Relay (100 MiB with active membership), and 20 MiB on unknown paths. Saves use a temporary app-cache file, deleted after completion or cancellation; normal preview does not create this download cache. Incomplete MediaStore entries are not published. A short toast confirms successful saves.
+The file preview header offers Save to phone. On Android 10 and newer it writes to the system Downloads folder using MediaStore, without directory access permission. Android 8–9 use the system directory picker. Saves allow 1 GiB on LAN or direct P2P, 20 MiB on TURN or Relay (100 MiB with active membership), and 20 MiB on unknown paths. Saves use a temporary app-cache file, deleted after completion or cancellation; normal preview does not create this download cache. Incomplete MediaStore entries are not published. A short toast confirms successful saves. Repeated saves verify the source version and local export before transferring again. For older exports without a version record, Android 10+ asks before downloading a matching name and size again. The offline cache retains up to 500 MiB of encrypted data. Android also remembers verified exports that exceed the cache budget.
 
 ## Live task notifications
 
