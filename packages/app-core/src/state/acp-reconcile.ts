@@ -3,7 +3,7 @@ import { browseScope, saveSessionMessagesSnapshot } from '../services/browse-mem
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { settleTurnItems } from './event-reducer'
 import { isPendingInteraction, isTerminalLocalMessage, prependHistory } from './message-helpers'
-import { ACP_PAGE_SIZE, acpClientForBackend, resolveAcpHistoryPage } from './session-actions'
+import { ACP_PAGE_SIZE, acpClientForBackend, cachedSnapshotItems, resolveAcpHistoryPage } from './session-actions'
 import type { SessionAccess } from './session-runtime'
 import type { RemoteSession } from '../types'
 
@@ -43,22 +43,36 @@ export async function reconcileAcpStream(
       if (quietRead && existing.some(isPendingInteraction)) return {}
       // Match accepted local prompts using the same predecessor/turn checks as
       // session open. A partial live bubble is not a completed reply anchor.
-      const { confirmedIds } = reconcileAcpCachedPrompts(folded,
-        existing.filter(item => item.kind !== 'message' || !item.streaming))
+      const { confirmedIds, supersededIds } = reconcileAcpCachedPrompts(folded,
+        existing.filter(item => item.kind !== 'message' || !item.streaming),
+        {
+          snapshotItems: cachedSnapshotItems,
+          historyRunning: details.running,
+          historyHasMore: details.hasMore,
+        })
       const tail = folded.findLast(row => row.kind === 'message' && row.role === 'assistant')
       const covered = existing.every(item => {
         if (item.kind === 'tool' && item.state === 'running') {
-          return folded.some(row => row.kind === 'tool' && (row.id === item.id || item.id.endsWith(`:${row.id}`)))
+          return folded.some(row => row.kind === 'tool' && (
+            row.id === item.id
+            || item.id.endsWith(`:${row.id}`)
+            || (/^cursor-tool:acp-live:\d+:\d+$/u.test(item.id)
+              && row.id.startsWith(`${item.id.split(':').at(-1)}:`)
+              && (row.toolName === undefined || item.toolName === row.toolName))
+          ))
         }
         if (item.kind !== 'message') return true
-        if (item.id.startsWith('local:') && !isTerminalLocalMessage(item)) return confirmedIds.has(item.id)
+        if (item.id.startsWith('local:') && !isTerminalLocalMessage(item)) {
+          return confirmedIds.has(item.id) || supersededIds.has(item.id)
+        }
         if (item.id === 'cursor-user-live') {
           const prompt = folded.findLast(row => row.kind === 'message' && row.role === 'user')
-          return prompt?.kind === 'message' && prompt.text === item.text
+          return prompt?.kind === 'message' && prompt.text.trim() === item.text.trim()
         }
         if (!item.streaming) return true
-        return tail?.kind === 'message' && tail.role === item.role && tail.text.startsWith(item.text)
-          && (!item.reasoning || tail.reasoning?.startsWith(item.reasoning))
+        return tail?.kind === 'message' && tail.role === item.role
+          && tail.text.trimStart().startsWith(item.text.trimStart())
+          && (!item.reasoning || tail.reasoning?.trimStart().startsWith(item.reasoning.trimStart()))
       })
       if (folded.length > 0 && (!quietRead || covered)) {
         // Host confirmed the turn ended and no live frames arrived while reading,

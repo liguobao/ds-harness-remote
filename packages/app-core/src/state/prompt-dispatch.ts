@@ -261,9 +261,11 @@ function resolveAcpPromptAfter(
 ): string | null | undefined {
   const previousMessages = get().messages[session.sessionId] ?? []
   const previousAcpUser = isAcpManagedBackend(session.backend)
-    ? previousMessages.findLast(item => item.kind === 'message' && item.role === 'user')
+    ? previousMessages.findLast(item =>
+      item.kind === 'message' && item.role === 'user' && item.sendState === undefined
+      && (item.nativeSeq !== undefined || item.id.startsWith('local:')))
     : undefined
-  if (previousAcpUser?.nativeSeq !== undefined) return previousAcpUser.id
+  if (previousAcpUser !== undefined) return previousAcpUser.id
   const emptyAcpHistory = runtime.emptyAcpHistory
   const startedWithoutHistory = previousMessages.length === 0
     && emptyAcpHistory?.sessionId === session.sessionId
