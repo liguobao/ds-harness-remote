@@ -55,13 +55,42 @@ class AndroidTargetTests(unittest.TestCase):
                   patch.object(android.secrets, "token_hex", return_value="test"),
                   patch.object(android.time, "sleep") as sleep,
                   patch.object(android, "launch_emulator", return_value="owned-id"),
+                  patch.object(android, "prepare_emulator") as prepare,
                   patch.object(android.subprocess, "run") as stop):
                 with self.assertRaisesRegex(RuntimeError, "test failure"):
                     with android.android_target() as device:
                         self.assertEqual(device, ("disposable emulator", "emulator-5582"))
                         raise RuntimeError("test failure")
                 sleep.assert_called_once()
+                prepare.assert_called_once()
                 self.assertEqual(stop.call_args.args[0], ["docker", "rm", "-f", "owned-id"])
+
+    def test_no_install_on_replaced_emulator(self):
+        with (patch.dict(os.environ, GITHUB_WORKSPACE="."),
+              patch.object(android, "adb", return_value="another-avd"),
+              patch.object(android.subprocess, "run") as command):
+            with self.assertRaises(android.DeviceError):
+                android.prepare_emulator("emulator-5584", "owned", "app")
+            command.assert_not_called()
+
+    def test_launcher_readiness_and_failed_launch(self):
+        for launch, pid in [("Status: ok", "42"), ("Status: ok", ""), ("Error", "42")]:
+            with (self.subTest(launch=launch, pid=pid),
+                  patch.dict(os.environ, GITHUB_WORKSPACE="."),
+                  patch.object(android, "adb", side_effect=[
+                      "owned", "owned", "owned", "owned", "No activity found",
+                      "owned", "app/.Launcher", launch, pid]) as adb,
+                  patch.object(android.subprocess, "run"),
+                  patch.object(android.time, "sleep") as sleep,
+                  patch("builtins.print")):
+                if launch == "Status: ok" and pid:
+                    android.prepare_emulator("emulator-5584", "owned", "app")
+                else:
+                    with self.assertRaises(android.DeviceError):
+                        android.prepare_emulator("emulator-5584", "owned", "app")
+                sleep.assert_called_once()
+                adb.assert_any_call("-s", "emulator-5584", "shell", "am", "start", "-W",
+                                    "-n", "app/.Launcher", timeout=60)
 
     def test_cleanup_failure_overrides_success_without_disclosing_target(self):
         with tempfile.TemporaryDirectory() as tmp:

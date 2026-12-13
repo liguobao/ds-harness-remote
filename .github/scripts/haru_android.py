@@ -17,7 +17,7 @@ BOOT = """
 export HOME=/work ANDROID_AVD_HOME=/work/.android/avd
 mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd -n "$AVD" -k "$SYSTEM_IMAGE" -d pixel_5
-exec timeout 85m emulator -avd "$AVD" -port "$PORT" \
+exec timeout 100m emulator -avd "$AVD" -port "$PORT" \
     -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect -memory 3072
 """
 
@@ -26,10 +26,10 @@ class DeviceError(Exception):
     """Only fixed, non-sensitive reasons may be shown in the report."""
 
 
-def adb(*args):
+def adb(*args, timeout=8):
     try:
         return subprocess.check_output(["adb", *args], stderr=subprocess.DEVNULL,
-                                       timeout=8, text=True).strip()
+                                       timeout=timeout, text=True).strip()
     except (subprocess.SubprocessError, OSError):
         return ""
 
@@ -77,6 +77,43 @@ def launch_emulator(work, images, platform, port, avd):
     ], stderr=subprocess.DEVNULL, text=True).strip()
 
 
+def prepare_emulator(serial, avd, package):
+    """Install only in our disposable AVD. A shell exit alone does not prove launch."""
+    workspace = Path(os.environ["GITHUB_WORKSPACE"])
+    shell = ("-s", serial, "shell")
+    for command, phase in [
+        (["pnpm", "install", "--frozen-lockfile"], "dependency installation"),
+        (["pnpm", "--filter", "./packages/**", "-r", "build"], "workspace build"),
+        (["scripts/install-android-release.sh", serial], "APK build or installation"),
+    ]:
+        if adb(*shell, "getprop", "ro.boot.qemu.avd_name") != avd:
+            raise DeviceError("disposable emulator identity changed")
+        print(f"Preparing emulator: {phase}", flush=True)
+        try:
+            subprocess.run(command, check=True, cwd=workspace, timeout=600,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise DeviceError(f"{phase} failed") from error
+
+    intent = ("-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", package)
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if adb(*shell, "getprop", "ro.boot.qemu.avd_name") != avd:
+            raise DeviceError("disposable emulator identity changed")
+        activity = adb(*shell, "cmd", "package", "resolve-activity", "--brief", *intent)
+        component = activity.rpartition("\n")[2]
+        if component.startswith(package + "/"):
+            break
+        time.sleep(2)
+    else:
+        raise DeviceError("APK launcher did not become ready")
+    # A launcher need not declare CATEGORY_DEFAULT, so am start can reject
+    # the implicit intent even when PackageManager resolved it successfully.
+    launch = adb(*shell, "am", "start", "-W", "-n", component, timeout=60)
+    if "Status: ok" not in launch.splitlines() or not adb(*shell, "pidof", package):
+        raise DeviceError("APK launch failed")
+
+
 @contextmanager
 def android_target():
     config = Path(os.environ["GITHUB_WORKSPACE"]) / "apps/android/app.json"
@@ -105,6 +142,7 @@ def android_target():
             while time.monotonic() < deadline:
                 shell = ("-s", serial, "shell", "getprop")
                 if adb(*shell, "ro.boot.qemu.avd_name") == avd and adb(*shell, "sys.boot_completed") == "1":
+                    prepare_emulator(serial, avd, package)
                     yield DISPOSABLE, serial
                     return
                 time.sleep(2)

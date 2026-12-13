@@ -73,9 +73,9 @@ Android removal is asynchronous without --wait; its Removing state is not comple
 """
 FRESH_AVD = """This is a new, isolated Android phone AVD for this run only. Its initial
 user is fresh and will be destroyed with the AVD by the runner. Use this user directly.
-Set ANDROID_HOME to the installed SDK (default ~/Android/Sdk). Build and install the
-checkout for the emulator ABI with scripts/install-android-release.sh "$ANDROID_SERIAL".
-Verify the package launches. For the PERMISSION check use the AVD's Android debugging
+The runner has built the checkout APK for this AVD, installed it, checked the launcher
+and started the app. Do not rebuild, reinstall or switch users. In DEVICE verify that
+the app is running and its UI is usable. For PERMISSION use the AVD's Android debugging
 commands 'cmd connectivity set-chain3-enabled true' and 'cmd connectivity
 set-package-networking-enabled false PACKAGE' for the app package from apps/android/app.json.
 Restore package networking to true and the chain to false even on failure.
