@@ -1,4 +1,5 @@
 import type { ChatItem, ChatMessage, ToolActivity } from '../types'
+import { commandDescription, isCommandTool } from '../lib/command-description'
 import { hasVisibleMessageText } from '../state/event-reducer'
 import { strings } from '../locales/i18n'
 
@@ -184,7 +185,7 @@ export function toolActivity(tool: ToolActivity): ProcessActivity {
   if (['grep', 'glob', 'grep_search', 'find_by_name', 'list_dir'].includes(name) || name.endsWith('_inspect')) return 'search'
   if (['write', 'write_file', 'write_to_file'].includes(name)) return 'write'
   if (['edit', 'edit_file', 'apply_patch', 'patch', 'replace_file_content', 'multi_replace_file_content'].includes(name)) return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin', 'run_command', 'command_status', 'send_command_input'].includes(name) || name.startsWith('terminal_')) return 'commands'
+  if (isCommandTool(tool.toolKey ?? tool.toolName)) return 'commands'
   if (name === 'run_code') return 'code'
   if (name === 'web_search' || name === 'search_web') return 'webSearch'
   if (name === 'web_fetch' || name === 'read_url_content') return 'webFetch'
@@ -217,6 +218,8 @@ export function processDetail(tool: ToolActivity): string | undefined {
         const active = validTodos.find(t => t.status === 'in_progress')?.content
         return active ? `${done}/${total} · ${normalize(active)}` : `${done}/${total}`
       }
+      const description = commandDescription(args)
+      if (description !== undefined && ('command' in args || 'cmd' in args || 'CommandLine' in args)) return normalize(description)
       for (const key of ['title', 'description', 'objective', 'task', 'task_name', 'TaskName', 'name', 'question', 'questions', 'prompt',
         'message', 'command', 'cmd', 'CommandLine', 'queries', 'query', 'Query', 'pattern', 'Pattern', 'url', 'Url', 'uri',
         'file_path', 'path', 'target', 'TargetFile', 'AbsolutePath', 'DirectoryPath', 'SearchPath', 'action', 'status']) {

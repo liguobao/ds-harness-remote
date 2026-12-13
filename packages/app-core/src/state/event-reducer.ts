@@ -456,7 +456,11 @@ function applyToolCall(
   const view = entryView?.for === expectedView && isRecord(entryView.view) ? entryView.view : undefined
   const name = stringValue(view?.title) ?? stringValue(data.name) ?? stringValue(data.toolName) ?? 'Tool'
   const argumentsText = stringValue(data.arguments) ?? stringValue(data.argumentsDelta) ?? ''
-  const summary = stringValue(view?.description) ?? stringValue(view?.cwd) ?? stringValue(data.summary)
+  // Harness Bash puts the command in view.title and its purpose in view.description.
+  // Preserve the call's description when the result arrives. Keep cwd in the detail.
+  const summary = view?.card === 'terminal'
+    ? (state === 'running' ? stringValue(view.description)?.trim() || stringValue(data.summary) : undefined)
+    : stringValue(view?.description) ?? stringValue(view?.cwd) ?? stringValue(data.summary)
   const detail = state === 'running'
     ? toolCallDetail(view, argumentsText)
     : toolResultDetail(view, data)

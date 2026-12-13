@@ -396,10 +396,13 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
       sessionId: item.sessionId,
       toolName: codexToolName(item),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
+      ...(item.details?.type === 'commandExecution' ? { toolKey: 'codex.command' } : {}),
       ...(item.details?.type === 'contextCompaction' ? { toolKey: 'codex.compaction' } : {}),
       ...(item.details?.type === 'collabAgentToolCall' || item.details?.type === 'subAgentActivity'
         ? { toolKey: 'codex.subagent' } : {}),
       ...(item.nativeRef.turnId === undefined ? {} : { turn: item.nativeRef.turnId }),
+      // For live Codex commandExecution, client-core puts command before output.
+      // This first line is a command fallback, not a separate description.
       summary: text.split('\n', 1)[0],
       ...(item.images === undefined || item.images.length === 0 ? {} : { images: item.images }),
       ...(text.length === 0 ? {} : {
