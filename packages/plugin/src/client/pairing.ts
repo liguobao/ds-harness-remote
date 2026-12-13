@@ -4,6 +4,30 @@ import type { Translate } from '../client-locale.js'
 import type { HostPairingView } from '../pairing-contract.js'
 import { messageOf } from './presentation.js'
 
+/**
+ * Name the Server's reason for a failed action. Collapsing every code into the
+ * connection notice reported a revoked Host identity as a network outage.
+ */
+function pairingFailureMessage(reason: unknown, t: Translate): string {
+  const source = reason as { code?: string; details?: { remoteCode?: string } } | null
+  const code = typeof source?.details?.remoteCode === 'string' ? source.details.remoteCode
+    : typeof source?.code === 'string' ? source.code : undefined
+  switch (code) {
+    case 'PAIRING_UNSUPPORTED': return t('pairingUnsupported')
+    case 'PAIRING_DEVICE_CONFLICT': return t('pairingDeviceConflict')
+    case 'PAIRING_ACCOUNT_CONFLICT': return t('pairingAccountConflict')
+    case 'PAIRING_ATTEMPT_USED': return t('pairingAttemptUsed')
+    case 'PAIRING_NOT_FOUND':
+    case 'PAIRING_CLOSED':
+    case 'PAIRING_NOT_CLAIMED': return t('pairingSessionGone')
+    case 'RATE_LIMITED':
+    case 'PAIRING_BUSY': return t('pairingRateLimited')
+    case 'SERVER_NOT_CONFIGURED': return t('pairingSaveServer')
+    case 'PAIRING_CONNECTION_FAILED': return t('pairingError')
+    default: return code === undefined ? messageOf(reason, t) : t('pairingRequestRejected', { code })
+  }
+}
+
 export function createHostPairingPanel(React: ClientReact) {
   return function HostPairingPanel(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
@@ -132,8 +156,7 @@ export function createHostPairingPanel(React: ClientReact) {
         hydratedServer.current = props.serverUrl
         apply(next)
       } catch (reason) {
-        if (mounted.current && currentEpoch === epoch.current) { const e = reason as { code?: string; details?: { remoteCode?: string } }
-          setError(t(e.code === 'PAIRING_UNSUPPORTED' || e.details?.remoteCode === 'PAIRING_UNSUPPORTED' ? 'pairingUnsupported' : 'pairingError')) }
+        if (mounted.current && currentEpoch === epoch.current) setError(pairingFailureMessage(reason, t))
       } finally { flight.current = false; if (mounted.current) setBusy(false) }
     }
     const finish = async (): Promise<void> => {

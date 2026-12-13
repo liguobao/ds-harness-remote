@@ -24,6 +24,7 @@ import {
   readHarnessDistributionVersion,
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
+import { safeErrorCode } from './safe-error.js'
 import type { ModelShareHost } from './model-share/host.js'
 import { RpcRouter } from './rpc-router.js'
 import {
@@ -508,10 +509,16 @@ export class HostPluginRuntime {
 
   async pairingControl(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<HostPairingView | undefined> {
     if (this.pairing === undefined || this.closed) throw new ServerApiError('SERVER_NOT_CONFIGURED', 'Configure and save the Server URL before pairing.', false)
-    if (action === 'start') return this.pairing.start()
-    if (action === 'status') return this.pairing.status()
-    if (typeof input.sessionId !== 'string') throw new ServerApiError('INVALID_MESSAGE', 'A specific pairing session is required.', false)
-    return action === 'confirm' ? this.pairing.confirm(input.sessionId, input.verificationCode) : this.pairing.cancel(input.sessionId)
+    try {
+      if (action === 'start') return await this.pairing.start()
+      if (action === 'status') return await this.pairing.status()
+      if (typeof input.sessionId !== 'string') throw new ServerApiError('INVALID_MESSAGE', 'A specific pairing session is required.', false)
+      return action === 'confirm' ? await this.pairing.confirm(input.sessionId, input.verificationCode) : await this.pairing.cancel(input.sessionId)
+    } catch (error) {
+      // Keep the Server's code in the Host log; QR payloads, tickets and codes never reach it.
+      if (action !== 'status') this.logger.warn('Host pairing request failed', { action, code: safeErrorCode(error) })
+      throw error
+    }
   }
 
   async hasStoredAuthorization(): Promise<boolean> {

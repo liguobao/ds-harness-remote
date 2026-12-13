@@ -135003,10 +135003,15 @@ var HostPluginRuntime = class {
   }
   async pairingControl(action, input4) {
     if (this.pairing === void 0 || this.closed) throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure and save the Server URL before pairing.", false);
-    if (action === "start") return this.pairing.start();
-    if (action === "status") return this.pairing.status();
-    if (typeof input4.sessionId !== "string") throw new ServerApiError("INVALID_MESSAGE", "A specific pairing session is required.", false);
-    return action === "confirm" ? this.pairing.confirm(input4.sessionId, input4.verificationCode) : this.pairing.cancel(input4.sessionId);
+    try {
+      if (action === "start") return await this.pairing.start();
+      if (action === "status") return await this.pairing.status();
+      if (typeof input4.sessionId !== "string") throw new ServerApiError("INVALID_MESSAGE", "A specific pairing session is required.", false);
+      return action === "confirm" ? await this.pairing.confirm(input4.sessionId, input4.verificationCode) : await this.pairing.cancel(input4.sessionId);
+    } catch (error62) {
+      if (action !== "status") this.logger.warn("Host pairing request failed", { action, code: safeErrorCode(error62) });
+      throw error62;
+    }
   }
   async hasStoredAuthorization() {
     return this.serverApi?.hasStoredAuthorization() ?? false;
