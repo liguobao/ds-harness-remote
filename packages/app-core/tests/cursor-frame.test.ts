@@ -325,3 +325,21 @@ describe('applyCursorFrame', () => {
     })))
   })
 })
+
+it('keeps image-only live replies and tool images through completion without displaying raw bytes as text', () => {
+  const image = { type: 'image', mimeType: 'image/png', data: 'aW1hZ2U=' }
+  const preview = { uri: 'data:image/png;base64,aW1hZ2U=' }
+  let items: ChatItem[] = []
+  const push = (update: Record<string, unknown>) => {
+    items = applyCursorFrame(items, 'cursor:s1', { streamId: 's', frame: { method: 'session/update', params: { update } } })
+  }
+  push({ sessionUpdate: 'agent_message_chunk', content: image })
+  push({ sessionUpdate: 'tool_call', toolCallId: 't', content: [{ type: 'content', content: image }] })
+  push({ sessionUpdate: 'tool_call_update', toolCallId: 't', status: 'completed', rawOutput: { content: [image] } })
+  push({ sessionUpdate: 'agent_message', content: [image, { type: 'text', text: 'answer' }] })
+  push({ sessionUpdate: 'prompt_completed' })
+  expect(items[0]).toMatchObject({ kind: 'message', images: [preview], text: '', streaming: false })
+  expect(items[1]).toMatchObject({ kind: 'tool', images: [preview], state: 'finished' })
+  expect(items[1]).not.toHaveProperty('resultDetail')
+  expect(items[2]).toMatchObject({ kind: 'message', images: [preview], text: 'answer', streaming: false })
+})

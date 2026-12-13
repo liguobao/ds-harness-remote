@@ -2,6 +2,7 @@
 export function piToolResult(update: Record<string, any>): { content: Array<{ type: 'text'; text: string }>; isError: boolean } {
   let content: Array<{ type: 'text'; text: string }> = Array.isArray(update.content)
     ? update.content.flatMap((item: any) => {
+      if (item?.type === 'text' && typeof item.text === 'string') return [{ type: 'text' as const, text: item.text }]
       if (item?.type === 'content' && item.content?.type === 'text' && typeof item.content.text === 'string') return [{ type: 'text' as const, text: item.content.text }]
       if (item?.type === 'diff' && typeof item.path === 'string' && typeof item.newText === 'string'
         && (item.oldText === null || typeof item.oldText === 'string')) {

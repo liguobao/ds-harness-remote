@@ -1,0 +1,12 @@
+[
+  {
+    "streamId": "session:external",
+    "imageFragment": { "id": "43d044ed-3987-40b7-b04e-88a1a39f2c52", "index": 0, "count": 2, "method": "session/update" },
+    "frame": { "method": "dsh/imageFragment", "params": "{\"sessionId\":\"external\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"image\",\"mimeType\":\"image/gif\",\"data\":\"R0lGODlhAQAB" }
+  },
+  {
+    "streamId": "session:external",
+    "imageFragment": { "id": "43d044ed-3987-40b7-b04e-88a1a39f2c52", "index": 1, "count": 2, "method": "session/update" },
+    "frame": { "method": "dsh/imageFragment", "params": "AIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7\"}}}" }
+  }
+]

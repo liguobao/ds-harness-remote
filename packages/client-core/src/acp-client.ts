@@ -1,3 +1,5 @@
+import { imageFrameReceiver } from '@ds-harness-remote/protocol'
+import { isImageBase64 } from './inline-image.js'
 import type {
   AcpAvailableCommand,
   AcpModelSelection,
@@ -419,11 +421,13 @@ export class AgentAcpClient {
       signal?.removeEventListener('abort', onAbort)
       return true
     }
+    const receive = imageFrameReceiver('acp')
     unsubscribe = this.core.onEvent(event => {
       if (event.event === 'agent.acp.frame' && isRecord(event.data)) {
         const data = event.data as unknown as AgentAcpFrameData
-        if (tool ? data.streamId !== streamId : !frameMatchesSubscription(data, streamId, sessionId)) return
-        onFrame(data)
+        if (!isRecord(data.frame) || (tool ? data.streamId !== streamId : !frameMatchesSubscription(data, streamId, sessionId))) return
+        const complete = receive(data)
+        if (complete) onFrame(complete)
       }
       if (event.event === 'agent.acp.stream.closed' && isRecord(event.data) && event.data.streamId === streamId) {
         if (!markClosed()) return
@@ -534,7 +538,7 @@ export class AgentAcpClient {
         const part = await this.core.rpc('agent.acp.transfer.read', { transferId, index }, signal) as AgentAcpTransferReadResult
         if (part.transferId !== transferId || part.index !== index || typeof part.data !== 'string'
           || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4
-          || !CANONICAL_BASE64_RE.test(part.data)) {
+          || !isImageBase64(part.data) || !CANONICAL_TAIL.test(part.data.slice(-4))) {
           throw new RemoteGatewayError('INVALID_RESPONSE', 'Invalid ACP transfer chunk.')
         }
         const chunk = canonicalBase64ToBytes(part.data)
@@ -593,7 +597,7 @@ function concat(chunks: readonly Uint8Array[], totalBytes: number): Uint8Array {
   return output
 }
 
-const CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/
+const CANONICAL_TAIL = /^(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)$/
 
 function bytesToCanonicalBase64(bytes: Uint8Array): string {
   const parts: string[] = []

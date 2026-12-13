@@ -15,6 +15,7 @@ export interface StepLogRecord {
   status: StepStatus
   created_at: string
   content?: string
+  images?: unknown[]
   thinking?: string
   tool_calls?: ToolCallPayload[]
   truncated_fields?: string[]

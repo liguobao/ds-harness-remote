@@ -1,3 +1,6 @@
+import type { ImageFragment } from './image-frame.js'
+export { imageFrameReceiver, imageFragmentSchema, MAX_IMAGE_FRAME_LENGTH, MAX_IMAGE_FRAME_PARTS, type ImageFragment } from './image-frame.js'
+export { acpContentBlocks, acpReplyImages, codexImagePath, codexToolImageSources } from './reply-images.js'
 export { LAN_UPLOAD_CAPABILITY, LAN_UPLOAD_MIN_BYTES, LAN_UPLOAD_TICKET_MS, LAN_UPLOAD_CONNECT_MS, lanUploadScopeSchema, lanUploadRequestSchema, lanUploadOfferSchema, isLanUploadAddress, validateLanUploadOffer, createLanUploadPrologue, type LanUploadOffer } from './lan-upload.js'
 import { TRANSPORT_UPGRADE_METHODS } from './transport-upgrade.js'
 export {
@@ -1049,6 +1052,7 @@ export interface CodexAppStreamCloseParams {
 }
 
 export interface CodexAppFrameData {
+  imageFragment?: ImageFragment
   streamId: string
   frame: {
     method: string
@@ -1119,6 +1123,7 @@ export interface AgentAcpStreamCloseParams {
 }
 
 export interface AgentAcpFrameData {
+  imageFragment?: ImageFragment
   /** Host-owned prompt state at delivery. External clients can still be active. */
   hostTurnActive?: boolean
   /** Delivered from the offline frame buffer, never a new prompt. */

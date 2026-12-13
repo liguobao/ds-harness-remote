@@ -494,6 +494,7 @@ describe('CodexVirtualHarness', () => {
     }
     const toolImage = tool.message.content[0]!.content[1]!
     expect(toolImage).not.toHaveProperty('data')
+    expect(toolImage.attachment?.attachmentId).toBe(assistant.message.content[1]!.attachment?.attachmentId)
     expect(toolImage).toMatchObject({
       type: 'image',
       attachment: { mediaType: 'image/png', name: 'current-browser.png' },

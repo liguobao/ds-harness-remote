@@ -1533,6 +1533,12 @@ Remote 将图片投影到原生 user/message 与 session/attachment，仅返回�
 历史从该 AGY transcript 的引用恢复仍有效的附件，用户文案移除内部缓存引用。
 非工具 `agent.acp.frame` 可附带 Host 生成的 `replayed: true`（离线缓冲回放）与 `hostTurnActive: boolean`（投递时 Host 是否持有进行中的 Prompt）。外部客户端驱动的回合可能没有 Host Prompt，故 `false` 仅提示静默后只读核对历史，不能直接判定回合结束。旧 Host 缺省时沿用原有行为。客户端按订阅代次隔离回调，不跨订阅复用事件序号或重发输入。
 
+#### ACP 与 CodeX 实时回复图片分片
+
+当带内联图片的通知超过协商的单消息上限时，Host 可以在原 `agent.acp.frame` 或 `codex.app.frame` 事件的 data 中附加 `imageFragment: { id, index, count, method }`。仅允许 ACP `session/update` 的助手消息和工具输出，以及 CodeX `item/started`、`item/completed`、`turn/completed`。去掉图片 Base64 后的事件仍须符合单消息上限。普通事件、审批、请求和历史读取沿用原路径。
+
+Host 为每个拆分通知生成独立 UUID，保留 streamId 和投递标记，按序发送 2 至 256 片。每片 `frame.method` 固定为 `dsh/imageFragment`，`frame.params` 是原 params 的 JSON 文本片段，完整事件逐片校验协商上限并经同一加密连接发送。Client 每个订阅只保留一组，限 48 Mi 个 UTF-16 码元、120 秒。仅在域、streamId、UUID、原 method、总片数一致且 index 从 0 连续到 count − 1 时解析并投递一次。缺片、乱序、过期或无效 JSON 丢弃，普通帧中止残留组装。旧版 Client 无法显示此类超限实时图片，可通过会话历史恢复。夹具见 `packages/protocol/fixtures/protocol/v1/acp/image-fragments.json`。
+
 ACP transfer 不得接受 Client 提交的文件路径，不提供通用文件上传 RPC，也不写入项目目录。独立的工作区根目录上传仅通过 `workspace.upload.v1`，见 [Workspace upload](#workspace-upload)。权限类上游请求经 `agent.acp.respond` 回传，仅允许 `allow-once` / `reject-once` / `cancel`；禁止 `allow-always` 或其他持久授权。Host 按上游 `options[].kind` 的 `allow_once` / `reject_once` 映射本次请求真实 `optionId`（不可假设拒绝 ID 为 `reject-once`），仅接受唯一、有效的单次选项；`cancel` 取消待审批请求而不授权。权限回复不得附带任意 `result` 绕过映射。审批句柄绑定 Host 后端实例、会话与所有者连接，跨连接、重放、断线或重配后的旧句柄必须拒绝；无主或未知上游请求 fail closed，不向其他设备广播。Cursor 专属 plan/question 只保留明确的受限响应形状，不扩展通用 RPC。有序 `session/update` 与 `session/request_permission` 经 `agent.acp.frame` 下发；Host 生成的 requestHandle/sessionId/upstreamMethod 不得被上游字段覆盖。
 
 Web / Desktop 可在 Client 内存中把 ACP Workspace / Session 投影到原生 Harness UI，

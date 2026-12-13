@@ -178,7 +178,7 @@ export function findProjectedImageAttachment(
   return undefined
 }
 
-function findImageBlock(
+export function findImageBlock(
   value: unknown,
   attachmentId: string,
 ): { attachment: Record<string, unknown>; data: string } | undefined {

@@ -1,5 +1,5 @@
 import type { AgentAcpClient } from '@ds-harness-remote/client-core'
-import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
+import { acpReplyImages, type AgentAcpFrameData } from '@ds-harness-remote/protocol'
 import type { AcpManagedBackend } from '../lib/workspace-key'
 import type {
   AgentBackend,
@@ -15,7 +15,7 @@ import type {
   ToolActivity,
   WorkspaceView,
 } from '../types'
-import { foldHistory } from '../state/event-reducer'
+import { foldHistory, imageDataUri } from '../state/event-reducer'
 import { createNativeRpcId } from './rpc-id'
 import { insertTerminalLocalMessages, isSettledEphemeralInteraction, isTerminalLocalMessage } from '../state/message-helpers'
 
@@ -480,14 +480,15 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
   const kind = stringValue(update.sessionUpdate) ?? stringValue(update.type)
   const thought = kind === 'agent_thought_chunk' || kind === 'agent_thought'
   if (thought || kind === 'agent_message_chunk' || kind === 'agent_message') {
-    const text = extractText(update)
-    if (text === undefined || text.length === 0) return messages
-    return appendAssistantDelta(messages, sessionId, text, thought)
+    const text = extractText(update) ?? ''
+    const images = thought ? [] : inlineImages(acpReplyImages(update))
+    if (!text && !images.length) return messages
+    return appendAssistantDelta(messages, sessionId, text, thought, images)
   }
   if (kind === 'prompt_completed' || kind === 'prompt_failed') {
     let next = messages
     const live = next.findLast(isStreamingAcpAssistant)
-    const hasLiveContent = live !== undefined && (live.text.length > 0 || (live.reasoning?.length ?? 0) > 0)
+    const hasLiveContent = live !== undefined && (live.text.length > 0 || !!live.images?.length || (live.reasoning?.length ?? 0) > 0)
     if (!hasLiveContent && Array.isArray(update.catchUp)) {
       for (const item of update.catchUp) {
         if (!isRecord(item) || typeof item.method !== 'string') continue
@@ -552,7 +553,7 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     // A spoken reply closes the preceding activity range, as it does in DSH.
     // Retain its position when another tool starts instead of appending later text into it.
     const live = messages.findLast(isStreamingAcpAssistant)
-    if (kind === 'tool_call' && live !== undefined && live.text.trim() !== '') {
+    if (kind === 'tool_call' && live !== undefined && (live.text.trim() !== '' || !!live.images?.length)) {
       messages = finalizeAssistantLive(messages)
     }
     const callId = stringValue(update.toolCallId) ?? stringValue(update.callId) ?? stringValue(update.name) ?? 'tool'
@@ -574,7 +575,9 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
         : previous?.state ?? 'running'
     const argumentsText = boundedDetail(update.rawInput ?? update.parameters)
     const delta = typeof terminalOutput.data === 'string' ? terminalOutput.data : undefined
-    const output = delta === undefined ? decodeAcpToolOutput(update)
+    const blocks = acpReplyImages(update)
+    const images = inlineImages(blocks)
+    const output = delta === undefined ? decodeAcpToolOutput(update, blocks.length > 0)
       : `${previous?.resultDetail?.text ?? ''}${delta}`.slice(-16_000)
     // pi-acp reports bash as an `execute` call whose title is the command line and
     // which carries no rawInput; keep that command visible as the call detail.
@@ -594,6 +597,7 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
     const next: ToolActivity = {
       ...previous,
       kind: 'tool', id, sessionId, turn, toolName, state,
+      ...(images.length ? { images } : {}),
       ...(toolKey === undefined ? {} : { toolKey }),
       createdAt: previous?.createdAt ?? Date.now(),
       ...(argumentsText === undefined
@@ -747,14 +751,24 @@ function upsertApproval(
   return [...messages, item]
 }
 
-function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: string, thought: boolean): ChatItem[] {
+function inlineImages(blocks: Record<string, unknown>[]): ChatImage[] {
+  return blocks.flatMap(block => {
+    const uri = imageDataUri(block)
+    return uri === undefined ? [] : [{ uri }]
+  })
+}
+
+function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: string, thought: boolean, images: ChatImage[]): ChatItem[] {
   const index = messages.findLastIndex(isStreamingAcpAssistant)
   if (index >= 0 && index === messages.length - 1) {
     const current = messages[index] as ChatMessage
     const copy = messages.slice()
     copy[index] = thought
       ? { ...current, reasoning: (current.reasoning ?? '') + delta, streamingPhase: current.text ? 'text' : 'reasoning' }
-      : { ...current, text: current.text + delta, streamingPhase: 'text' }
+      : {
+          ...current, text: current.text + delta, streamingPhase: 'text',
+          ...(images.length ? { images: [...(current.images ?? []), ...images] } : {}),
+        }
     return copy
   }
 
@@ -767,6 +781,7 @@ function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: st
     role: 'assistant',
     turn: acpTurn(messages),
     text: thought ? '' : delta,
+    ...(images.length ? { images } : {}),
     ...(thought ? { reasoning: delta } : {}),
     createdAt: Date.now(),
     streaming: true,
@@ -817,7 +832,7 @@ function boundedDetail(value: unknown): string | undefined {
   } catch { return undefined }
 }
 
-function decodeAcpToolOutput(update: Record<string, unknown>): string | undefined {
+function decodeAcpToolOutput(update: Record<string, unknown>, hasImageBlocks: boolean): string | undefined {
   if (Array.isArray(update.content)) {
     const decoded = update.content.flatMap(item => {
       if (!isRecord(item)) return []
@@ -849,6 +864,7 @@ function decodeAcpToolOutput(update: Record<string, unknown>): string | undefine
       .map(item => (item as { text: string }).text)
     if (textParts.length > 0) return textParts.join('\n\n').slice(0, 16_000)
   }
+  if (hasImageBlocks) return typeof update.output === 'string' ? boundedDetail(update.output) : undefined
   if (update.rawOutput !== undefined) return boundedDetail(update.rawOutput)
   if (update.output !== undefined) return boundedDetail(update.output)
   if (Array.isArray(update.content) && update.content.length === 0) return undefined

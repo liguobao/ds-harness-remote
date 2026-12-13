@@ -48,6 +48,7 @@ function toolValue(value: unknown, budget: Budget): unknown {
     } else if (key === 'content' && Array.isArray(child)) {
       let previews = 0
       const blocks = child.flatMap(block => {
+        if (object(block) && block.type === 'image') return [{ ...block }]
         // Keep every tool correlation block, even when several share a message.
         if (object(block) && (block.type === 'tool-call' || block.type === 'tool-result')) return [toolValue(block, budget)]
         const preview = object(block) ? block.text ?? block : block

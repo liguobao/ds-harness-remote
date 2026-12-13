@@ -44,6 +44,7 @@ describe('AntigravityAcpClient', () => {
 
   it('handles stream-json init, prompt and step_updates', async () => {
     const fake = fakeProcess()
+    const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
     const outbound: Array<Record<string, unknown>> = []
 
     fake.child.stdin.on('data', chunk => {
@@ -72,6 +73,7 @@ describe('AntigravityAcpClient', () => {
               state: 'ACTIVE',
               step_type: 'agent_response',
               text_delta: 'hello from antigravity',
+              content: [image],
             },
           })}\n`)
 
@@ -149,6 +151,10 @@ describe('AntigravityAcpClient', () => {
       message: { content: 'hi' },
     })
 
+    expect(inbound).toHaveBeenCalledWith({
+      kind: 'notification', method: 'session/update',
+      params: { sessionId: 'conv_123', update: { sessionUpdate: 'agent_message_chunk', content: image } },
+    })
     // Verify notifications were delivered to inbound
     expect(inbound).toHaveBeenCalledWith({
       kind: 'notification',

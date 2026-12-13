@@ -6,7 +6,7 @@ import {
   VirtualHistoryResponseTooLargeError,
   type VirtualHistoryTurnWindow,
 } from '../virtual-history-pagination.js'
-import { collectImageBlocks, toolOutputImageBlocks } from './codex-image-codec.js'
+import { collectImageBlocks } from './codex-image-codec.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import type { CodexModelDirectory, CodexModelSelection } from './virtual-catalog.js'
 import { CODEX_PROVIDER, modelSelectionProjection } from './virtual-catalog.js'
@@ -436,7 +436,10 @@ export class CodexLiveProjection {
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
       supplementalImages,
-      images => this.cacheImageBlocks(follow.sessionId, images),
+      images => {
+        this.cacheImageBlocks(follow.sessionId, images)
+        follow.pendingToolImages.push(...images)
+      },
     )) {
       if (event.type === 'tool/call' && follow.startedItems.has(itemId)) continue
       if (event.type === 'tool/result') this.pushToolResult(follow, itemId, event)
@@ -453,9 +456,6 @@ export class CodexLiveProjection {
       })
     }
     if (type === 'agentMessage' && supplementalImages.length > 0) follow.pendingToolImages = []
-    else if (type !== undefined && isToolItemType(type)) {
-      follow.pendingToolImages.push(...toolOutputImageBlocks(item))
-    }
     follow.liveItems.delete(itemId)
     follow.liveToolOutput.delete(itemId)
     follow.liveToolResultSeq.delete(itemId)

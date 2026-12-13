@@ -797,6 +797,34 @@ describe('CodexRemoteDomain', () => {
     )
   }, 10000)
 
+  it('resolves tool-only image attachments against the current authorized thread', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const original = app.call.bind(app)
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+    let items: unknown[] = [{ id: 'generated', type: 'imageGeneration', result: data }]
+    vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/turns/list'
+      ? { data: [{ id: 'turn', status: 'completed', itemsView: 'full', items }], nextCursor: null }
+      : original(method, params))
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    try {
+      await domain.start()
+      const threadId = 'allowed-thread'
+      const history = await domain.call('observer', { method: 'dsh/sessionHistory', params: { threadId } }) as {
+        records: Array<{ event: { type: string; data: { message: { content: Array<{ content: Array<{ attachment?: { attachmentId: string } }> }> } } } }>
+      }
+      const tool = history.records.find(row => row.event.type === 'tool/result')!
+      const image = tool.event.data.message.content[0]!.content.find(block => block.attachment)!
+      expect(image).not.toHaveProperty('data')
+      const read = () => domain.call('observer', {
+        method: 'dsh/sessionAttachment', params: { threadId, attachmentId: image.attachment!.attachmentId },
+      })
+      await expect(read()).resolves.toMatchObject({ data, attachment: image.attachment })
+      items = []
+      await expect(read()).rejects.toMatchObject({ code: 'CODEX_ATTACHMENT_NOT_FOUND' })
+    } finally { await domain.close() }
+  })
+
   it('reads summary history item pages in parallel while retaining turn order', async () => {
     const { root } = await directories()
     const app = new FakeAppServer(root)

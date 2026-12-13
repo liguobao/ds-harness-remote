@@ -4395,7 +4395,7 @@ var require_ip_codec = __commonJS({
 var require_dns_packet = __commonJS({
   "node_modules/dns-packet/index.js"(exports) {
     "use strict";
-    var Buffer12 = __require("buffer").Buffer;
+    var Buffer13 = __require("buffer").Buffer;
     var types22 = require_types();
     var rcodes = require_rcodes();
     var opcodes = require_opcodes();
@@ -4410,7 +4410,7 @@ var require_dns_packet = __commonJS({
     var NOT_QU_MASK = ~QU_MASK;
     var name2 = exports.name = {};
     name2.encode = function(str, buf, offset2, { mail = false } = {}) {
-      if (!buf) buf = Buffer12.alloc(name2.encodingLength(str));
+      if (!buf) buf = Buffer13.alloc(name2.encodingLength(str));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const n = str.replace(/^\.|\.$/gm, "");
@@ -4495,11 +4495,11 @@ var require_dns_packet = __commonJS({
     name2.decode.bytes = 0;
     name2.encodingLength = function(n) {
       if (n === "." || n === "..") return 1;
-      return Buffer12.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
+      return Buffer13.byteLength(n.replace(/^\.|\.$/gm, "")) + 2;
     };
     var string8 = {};
     string8.encode = function(s, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(string8.encodingLength(s));
+      if (!buf) buf = Buffer13.alloc(string8.encodingLength(s));
       if (!offset2) offset2 = 0;
       const len = buf.write(s, offset2 + 1);
       buf[offset2] = len;
@@ -4516,7 +4516,7 @@ var require_dns_packet = __commonJS({
     };
     string8.decode.bytes = 0;
     string8.encodingLength = function(s) {
-      return Buffer12.byteLength(s) + 1;
+      return Buffer13.byteLength(s) + 1;
     };
     var header = {};
     header.encode = function(h, buf, offset2) {
@@ -4563,7 +4563,7 @@ var require_dns_packet = __commonJS({
     };
     var runknown = exports.unknown = {};
     runknown.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(runknown.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(runknown.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.length, offset2);
       data2.copy(buf, offset2 + 2);
@@ -4584,7 +4584,7 @@ var require_dns_packet = __commonJS({
     };
     var rns = exports.ns = {};
     rns.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rns.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rns.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4605,7 +4605,7 @@ var require_dns_packet = __commonJS({
     };
     var rsoa = exports.soa = {};
     rsoa.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsoa.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rsoa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4659,13 +4659,13 @@ var require_dns_packet = __commonJS({
       if (!Array.isArray(data2)) data2 = [data2];
       for (let i = 0; i < data2.length; i++) {
         if (typeof data2[i] === "string") {
-          data2[i] = Buffer12.from(data2[i]);
+          data2[i] = Buffer13.from(data2[i]);
         }
-        if (!Buffer12.isBuffer(data2[i])) {
+        if (!Buffer13.isBuffer(data2[i])) {
           throw new Error("Must be a Buffer");
         }
       }
-      if (!buf) buf = Buffer12.alloc(rtxt.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rtxt.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4704,7 +4704,7 @@ var require_dns_packet = __commonJS({
       let length = 2;
       data2.forEach(function(buf) {
         if (typeof buf === "string") {
-          length += Buffer12.byteLength(buf) + 1;
+          length += Buffer13.byteLength(buf) + 1;
         } else {
           length += buf.length + 1;
         }
@@ -4713,10 +4713,10 @@ var require_dns_packet = __commonJS({
     };
     var rnull = exports.null = {};
     rnull.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnull.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rnull.encodingLength(data2));
       if (!offset2) offset2 = 0;
-      if (typeof data2 === "string") data2 = Buffer12.from(data2);
-      if (!data2) data2 = Buffer12.alloc(0);
+      if (typeof data2 === "string") data2 = Buffer13.from(data2);
+      if (!data2) data2 = Buffer13.alloc(0);
       const oldOffset = offset2;
       offset2 += 2;
       const len = data2.length;
@@ -4740,11 +4740,11 @@ var require_dns_packet = __commonJS({
     rnull.decode.bytes = 0;
     rnull.encodingLength = function(data2) {
       if (!data2) return 2;
-      return (Buffer12.isBuffer(data2) ? data2.length : Buffer12.byteLength(data2)) + 2;
+      return (Buffer13.isBuffer(data2) ? data2.length : Buffer13.byteLength(data2)) + 2;
     };
     var rhinfo = exports.hinfo = {};
     rhinfo.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rhinfo.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rhinfo.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4777,7 +4777,7 @@ var require_dns_packet = __commonJS({
     var rcname = exports.cname = rptr;
     var rdname = exports.dname = rptr;
     rptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rptr.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       name2.encode(data2, buf, offset2 + 2);
       buf.writeUInt16BE(name2.encode.bytes, offset2);
@@ -4797,7 +4797,7 @@ var require_dns_packet = __commonJS({
     };
     var rsrv = exports.srv = {};
     rsrv.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsrv.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rsrv.encodingLength(data2));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(data2.priority || 0, offset2 + 2);
       buf.writeUInt16BE(data2.weight || 0, offset2 + 4);
@@ -4828,7 +4828,7 @@ var require_dns_packet = __commonJS({
     rcaa.ISSUER_CRITICAL = 1 << 7;
     rcaa.encode = function(data2, buf, offset2) {
       const len = rcaa.encodingLength(data2);
-      if (!buf) buf = Buffer12.alloc(rcaa.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rcaa.encodingLength(data2));
       if (!offset2) offset2 = 0;
       if (data2.issuerCritical) {
         data2.flags = rcaa.ISSUER_CRITICAL;
@@ -4840,7 +4840,7 @@ var require_dns_packet = __commonJS({
       string8.encode(data2.tag, buf, offset2);
       offset2 += string8.encode.bytes;
       buf.write(data2.value, offset2);
-      offset2 += Buffer12.byteLength(data2.value);
+      offset2 += Buffer13.byteLength(data2.value);
       rcaa.encode.bytes = len;
       return buf;
     };
@@ -4866,7 +4866,7 @@ var require_dns_packet = __commonJS({
     };
     var rmx = exports.mx = {};
     rmx.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rmx.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rmx.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -4896,7 +4896,7 @@ var require_dns_packet = __commonJS({
     };
     var ra = exports.a = {};
     ra.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ra.encodingLength(host));
+      if (!buf) buf = Buffer13.alloc(ra.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(4, offset2);
       offset2 += 2;
@@ -4918,7 +4918,7 @@ var require_dns_packet = __commonJS({
     };
     var raaaa = exports.aaaa = {};
     raaaa.encode = function(host, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(raaaa.encodingLength(host));
+      if (!buf) buf = Buffer13.alloc(raaaa.encodingLength(host));
       if (!offset2) offset2 = 0;
       buf.writeUInt16BE(16, offset2);
       offset2 += 2;
@@ -4940,7 +4940,7 @@ var require_dns_packet = __commonJS({
     };
     var roption = exports.option = {};
     roption.encode = function(option, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(roption.encodingLength(option));
+      if (!buf) buf = Buffer13.alloc(roption.encodingLength(option));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const code = optioncodes.toCode(option.code);
@@ -4958,7 +4958,7 @@ var require_dns_packet = __commonJS({
           case 8:
             const spl = option.sourcePrefixLength || 0;
             const fam = option.family || ip.familyOf(option.ip);
-            const ipBuf = ip.encode(option.ip, Buffer12.alloc);
+            const ipBuf = ip.encode(option.ip, Buffer13.alloc);
             const ipLen = Math.ceil(spl / 8);
             buf.writeUInt16BE(ipLen + 4, offset2);
             offset2 += 2;
@@ -5023,7 +5023,7 @@ var require_dns_packet = __commonJS({
           offset2 += 2;
           option.sourcePrefixLength = buf.readUInt8(offset2++);
           option.scopePrefixLength = buf.readUInt8(offset2++);
-          const padded = Buffer12.alloc(option.family === 1 ? 4 : 16);
+          const padded = Buffer13.alloc(option.family === 1 ? 4 : 16);
           buf.copy(padded, 0, offset2, offset2 + len - 4);
           option.ip = ip.decode(padded);
           break;
@@ -5065,7 +5065,7 @@ var require_dns_packet = __commonJS({
     };
     var ropt = exports.opt = {};
     ropt.encode = function(options, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(ropt.encodingLength(options));
+      if (!buf) buf = Buffer13.alloc(ropt.encodingLength(options));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const rdlen = encodingLengthList(options, roption);
@@ -5099,11 +5099,11 @@ var require_dns_packet = __commonJS({
     rdnskey.ZONE_KEY = 128;
     rdnskey.SECURE_ENTRYPOINT = 32768;
     rdnskey.encode = function(key, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rdnskey.encodingLength(key));
+      if (!buf) buf = Buffer13.alloc(rdnskey.encodingLength(key));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const keydata = key.key;
-      if (!Buffer12.isBuffer(keydata)) {
+      if (!Buffer13.isBuffer(keydata)) {
         throw new Error("Key must be a Buffer");
       }
       offset2 += 2;
@@ -5141,15 +5141,15 @@ var require_dns_packet = __commonJS({
     };
     rdnskey.decode.bytes = 0;
     rdnskey.encodingLength = function(key) {
-      return 6 + Buffer12.byteLength(key.key);
+      return 6 + Buffer13.byteLength(key.key);
     };
     var rrrsig = exports.rrsig = {};
     rrrsig.encode = function(sig, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrrsig.encodingLength(sig));
+      if (!buf) buf = Buffer13.alloc(rrrsig.encodingLength(sig));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const signature = sig.signature;
-      if (!Buffer12.isBuffer(signature)) {
+      if (!Buffer13.isBuffer(signature)) {
         throw new Error("Signature must be a Buffer");
       }
       offset2 += 2;
@@ -5205,11 +5205,11 @@ var require_dns_packet = __commonJS({
     };
     rrrsig.decode.bytes = 0;
     rrrsig.encodingLength = function(sig) {
-      return 20 + name2.encodingLength(sig.signersName) + Buffer12.byteLength(sig.signature);
+      return 20 + name2.encodingLength(sig.signersName) + Buffer13.byteLength(sig.signature);
     };
     var rrp = exports.rp = {};
     rrp.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rrp.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rrp.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5240,7 +5240,7 @@ var require_dns_packet = __commonJS({
     };
     var typebitmap = {};
     typebitmap.encode = function(typelist, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(typebitmap.encodingLength(typelist));
+      if (!buf) buf = Buffer13.alloc(typebitmap.encodingLength(typelist));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       var typesByWindow = [];
@@ -5253,7 +5253,7 @@ var require_dns_packet = __commonJS({
       }
       for (i = 0; i < typesByWindow.length; i++) {
         if (typesByWindow[i] !== void 0) {
-          var windowBuf = Buffer12.from(typesByWindow[i]);
+          var windowBuf = Buffer13.from(typesByWindow[i]);
           buf.writeUInt8(i, offset2);
           offset2 += 1;
           buf.writeUInt8(windowBuf.length, offset2);
@@ -5305,14 +5305,14 @@ var require_dns_packet = __commonJS({
       return len;
     };
     var rnsec = exports.nsec = {};
-    rnsec.encode = function(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec.encodingLength(record13));
+    rnsec.encode = function(record15, buf, offset2) {
+      if (!buf) buf = Buffer13.alloc(rnsec.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
-      name2.encode(record13.nextDomain, buf, offset2);
+      name2.encode(record15.nextDomain, buf, offset2);
       offset2 += name2.encode.bytes;
-      typebitmap.encode(record13.rrtypes, buf, offset2);
+      typebitmap.encode(record15.rrtypes, buf, offset2);
       offset2 += typebitmap.encode.bytes;
       rnsec.encode.bytes = offset2 - oldOffset;
       buf.writeUInt16BE(rnsec.encode.bytes - 2, oldOffset);
@@ -5322,39 +5322,39 @@ var require_dns_packet = __commonJS({
     rnsec.decode = function(buf, offset2) {
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
-      var record13 = {};
+      var record15 = {};
       var length = buf.readUInt16BE(offset2);
       offset2 += 2;
-      record13.nextDomain = name2.decode(buf, offset2);
+      record15.nextDomain = name2.decode(buf, offset2);
       offset2 += name2.decode.bytes;
-      record13.rrtypes = typebitmap.decode(buf, offset2, length - (offset2 - oldOffset));
+      record15.rrtypes = typebitmap.decode(buf, offset2, length - (offset2 - oldOffset));
       offset2 += typebitmap.decode.bytes;
       rnsec.decode.bytes = offset2 - oldOffset;
-      return record13;
+      return record15;
     };
     rnsec.decode.bytes = 0;
-    rnsec.encodingLength = function(record13) {
-      return 2 + name2.encodingLength(record13.nextDomain) + typebitmap.encodingLength(record13.rrtypes);
+    rnsec.encodingLength = function(record15) {
+      return 2 + name2.encodingLength(record15.nextDomain) + typebitmap.encodingLength(record15.rrtypes);
     };
     var rnsec3 = exports.nsec3 = {};
-    rnsec3.encode = function(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnsec3.encodingLength(record13));
+    rnsec3.encode = function(record15, buf, offset2) {
+      if (!buf) buf = Buffer13.alloc(rnsec3.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
-      const salt = record13.salt;
-      if (!Buffer12.isBuffer(salt)) {
+      const salt = record15.salt;
+      if (!Buffer13.isBuffer(salt)) {
         throw new Error("salt must be a Buffer");
       }
-      const nextDomain = record13.nextDomain;
-      if (!Buffer12.isBuffer(nextDomain)) {
+      const nextDomain = record15.nextDomain;
+      if (!Buffer13.isBuffer(nextDomain)) {
         throw new Error("nextDomain must be a Buffer");
       }
       offset2 += 2;
-      buf.writeUInt8(record13.algorithm, offset2);
+      buf.writeUInt8(record15.algorithm, offset2);
       offset2 += 1;
-      buf.writeUInt8(record13.flags, offset2);
+      buf.writeUInt8(record15.flags, offset2);
       offset2 += 1;
-      buf.writeUInt16BE(record13.iterations, offset2);
+      buf.writeUInt16BE(record15.iterations, offset2);
       offset2 += 2;
       buf.writeUInt8(salt.length, offset2);
       offset2 += 1;
@@ -5364,7 +5364,7 @@ var require_dns_packet = __commonJS({
       offset2 += 1;
       nextDomain.copy(buf, offset2, 0, nextDomain.length);
       offset2 += nextDomain.length;
-      typebitmap.encode(record13.rrtypes, buf, offset2);
+      typebitmap.encode(record15.rrtypes, buf, offset2);
       offset2 += typebitmap.encode.bytes;
       rnsec3.encode.bytes = offset2 - oldOffset;
       buf.writeUInt16BE(rnsec3.encode.bytes - 2, oldOffset);
@@ -5374,39 +5374,39 @@ var require_dns_packet = __commonJS({
     rnsec3.decode = function(buf, offset2) {
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
-      var record13 = {};
+      var record15 = {};
       var length = buf.readUInt16BE(offset2);
       offset2 += 2;
-      record13.algorithm = buf.readUInt8(offset2);
+      record15.algorithm = buf.readUInt8(offset2);
       offset2 += 1;
-      record13.flags = buf.readUInt8(offset2);
+      record15.flags = buf.readUInt8(offset2);
       offset2 += 1;
-      record13.iterations = buf.readUInt16BE(offset2);
+      record15.iterations = buf.readUInt16BE(offset2);
       offset2 += 2;
       const saltLength2 = buf.readUInt8(offset2);
       offset2 += 1;
-      record13.salt = buf.slice(offset2, offset2 + saltLength2);
+      record15.salt = buf.slice(offset2, offset2 + saltLength2);
       offset2 += saltLength2;
       const hashLength = buf.readUInt8(offset2);
       offset2 += 1;
-      record13.nextDomain = buf.slice(offset2, offset2 + hashLength);
+      record15.nextDomain = buf.slice(offset2, offset2 + hashLength);
       offset2 += hashLength;
-      record13.rrtypes = typebitmap.decode(buf, offset2, length - (offset2 - oldOffset));
+      record15.rrtypes = typebitmap.decode(buf, offset2, length - (offset2 - oldOffset));
       offset2 += typebitmap.decode.bytes;
       rnsec3.decode.bytes = offset2 - oldOffset;
-      return record13;
+      return record15;
     };
     rnsec3.decode.bytes = 0;
-    rnsec3.encodingLength = function(record13) {
-      return 8 + record13.salt.length + record13.nextDomain.length + typebitmap.encodingLength(record13.rrtypes);
+    rnsec3.encodingLength = function(record15) {
+      return 8 + record15.salt.length + record15.nextDomain.length + typebitmap.encodingLength(record15.rrtypes);
     };
     var rds = exports.ds = {};
     rds.encode = function(digest, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rds.encodingLength(digest));
+      if (!buf) buf = Buffer13.alloc(rds.encodingLength(digest));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const digestdata = digest.digest;
-      if (!Buffer12.isBuffer(digestdata)) {
+      if (!Buffer13.isBuffer(digestdata)) {
         throw new Error("Digest must be a Buffer");
       }
       offset2 += 2;
@@ -5442,7 +5442,7 @@ var require_dns_packet = __commonJS({
     };
     rds.decode.bytes = 0;
     rds.encodingLength = function(digest) {
-      return 6 + Buffer12.byteLength(digest.digest);
+      return 6 + Buffer13.byteLength(digest.digest);
     };
     var rsshfp = exports.sshfp = {};
     rsshfp.getFingerprintLengthForHashType = function getFingerprintLengthForHashType(hashType) {
@@ -5453,17 +5453,17 @@ var require_dns_packet = __commonJS({
           return 32;
       }
     };
-    rsshfp.encode = function encode21(record13, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rsshfp.encodingLength(record13));
+    rsshfp.encode = function encode21(record15, buf, offset2) {
+      if (!buf) buf = Buffer13.alloc(rsshfp.encodingLength(record15));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
-      buf[offset2] = record13.algorithm;
+      buf[offset2] = record15.algorithm;
       offset2 += 1;
-      buf[offset2] = record13.hash;
+      buf[offset2] = record15.hash;
       offset2 += 1;
-      const fingerprintBuf = Buffer12.from(record13.fingerprint.toUpperCase(), "hex");
-      if (fingerprintBuf.length !== rsshfp.getFingerprintLengthForHashType(record13.hash)) {
+      const fingerprintBuf = Buffer13.from(record15.fingerprint.toUpperCase(), "hex");
+      if (fingerprintBuf.length !== rsshfp.getFingerprintLengthForHashType(record15.hash)) {
         throw new Error("Invalid fingerprint length");
       }
       fingerprintBuf.copy(buf, offset2);
@@ -5476,25 +5476,25 @@ var require_dns_packet = __commonJS({
     rsshfp.decode = function decode21(buf, offset2) {
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
-      const record13 = {};
+      const record15 = {};
       offset2 += 2;
-      record13.algorithm = buf[offset2];
+      record15.algorithm = buf[offset2];
       offset2 += 1;
-      record13.hash = buf[offset2];
+      record15.hash = buf[offset2];
       offset2 += 1;
-      const fingerprintLength = rsshfp.getFingerprintLengthForHashType(record13.hash);
-      record13.fingerprint = buf.slice(offset2, offset2 + fingerprintLength).toString("hex").toUpperCase();
+      const fingerprintLength = rsshfp.getFingerprintLengthForHashType(record15.hash);
+      record15.fingerprint = buf.slice(offset2, offset2 + fingerprintLength).toString("hex").toUpperCase();
       offset2 += fingerprintLength;
       rsshfp.decode.bytes = offset2 - oldOffset;
-      return record13;
+      return record15;
     };
     rsshfp.decode.bytes = 0;
-    rsshfp.encodingLength = function(record13) {
-      return 4 + Buffer12.from(record13.fingerprint, "hex").byteLength;
+    rsshfp.encodingLength = function(record15) {
+      return 4 + Buffer13.from(record15.fingerprint, "hex").byteLength;
     };
     var rnaptr = exports.naptr = {};
     rnaptr.encode = function(data2, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rnaptr.encodingLength(data2));
+      if (!buf) buf = Buffer13.alloc(rnaptr.encodingLength(data2));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       offset2 += 2;
@@ -5541,11 +5541,11 @@ var require_dns_packet = __commonJS({
     };
     var rtlsa = exports.tlsa = {};
     rtlsa.encode = function(cert, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(rtlsa.encodingLength(cert));
+      if (!buf) buf = Buffer13.alloc(rtlsa.encodingLength(cert));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       const certdata = cert.certificate;
-      if (!Buffer12.isBuffer(certdata)) {
+      if (!Buffer13.isBuffer(certdata)) {
         throw new Error("Certificate must be a Buffer");
       }
       offset2 += 2;
@@ -5581,7 +5581,7 @@ var require_dns_packet = __commonJS({
     };
     rtlsa.decode.bytes = 0;
     rtlsa.encodingLength = function(cert) {
-      return 5 + Buffer12.byteLength(cert.certificate);
+      return 5 + Buffer13.byteLength(cert.certificate);
     };
     var renc = exports.record = function(type) {
       switch (type.toUpperCase()) {
@@ -5636,7 +5636,7 @@ var require_dns_packet = __commonJS({
     };
     var answer = exports.answer = {};
     answer.encode = function(a, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(answer.encodingLength(a));
+      if (!buf) buf = Buffer13.alloc(answer.encodingLength(a));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(a.name, buf, offset2);
@@ -5701,7 +5701,7 @@ var require_dns_packet = __commonJS({
     };
     var question = exports.question = {};
     question.encode = function(q, buf, offset2) {
-      if (!buf) buf = Buffer12.alloc(question.encodingLength(q));
+      if (!buf) buf = Buffer13.alloc(question.encodingLength(q));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       name2.encode(q.name, buf, offset2);
@@ -5742,7 +5742,7 @@ var require_dns_packet = __commonJS({
     exports.DNSSEC_OK = 1 << 15;
     exports.encode = function(result, buf, offset2) {
       const allocing = !buf;
-      if (allocing) buf = Buffer12.alloc(exports.encodingLength(result));
+      if (allocing) buf = Buffer13.alloc(exports.encodingLength(result));
       if (!offset2) offset2 = 0;
       const oldOffset = offset2;
       if (!result.questions) result.questions = [];
@@ -5780,9 +5780,9 @@ var require_dns_packet = __commonJS({
     };
     exports.streamEncode = function(result) {
       const buf = exports.encode(result);
-      const sbuf = Buffer12.alloc(2);
+      const sbuf = Buffer13.alloc(2);
       sbuf.writeUInt16BE(buf.byteLength);
-      const combine = Buffer12.concat([sbuf, buf]);
+      const combine = Buffer13.concat([sbuf, buf]);
       exports.streamEncode.bytes = combine.byteLength;
       return combine;
     };
@@ -7725,36 +7725,36 @@ function buildH264StapA(nalus) {
   return Buffer.concat(parts);
 }
 function parseAvcDecoderConfigurationRecord(description) {
-  const record13 = ArrayBuffer.isView(description) ? Buffer.from(
+  const record15 = ArrayBuffer.isView(description) ? Buffer.from(
     description.buffer,
     description.byteOffset,
     description.byteLength
   ) : Buffer.from(description);
-  if (record13.length < 7) {
+  if (record15.length < 7) {
     throw new Error(
-      `invalid H.264 avcC: expected at least 7 bytes, got ${record13.length}`
+      `invalid H.264 avcC: expected at least 7 bytes, got ${record15.length}`
     );
   }
-  const naluLengthSize = (record13[4] & 3) + 1;
+  const naluLengthSize = (record15[4] & 3) + 1;
   let offset2 = 5;
   const readSets = (count) => {
     const sets = [];
     for (let i = 0; i < count; i++) {
-      if (offset2 + 2 > record13.length) {
+      if (offset2 + 2 > record15.length) {
         throw new Error("invalid H.264 avcC: truncated parameter set length");
       }
-      const length = record13.readUInt16BE(offset2);
+      const length = record15.readUInt16BE(offset2);
       offset2 += 2;
-      if (offset2 + length > record13.length) {
+      if (offset2 + length > record15.length) {
         throw new Error("invalid H.264 avcC: truncated parameter set");
       }
-      sets.push(record13.subarray(offset2, offset2 + length));
+      sets.push(record15.subarray(offset2, offset2 + length));
       offset2 += length;
     }
     return sets;
   };
-  const sps = readSets(record13[offset2++] & 31);
-  const pps = offset2 < record13.length ? readSets(record13[offset2++]) : [];
+  const sps = readSets(record15[offset2++] & 31);
+  const pps = offset2 < record15.length ? readSets(record15[offset2++]) : [];
   return { naluLengthSize, sps, pps, parameterSets: [...sps, ...pps] };
 }
 function packFragment(expectedSize, data2) {
@@ -15987,11 +15987,11 @@ var init_lib = __esm({
         const red = new _Red();
         let offset2 = 0;
         [red.header, offset2] = RedHeader.deSerialize(buf);
-        red.header.fields.forEach(({ blockLength, timestampOffset: timestampOffset2, blockPT }) => {
-          if (blockLength && timestampOffset2) {
-            const block = buf.subarray(offset2, offset2 + blockLength);
+        red.header.fields.forEach(({ blockLength: blockLength2, timestampOffset: timestampOffset2, blockPT }) => {
+          if (blockLength2 && timestampOffset2) {
+            const block = buf.subarray(offset2, offset2 + blockLength2);
             red.blocks.push({ block, blockPT, timestampOffset: timestampOffset2 });
-            offset2 += blockLength;
+            offset2 += blockLength2;
           } else {
             const block = buf.subarray(offset2);
             red.blocks.push({ block, blockPT });
@@ -33769,14 +33769,14 @@ var init_lib = __esm({
        */
       planOfferAssignments(description, sdp) {
         const transceivers = this.transceiverManager.getTransceivers();
-        const record13 = this.createdOffer?.sdp === sdp ? this.createdOffer : void 0;
+        const record15 = this.createdOffer?.sdp === sdp ? this.createdOffer : void 0;
         const assignments = [];
         for (const [index, media] of description.media.entries()) {
           const mid = media.rtp.muxId;
           if (!mid || !["audio", "video"].includes(media.kind)) continue;
           let transceiver = transceivers.find((t) => t.mid === mid);
           if (!transceiver) {
-            const created = record13?.transceiverByMid.get(mid);
+            const created = record15?.transceiverByMid.get(mid);
             if (created && created.mid == void 0 && !created.stopped && transceivers.includes(created)) {
               transceiver = created;
             }
@@ -61355,8 +61355,8 @@ function rewriteKeyNames(ctx) {
       bySchema.set(entry.schema, entry);
   }
   const rewrites = /* @__PURE__ */ new Map();
-  for (const record13 of pendingRecords.get(ctx) ?? []) {
-    const seen = ctx.seen.get(record13);
+  for (const record15 of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record15);
     const names = (seen?.def ?? seen?.schema)?.propertyNames;
     if (!names || names === true || rewrites.has(names))
       continue;
@@ -64419,6 +64419,93 @@ function date4(params) {
   return _coercedDate(ZodDate, params);
 }
 
+// packages/protocol/dist/image-frame.js
+var MAX_IMAGE_FRAME_LENGTH = 48 * 1024 * 1024;
+var MAX_IMAGE_FRAME_PARTS = 256;
+var imageFragmentSchema = external_exports.object({
+  id: external_exports.string().uuid(),
+  index: external_exports.number().int().min(0).max(MAX_IMAGE_FRAME_PARTS - 1),
+  count: external_exports.number().int().min(2).max(MAX_IMAGE_FRAME_PARTS),
+  method: external_exports.enum(["session/update", "item/started", "item/completed", "turn/completed"])
+}).strict().refine((value) => value.index < value.count);
+function imageFrameReceiver(domain2) {
+  let pending;
+  return (data2) => {
+    const previous = pending;
+    pending = void 0;
+    if (data2.imageFragment === void 0)
+      return data2.frame.method === "dsh/imageFragment" ? void 0 : data2;
+    const meta3 = imageFragmentSchema.safeParse(data2.imageFragment).data;
+    const part = data2.frame.params;
+    if (!meta3 || meta3.method === "session/update" !== (domain2 === "acp") || data2.frame.method !== "dsh/imageFragment" || typeof part !== "string" || !part.length)
+      return;
+    const current = meta3.index === 0 ? { start: meta3, streamId: data2.streamId, parts: [], length: 0, expires: Date.now() + 12e4 } : previous;
+    if (!current || current.start.id !== meta3.id || current.start.method !== meta3.method || current.streamId !== data2.streamId || current.start.count !== meta3.count || current.parts.length !== meta3.index || current.expires < Date.now() || current.length + part.length > MAX_IMAGE_FRAME_LENGTH)
+      return;
+    current.parts.push(part);
+    current.length += part.length;
+    if (current.parts.length < meta3.count) {
+      pending = current;
+      return;
+    }
+    try {
+      const params = JSON.parse(current.parts.join(""));
+      if (!params || typeof params !== "object" || Array.isArray(params))
+        return;
+      const result = { ...data2, frame: { method: meta3.method, params } };
+      delete result.imageFragment;
+      return result;
+    } catch {
+      return;
+    }
+  };
+}
+
+// packages/protocol/dist/reply-images.js
+function record2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function acpContentBlocks(content) {
+  const values = record2(content) && Array.isArray(content.content) ? content.content : content;
+  return (Array.isArray(values) ? values : [values]).flatMap((value) => {
+    if (!record2(value))
+      return [];
+    return [value.type === "content" && record2(value.content) ? value.content : value];
+  });
+}
+function acpReplyImages(update) {
+  for (const value of [update.content, update.rawOutput, update.output]) {
+    const images = acpContentBlocks(value).filter((block) => block.type === "image");
+    if (images.length)
+      return images;
+  }
+  return [];
+}
+function codexToolImageSources(item) {
+  const sources = [
+    record2(item.result) ? item.result.content : void 0,
+    record2(item.output) ? item.output.content : void 0,
+    item.contentItems,
+    item.output,
+    item.content
+  ].filter(Array.isArray);
+  if (item.type === "imageGeneration" || item.type === "imageView") {
+    for (const value of [item.result, item]) {
+      if (typeof value === "string")
+        sources.push([value.startsWith("data:") ? { type: "image", url: value } : { type: "image", data: value }]);
+      else if (record2(value))
+        sources.push([{ ...value, type: "image" }]);
+    }
+  }
+  return sources;
+}
+function codexImagePath(item) {
+  const path = item.type === "imageGeneration" ? item.savedPath : item.type === "imageView" ? item.path : void 0;
+  if (typeof path !== "string" || !path.trim() || path.length > 4096 || path !== path.trim() || /[\u0000-\u001f]|^[\\/]{2}/u.test(path) || /^[a-z][a-z\d+.-]*:/iu.test(path) && !/^[A-Za-z]:[\\/]/u.test(path))
+    return void 0;
+  return path;
+}
+
 // packages/protocol/dist/lan-upload.js
 var LAN_UPLOAD_CAPABILITY = "workspace.upload.lan.v1";
 var LAN_UPLOAD_MIN_BYTES = 1024 * 1024;
@@ -64655,14 +64742,14 @@ var BINARY_WORKSPACE_READ_CAPABILITY = "workspace.read.binary.v1";
 var MAGIC = Uint8Array.of(68, 83, 72, 82, 68, 1, 0, 0);
 var PREFIX_BYTES = 12;
 var MAX_HEADER_BYTES = 4096;
-function record2(value) {
+function record3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function chunkResult(message) {
-  if (!record2(message) || message.type !== "rpc.response" || !record2(message.payload))
+  if (!record3(message) || message.type !== "rpc.response" || !record3(message.payload))
     return;
   const result = message.payload.result;
-  if (record2(result) && result.kind === "workspace.binary.chunk")
+  if (record3(result) && result.kind === "workspace.binary.chunk")
     return result;
 }
 function encodeBinaryWorkspaceRead(message) {
@@ -65250,10 +65337,11 @@ function base64ToBytes(encoded, options = {}) {
   }
   if (clean4.length === 0)
     return new Uint8Array(0);
-  if (clean4.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean4)) {
+  const padding = clean4.endsWith("==") ? 2 : clean4.endsWith("=") ? 1 : 0;
+  const invalid2 = clean4.search(/[^A-Za-z0-9+/]/u);
+  if (clean4.length % 4 !== 0 || invalid2 !== -1 && invalid2 !== clean4.length - padding) {
     throw fail6("invalid");
   }
-  const padding = clean4.endsWith("==") ? 2 : clean4.endsWith("=") ? 1 : 0;
   const outLength = clean4.length / 4 * 3 - padding;
   const out = new Uint8Array(outLength);
   let offset2 = 0;
@@ -65323,15 +65411,15 @@ function fromBase64Url(value) {
 function parseRtcIceServer(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     return void 0;
-  const record13 = value;
-  const urls = record13.urls;
+  const record15 = value;
+  const urls = record15.urls;
   if (typeof urls !== "string" && !(Array.isArray(urls) && urls.every((item) => typeof item === "string"))) {
     return void 0;
   }
   return {
     urls,
-    ...typeof record13.username === "string" ? { username: record13.username } : {},
-    ...typeof record13.credential === "string" ? { credential: record13.credential } : {}
+    ...typeof record15.username === "string" ? { username: record15.username } : {},
+    ...typeof record15.credential === "string" ? { credential: record15.credential } : {}
   };
 }
 
@@ -74570,13 +74658,13 @@ var ServerCredentialStore = class {
     return void 0;
   }
   async save(credentials, keepPairing = false) {
-    const record13 = credentialSchema.parse({ schemaVersion: 1, ...credentials });
+    const record15 = credentialSchema.parse({ schemaVersion: 1, ...credentials });
     if (!keepPairing) await rm(join(dirname(this.path), "host-pairing.json"), { force: true });
     const revision = await this.advanceGeneration();
-    revisions.set(record13, revision);
-    await atomicWritePrivate(this.path, `${JSON.stringify(record13, null, 2)}
+    revisions.set(record15, revision);
+    await atomicWritePrivate(this.path, `${JSON.stringify(record15, null, 2)}
 `);
-    return record13;
+    return record15;
   }
   async advanceGeneration(revision = uuidV7()) {
     await atomicWritePrivate(this.generationPath, JSON.stringify(revision));
@@ -74731,9 +74819,9 @@ async function participants(lock) {
     const id7 = name2.slice(prefix.length);
     if (!/^\d+-[0-9a-f-]{36}$/.test(id7)) throw new ServerCredentialsBusyError();
     const path = join(dirname(lock), name2);
-    const record13 = await readLockRecord(path);
-    if (record13 === void 0) continue;
-    const match = new RegExp(`^${id7} (choosing|[1-9]\\d*)\\n$`).exec(record13);
+    const record15 = await readLockRecord(path);
+    if (record15 === void 0) continue;
+    const match = new RegExp(`^${id7} (choosing|[1-9]\\d*)\\n$`).exec(record15);
     if (match === null) throw new ServerCredentialsBusyError();
     const pid = Number(id7.slice(0, id7.indexOf("-")));
     if (await ownerExited(pid)) {
@@ -74748,9 +74836,9 @@ async function participants(lock) {
 }
 var HARD_LINK_UNSUPPORTED_CODES = /* @__PURE__ */ new Set(["EXDEV", "EOPNOTSUPP", "ENOTSUP", "ENOSYS"]);
 var HARD_LINK_PERMISSION_CODES = /* @__PURE__ */ new Set(["EPERM", "EACCES"]);
-async function publishExclusive(path, record13) {
+async function publishExclusive(path, record15) {
   const temporary = `${path}.${process.pid}.${uuidV7()}.tmp`;
-  await writeFile(temporary, record13, { mode: 384, flag: "wx" });
+  await writeFile(temporary, record15, { mode: 384, flag: "wx" });
   try {
     try {
       await link(temporary, path);
@@ -76642,8 +76730,8 @@ var HostServerApi = class {
       });
     });
   }
-  async saveEnrollmentWhileLocked(epoch, record13, keepPairing = false) {
-    const saved = await this.store.save(record13, keepPairing);
+  async saveEnrollmentWhileLocked(epoch, record15, keepPairing = false) {
+    const saved = await this.store.save(record15, keepPairing);
     if (epoch !== this.credentialsEpoch) {
       await this.store.clearWhileLocked();
       this.assertCredentialsEpoch(epoch);
@@ -80003,7 +80091,7 @@ function safeRtcSelectedPath(path) {
     ...safeNumber(path.availableOutgoingBitrate) === void 0 ? {} : { availableOutgoingBitrate: path.availableOutgoingBitrate }
   };
 }
-function record3(value) {
+function record4(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new ClientModeError("INVALID_MESSAGE", "The control request payload is invalid.");
   }
@@ -80712,7 +80800,7 @@ var CodexRemoteClient = class {
           this.previewSupported = false;
       }
     }
-    const largeHistory = method === "dsh/historyDetail" || method === "dsh/sessionHistory" || method === "thread/read" && isRecord2(params) && params.includeTurns === true;
+    const largeHistory = method === "dsh/historyDetail" || method === "dsh/sessionHistory" || method === "dsh/sessionAttachment" || method === "thread/read" && isRecord2(params) && params.includeTurns === true;
     return this.call(method, params, largeHistory || hasImageInput(params), signal);
   }
   async account(signal) {
@@ -80813,6 +80901,7 @@ var CodexRemoteClient = class {
       signal?.removeEventListener("abort", onAbort);
       return true;
     };
+    const receive = imageFrameReceiver("codex");
     unsubscribe = this.core.onEvent((event2) => {
       if (!isRecord2(event2.data) || event2.data.streamId !== streamId)
         return;
@@ -80824,7 +80913,9 @@ var CodexRemoteClient = class {
       }
       if (event2.event !== "codex.app.frame" || !isRecord2(event2.data.frame) || typeof event2.data.frame.method !== "string")
         return;
-      onFrame(event2.data.frame);
+      const data2 = receive(event2.data);
+      if (data2)
+        onFrame(data2.frame);
     });
     unsubscribeCoreClose = typeof this.core.onClose === "function" ? this.core.onClose(() => {
       if (!opened) {
@@ -81135,20 +81226,13 @@ function itemImages(item) {
   });
 }
 function toolItemImages(item) {
-  const candidates = [
-    isRecord2(item.result) ? item.result : void 0,
-    isRecord2(item.output) ? item.output : void 0,
-    Array.isArray(item.contentItems) ? { content: item.contentItems } : void 0,
-    Array.isArray(item.output) ? { content: item.output } : void 0
-  ];
-  for (const candidate of candidates) {
-    if (candidate === void 0 || !Array.isArray(candidate.content))
-      continue;
-    const images = itemImages(candidate);
+  for (const content of codexToolImageSources(item)) {
+    const images = itemImages({ content });
     if (images.length > 0)
       return images;
   }
-  return [];
+  const uri = codexImagePath(item);
+  return uri === void 0 ? [] : [{ uri }];
 }
 function isImageContent(value) {
   return value.type === "image" || value.type === "input_image";
@@ -81658,12 +81742,15 @@ var AgentAcpClient = class {
       signal?.removeEventListener("abort", onAbort);
       return true;
     };
+    const receive = imageFrameReceiver("acp");
     unsubscribe = this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.frame" && isRecord4(event2.data)) {
         const data2 = event2.data;
-        if (tool ? data2.streamId !== streamId : !frameMatchesSubscription(data2, streamId, sessionId))
+        if (!isRecord4(data2.frame) || (tool ? data2.streamId !== streamId : !frameMatchesSubscription(data2, streamId, sessionId)))
           return;
-        onFrame(data2);
+        const complete = receive(data2);
+        if (complete)
+          onFrame(complete);
       }
       if (event2.event === "agent.acp.stream.closed" && isRecord4(event2.data) && event2.data.streamId === streamId) {
         if (!markClosed())
@@ -81768,7 +81855,7 @@ var AgentAcpClient = class {
       const chunks = [];
       for (let index = 0; index < commit.totalChunks; index += 1) {
         const part = await this.core.rpc("agent.acp.transfer.read", { transferId: transferId2, index }, signal);
-        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !CANONICAL_BASE64_RE.test(part.data)) {
+        if (part.transferId !== transferId2 || part.index !== index || typeof part.data !== "string" || part.data.length > Math.ceil(AGENT_ACP_TRANSFER_CHUNK_BYTES / 3) * 4 || !isImageBase64(part.data) || !CANONICAL_TAIL.test(part.data.slice(-4))) {
           throw new RemoteGatewayError("INVALID_RESPONSE", "Invalid ACP transfer chunk.");
         }
         const chunk = canonicalBase64ToBytes(part.data);
@@ -81823,7 +81910,7 @@ function concat2(chunks, totalBytes) {
   }
   return output2;
 }
-var CANONICAL_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)?$/;
+var CANONICAL_TAIL = /^(?:[A-Za-z0-9+/]{4}|[A-Za-z0-9+/][AQgw]==|[A-Za-z0-9+/]{2}[AEIMQUYcgkosw048]=)$/;
 function bytesToCanonicalBase64(bytes) {
   const parts = [];
   for (let offset2 = 0; offset2 < bytes.length; offset2 += 32768) {
@@ -82185,14 +82272,14 @@ function cloneFast(value, depth, ancestors) {
   if (proto !== Object.prototype && proto !== null) {
     return FALLBACK_SENTINEL;
   }
-  const record13 = value;
-  const keys = Object.keys(record13);
+  const record15 = value;
+  const keys = Object.keys(record15);
   const out = proto === null ? /* @__PURE__ */ Object.create(null) : {};
   let nextAncestors = ancestors;
   let added = false;
   for (let i = 0; i < keys.length; i += 1) {
     const key = keys[i];
-    const prop = record13[key];
+    const prop = record15[key];
     let clonedProp;
     if (prop === null || typeof prop !== "object") {
       if (typeof prop === "function" || typeof prop === "symbol") {
@@ -83407,6 +83494,15 @@ function acpImageContent(image, attachmentId) {
 function acpImageLimits(backend) {
   return backend === "antigravity" || backend === "hermes" || backend === "kimi" ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 4e7, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] } : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] };
 }
+function acpOutputImages(images, seed) {
+  return images.flatMap((block, index) => {
+    try {
+      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)];
+    } catch {
+      return [];
+    }
+  });
+}
 
 // packages/plugin/src/acp/virtual-catalog.ts
 var CURSOR_WORKSPACE_PREFIX = "cursor:cwd:";
@@ -83988,7 +84084,7 @@ function isPlainRecord2(value) {
 function isRecord6(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function record4(value) {
+function record5(value) {
   return isRecord6(value) ? value : {};
 }
 function array2(value) {
@@ -84016,10 +84112,10 @@ function requiredString(value, field, prefix = "") {
   return value;
 }
 function carrierArgs(payload) {
-  return record4(record4(payload).args);
+  return record5(record5(payload).args);
 }
 function requestArg(args) {
-  return record4(args.request ?? args._request ?? args);
+  return record5(args.request ?? args._request ?? args);
 }
 function success2(value) {
   return { ok: true, value };
@@ -84029,7 +84125,7 @@ function failure2(code, message, details2 = {}) {
 }
 function business(value, defaultErrorMessage = "The virtual Harness request failed.") {
   if (isRecord6(value) && value.ok === false) {
-    const err5 = record4(value.error);
+    const err5 = record5(value.error);
     return {
       ok: false,
       error: {
@@ -84165,7 +84261,7 @@ function piPromptOutcome(kind, update) {
 }
 function extractPromptText(content) {
   const parts = content.flatMap((part) => {
-    const item = record4(part);
+    const item = record5(part);
     if (item.type === "text" && typeof item.text === "string") return [item.text];
     return [];
   });
@@ -84289,7 +84385,7 @@ var AcpEventCarrier = class {
   }
   async answerRemoteEvent(args, signal) {
     const eventId = string4(args.eventId);
-    const outcome = record4(args.outcome);
+    const outcome = record5(args.outcome);
     if (eventId === void 0) throw new Error(`The ${this.context.backendLabel()} approval result is missing its event id.`);
     const pending = this.context.pendingApprovals.get(eventId);
     if (pending === void 0) return void 0;
@@ -84320,6 +84416,7 @@ import { Buffer as Buffer2 } from "node:buffer";
 // packages/plugin/src/acp/pi-tool-result.ts
 function piToolResult(update) {
   let content = Array.isArray(update.content) ? update.content.flatMap((item) => {
+    if (item?.type === "text" && typeof item.text === "string") return [{ type: "text", text: item.text }];
     if (item?.type === "content" && item.content?.type === "text" && typeof item.content.text === "string") return [{ type: "text", text: item.content.text }];
     if (item?.type === "diff" && typeof item.path === "string" && typeof item.newText === "string" && (item.oldText === null || typeof item.oldText === "string")) {
       return [{ type: "text", text: `File: ${item.path}
@@ -84391,71 +84488,26 @@ var AcpHistoryAccumulator = class {
     if (!update) return true;
     const kind = update.sessionUpdate;
     const thought = kind === "agent_thought_chunk" || kind === "agent_thought";
-    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || thought) {
-      const content = thought && typeof update.content === "string" ? { type: "text", text: update.content } : update.content;
-      const isText = content?.type === "text" && typeof content.text === "string";
-      const isImage = kind === "user_message_chunk" && content?.type === "image" && typeof content.mimeType === "string" && typeof content.data === "string";
-      if (!isText && !isImage) return true;
+    if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_message" || thought) {
       const role2 = kind === "user_message_chunk" ? "user" : "assistant";
-      if (role2 === "user" && this.pending?.role !== "user") {
-        this.startNewTurn(true);
-      } else if (!this.turn) {
-        this.startNewTurn(false);
+      const raw = update.content ?? update.text;
+      const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
+      if (kind === "agent_message" && !blocks.some((block) => block.type === "image")) return true;
+      for (const block of blocks) {
+        if (!this.appendMessageBlock(role2, block, thought)) return false;
       }
-      if (this.reachedPageEnd) return true;
-      if (this.pending && this.pending.role !== role2) this.flushMessage();
-      this.flushTools();
-      if (role2 === "assistant" && this.afterTools) {
-        this.pushEvent("step/end", { turn: this.turn, step: this.step });
-        this.step++;
-        this.pushEvent("step/start", { turn: this.turn, step: this.step });
-        this.afterTools = false;
-      }
-      this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
-      if (isImage) {
-        try {
-          const parsed = parseAcpImage(content);
-          const ext = parsed.mimeType === "image/jpeg" ? "jpg" : parsed.mimeType.slice(6);
-          const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`;
-          const block = {
-            ...acpImageContent(parsed, attachmentId),
-            mimeType: parsed.mimeType
-          };
-          this.pending.content.push(block);
-          this.pending.bytes += Buffer2.byteLength(JSON.stringify(block), "utf8");
-        } catch {
-          const block = {
-            type: "image",
-            mimeType: content.mimeType,
-            mediaType: content.mimeType,
-            data: content.data
-          };
-          this.pending.content.push(block);
-          this.pending.bytes += Buffer2.byteLength(content.data, "utf8") + Buffer2.byteLength(content.mimeType, "utf8") + 64;
-        }
-      } else {
-        const type = thought ? "reasoning" : "text";
-        const previous = this.pending.content.at(-1);
-        const textBytes = Buffer2.byteLength(content.text, "utf8");
-        if (previous?.type === type && typeof previous.text === "string") {
-          previous.text += content.text;
-          this.pending.bytes += textBytes;
-        } else {
-          this.pending.content.push({ type, text: content.text });
-          this.pending.bytes += textBytes + 32;
-        }
-      }
-      return this.enforceLimits();
+      return true;
     }
-    if ((kind === "tool_call" || kind === "tool_call_update") && typeof update.toolCallId === "string") {
+    const toolCallId = update.toolCallId ?? update.callId;
+    if ((kind === "tool_call" || kind === "tool_call_update") && typeof toolCallId === "string") {
       this.flushMessage();
       if (!this.turn) this.startNewTurn(false);
       if (this.reachedPageEnd) return true;
       this.afterTools = true;
-      let tool = this.tools.get(update.toolCallId);
+      let tool = this.tools.get(toolCallId);
       if (!tool) {
         tool = {
-          id: update.toolCallId,
+          id: toolCallId,
           name: typeof update.title === "string" ? update.title : typeof update.name === "string" ? update.name : "tool",
           ...typeof update.name === "string" && update.name.length > 0 ? { toolName: update.name } : {},
           input: void 0,
@@ -84492,19 +84544,22 @@ var AcpHistoryAccumulator = class {
         tool.callEvent.event.data = nextData;
       }
       const decoded = piToolResult(update);
-      if (!decoded.content.length && update.rawOutput !== void 0) {
-        decoded.content.push({
+      const images = acpReplyImages(update);
+      const output2 = [...decoded.content, ...acpOutputImages(images, `${this.nextId()}:${tool.id}`)];
+      if (!output2.length && !images.length && update.rawOutput !== void 0) {
+        output2.push({
           type: "text",
           text: typeof update.rawOutput === "string" ? update.rawOutput : JSON.stringify(update.rawOutput)
         });
       }
-      if (decoded.content.length) {
+      if (output2.length) {
+        if (!images.length) output2.push(...tool.output.filter((block) => block.type === "image"));
         if (!tool.emitted) {
-          const nextOutputBytes = Buffer2.byteLength(JSON.stringify(decoded.content), "utf8");
+          const nextOutputBytes = Buffer2.byteLength(JSON.stringify(output2), "utf8");
           this.toolPendingBytes += nextOutputBytes - tool.outputBytes;
           tool.outputBytes = nextOutputBytes;
         }
-        tool.output = decoded.content;
+        tool.output = output2;
       }
       tool.failed ||= decoded.isError || update.status === "failed";
       tool.terminal ||= update.status === "completed" || update.status === "failed";
@@ -84512,6 +84567,50 @@ var AcpHistoryAccumulator = class {
       return this.enforceLimits();
     }
     return true;
+  }
+  appendMessageBlock(role2, content, thought) {
+    const text = content.type === "text" && typeof content.text === "string" ? content.text : void 0;
+    let image;
+    if (text === void 0) {
+      if (thought || content.type !== "image" || typeof content.data !== "string") return true;
+      try {
+        image = parseAcpImage(content);
+      } catch {
+        if (role2 !== "user" || typeof content.mimeType !== "string") return true;
+      }
+    }
+    if (role2 === "user" && this.pending?.role !== "user") {
+      this.startNewTurn(true);
+    } else if (!this.turn) {
+      this.startNewTurn(false);
+    }
+    if (this.reachedPageEnd) return true;
+    if (this.pending && this.pending.role !== role2) this.flushMessage();
+    this.flushTools();
+    if (role2 === "assistant" && this.afterTools) {
+      this.pushEvent("step/end", { turn: this.turn, step: this.step });
+      this.step++;
+      this.pushEvent("step/start", { turn: this.turn, step: this.step });
+      this.afterTools = false;
+    }
+    this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
+    if (text === void 0) {
+      const ext = image?.mimeType === "image/jpeg" ? "jpg" : image?.mimeType.slice(6);
+      const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`;
+      const block = image ? { ...acpImageContent(image, attachmentId), mimeType: image.mimeType } : { type: "image", mimeType: content.mimeType, mediaType: content.mimeType, data: content.data };
+      this.pending.content.push(block);
+      this.pending.bytes += Buffer2.byteLength(JSON.stringify(block), "utf8");
+    } else {
+      const type = thought ? "reasoning" : "text";
+      const previous = this.pending.content.at(-1);
+      if (previous?.type === type && typeof previous.text === "string") previous.text += text;
+      else {
+        this.pending.content.push({ type, text });
+        this.pending.bytes += 32;
+      }
+      this.pending.bytes += Buffer2.byteLength(text, "utf8");
+    }
+    return this.enforceLimits();
   }
   /** Finalize any open turn, enforce limits on serialized output, and return retained events. */
   finish() {
@@ -84851,7 +84950,7 @@ var AcpLiveProjection = class {
   }
   acceptAcpFrame(follow, frame) {
     const method = frame.frame.method;
-    const params = record4(frame.frame.params);
+    const params = record5(frame.frame.params);
     if (method === "session/update") {
       this.acceptSessionUpdate(follow, params);
       return;
@@ -84941,7 +85040,7 @@ var AcpLiveProjection = class {
       const status2 = string4(update.status);
       const callId = string4(update.toolCallId) ?? string4(update.callId) ?? toolName;
       const terminal = status2 === "completed" || status2 === "failed";
-      const termDelta = record4(record4(update._meta).terminal_output).data;
+      const termDelta = record5(record5(update._meta).terminal_output).data;
       if (this.context.backend === "pi") {
         const call2 = follow.piToolCalls.get(callId) ?? { name: toolName };
         if (typeof update.title === "string") call2.name = update.title;
@@ -85113,8 +85212,8 @@ var AcpLiveProjection = class {
       return;
     }
     this.context.pendingApprovals.set(requestHandle, { requestHandle, sessionId: follow.sessionId });
-    const toolName = method === "cursor/create_plan" ? string4(params.name) ?? "plan" : method === "cursor/ask_question" ? string4(params.title) ?? "question" : string4(params.toolName) ?? string4(record4(params.toolCall).title) ?? "permission";
-    const reason = method === "cursor/create_plan" ? string4(params.overview) ?? string4(params.plan) : method === "cursor/ask_question" ? summarizeQuestions(params) : string4(params.reason) ?? string4(record4(record4(params.toolCall).rawInput).message);
+    const toolName = method === "cursor/create_plan" ? string4(params.name) ?? "plan" : method === "cursor/ask_question" ? string4(params.title) ?? "question" : string4(params.toolName) ?? string4(record5(params.toolCall).title) ?? "permission";
+    const reason = method === "cursor/create_plan" ? string4(params.overview) ?? string4(params.plan) : method === "cursor/ask_question" ? summarizeQuestions(params) : string4(params.reason) ?? string4(record5(record5(params.toolCall).rawInput).message);
     this.context.emitApproval({
       eventId: requestHandle,
       agentId: follow.sessionId,
@@ -85848,7 +85947,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       const sessionId = requiredString(args.workspaceFileScopeId ?? args.agentId ?? args.sessionId, "sessionId");
       const queue = new AsyncValueQueue(signal);
       const stream = await this.client.openStream(nativeAcpId(sessionId, this.backend), (frame) => {
-        if (frame.frame.method === "dsh/workspaceTool") queue.push(record4(frame.frame.params).value);
+        if (frame.frame.method === "dsh/workspaceTool") queue.push(record5(frame.frame.params).value);
       }, () => queue.close(), signal, { backend: this.backend, endpoint, args });
       return queue.iterate(() => {
         void stream.close().catch(() => void 0);
@@ -86145,8 +86244,8 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
     const text = extractPromptText(array2(request2.content));
     let images;
     try {
-      images = array2(request2.content).filter((part) => record4(part).type === "image").map(parseAcpImage);
-      if (images.length > 4 || images.length > 0 && this.backend !== "antigravity" && this.backend !== "hermes" && this.backend !== "kimi" || array2(request2.content).some((part) => !["text", "image"].includes(String(record4(part).type)))) throw new Error("Unsupported ACP content.");
+      images = array2(request2.content).filter((part) => record5(part).type === "image").map(parseAcpImage);
+      if (images.length > 4 || images.length > 0 && this.backend !== "antigravity" && this.backend !== "hermes" && this.backend !== "kimi" || array2(request2.content).some((part) => !["text", "image"].includes(String(record5(part).type)))) throw new Error("Unsupported ACP content.");
     } catch {
       return failure2("attachment-error", "Invalid or unsupported image attachment.");
     }
@@ -86273,8 +86372,8 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   }
   cacheImageAttachments(sessionId, content) {
     for (const value of content) {
-      const block = record4(value);
-      const attachment = record4(block.attachment);
+      const block = record5(value);
+      const attachment = record5(block.attachment);
       if (block.type === "image" && typeof attachment.attachmentId === "string" && typeof block.data === "string") {
         this.imageAttachments.set(attachment.attachmentId, { sessionId, attachment, data: block.data });
       }
@@ -86282,7 +86381,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   }
   async attachment(request2) {
     const requestedId = extractSessionId(request2);
-    const attachmentId = string4(request2.attachmentId) ?? string4(record4(request2.attachment).attachmentId);
+    const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
     const session2 = this.lookupSession(requestedId);
     if (this.backend !== "antigravity" && this.backend !== "hermes" && this.backend !== "kimi" || session2 === void 0 || !attachmentId?.startsWith("agy-image:")) return failure2("attachment-error", "The image is not referenced by this Session.");
     await this.hydrateSession(session2);
@@ -86364,10 +86463,10 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       session2.hydrated = true;
       session2.staleHistory = false;
       session2.events = events;
-      for (const event2 of session2.events) this.cacheImageAttachments(session2.sessionId, array2(record4(event2.event.data).content ?? record4(record4(event2.event.data).message).content));
+      for (const event2 of session2.events) this.cacheImageAttachments(session2.sessionId, array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content));
       this.syncSessionCache(session2, void 0, true);
       const firstUser = session2.events.find((entry) => entry.event.type === "user/message");
-      this.titles.applyPrompt(session2, extractPromptText(array2(record4(firstUser?.event.data).content)));
+      this.titles.applyPrompt(session2, extractPromptText(array2(record5(firstUser?.event.data).content)));
       session2.blank = false;
     }
   }
@@ -86399,7 +86498,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
         for (const event2 of prepended) {
           this.cacheImageAttachments(
             session2.sessionId,
-            array2(record4(event2.event.data).content ?? record4(record4(event2.event.data).message).content)
+            array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content)
           );
         }
       }
@@ -86457,7 +86556,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       this.selectedPermissions.set(session2.sessionId, cached2.permissionPreset);
     }
     for (const event2 of session2.events) {
-      this.cacheImageAttachments(session2.sessionId, array2(record4(event2.event.data).content ?? record4(record4(event2.event.data).message).content));
+      this.cacheImageAttachments(session2.sessionId, array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content));
     }
     if (cacheVersion !== void 0) {
       this.recordSessionCacheSync(session2, cacheVersion);
@@ -87101,6 +87200,7 @@ var ClientCodexStreams = class {
   constructor(context) {
     this.context = context;
   }
+  receivers = /* @__PURE__ */ new WeakMap();
   activeCodexRemote() {
     const remote = this.context.activeRemote();
     if (remote === void 0) return void 0;
@@ -87111,7 +87211,7 @@ var ClientCodexStreams = class {
   }
   async openCodexStream(payload, signal) {
     const remote = this.activeCodexRemote();
-    const value = record3(payload);
+    const value = record4(payload);
     if (typeof value.streamId !== "string" || value.streamId.length === 0 || value.streamId.length > 128 || typeof value.threadId !== "string" || value.threadId.length === 0) {
       throw new ClientModeError("INVALID_MESSAGE", "A Codex stream and thread are required.");
     }
@@ -87181,10 +87281,17 @@ var ClientCodexStreams = class {
   };
   appendCodexFrame(stream, data2) {
     if (!isRecord(data2) || !isRecord(data2.frame) || typeof data2.frame.method !== "string") return;
+    let receive = this.receivers.get(stream);
+    if (!receive) {
+      receive = imageFrameReceiver("codex");
+      this.receivers.set(stream, receive);
+    }
+    const complete = receive(data2);
+    if (!complete) return;
     if (stream.frames.length >= 256) {
       stream.closed = "overflow";
     } else {
-      stream.frames.push({ method: data2.frame.method, params: data2.frame.params });
+      stream.frames.push(complete.frame);
     }
     stream.wake();
   }
@@ -87203,7 +87310,7 @@ var ClientCodexStreams = class {
     };
   }
   async nextCodexFrames(payload, signal) {
-    const value = record3(payload);
+    const value = record4(payload);
     if (typeof value.streamId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Codex stream is required.");
     const stream = this.context.codexStreams.get(value.streamId);
     if (stream === void 0) throw new ClientModeError("STREAM_NOT_FOUND", "The Codex stream is not open.");
@@ -87217,7 +87324,7 @@ var ClientCodexStreams = class {
     };
   }
   async closeCodexStream(payload) {
-    const value = record3(payload);
+    const value = record4(payload);
     if (typeof value.streamId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Codex stream is required.");
     const stream = this.context.codexStreams.get(value.streamId);
     if (stream === void 0) return { closed: false, streamId: value.streamId };
@@ -88521,10 +88628,10 @@ async function guardWorktreeRoute(gateway, body, signal) {
   } finally {
     await iterator.return?.();
   }
-  const event2 = record5(baseline);
-  const value = record5(event2.value);
+  const event2 = record6(baseline);
+  const value = record6(event2.value);
   const items = Array.isArray(value.items) ? value.items : [];
-  const item = items.map(record5).find((row) => row.workspaceId === body.workspaceId);
+  const item = items.map(record6).find((row) => row.workspaceId === body.workspaceId);
   if (event2.type !== "baseline" || typeof item?.path !== "string" || items.length > 512 || body.repoPath !== item.path) {
     throw new RpcError("WORKSPACE_NOT_FOUND", "The source workspace is unavailable.");
   }
@@ -88544,7 +88651,7 @@ async function guardWorktreeRoute(gateway, body, signal) {
 }
 async function validateWorktreeResult(root2, value, signal) {
   signal.throwIfAborted();
-  const response = record5(value);
+  const response = record6(value);
   const path = response.path;
   if (typeof path !== "string" || typeof response.created !== "boolean") {
     throw new RpcError("WORKTREE_RESULT_INVALID", "The worktree plugin returned an invalid result.");
@@ -88574,7 +88681,7 @@ async function assertSafeLayout(root2) {
     }
   }
 }
-function record5(value) {
+function record6(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
@@ -89040,7 +89147,7 @@ function buildAccountAndStatusHandlers(context) {
     ["devices", () => context.devices()],
     ["client.account.providers", () => context.server.oauthProviders()],
     ["client.account.login", (payload) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.email !== "string" || typeof value.password !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "Email and password are required.");
       }
@@ -89051,7 +89158,7 @@ function buildAccountAndStatusHandlers(context) {
       );
     }],
     ["client.account.qr.start", (payload) => {
-      const value = record3(payload);
+      const value = record4(payload);
       const provider = value.provider ?? "zhihu";
       if (typeof provider !== "string" || !OAUTH_PROVIDER_PATTERN.test(provider)) {
         throw new ClientModeError("INVALID_MESSAGE", "An OAuth provider ID is required.");
@@ -89059,7 +89166,7 @@ function buildAccountAndStatusHandlers(context) {
       return context.startClientOAuthQrLogin(provider);
     }],
     ["client.account.qr.poll", (payload) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.qrId !== "string" || value.qrId.length < 20) {
         throw new ClientModeError("INVALID_MESSAGE", "A QR login session is required.");
       }
@@ -89073,10 +89180,10 @@ function buildWorkspaceHandlers(context) {
       const remote = context.activeRemote();
       if (remote === void 0) throw new ClientModeError("TRANSPORT_CLOSED", "Connect to a Remote Host first.");
       context.preview ??= new LoopbackPreview(remote.client);
-      return context.preview.open(record3(payload).port);
+      return context.preview.open(record4(payload).port);
     }],
     ["directory.list", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
       return context.listRemoteDirectory(
         value.targetDeviceId,
@@ -89085,40 +89192,40 @@ function buildWorkspaceHandlers(context) {
       );
     }],
     ["workspaces.list", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
       return context.listRemoteWorkspaces(value.targetDeviceId, signal);
     }],
     ["workspace.open", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and working directory are required.");
       }
       return context.openRemoteWorkspace(value.targetDeviceId, value.path, signal);
     }],
     ["acp.workspaces.list", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.backend !== "string" || value.backend.trim() === "") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and ACP backend are required.");
       }
       return context.listCursorWorkspaces(value.targetDeviceId, signal, value.backend.trim());
     }],
     ["acp.workspace.open", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string" || typeof value.backend !== "string" || value.backend.trim() === "") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host, ACP backend, and Workspace are required.");
       }
       return context.openCursorWorkspace(value.targetDeviceId, value.workspaceId, signal, value.backend.trim());
     }],
     ["acp.workspace.create", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string" || typeof value.backend !== "string" || value.backend.trim() === "") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host, ACP backend, and project directory are required.");
       }
       return context.createCursorWorkspace(value.targetDeviceId, value.path, signal, value.backend.trim());
     }],
     ["workspace.selection.consume", (payload) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and Workspace are required.");
       }
@@ -89134,26 +89241,26 @@ function buildWorkspaceHandlers(context) {
 function buildCodexHandlers(context) {
   return [
     ["codex.workspaces.list", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
       return context.listCodexWorkspaces(value.targetDeviceId, signal);
     }],
     ["codex.workspace.open", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and CodeX Workspace are required.");
       }
       return context.openCodexWorkspace(value.targetDeviceId, value.workspaceId, signal);
     }],
     ["codex.workspace.create", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host and CodeX project directory are required.");
       }
       return context.createCodexWorkspace(value.targetDeviceId, value.path, signal);
     }],
     ["codex.call", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.method !== "string" || !("params" in value)) {
         throw new ClientModeError("INVALID_MESSAGE", "A Codex method and params are required.");
       }
@@ -89168,7 +89275,7 @@ function buildCodexHandlers(context) {
       return { supported: local || remoteSupported, local, remote: remoteSupported };
     }],
     ["codex.respond", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       const remote = context.activeCodexRemote();
       if (remote !== void 0) return remote.client.rpc("codex.app.respond", value, signal);
       const host = context.requireLocalCodex();
@@ -89182,7 +89289,7 @@ function buildCodexHandlers(context) {
 function buildHostAndRouteHandlers(context) {
   return [
     ["plugin.route", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.route !== "string" || !isAllowedPluginRoute(value.route)) {
         throw new ClientModeError("INVALID_MESSAGE", "A valid plugin route is required.");
       }
@@ -89194,7 +89301,7 @@ function buildHostAndRouteHandlers(context) {
     }],
     ["host.account.login", (payload) => {
       if (context.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.email !== "string" || typeof value.password !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", "Email and password are required.");
       }
@@ -89205,7 +89312,7 @@ function buildHostAndRouteHandlers(context) {
       );
     }],
     ["host.authorization.set", (payload) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.enabled !== "boolean") {
         throw new ClientModeError("INVALID_MESSAGE", "Host authorization state is required.");
       }
@@ -89213,14 +89320,14 @@ function buildHostAndRouteHandlers(context) {
     }],
     ["host.registration-code.submit", (payload) => {
       if (context.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.code !== "string" || value.code.trim() === "") {
         throw new ClientModeError("INVALID_MESSAGE", "A Host registration code is required.");
       }
       return context.host.authorizeHostWithCode(value.code);
     }],
     ["mode.set", (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (value.mode !== "local" && value.mode !== "remote") {
         throw new ClientModeError("INVALID_MESSAGE", "Mode must be local or remote.");
       }
@@ -89240,14 +89347,14 @@ function matchDynamicBackendWorkspaceRoute(context, endpoint) {
   const label = BACKEND_DISPLAY_LABELS.get(backend) ?? backend;
   if (action === "workspaces.list") {
     return (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string") throw new ClientModeError("INVALID_MESSAGE", "A Host is required.");
       return context.listCursorWorkspaces(value.targetDeviceId, signal, backend);
     };
   }
   if (action === "workspace.open") {
     return (payload, signal) => {
-      const value = record3(payload);
+      const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
         throw new ClientModeError("INVALID_MESSAGE", `A Host and ${label} Workspace are required.`);
       }
@@ -89255,7 +89362,7 @@ function matchDynamicBackendWorkspaceRoute(context, endpoint) {
     };
   }
   return (payload, signal) => {
-    const value = record3(payload);
+    const value = record4(payload);
     if (typeof value.targetDeviceId !== "string" || typeof value.path !== "string") {
       throw new ClientModeError("INVALID_MESSAGE", `A Host and ${label} project directory are required.`);
     }
@@ -89321,10 +89428,10 @@ function remoteWorkspaceTitle(path) {
 
 // packages/plugin/src/codex/permissions.ts
 function codexPermissionPresetFromResponse(value) {
-  const root2 = record6(value);
-  for (const settings of [root2, record6(root2.threadSettings)]) {
+  const root2 = record7(value);
+  for (const settings of [root2, record7(root2.threadSettings)]) {
     const sandbox = settings.sandbox ?? settings.sandboxPolicy;
-    const type = record6(sandbox).type;
+    const type = record7(sandbox).type;
     if (settings.approvalPolicy === "never" && (sandbox === "danger-full-access" || type === "dangerFullAccess")) {
       return "danger-full-access";
     }
@@ -89334,7 +89441,7 @@ function codexPermissionPresetFromResponse(value) {
   }
   return void 0;
 }
-function record6(value) {
+function record7(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
@@ -89454,7 +89561,7 @@ async function loadCodexThreads(client, signal) {
   const threads = [];
   let cursor3;
   for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-    const result = record4(await client.request("thread/list", {
+    const result = record5(await client.request("thread/list", {
       limit: CODEX_PAGE_LIMIT,
       sortKey: "updated_at",
       sortDirection: "desc",
@@ -89462,7 +89569,7 @@ async function loadCodexThreads(client, signal) {
       ...cursor3 === void 0 ? {} : { cursor: cursor3 }
     }, signal));
     for (const value of array2(result.data)) {
-      const thread = record4(value);
+      const thread = record5(value);
       if (string4(thread.id) !== void 0) threads.push(thread);
     }
     cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
@@ -89475,7 +89582,7 @@ async function loadCodexProjects(client, signal) {
   let cursor3;
   try {
     for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-      const result = record4(await client.request("project/list", {
+      const result = record5(await client.request("project/list", {
         limit: CODEX_PAGE_LIMIT,
         ...cursor3 === void 0 ? {} : { cursor: cursor3 }
       }, signal));
@@ -89497,18 +89604,18 @@ async function loadModelDirectory(client, signal) {
   let defaultModelId;
   let cursor3;
   for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-    const result = record4(await client.request("model/list", {
+    const result = record5(await client.request("model/list", {
       limit: CODEX_PAGE_LIMIT,
       includeHidden: false,
       ...cursor3 === void 0 ? {} : { cursor: cursor3 }
     }, signal));
     for (const value of array2(result.data)) {
-      const source = record4(value);
+      const source = record5(value);
       if (source.hidden === true) continue;
       const id7 = string4(source.model) ?? string4(source.id);
       if (id7 === void 0 || models.has(id7)) continue;
       const efforts = array2(source.supportedReasoningEfforts).map((value2) => {
-        const effort = record4(value2);
+        const effort = record5(value2);
         const effortId = string4(effort.reasoningEffort);
         if (effortId === void 0) return void 0;
         const description2 = string4(effort.description);
@@ -89570,10 +89677,10 @@ function projectWorkspace(project2) {
   };
 }
 function projectCodexProject(value, fallbackPosition) {
-  const source = record4(value);
+  const source = record5(value);
   const id7 = string4(source.id);
   if (id7 === void 0) return void 0;
-  const roots = array2(source.roots).map((root2) => string4(record4(root2).path)).filter((path) => path !== void 0 && path.length > 0).map((path) => ({ path }));
+  const roots = array2(source.roots).map((root2) => string4(record5(root2).path)).filter((path) => path !== void 0 && path.length > 0).map((path) => ({ path }));
   if (roots.length === 0) return void 0;
   return {
     id: id7,
@@ -89654,11 +89761,11 @@ function displayTitle(session2) {
   return value === void 0 || value.trim() === "" ? null : value.slice(0, 256);
 }
 function isCodexDirectoryListing(value) {
-  const listing = record4(value);
+  const listing = record5(value);
   return typeof listing.path === "string" && typeof listing.home === "string" && Array.isArray(listing.crumbs) && listing.crumbs.every(isCodexDirectoryEntry) && Array.isArray(listing.entries) && listing.entries.every(isCodexDirectoryEntry) && typeof listing.truncated === "boolean";
 }
 function isCodexDirectoryEntry(value) {
-  const entry = record4(value);
+  const entry = record5(value);
   return typeof entry.name === "string" && typeof entry.path === "string" && typeof entry.hidden === "boolean";
 }
 function isProjectListUnsupported(error62) {
@@ -89678,22 +89785,16 @@ function string5(value) {
 function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function record7(value) {
+function record8(value) {
   return isRecord8(value) ? value : {};
 }
-function toolOutputImageBlocks(item) {
-  const candidates = [
-    record7(item.result).content,
-    record7(item.output).content,
-    item.contentItems,
-    Array.isArray(item.output) ? item.output : void 0
-  ];
-  for (const candidate of candidates) {
-    if (!Array.isArray(candidate)) continue;
-    const images = candidate.flatMap((value) => {
-      const block = record7(value);
-      return isImageContent2(block) && parseImageBlock(block) !== void 0 ? [block] : [];
-    });
+function toolOutputImageBlocks(item, attachmentSeed) {
+  for (const candidate of codexToolImageSources(item)) {
+    const images = [];
+    for (const value of candidate) {
+      const image = imageContentBlock(record8(value), attachmentSeed, images.length);
+      if (image) images.push(image);
+    }
     if (images.length > 0) return images;
   }
   return [];
@@ -89708,7 +89809,7 @@ function contentBlocks(value, attachmentSeed) {
       blocks.push({ type: "text", text: raw });
       continue;
     }
-    const block = record7(raw);
+    const block = record8(raw);
     const image = imageContentBlock(block, attachmentSeed, imageIndex);
     if (image !== void 0) {
       imageIndex += 1;
@@ -89747,7 +89848,7 @@ function isImageContent2(block) {
   return block.type === "image" || block.type === "input_image";
 }
 function parseImageBlock(block) {
-  const url2 = string5(block.url) ?? string5(block.image_url) ?? string5(record7(block.image_url).url);
+  const url2 = string5(block.url) ?? string5(block.image_url) ?? string5(record8(block.image_url).url);
   const parsed = url2 === void 0 ? void 0 : parseDataImageUrl(url2);
   if (parsed !== void 0) return parsed;
   const data2 = string5(block.data);
@@ -90048,7 +90149,7 @@ var CodexEventCarrier = class {
   }
   async answerRemoteEvent(args, signal) {
     const eventId = string4(args.eventId);
-    const outcome = record4(args.outcome);
+    const outcome = record5(args.outcome);
     if (eventId === void 0) throw new Error("The CodeX approval result is missing its event id.");
     const pending = this.context.pendingApprovals.get(eventId);
     if (pending === void 0) return void 0;
@@ -90118,13 +90219,10 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
     return eventSeq;
   };
   for (const rawTurn of array2(thread.turns)) {
-    const turn = record4(rawTurn);
-    const turnItems = array2(turn.items).map(record4);
-    const toolImages = turnItems.flatMap(toolOutputImageBlocks);
-    let imageOwner = -1;
-    for (let index = 0; index < turnItems.length; index += 1) {
-      if (turnItems[index].type === "agentMessage") imageOwner = index;
-    }
+    const turn = record5(rawTurn);
+    const turnItems = array2(turn.items).map(record5);
+    const toolImages = [];
+    let finalReply;
     turnNumber += 1;
     const turnActive = isActiveCodexTurn(turn);
     const nativeTurnId = typeof turn.id === "string" && turn.id.length > 0 ? turn.id : void 0;
@@ -90147,12 +90245,19 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
         void 0,
         selection,
         sessionId,
-        itemIndex === imageOwner ? toolImages : [],
-        cacheToolImages
+        [],
+        (images) => {
+          toolImages.push(...images);
+          cacheToolImages?.(images);
+        }
       )) {
+        if (item.type === "agentMessage" && event2.type === "assistant/message") {
+          const content = record5(record5(event2.data).message).content;
+          if (Array.isArray(content)) finalReply = content;
+        }
         const eventSeq = append(
           event2.type,
-          event2.type === "assistant/message" && typeof turn.id === "string" ? { ...record4(event2.data), codexTurnId: turn.id } : event2.data,
+          event2.type === "assistant/message" && typeof turn.id === "string" ? { ...record5(event2.data), codexTurnId: turn.id } : event2.data,
           normalizeTime(item.createdAt) || time3,
           event2.view,
           event2.type === "tool/result" && toolCallSeq !== void 0 ? [toolCallSeq] : void 0
@@ -90160,6 +90265,7 @@ function projectCodexNativeHistory(thread, sessionId, sessionGeneration = "legac
         if (event2.type === "tool/call") toolCallSeq = eventSeq;
       }
     }
+    finalReply?.push(...toolImages);
     if (turnActive) continue;
     append("step/end", { turn: turnNumber, step: 1 }, normalizeTime(turn.updatedAt) || normalizeTime(turn.completedAt) || time3);
     append("turn/end", {
@@ -90243,18 +90349,18 @@ function enforceCodexHistoryPageBudget(page, options = {}) {
 }
 function adaptEventData(type, data2, sessionGeneration) {
   if (sessionGeneration !== "v3" || type !== "assistant/message") return data2;
-  const value = record4(data2);
+  const value = record5(data2);
   return Array.isArray(value.stream) ? value : { ...value, stream: [] };
 }
 function adaptCodexHistoryPage(value, sessionGeneration) {
   if (sessionGeneration !== "v3") return value;
-  const page = record4(value);
-  const sourceHeader = record4(page.header);
+  const page = record5(value);
+  const sourceHeader = record5(page.header);
   const { seedLength: _seedLength, ...header } = sourceHeader;
   const records = Array.isArray(page.records) ? page.records.map((raw) => {
-    const entry = record4(raw);
-    const sourceEvent = record4(entry.event);
-    const sourceSurfaceOp = record4(sourceEvent.surfaceOp);
+    const entry = record5(raw);
+    const sourceEvent = record5(entry.event);
+    const sourceSurfaceOp = record5(sourceEvent.surfaceOp);
     const surfaceOp = sourceEvent.surfaceOp === "append" ? "append" : sourceSurfaceOp.op === "replace" && integer2(sourceSurfaceOp.startSeq) !== void 0 && integer2(sourceSurfaceOp.endSeq) !== void 0 ? sourceSurfaceOp : sourceSurfaceOp.op === "replace" && integer2(sourceSurfaceOp.start) !== void 0 && integer2(sourceSurfaceOp.end) !== void 0 ? {
       op: "replace",
       startSeq: sourceSurfaceOp.start,
@@ -90340,16 +90446,14 @@ function itemEvents(item, turn, step, requestId2, selection = modelSelection(), 
 function messageContent(item, attachmentSeed, fallbackText, supplementalImages = []) {
   const source = item.content ?? item.input;
   const blocks = contentBlocks(source, attachmentSeed);
-  const images = contentBlocks(supplementalImages, `${attachmentSeed}:tool-output`);
-  if (blocks.length > 0 || images.length > 0) {
-    return [...blocks.length > 0 ? blocks : [{ type: "text", text: fallbackText ?? "" }], ...images];
-  }
-  return [{ type: "text", text: fallbackText ?? "" }];
+  if (!blocks.length) blocks.push({ type: "text", text: fallbackText ?? "" });
+  return [...blocks, ...supplementalImages];
 }
 function toolResultEvent(item, turn, step, id7, resultText, sessionId, cacheToolImages) {
-  const images = sessionId === void 0 ? [] : contentBlocks(toolOutputImageBlocks(item), `${sessionId}:${id7}:result`);
+  const images = sessionId === void 0 ? [] : toolOutputImageBlocks(item, `${sessionId}:${id7}:result`);
   if (images.length > 0) cacheToolImages?.(images);
-  const imageReferences = images.map((image) => ({ type: "image", attachment: image.attachment }));
+  const workspacePath = images.length ? void 0 : codexImagePath(item);
+  const imageReferences = workspacePath === void 0 ? images.map((image) => ({ type: "image", attachment: image.attachment })) : [{ type: "image", workspacePath }];
   const type = string4(item.type) ?? "unknown";
   return {
     type: "tool/result",
@@ -90372,10 +90476,10 @@ function toolResultEvent(item, turn, step, id7, resultText, sessionId, cacheTool
   };
 }
 function toolResultContentReplacement(event2) {
-  const data2 = record4(event2.data);
-  const message = record4(data2.message);
+  const data2 = record5(event2.data);
+  const message = record5(data2.message);
   const content = array2(message.content);
-  const result = record4(content[0]);
+  const result = record5(content[0]);
   if (result.isError === void 0) return event2;
   const { isError: _isError, ...stableResult } = result;
   return {
@@ -90415,9 +90519,9 @@ function toolResultText(item, type, text) {
   if (type === "exitedReviewMode") return `Exited review mode${string4(item.review) ? `: ${string4(item.review)}` : "."}`;
   if (type === "sleep") return `Waited ${integer2(item.durationMs) ?? 0} ms.`;
   if (type === "subAgentActivity") {
-    return [string4(record4(item.kind).type) ?? string4(item.kind) ?? "Subagent activity", string4(item.agentPath)].filter((value) => value !== void 0).join(": ");
+    return [string4(record5(item.kind).type) ?? string4(item.kind) ?? "Subagent activity", string4(item.agentPath)].filter((value) => value !== void 0).join(": ");
   }
-  return text ?? itemText2(record4(item.result)) ?? itemText2(record4(item.output)) ?? string4(item.status) ?? type;
+  return text ?? itemText2(record5(item.result)) ?? itemText2(record5(item.output)) ?? string4(item.status) ?? type;
 }
 function isSurfaceEvent2(type) {
   return type === "user/message" || type === "assistant/message" || type === "tool/result";
@@ -90489,10 +90593,10 @@ function toolResultView(item, type, resultText) {
   };
 }
 function toolDisplayName(item, type) {
-  return string4(item.name) ?? string4(item.tool) ?? string4(record4(item.tool).name) ?? (type === "mcpToolCall" ? "CodeX MCP tool" : humanizeItemType(type));
+  return string4(item.name) ?? string4(item.tool) ?? string4(record5(item.tool).name) ?? (type === "mcpToolCall" ? "CodeX MCP tool" : humanizeItemType(type));
 }
 function fileLocations(item) {
-  return array2(item.changes).map((value) => string4(record4(value).path)).filter((path) => path !== void 0 && path.length > 0).map((path) => ({ path }));
+  return array2(item.changes).map((value) => string4(record5(value).path)).filter((path) => path !== void 0 && path.length > 0).map((path) => ({ path }));
 }
 function itemText2(value) {
   if (typeof value.text === "string") return value.text;
@@ -90501,7 +90605,7 @@ function itemText2(value) {
   if (content !== void 0) {
     const text = content.map((part) => {
       if (typeof part === "string") return part;
-      const block = record4(part);
+      const block = record5(part);
       return string4(block.text) ?? string4(block.content) ?? "";
     }).filter(Boolean).join("\n");
     if (text !== "") return text;
@@ -90515,8 +90619,8 @@ function toolArguments(item) {
   if (item.type === "commandExecution") return { command: commandText(item.command) ?? item.command ?? "" };
   if (item.type === "fileChange") return {
     changes: array2(item.changes).map((value) => {
-      const change = record4(value);
-      const kind = typeof change.kind === "string" ? change.kind : string4(record4(change.kind).type);
+      const change = record5(value);
+      const kind = typeof change.kind === "string" ? change.kind : string4(record5(change.kind).type);
       return {
         ...typeof change.path === "string" ? { path: change.path } : {},
         ...kind === void 0 ? {} : { kind }
@@ -90537,7 +90641,7 @@ function toolArguments(item) {
   if (item.type === "subAgentActivity") return {
     agentThreadId: string4(item.agentThreadId) ?? "",
     agentPath: string4(item.agentPath) ?? "",
-    kind: string4(record4(item.kind).type) ?? string4(item.kind) ?? "activity"
+    kind: string4(record5(item.kind).type) ?? string4(item.kind) ?? "activity"
   };
   if (item.type === "sleep") return { durationMs: integer2(item.durationMs) ?? 0 };
   if (item.type === "enteredReviewMode" || item.type === "exitedReviewMode") return {
@@ -90548,19 +90652,19 @@ function toolArguments(item) {
 }
 function fileChangeSummary(item) {
   const changes = array2(item.changes).map((value) => {
-    const change = record4(value);
+    const change = record5(value);
     const path = string4(change.path);
-    const kind = typeof change.kind === "string" ? change.kind : string4(record4(change.kind).type);
+    const kind = typeof change.kind === "string" ? change.kind : string4(record5(change.kind).type);
     return [kind, path].filter((part) => part !== void 0 && part.length > 0).join(" ");
   }).filter(Boolean);
   return changes.length === 0 ? "File changes completed." : changes.join("\n");
 }
 function sanitizedFileChanges(value) {
   return array2(value).flatMap((raw) => {
-    const change = record4(raw);
+    const change = record5(raw);
     const path = string4(change.path);
     if (path === void 0) return [];
-    const kind = typeof change.kind === "string" ? change.kind : string4(record4(change.kind).type);
+    const kind = typeof change.kind === "string" ? change.kind : string4(record5(change.kind).type);
     return [{ path, ...kind === void 0 ? {} : { kind } }];
   });
 }
@@ -90590,13 +90694,13 @@ function humanizeItemType(type) {
 function commandText(value) {
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.filter((item) => typeof item === "string").join(" ");
-  const source = record4(value);
+  const source = record5(value);
   return string4(source.command) ?? string4(source.text);
 }
 function activeTurnId(value) {
   if (!Array.isArray(value)) return void 0;
   for (let index = value.length - 1; index >= 0; index -= 1) {
-    const turn = record4(value[index]);
+    const turn = record5(value[index]);
     if (isActiveCodexTurn(turn) && typeof turn.id === "string" && turn.id.length > 0) return turn.id;
   }
   return void 0;
@@ -90605,8 +90709,8 @@ function isActiveCodexTurn(turn) {
   return turn.status === "inProgress" || turn.status === "running";
 }
 function isCodexNativeHistoryPage(value, sessionId) {
-  const page = record4(value);
-  const header = record4(page.header);
+  const page = record5(value);
+  const header = record5(page.header);
   return header.id === sessionId && integer2(page.cursor) !== void 0 && integer2(page.nextTurn) !== void 0 && Array.isArray(page.records) && typeof page.hasMore === "boolean" && (page.activeTurnId === void 0 || typeof page.activeTurnId === "string");
 }
 
@@ -90625,7 +90729,7 @@ var CodexLiveProjection = class {
     this.context = context;
   }
   async sessionFollow(request2, signal) {
-    const sessionId = sessionIdFromAddress2(record4(request2.address));
+    const sessionId = sessionIdFromAddress2(record5(request2.address));
     const threadId = nativeThreadId(sessionId);
     const historyPromise = this.context.readHistoryPage(threadId, {
       maxMessages: optionalPositiveInteger2(request2.maxMessages) ?? optionalPositiveInteger2(request2.limit),
@@ -90724,7 +90828,7 @@ var CodexLiveProjection = class {
     });
   }
   acceptCodexFrame(follow, frame) {
-    const params = record4(frame.params);
+    const params = record5(frame.params);
     if (frame.method === "thread/name/updated") {
       const name2 = string4(params.threadName);
       if (name2 === void 0) return;
@@ -90760,7 +90864,7 @@ var CodexLiveProjection = class {
       return;
     }
     if (frame.method === "turn/started") {
-      const turn = record4(params.turn);
+      const turn = record5(params.turn);
       const turnModel = projectCodexModel(turn);
       if (turnModel.model !== void 0) {
         const selected = {
@@ -90785,11 +90889,11 @@ var CodexLiveProjection = class {
       this.pushEvent(follow, "turn/start", { turn: follow.turn });
       this.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
       this.context.emitRemoteEvent("api-session/status", [follow.sessionId, true]);
-      for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record4(item), false);
+      for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record5(item), false);
       return;
     }
     if (frame.method === "item/started" || frame.method === "item/completed") {
-      const item = record4(params.item);
+      const item = record5(params.item);
       const itemId = string4(item.id);
       if (frame.method === "item/started" && itemId !== void 0) {
         follow.startedItems.add(itemId);
@@ -90826,7 +90930,7 @@ var CodexLiveProjection = class {
     }
     if (frame.method === "turn/plan/updated") {
       const todos = array2(params.plan).flatMap((value) => {
-        const item = record4(value);
+        const item = record5(value);
         const content = string4(item.step);
         if (content === void 0) return [];
         const status2 = item.status === "inProgress" ? "in_progress" : item.status === "completed" ? "completed" : "pending";
@@ -90860,7 +90964,7 @@ var CodexLiveProjection = class {
       return;
     }
     if (frame.method === "thread/status/changed") {
-      const status2 = record4(params.status);
+      const status2 = record5(params.status);
       if (status2.type === "idle" || status2.type === "systemError") {
         if (follow.activeTurnId !== void 0) {
           void this.recoverTerminalTurn(follow, follow.activeTurnId);
@@ -90885,7 +90989,7 @@ var CodexLiveProjection = class {
       return;
     }
     if (frame.method === "turn/completed") {
-      this.finishTurn(follow, record4(params.turn));
+      this.finishTurn(follow, record5(params.turn));
       return;
     }
     if (frame.method === "item/commandExecution/requestApproval" || frame.method === "item/fileChange/requestApproval") {
@@ -90907,13 +91011,13 @@ var CodexLiveProjection = class {
     if (follow.recoveringTurnId === activeTurnId2) return;
     follow.recoveringTurnId = activeTurnId2;
     try {
-      const response = record4(await this.context.client.request("thread/read", {
+      const response = record5(await this.context.client.request("thread/read", {
         threadId: follow.threadId,
         includeTurns: true
       }, AbortSignal.timeout(5e3)));
-      const thread = record4(response.thread);
+      const thread = record5(response.thread);
       if (thread.id !== follow.threadId || !this.context.follows.has(follow) || follow.activeTurnId !== activeTurnId2) return;
-      const turn = array2(thread.turns).map(record4).find((item) => item.id === activeTurnId2);
+      const turn = array2(thread.turns).map(record5).find((item) => item.id === activeTurnId2);
       if (turn && ["completed", "failed", "interrupted", "cancelled", "canceled", "aborted"].includes(string4(turn.status) ?? "")) {
         this.finishTurn(follow, turn);
       }
@@ -90928,7 +91032,7 @@ var CodexLiveProjection = class {
   finishTurn(follow, turn) {
     const id7 = string4(turn.id);
     if (id7 !== void 0 && (id7 === follow.completedTurnId || follow.activeTurnId !== void 0 && id7 !== follow.activeTurnId)) return;
-    for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record4(item), true);
+    for (const item of array2(turn.items)) this.acceptCompletedItem(follow, record5(item), true);
     if (follow.stepOpen) {
       this.closeAllStreamBlocks(follow);
       if (follow.streamActive) this.finishStream(follow);
@@ -90962,7 +91066,10 @@ var CodexLiveProjection = class {
       this.context.modelSelection(follow.sessionId),
       follow.sessionId,
       supplementalImages,
-      (images) => this.cacheImageBlocks(follow.sessionId, images)
+      (images) => {
+        this.cacheImageBlocks(follow.sessionId, images);
+        follow.pendingToolImages.push(...images);
+      }
     )) {
       if (event2.type === "tool/call" && follow.startedItems.has(itemId)) continue;
       if (event2.type === "tool/result") this.pushToolResult(follow, itemId, event2);
@@ -90979,9 +91086,6 @@ var CodexLiveProjection = class {
       });
     }
     if (type === "agentMessage" && supplementalImages.length > 0) follow.pendingToolImages = [];
-    else if (type !== void 0 && isToolItemType2(type)) {
-      follow.pendingToolImages.push(...toolOutputImageBlocks(item));
-    }
     follow.liveItems.delete(itemId);
     follow.liveToolOutput.delete(itemId);
     follow.liveToolResultSeq.delete(itemId);
@@ -90995,7 +91099,7 @@ var CodexLiveProjection = class {
       time: Date.now(),
       data: adaptEventData(
         type,
-        type === "assistant/message" && this.context.sessionGeneration === "v3" && follow.assistantAttempt !== void 0 ? { ...record4(data2), stream: follow.assistantAttempt.stream } : data2,
+        type === "assistant/message" && this.context.sessionGeneration === "v3" && follow.assistantAttempt !== void 0 ? { ...record5(data2), stream: follow.assistantAttempt.stream } : data2,
         this.context.sessionGeneration
       ),
       ...isSurfaceEvent2(type) ? placement === void 0 ? { surfaceOp: "append" } : {
@@ -91013,7 +91117,7 @@ var CodexLiveProjection = class {
   }
   cacheImageBlocks(sessionId, value) {
     for (const block of collectImageBlocks(value)) {
-      const attachment = record4(block.attachment);
+      const attachment = record5(block.attachment);
       const attachmentId = string4(attachment.attachmentId);
       const data2 = string4(block.data);
       if (attachmentId === void 0 || data2 === void 0 || !attachmentId.startsWith(CODEX_IMAGE_ATTACHMENT_PREFIX2)) continue;
@@ -91745,7 +91849,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     if (!containsPath(workspace2.path, path)) {
       return failure2("workspace-not-found", "The selected directory is outside the current CodeX virtual Workspace.");
     }
-    const listing = record4(await this.client.request("dsh/directoryList", { path }, signal));
+    const listing = record5(await this.client.request("dsh/directoryList", { path }, signal));
     if (!isCodexDirectoryListing(listing)) {
       return failure2("internal", "CodeX Remote returned an invalid directory listing.");
     }
@@ -91781,13 +91885,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const directory = await this.models(signal);
     const selection = directory.default;
     const requestedPreset = CODEX_DEFAULT_PERMISSION;
-    const result = record4(await this.client.request("thread/start", {
+    const result = record5(await this.client.request("thread/start", {
       cwd: cwd2,
       model: selection.model,
       permissionPreset: requestedPreset
     }, signal));
     const permissionPreset2 = codexPermissionPresetFromResponse(result) ?? requestedPreset;
-    const thread = { ...record4(result.thread), cwd: cwd2, turns: array2(record4(result.thread).turns) };
+    const thread = { ...record5(result.thread), cwd: cwd2, turns: array2(record5(result.thread).turns) };
     const projected = projectCodexThread(thread);
     if (projected === void 0) return failure2("internal", "CodeX returned an invalid Thread.");
     this.pendingThreads.set(projected.nativeId, thread);
@@ -91807,11 +91911,11 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async forkSession(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
-    const result = record4(await this.client.request("thread/fork", {
+    const result = record5(await this.client.request("thread/fork", {
       threadId: nativeThreadId(sessionId)
     }, signal));
     const permissionPreset2 = codexPermissionPresetFromResponse(result);
-    const projected = projectCodexThread(record4(result.thread));
+    const projected = projectCodexThread(record5(result.thread));
     if (projected === void 0) return failure2("internal", "CodeX returned an invalid forked Thread.");
     this.selectedModels.set(projected.id, this.modelSelection(sessionId, await this.models(signal)));
     this.setPermissionSelection(projected.id, permissionPreset2);
@@ -91824,7 +91928,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
     const receipts = /* @__PURE__ */ new Set();
     const content = array2(request2.content).map((part) => {
-      const block = record4(part);
+      const block = record5(part);
       const receiptId = block.type === "file" ? string4(block.receiptId) : void 0;
       if (receiptId === void 0) return part;
       const receipt = this.desktopFileReceipts.get(receiptId);
@@ -91882,7 +91986,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async attachment(request2, signal) {
     const sessionId = requiredString2(request2.sessionId, "sessionId");
-    const attachmentId = string4(request2.attachmentId) ?? string4(record4(request2.attachment).attachmentId);
+    const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
     if (attachmentId === void 0) {
       return failure2("attachment-error", "The CodeX image is not available in this virtual Session.", { reason: "invalid" });
     }
@@ -91898,8 +92002,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
   }
   async hydrateImageAttachments(sessionId, signal) {
     const threadId = nativeThreadId(sessionId);
-    const result = record4(await this.client.request("thread/read", { threadId, includeTurns: true }, signal));
-    const thread = record4(result.thread);
+    const result = record5(await this.client.request("thread/read", { threadId, includeTurns: true }, signal));
+    const thread = record5(result.thread);
     if (string4(thread.id) !== threadId) throw new Error("CodeX returned an invalid Thread history.");
     this.cacheHistoryImages(projectCodexNativeHistory(
       thread,
@@ -91935,7 +92039,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     const cachedCursor = this.historyCache.getFreshTailCursor(threadId, this.sessionGeneration, session2.updatedAt);
     const cursor3 = cachedCursor ?? (await this.readHistoryPage(threadId, { maxMessages: 1 }, signal)).cursor;
     const directory = await this.models(signal).catch(() => void 0);
-    return success2(record4(this.sessionSummary(session2, {
+    return success2(record5(this.sessionSummary(session2, {
       blank: cursor3 < 0,
       modelSelection: this.modelSelection(sessionId, directory),
       lastPromptAt: session2.updatedAt || null,
@@ -91943,7 +92047,7 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
     })).projections);
   }
   async sessionPage(request2, signal) {
-    const sessionId = sessionIdFromAddress2(record4(request2.address));
+    const sessionId = sessionIdFromAddress2(record5(request2.address));
     try {
       const page = await this.readHistoryPage(nativeThreadId(sessionId), {
         beforeSeq: optionalNonNegativeInteger(request2.beforeSeq),
@@ -91995,13 +92099,13 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
             ...boundedPage.maxMessages === void 0 ? {} : { maxMessages: boundedPage.maxMessages }
           };
           try {
-            value = record4(await this.client.request("dsh/sessionHistory", {
+            value = record5(await this.client.request("dsh/sessionHistory", {
               ...requestParams,
               ...boundedPage.turnWindow === void 0 ? {} : { turnWindow: boundedPage.turnWindow }
             }, sharedSignal));
           } catch (turnWindowError) {
             if (boundedPage.turnWindow !== void 0 && turnWindowError instanceof Error && errorCode(turnWindowError) === "INVALID_MESSAGE") {
-              value = record4(await this.client.request("dsh/sessionHistory", {
+              value = record5(await this.client.request("dsh/sessionHistory", {
                 ...requestParams,
                 maxMessages: boundedPage.maxMessages ?? VIRTUAL_HISTORY_MAX_MESSAGES
               }, sharedSignal));
@@ -92019,8 +92123,8 @@ var CodexVirtualHarness = class _CodexVirtualHarness {
           }
           let thread;
           try {
-            const result = record4(await this.client.request("thread/read", { threadId, includeTurns: true }, sharedSignal));
-            thread = record4(result.thread);
+            const result = record5(await this.client.request("thread/read", { threadId, includeTurns: true }, sharedSignal));
+            thread = record5(result.thread);
           } catch (historyError) {
             const code = historyError instanceof Error ? errorCode(historyError) : void 0;
             if (!this.blankThreads.has(threadId) || code !== "CODEX_UPSTREAM_ERROR") {
@@ -92270,14 +92374,14 @@ function requestSignal(req) {
 }
 function clientRequest(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
-  const record13 = value;
-  if (record13.type !== "client-request" || typeof record13.rpcId !== "string" || typeof record13.method !== "string") return void 0;
-  return { type: "client-request", rpcId: record13.rpcId, method: record13.method, payload: record13.payload };
+  const record15 = value;
+  if (record15.type !== "client-request" || typeof record15.rpcId !== "string" || typeof record15.method !== "string") return void 0;
+  return { type: "client-request", rpcId: record15.rpcId, method: record15.method, payload: record15.payload };
 }
 function rpcId(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return INVALID_REQUEST_RPC_ID;
-  const record13 = value;
-  return typeof record13.rpcId === "string" ? record13.rpcId : INVALID_REQUEST_RPC_ID;
+  const record15 = value;
+  return typeof record15.rpcId === "string" ? record15.rpcId : INVALID_REQUEST_RPC_ID;
 }
 function errorResponse(rpcId2, error62) {
   return fullResponse(rpcId2, { ok: false, error: error62 });
@@ -92544,15 +92648,15 @@ function normalizeRecords(value) {
   if (!Array.isArray(value)) return value;
   const records = [];
   let previousSeq;
-  for (const record13 of value) {
-    if (!isEventEntry(record13)) continue;
-    const seq = entrySeq(record13);
+  for (const record15 of value) {
+    if (!isEventEntry(record15)) continue;
+    const seq = entrySeq(record15);
     if (previousSeq !== void 0 && seq !== void 0 && seq > previousSeq + 1) {
       for (let fillerSeq = previousSeq + 1; fillerSeq < seq; fillerSeq += 1) {
-        records.push(createLegacyGapRecord(fillerSeq, record13));
+        records.push(createLegacyGapRecord(fillerSeq, record15));
       }
     }
-    records.push(normalizeEntry(record13));
+    records.push(normalizeEntry(record15));
     if (seq !== void 0) previousSeq = seq;
   }
   return records;
@@ -92913,7 +93017,7 @@ var RemoteTypertGateway2 = class {
         return void 0;
       }
       const records = backfilled.value.records.filter(
-        (record13) => isRecord10(record13) && isRecord10(record13.event) && typeof record13.event.seq === "number" && record13.event.seq > fromExclusive && record13.event.seq <= toInclusive
+        (record15) => isRecord10(record15) && isRecord10(record15.event) && typeof record15.event.seq === "number" && record15.event.seq > fromExclusive && record15.event.seq <= toInclusive
       );
       if (records.length !== missingCount) return void 0;
       for (let index = 0; index < records.length; index += 1) {
@@ -92939,12 +93043,12 @@ var RemoteTypertGateway2 = class {
           }
           if (Array.isArray(item.records)) {
             const newerRecords = item.records.filter(
-              (record13) => isRecord10(record13) && isRecord10(record13.event) && typeof record13.event.seq === "number" && record13.event.seq > lastCursor
+              (record15) => isRecord10(record15) && isRecord10(record15.event) && typeof record15.event.seq === "number" && record15.event.seq > lastCursor
             );
-            for (const record13 of newerRecords) {
-              if (record13.event.seq <= lastCursor) continue;
-              if (record13.event.seq > lastCursor + 1) {
-                const recovered = await backfillRange(lastCursor, record13.event.seq - 1);
+            for (const record15 of newerRecords) {
+              if (record15.event.seq <= lastCursor) continue;
+              if (record15.event.seq > lastCursor + 1) {
+                const recovered = await backfillRange(lastCursor, record15.event.seq - 1);
                 if (recovered === void 0) {
                   this.historyCache.recordFollowSnapshot(this.client, sessionId, item);
                   resyncRequired = true;
@@ -92956,8 +93060,8 @@ var RemoteTypertGateway2 = class {
                   yield missing;
                 }
               }
-              lastCursor = record13.event.seq;
-              yield record13;
+              lastCursor = record15.event.seq;
+              yield record15;
             }
           }
           if (upstreamCursor > lastCursor) {
@@ -93581,7 +93685,7 @@ var rowSchema = external_exports.object({
   projections: external_exports.unknown().optional()
 });
 var workspaceRow = external_exports.object({ workspaceId: id3, path: external_exports.string(), title: external_exports.string(), sessionIds: external_exports.array(id3).max(MAX_SESSIONS_PER_WORKSPACE) });
-var record8 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
+var record9 = (value) => value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 var fail3 = (code, explicit = false) => {
   throw new RemoteSessionToolError(code, explicit);
 };
@@ -93691,11 +93795,11 @@ var RemoteSessionTools = class {
           const workspace2 = await RemoteAcpToolWorkspace.open(remote, args, active2);
           const page = await workspace2.read(args.sessionId, args.maxMessages, args.cursor?.beforeSeq);
           const records = historyRecords({ hasMore: page.hasMore, records: page.events.map((value) => {
-            const row = record8(value);
+            const row = record9(value);
             return row.type === "event" || row.type === "chunks" ? row : { type: "event", event: row };
           }) });
-          if (args.cursor && records.some((row) => Number(record8(row.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
-          const throughSeq = args.cursor?.throughSeq ?? record8(records.at(-1)?.event).seq ?? -1;
+          if (args.cursor && records.some((row) => Number(record9(row.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
+          const throughSeq = args.cursor?.throughSeq ?? record9(records.at(-1)?.event).seq ?? -1;
           return {
             ...target2(args),
             sessionId: args.sessionId,
@@ -93705,7 +93809,7 @@ var RemoteSessionTools = class {
         });
         return this.onHost(args, signal, async (gateway, active2) => {
           const row = await this.requireSession(gateway, args, active2);
-          const page = args.cursor === void 0 ? await first(gateway, "session/follow", { request: { address: address(args.sessionId), maxMessages: args.maxMessages } }, active2) : record8(await gateway.invoke({ namespace: "session", method: "page", args: { request: {
+          const page = args.cursor === void 0 ? await first(gateway, "session/follow", { request: { address: address(args.sessionId), maxMessages: args.maxMessages } }, active2) : record9(await gateway.invoke({ namespace: "session", method: "page", args: { request: {
             address: address(args.sessionId),
             ...args.cursor,
             maxMessages: args.maxMessages
@@ -93713,7 +93817,7 @@ var RemoteSessionTools = class {
           const throughSeq = args.cursor?.throughSeq ?? page.cursor;
           if (args.cursor === void 0 && page.type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
           const records = historyRecords(page);
-          if (args.cursor && records.some((row2) => Number(record8(row2.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
+          if (args.cursor && records.some((row2) => Number(record9(row2.event).seq) >= args.cursor.beforeSeq)) fail3("INVALID_HISTORY_PAGE");
           const state2 = new ObservedState(row);
           if (args.cursor === void 0) state2.snapshot(page);
           const agentPreset = args.cursor === void 0 ? extractAgentPreset(page, row) : extractAgentPreset(row);
@@ -93766,13 +93870,13 @@ var RemoteSessionTools = class {
           const path = json2.path;
           receipt.path = path;
           receipt.created = json2.created;
-          const registered = record8(await gateway.invoke({
+          const registered = record9(await gateway.invoke({
             namespace: "workspace",
             method: "create",
             args: { request: { path } },
             signal: active2
           }));
-          const row = record8(registered.workspace);
+          const row = record9(registered.workspace);
           if (typeof row.workspaceId !== "string" || row.workspaceId.length === 0) fail3("WORKTREE_REGISTER_FAILED");
           return { workspaceId: row.workspaceId, path, created: json2.created };
         })).then((created) => Object.assign(receipt, created, { status: "accepted" }), (error62) => {
@@ -93808,10 +93912,10 @@ var RemoteSessionTools = class {
   async listPresets(gateway, signal) {
     const result = await gateway.dispatch("agentPresets/list", { args: {} }, signal);
     if (!result.ok) throw new RemoteSessionToolError("AGENT_PRESETS_UNAVAILABLE: This Host does not expose agent presets.", true);
-    const rows = record8(result.value).presets;
+    const rows = record9(result.value).presets;
     if (!Array.isArray(rows)) throw new RemoteSessionToolError("INVALID_AGENT_PRESET_LIST");
     return rows.slice(0, MAX_REMOTE_PRESETS).flatMap((item) => {
-      const row = record8(item);
+      const row = record9(item);
       if (typeof row.id !== "string" || row.id.trim().length === 0) return [];
       return [{
         id: row.id.slice(0, 128),
@@ -93840,14 +93944,14 @@ var RemoteSessionTools = class {
   async requireWorkspace(gateway, args, signal) {
     const baseline = await first(gateway, "workspace/follow", {}, signal);
     if (baseline.type !== "baseline") fail3("INVALID_WORKSPACE_BASELINE");
-    const rows = external_exports.array(workspaceRow).max(MAX_REMOTE_WORKSPACES).parse(record8(baseline.value).items);
+    const rows = external_exports.array(workspaceRow).max(MAX_REMOTE_WORKSPACES).parse(record9(baseline.value).items);
     const found = rows.find((row) => row.workspaceId === args.workspaceId);
     if (!found) fail3("WORKSPACE_NOT_FOUND");
     return found;
   }
   async catalog(gateway, args, signal) {
     const found = await this.requireWorkspace(gateway, args, signal);
-    const response = record8(await gateway.invoke({ namespace: "session", method: "list", args: { _request: {} }, signal }));
+    const response = record9(await gateway.invoke({ namespace: "session", method: "list", args: { _request: {} }, signal }));
     const rows = external_exports.array(rowSchema).parse(response.items);
     const allowed = new Set(found.sessionIds);
     const owned = rows.filter((row) => allowed.has(row.sessionId) && row.parentSessionId === void 0 && row.origin === void 0);
@@ -93929,7 +94033,7 @@ var RemoteSessionTools = class {
                   entry.receipt = { ...receipt, status: "rejected" };
                   return;
                 }
-                const sessionId2 = id3.parse(record8(fallback.value).sessionId);
+                const sessionId2 = id3.parse(record9(fallback.value).sessionId);
                 receipt.sessionId = sessionId2;
                 entry.receipt = await this.selectPresetOnCreatedSession(gateway, receipt, sessionId2, args.preset, active2);
                 return;
@@ -93941,7 +94045,7 @@ var RemoteSessionTools = class {
               };
               return;
             }
-            const value2 = record8(result2.value);
+            const value2 = record9(result2.value);
             const sessionId = id3.parse(value2.sessionId);
             receipt.sessionId = sessionId;
             const createdPreset = extractAgentPreset(value2);
@@ -93979,7 +94083,7 @@ var RemoteSessionTools = class {
             entry.receipt = { ...receipt, status: "rejected" };
             return;
           }
-          const value = record8(result.value);
+          const value = record9(result.value);
           if (operation === "remote_interrupt_session" && value.accepted !== true) {
             entry.receipt = { ...receipt, status: "unknown" };
           } else entry.receipt = { ...receipt, status: "accepted" };
@@ -94030,8 +94134,8 @@ var RemoteSessionTools = class {
         try {
           const observed = new ObservedState(row);
           const snapshot2 = await iterator.next();
-          if (snapshot2.done || record8(snapshot2.value).type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
-          observed.snapshot(record8(snapshot2.value));
+          if (snapshot2.done || record9(snapshot2.value).type !== "snapshot") fail3("INVALID_SESSION_SNAPSHOT");
+          observed.snapshot(record9(snapshot2.value));
           states[index].status = observed.status;
           if (args.timeoutMs === 0 || observed.status !== "running") return;
           while (!current.aborted) {
@@ -94040,7 +94144,7 @@ var RemoteSessionTools = class {
               current.throwIfAborted();
               fail3("SESSION_STREAM_CLOSED");
             }
-            observed.frame(record8(next.value));
+            observed.frame(record9(next.value));
             states[index].status = observed.status;
             if (observed.status !== "running") return;
           }
@@ -94091,14 +94195,14 @@ function address(sessionId) {
 }
 function extractAgentPreset(...sources) {
   for (const source of sources) {
-    const obj = record8(source);
-    const values = record8(record8(obj.projections).values);
+    const obj = record9(source);
+    const values = record9(record9(obj.projections).values);
     if (Object.hasOwn(values, "agentPreset")) {
       const value = values.agentPreset;
       if (value === null) return null;
       if (typeof value === "string" && value.length > 0) return value.slice(0, 128);
     }
-    const header = record8(obj.header);
+    const header = record9(obj.header);
     const direct = Object.hasOwn(obj, "agentPreset") ? obj.agentPreset : Object.hasOwn(header, "agentPreset") ? header.agentPreset : void 0;
     if (direct === null) return null;
     if (typeof direct === "string" && direct.length > 0) return direct.slice(0, 128);
@@ -94142,7 +94246,7 @@ async function first(gateway, endpoint, args, signal) {
     const next = await iterator.next();
     signal.throwIfAborted();
     if (next.done) fail3("REMOTE_STREAM_CLOSED");
-    return record8(next.value);
+    return record9(next.value);
   } finally {
     stop.abort();
     await iterator.return?.();
@@ -94151,18 +94255,18 @@ async function first(gateway, endpoint, args, signal) {
 function historyRecords(page) {
   if (!Array.isArray(page.records) || typeof page.hasMore !== "boolean") fail3("INVALID_HISTORY_PAGE");
   return page.records.map((value) => {
-    const row = record8(value), event2 = record8(row.event);
+    const row = record9(value), event2 = record9(row.event);
     if (!["event", "chunks"].includes(String(row.type)) || !Number.isSafeInteger(event2.seq) || Number(event2.seq) < 0 || typeof event2.type !== "string") fail3("INVALID_HISTORY_RECORD");
     return row;
   });
 }
 function boundedHistory(records, hasMore, throughSeq) {
   if (!Number.isSafeInteger(throughSeq) || Number(throughSeq) < -1) fail3("INVALID_HISTORY_CURSOR");
-  if (records.some((row) => Number(record8(row.event).seq) > Number(throughSeq))) fail3("INVALID_HISTORY_CURSOR");
+  if (records.some((row) => Number(record9(row.event).seq) > Number(throughSeq))) fail3("INVALID_HISTORY_CURSOR");
   const selected = [];
   let budget = 48e3;
   for (const row of [...records].reverse()) {
-    const event2 = record8(row.event), json2 = JSON.stringify(row);
+    const event2 = record9(row.event), json2 = JSON.stringify(row);
     if (selected.length > 0 && json2.length > budget) break;
     const text = json2.slice(0, Math.min(budget, 16e3));
     selected.unshift({ seq: Number(event2.seq), type: String(event2.type), json: text, truncated: text.length < json2.length });
@@ -94189,21 +94293,21 @@ var ObservedState = class {
   constructor(row) {
     this.running = row.running;
     this.status = row.running ? "running" : "idle";
-    this.projection("inbox", record8(record8(row.projections).values).inbox);
+    this.projection("inbox", record9(record9(row.projections).values).inbox);
   }
   snapshot(value) {
-    for (const row of historyRecords(value)) this.event(record8(row.event), true);
-    const values = record8(record8(value.projections).values);
+    for (const row of historyRecords(value)) this.event(record9(row.event), true);
+    const values = record9(record9(value.projections).values);
     if ("inbox" in values) this.projection("inbox", values.inbox);
     this.update();
   }
   frame(value) {
-    if (value.type === "event" || value.type === "chunks") this.event(record8(value.event), true);
+    if (value.type === "event" || value.type === "chunks") this.event(record9(value.event), true);
     else if (value.type === "projection" && typeof value.key === "string") this.projection(value.key, value.value);
     this.update();
   }
   event(event2, live) {
-    const data2 = record8(event2.data), id7 = typeof data2.id === "string" ? data2.id : void 0;
+    const data2 = record9(event2.data), id7 = typeof data2.id === "string" ? data2.id : void 0;
     if (event2.type === "turn/start") {
       this.failed = false;
       this.approvals.clear();
@@ -94214,19 +94318,19 @@ var ObservedState = class {
       }
     }
     if (event2.type === "turn/end") {
-      this.failed = [data2.reason, record8(data2.reason).kind].some((reason) => reason === "error" || reason === "failed");
+      this.failed = [data2.reason, record9(data2.reason).kind].some((reason) => reason === "error" || reason === "failed");
       this.approvals.clear();
       this.questions.clear();
       if (live) this.running = false;
     }
     if (event2.type === "approval/asked" && id7) this.approvals.add(id7);
     if (event2.type === "approval/decided" && id7) this.approvals.delete(id7);
-    const callId = record8(record8(data2.message).source).callId ?? data2.callId ?? data2.id;
+    const callId = record9(record9(data2.message).source).callId ?? data2.callId ?? data2.id;
     if (event2.type === "tool/call" && (data2.name ?? data2.toolName) === "ask_user_question" && typeof callId === "string") this.questions.add(callId);
     if (event2.type === "tool/result" && typeof callId === "string") this.questions.delete(callId);
   }
   projection(key, value) {
-    if (key === "inbox") this.queued = Array.isArray(record8(value)["next-turn"]) && record8(value)["next-turn"].length > 0;
+    if (key === "inbox") this.queued = Array.isArray(record9(value)["next-turn"]) && record9(value)["next-turn"].length > 0;
     this.update();
   }
   update() {
@@ -96442,13 +96546,13 @@ var IdentityStore = class {
     }
     await assertPrivateMode(keyPath);
     try {
-      const record13 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
+      const record15 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
       const regenerated = generateKeyPair(fromBase64Url(privateKey));
-      if (regenerated.publicKey !== record13.publicKey) {
+      if (regenerated.publicKey !== record15.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
-      return { ...record13, privateKey, fingerprint: fingerprint2(record13.publicKey) };
+      return { ...record15, privateKey, fingerprint: fingerprint2(record15.publicKey) };
     } catch (error62) {
       if (error62 instanceof IdentityInvalidError) throw error62;
       throw new IdentityInvalidError(`device identity is invalid: ${safeErrorMessage(error62)}`);
@@ -96486,10 +96590,10 @@ var IdentityStore = class {
   }
   async createAndReadIdentityLocked(devicePath, keyPath, deviceName) {
     const keys = generateKeyPair();
-    const record13 = { schemaVersion: 1, deviceId: uuidV7(), name: deviceName, publicKey: keys.publicKey };
+    const record15 = { schemaVersion: 1, deviceId: uuidV7(), name: deviceName, publicKey: keys.publicKey };
     await atomicTextWrite(keyPath, `${keys.privateKey}
 `, 384);
-    await atomicJsonWrite(devicePath, record13, 384);
+    await atomicJsonWrite(devicePath, record15, 384);
     const identity3 = await this.readIdentity(devicePath, keyPath, deviceName);
     await removeStaleTemporaries(this.directory);
     return identity3;
@@ -96497,17 +96601,17 @@ var IdentityStore = class {
   async readIdentity(devicePath, keyPath, deviceName) {
     await assertPrivateMode(keyPath);
     try {
-      let record13 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
+      let record15 = identitySchema.parse(JSON.parse(await readFile4(devicePath, "utf8")));
       const privateKey = (await readFile4(keyPath, "utf8")).trim();
       const regenerated = generateKeyPair(fromBase64Url(privateKey));
-      if (regenerated.publicKey !== record13.publicKey) {
+      if (regenerated.publicKey !== record15.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
-      if (record13.name !== deviceName) {
-        record13 = { ...record13, name: deviceName };
-        await atomicJsonWrite(devicePath, record13, 384);
+      if (record15.name !== deviceName) {
+        record15 = { ...record15, name: deviceName };
+        await atomicJsonWrite(devicePath, record15, 384);
       }
-      this.identity = { ...record13, privateKey, fingerprint: fingerprint2(record13.publicKey) };
+      this.identity = { ...record15, privateKey, fingerprint: fingerprint2(record15.publicKey) };
       await this.loadPeers();
       return this.identity;
     } catch (error62) {
@@ -96847,11 +96951,11 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
       throw rejected("IDENTITY_INVALID");
     }
     await assertPrivateMode(join6(directory, "device.key"));
-    let record13;
+    let record15;
     try {
-      record13 = identitySchema.parse(JSON.parse(await readFile4(join6(directory, "device.json"), "utf8")));
+      record15 = identitySchema.parse(JSON.parse(await readFile4(join6(directory, "device.json"), "utf8")));
       const key = (await readFile4(join6(directory, "device.key"), "utf8")).trim();
-      if (generateKeyPair(fromBase64Url(key)).publicKey !== record13.publicKey) {
+      if (generateKeyPair(fromBase64Url(key)).publicKey !== record15.publicKey) {
         throw new IdentityInvalidError("device public and private keys do not match");
       }
     } catch {
@@ -96872,7 +96976,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
     if (names.has("server-credentials.json")) {
       const raw = JSON.parse(await readFile4(join6(directory, "server-credentials.json"), "utf8"));
       if (typeof raw.serverUrl !== "string") throw rejected("IDENTITY_INVALID");
-      const expectedDeviceId = role2 === "client" && typeof raw.deviceId === "string" && external_exports.string().uuid().safeParse(raw.deviceId).success ? raw.deviceId : record13.deviceId;
+      const expectedDeviceId = role2 === "client" && typeof raw.deviceId === "string" && external_exports.string().uuid().safeParse(raw.deviceId).success ? raw.deviceId : record15.deviceId;
       const credentials = await new ServerCredentialStore(directory).load(raw.serverUrl, expectedDeviceId);
       if (credentials === void 0) throw rejected("IDENTITY_INVALID");
       const origin = new URL(credentials.serverUrl);
@@ -96888,7 +96992,7 @@ async function assertOwnedRemoteStorage(root2, options = {}) {
     if (names.has("host-pairing.json")) {
       await assertPrivateMode(join6(directory, "host-pairing.json"));
       const pairing = savedPairingSchema.parse(JSON.parse(await readFile4(join6(directory, "host-pairing.json"), "utf8")));
-      if (pairing.deviceId !== record13.deviceId || pairing.session.host.deviceId !== record13.deviceId || pairing.session.host.identityKey !== record13.publicKey || pairing.session.host.role !== "host") throw rejected("IDENTITY_INVALID");
+      if (pairing.deviceId !== record15.deviceId || pairing.session.host.deviceId !== record15.deviceId || pairing.session.host.identityKey !== record15.publicKey || pairing.session.host.role !== "host") throw rejected("IDENTITY_INVALID");
       const origin = new URL(pairing.serverUrl);
       if (!["http:", "https:"].includes(origin.protocol) || origin.origin !== pairing.serverUrl) throw rejected("IDENTITY_INVALID");
       if (scope3 !== void 0 && createHash5("sha256").update(origin.origin).digest("hex").slice(0, 24) !== scope3) {
@@ -97192,11 +97296,11 @@ async function isLockContention2(error62, lockPath) {
 var MAX_LOCK_TAKEOVER_DEPTH = 8;
 async function takeOverLockOfExitedOwner(lockPath, depth = 0, reclaimed) {
   if (depth >= MAX_LOCK_TAKEOVER_DEPTH) return false;
-  const record13 = await readLockRecord2(lockPath);
-  if (record13 === void 0 || !ownerExited2(record13)) return false;
+  const record15 = await readLockRecord2(lockPath);
+  if (record15 === void 0 || !ownerExited2(record15)) return false;
   const lockName = basename4(lockPath);
-  const claimInput = lockName === LOCK_FILE_NAME ? record13 : `${lockName}
-${record13}`;
+  const claimInput = lockName === LOCK_FILE_NAME ? record15 : `${lockName}
+${record15}`;
   const claimPath = join6(
     dirname5(lockPath),
     `${LOCK_FILE_NAME}.takeover-${createHash5("sha256").update(claimInput).digest("hex").slice(0, 16)}`
@@ -97204,7 +97308,7 @@ ${record13}`;
   if (claimPath === lockPath) return false;
   if (!await acquireTakeoverClaim(claimPath, depth, reclaimed)) return false;
   try {
-    if (await readLockRecord2(lockPath) !== record13 || !ownerExited2(record13)) return false;
+    if (await readLockRecord2(lockPath) !== record15 || !ownerExited2(record15)) return false;
     await rm3(lockPath, { force: true });
     reclaimed?.add(lockPath);
     return true;
@@ -97232,9 +97336,9 @@ async function readLockRecord2(lockPath) {
     return void 0;
   }
 }
-function ownerExited2(record13) {
-  if (!/^\d+\n$/.test(record13)) return false;
-  const pid = Number(record13.trim());
+function ownerExited2(record15) {
+  if (!/^\d+\n$/.test(record15)) return false;
+  const pid = Number(record15.trim());
   if (pid === 0 || pid > 2147483647) return false;
   if (pid === process.pid) return false;
   try {
@@ -97265,9 +97369,9 @@ async function hasVerifiedScopedIdentity(directory) {
             }
           }
           await assertPrivateMode(join6(roleDir, "device.key"));
-          const record13 = identitySchema.parse(JSON.parse(await readFile4(join6(roleDir, "device.json"), "utf8")));
+          const record15 = identitySchema.parse(JSON.parse(await readFile4(join6(roleDir, "device.json"), "utf8")));
           const key = (await readFile4(join6(roleDir, "device.key"), "utf8")).trim();
-          if (generateKeyPair(fromBase64Url(key)).publicKey === record13.publicKey) return true;
+          if (generateKeyPair(fromBase64Url(key)).publicKey === record15.publicKey) return true;
         } catch {
           continue;
         }
@@ -97341,8 +97445,8 @@ async function readStorageEntries(directory) {
   return result;
 }
 async function isExitedLockArtifact(path) {
-  const record13 = await readLockRecord2(path);
-  return record13 !== void 0 && ownerExited2(record13);
+  const record15 = await readLockRecord2(path);
+  return record15 !== void 0 && ownerExited2(record15);
 }
 function isPeerTempArtifact(name2) {
   return /^trusted-peers\.json\.[1-9]\d*\.[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/.test(name2);
@@ -101665,9 +101769,9 @@ function providerFailure(value) {
   };
 }
 function thrownProviderFailure(error62) {
-  const record13 = error62 !== null && typeof error62 === "object" ? error62 : {};
-  const failure4 = record13.failure !== null && typeof record13.failure === "object" ? record13.failure : void 0;
-  const merged = failure4 === void 0 ? error62 : { ...record13, ...failure4, message: error62 instanceof Error ? error62.message : record13.message };
+  const record15 = error62 !== null && typeof error62 === "object" ? error62 : {};
+  const failure4 = record15.failure !== null && typeof record15.failure === "object" ? record15.failure : void 0;
+  const merged = failure4 === void 0 ? error62 : { ...record15, ...failure4, message: error62 instanceof Error ? error62.message : record15.message };
   return providerFailure(merged);
 }
 function routeKey(provider, model) {
@@ -104334,12 +104438,12 @@ var ClientModeRuntime = class {
       throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The selected Host does not provide CodeX workspaces.");
     }
     this.assertLocalHarnessCarrierAvailable();
-    const result = record3(await new CodexRemoteClient(remote.client).request("project/create", {
+    const result = record4(await new CodexRemoteClient(remote.client).request("project/create", {
       name: remoteWorkspaceTitle(trimmedPath),
       roots: [{ path: trimmedPath }],
       idempotencyKey: uuidV7()
     }, signal));
-    const project2 = record3(result.project);
+    const project2 = record4(result.project);
     this.assertRemoteCurrent(remote, signal);
     if (typeof project2.id !== "string" || project2.id.length === 0) {
       throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid CodeX project.");
@@ -104502,8 +104606,8 @@ var ClientModeRuntime = class {
     }
     if (route === "api/session/uploadFileBinary" && this.codexVirtual !== void 0) {
       const virtual = this.codexVirtual;
-      const request2 = record3(body);
-      const payload = record3(request2.payload);
+      const request2 = record4(body);
+      const payload = record4(request2.payload);
       const session2 = parseCodexSessionId(payload.sessionId);
       const data2 = typeof payload.data === "string" ? payload.data : void 0;
       const mode2 = remote.client.getStats().mode;
@@ -109830,6 +109934,77 @@ function threadIdFromParams(params) {
   return typeof params.threadId === "string" ? params.threadId : void 0;
 }
 
+// packages/plugin/src/image-frame.ts
+import { randomUUID as randomUUID16 } from "node:crypto";
+import { Buffer as Buffer4 } from "node:buffer";
+function record10(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
+}
+function imageLength(value, raw = false) {
+  if (typeof value !== "string") return 0;
+  const prefix = /^data:image\/(?:png|jpeg|gif|webp);base64,/u.exec(value)?.[0];
+  if (!prefix && !raw) return 0;
+  const data2 = prefix ? value.slice(prefix.length) : value;
+  return isImageBase64(data2) ? data2.length : 0;
+}
+function blockLength(block) {
+  return imageLength(block.data, true) + imageLength(block.url) + imageLength(block.image_url) + imageLength(record10(block.image_url).url);
+}
+function imageLengthInFrame(method, params) {
+  if (method === "session/update") {
+    const update = record10(params.update);
+    const kind = update.sessionUpdate;
+    const tool = kind === "tool_call" || kind === "tool_call_update";
+    if (!tool && kind !== "agent_message_chunk" && kind !== "agent_message") return 0;
+    const sources = tool ? [update.content, update.rawOutput, update.output] : [update.content];
+    return sources.flatMap(acpContentBlocks).reduce((sum, block) => block.type === "image" ? sum + blockLength(block) : sum, 0);
+  }
+  const items = method === "turn/completed" ? record10(params.turn).items : [params.item];
+  if (!Array.isArray(items)) return 0;
+  let total = 0;
+  for (const raw of items) {
+    const item = record10(raw);
+    if (item.type === "imageGeneration" || item.type === "imageView") {
+      total += imageLength(item.result, true) + blockLength(item) + blockLength(record10(item.result));
+    }
+    for (const blocks of [item.content, item.input, item.contentItems, item.output, record10(item.result).content, record10(item.output).content]) {
+      if (!Array.isArray(blocks)) continue;
+      for (const value of blocks) {
+        const block = record10(value);
+        if (block.type === "image" || block.type === "input_image") total += blockLength(block);
+      }
+    }
+  }
+  return total;
+}
+function imageFrameParts(event2, data2, limit) {
+  const { method, params } = data2.frame;
+  const id7 = randomUUID16();
+  const meta3 = imageFragmentSchema.safeParse({ method, id: id7, index: 0, count: 2 }).data;
+  if (!meta3 || method === "session/update" !== (event2 === "agent.acp.frame")) return;
+  const imageChars = imageLengthInFrame(method, record10(params));
+  if (!imageChars || imageChars > MAX_IMAGE_FRAME_LENGTH) return;
+  const json2 = JSON.stringify(params);
+  if (!json2 || json2.length > MAX_IMAGE_FRAME_LENGTH) return;
+  const envelope = encodeMessage(createEvent(event2, { ...data2, frame: { method, params: null } })).length;
+  if (Buffer4.byteLength(json2) - imageChars + envelope > limit) return;
+  const size2 = Math.min(1024 * 1024, Math.floor((limit - envelope - 256) / 3));
+  if (size2 <= 0) return;
+  const count = Math.ceil(json2.length / size2);
+  if (count < 2 || count > MAX_IMAGE_FRAME_PARTS) return;
+  const parts = [];
+  for (let index = 0; index < count; index++) {
+    const part = {
+      ...data2,
+      imageFragment: { ...meta3, index, count },
+      frame: { method: "dsh/imageFragment", params: json2.slice(index * size2, (index + 1) * size2) }
+    };
+    if (encodeMessage(createEvent(event2, part)).length > limit) return;
+    parts.push(part);
+  }
+  return parts;
+}
+
 // packages/plugin/src/compact-bot-round.ts
 var HEADER = '{"replies"';
 var SAVE_TOKEN_SUFFIX_RE = /\n\n\[save-token #[\s\S]*$/u;
@@ -110012,6 +110187,7 @@ function toolValue(value, budget) {
     } else if (key === "content" && Array.isArray(child)) {
       let previews = 0;
       const blocks = child.flatMap((block) => {
+        if (object3(block) && block.type === "image") return [{ ...block }];
         if (object3(block) && (block.type === "tool-call" || block.type === "tool-result")) return [toolValue(block, budget)];
         const preview = object3(block) ? block.text ?? block : block;
         const round = typeof preview === "string" && preview.length > LIMIT && previews >= 2 ? preservedRound(preview, budget) : void 0;
@@ -110111,7 +110287,7 @@ function compactHistory(value) {
 }
 
 // packages/plugin/src/codex/history-preview.ts
-import { randomUUID as randomUUID16 } from "node:crypto";
+import { randomUUID as randomUUID17 } from "node:crypto";
 var object4 = (v) => v !== null && typeof v === "object" && !Array.isArray(v) ? v : {};
 var details = /* @__PURE__ */ new WeakMap();
 var MAX_CACHE = 16 * 1024 * 1024;
@@ -110136,25 +110312,29 @@ async function previewCall(peer, input4, invoke) {
   const pending = /* @__PURE__ */ new Map();
   let pendingBytes = 0;
   const records = result.records.map((raw) => {
-    const record13 = object4(raw), event2 = object4(record13.event), data2 = object4(event2.data);
-    if (event2.type !== "tool/result" || size(record13) < 4096) return raw;
-    const bytes = size(record13);
+    const record15 = object4(raw), event2 = object4(record15.event), data2 = object4(event2.data);
+    if (event2.type !== "tool/result" || size(record15) < 4096) return raw;
+    const bytes = size(record15);
     if (bytes > MAX_CACHE) return raw;
     if (pending.size >= 64 || pendingBytes + bytes > MAX_CACHE) {
       throw new RpcError("RESPONSE_TOO_LARGE", "History requires chunked transfer.");
     }
-    const id7 = randomUUID16();
+    const id7 = randomUUID17();
     pending.set(id7, { threadId: params.threadId, record: raw, bytes, until: Date.now() + 10 * 6e4 });
     pendingBytes += bytes;
     const message = object4(data2.message);
-    return { ...record13, view: void 0, event: { ...event2, data: {
+    const images = Array.isArray(message.content) ? message.content.flatMap((value) => {
+      const block = object4(value);
+      return block.type === "tool-result" && Array.isArray(block.content) ? block.content.filter((part) => object4(part).type === "image") : [];
+    }) : [];
+    return { ...record15, view: void 0, event: { ...event2, data: {
       id: data2.id,
       callId: data2.callId,
       name: data2.name,
       toolName: data2.toolName,
       turn: data2.turn,
       step: data2.step,
-      message: { source: message.source, isError: message.isError === true || Array.isArray(message.content) && message.content.some((v) => object4(v).isError === true), content: [{ type: "text", text: "Expand to load tool output" }] },
+      message: { source: message.source, isError: message.isError === true || Array.isArray(message.content) && message.content.some((v) => object4(v).isError === true), content: [{ type: "text", text: "Expand to load tool output" }, ...images] },
       isError: data2.isError === true,
       failed: data2.failed,
       error: data2.error ? { message: "Tool execution failed" } : void 0,
@@ -110174,7 +110354,7 @@ async function previewCall(peer, input4, invoke) {
 }
 
 // packages/plugin/src/virtual-peer-transfer.ts
-import { Buffer as Buffer4 } from "node:buffer";
+import { Buffer as Buffer5 } from "node:buffer";
 var INLINE_TRANSFER_RESPONSE_BYTES = 2 * 1024 * 1024;
 var DEFAULT_TRANSFER_IDLE_MS = 2 * 6e4;
 function createTransferSchemas(maxBytes2, maxChunkBase64Length) {
@@ -110200,7 +110380,7 @@ function decodeCanonicalBase64(value, label = "Harness Remote") {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
-  const bytes = Buffer4.from(value, "base64");
+  const bytes = Buffer5.from(value, "base64");
   if (bytes.toString("base64") !== value) {
     throw new RpcError("INVALID_MESSAGE", `The ${label} transfer chunk is not canonical base64.`);
   }
@@ -110315,7 +110495,7 @@ var PeerTransferStore = class {
   }
   read(params) {
     const chunk = this.readBytes(params, false);
-    return { ...chunk, data: Buffer4.from(chunk.data).toString("base64") };
+    return { ...chunk, data: Buffer5.from(chunk.data).toString("base64") };
   }
   readBytes(params, binary) {
     this.prune();
@@ -110471,7 +110651,7 @@ var CodexPeerBridge = class {
         if (this.streams.size + this.openingStreams.size + this.pendingOpens.size >= MAX_ACTIVE_STREAMS) {
           throw new RpcError("RATE_LIMITED", "Too many Codex streams are active for this connection.", void 0, true);
         }
-        const opening = { threadId: params.threadId, queue: [], truncated: false };
+        const opening = { threadId: params.threadId, queue: [], truncated: false, stagedImageBytes: 0 };
         this.openingStreams.set(params.streamId, opening);
         try {
           const replay = typeof this.domain.replayBufferedFrames === "function" ? await this.domain.replayBufferedFrames(this.context.connectionId, params.streamId, params.threadId) : { replayed: 0, truncated: false };
@@ -110602,20 +110782,33 @@ var CodexPeerBridge = class {
   }
   async publishReplayFrame(streamId, frame) {
     this.requireOpen();
-    const data2 = { streamId, frame };
-    if (encodeMessage(createEvent("codex.app.frame", data2)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+    if (!await this.publishFrame({ streamId, frame })) {
       this.logger?.warn("Skipped oversized buffered Codex frame during replay", { streamId, method: frame.method });
-      return;
     }
-    await this.publish("codex.app.frame", data2);
+  }
+  async publishFrame(data2) {
+    const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+    const parts = encodeMessage(createEvent("codex.app.frame", data2)).byteLength <= limit ? [data2] : imageFrameParts("codex.app.frame", data2, limit);
+    if (!parts) return false;
+    for (const part of parts) {
+      this.requireOpen();
+      await this.publish("codex.app.frame", part);
+    }
+    return true;
   }
   async publishInbound(threadId, frame) {
     if (this.closed) return;
     for (const [streamId, opening] of this.openingStreams) {
       if (opening.threadId !== threadId) continue;
-      if (encodeMessage(createEvent("codex.app.frame", { streamId, frame })).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
-        this.logger?.warn("Skipped oversized live Codex frame while stream is opening", { streamId, method: frame.method });
-        continue;
+      const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
+      const bytes = encodeMessage(createEvent("codex.app.frame", { streamId, frame })).byteLength;
+      if (bytes > limit) {
+        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts("codex.app.frame", { streamId, frame }, limit)) {
+          opening.truncated = true;
+          this.logger?.warn("Skipped oversized live Codex frame while stream is opening", { streamId, method: frame.method });
+          continue;
+        }
+        opening.stagedImageBytes += bytes;
       }
       opening.queue.push(frame);
       while (opening.queue.length > MAX_BUFFERED_CODEX_FRAMES) {
@@ -110626,14 +110819,12 @@ var CodexPeerBridge = class {
     const streamIds = [...this.streams.entries()].filter(([, targetThreadId]) => targetThreadId === threadId).map(([streamId]) => streamId);
     for (const streamId of streamIds) {
       const data2 = { streamId, frame };
-      if (encodeMessage(createEvent("codex.app.frame", data2)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+      if (!await this.publishFrame(data2)) {
         this.streams.delete(streamId);
         void this.domain.releaseThread(threadId).catch(() => void 0);
         await this.publish("codex.app.stream.closed", { streamId, reason: "failed" }).catch(() => void 0);
         this.logger?.warn("Codex stream closed after oversized frame", { streamId });
-        continue;
       }
-      await this.publish("codex.app.frame", data2);
     }
   }
   clearStreamState() {
@@ -110682,7 +110873,7 @@ function safeMethod(input4) {
 }
 
 // packages/plugin/src/workspace-turn-diff.ts
-import { createHash as createHash7, randomUUID as randomUUID17 } from "node:crypto";
+import { createHash as createHash7, randomUUID as randomUUID18 } from "node:crypto";
 import { constants as constants4 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
 
@@ -112973,7 +113164,7 @@ var WorkspaceTurnDiffStore = class {
     if (activeTurn.baselineIncomplete) {
       session2.lastEndSnapshots = void 0;
       this.insertTurnRecord(sessionId, session2, {
-        turnId: randomUUID17(),
+        turnId: randomUUID18(),
         baselineIncomplete: true,
         ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
         turnIndex: session2.nextTurnIndex++,
@@ -113093,8 +113284,8 @@ var WorkspaceTurnDiffStore = class {
         tooLarge
       });
     }
-    const turnId = randomUUID17();
-    const record13 = {
+    const turnId = randomUUID18();
+    const record15 = {
       turnId,
       ...resolvedNativeTurnId === void 0 ? {} : { nativeTurnId: resolvedNativeTurnId },
       turnIndex: session2.nextTurnIndex,
@@ -113113,15 +113304,15 @@ var WorkspaceTurnDiffStore = class {
     };
     session2.nextTurnIndex += 1;
     session2.lastEndSnapshots = nextEndSnapshots;
-    this.insertTurnRecord(sessionId, session2, record13);
+    this.insertTurnRecord(sessionId, session2, record15);
   }
-  insertTurnRecord(sessionId, session2, record13) {
-    session2.turns.push(record13);
-    this.totalBytes += record13.storedBytes;
-    this.globalOrder.set(globalTurnKey(sessionId, record13.turnId), {
+  insertTurnRecord(sessionId, session2, record15) {
+    session2.turns.push(record15);
+    this.totalBytes += record15.storedBytes;
+    this.globalOrder.set(globalTurnKey(sessionId, record15.turnId), {
       sessionId,
-      turnId: record13.turnId,
-      bytes: record13.storedBytes
+      turnId: record15.turnId,
+      bytes: record15.storedBytes
     });
     while (session2.turns.length > this.maxTurnsPerSession) {
       const oldest = session2.turns.shift();
@@ -114298,10 +114489,10 @@ async function filterThreadListByWorkspaceAuthority(result, authority) {
   if (!isRecord16(result) || !Array.isArray(result.data)) {
     throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
   }
-  const records = result.data.filter((record13) => isRecord16(record13));
+  const records = result.data.filter((record15) => isRecord16(record15));
   const pathCheckCache = /* @__PURE__ */ new Map();
   const allowedFlags = await Promise.all(
-    records.map((record13) => isAllowedCodexThread(record13, authority, pathCheckCache))
+    records.map((record15) => isAllowedCodexThread(record15, authority, pathCheckCache))
   );
   return {
     ...result,
@@ -114468,8 +114659,11 @@ async function handleSessionAttachment(ctx, connectionId, params, _assertCurrent
   const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
     diagnosticScope.authorized = true;
   });
-  const history2 = projectCodexNativeHistory(thread, `codex:${threadId}`);
-  const found = findProjectedImageAttachment(history2.entries, attachmentId);
+  let toolImage;
+  const history2 = projectCodexNativeHistory(thread, `codex:${threadId}`, "legacy", (images) => {
+    toolImage ??= findImageBlock(images, attachmentId);
+  });
+  const found = toolImage ?? findProjectedImageAttachment(history2.entries, attachmentId);
   if (found === void 0) {
     throw new RpcError("CODEX_ATTACHMENT_NOT_FOUND", "The CodeX image is not available in this Session.");
   }
@@ -115635,7 +115829,7 @@ var CodexRemoteDomain = class {
 };
 
 // packages/plugin/src/acp/adapters/isolated-process.ts
-import { Buffer as Buffer7 } from "node:buffer";
+import { Buffer as Buffer8 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/auth-diagnostics.ts
 var DEFAULT_LOGIN_COMMANDS = {
@@ -115801,10 +115995,10 @@ var AcpSessionModelState = class {
   modeConfigId;
   legacy = false;
   update(value, options = {}) {
-    if (!record9(value)) return;
+    if (!record11(value)) return;
     const partial2 = options.partial === true || value.sessionUpdate === "config_option_update";
-    if (record9(value.modes) && Array.isArray(value.modes.availableModes)) {
-      const availableModes = value.modes.availableModes.flatMap((item) => record9(item) && typeof item.id === "string" && typeof item.name === "string" ? [{
+    if (record11(value.modes) && Array.isArray(value.modes.availableModes)) {
+      const availableModes = value.modes.availableModes.flatMap((item) => record11(item) && typeof item.id === "string" && typeof item.name === "string" ? [{
         id: item.id,
         name: item.name,
         ...typeof item.description === "string" ? { description: item.description } : {}
@@ -115817,8 +116011,8 @@ var AcpSessionModelState = class {
     }
     if (Array.isArray(value.configOptions)) {
       const prevModelId = this.model?.current;
-      const nextModel = readOption(value.configOptions.find((option) => record9(option) && (option.id === "model" || option.category === "model")));
-      const nextEffort = readOption(value.configOptions.find((option) => record9(option) && (option.id === "effort" || option.id === "thought_level" || option.category === "thought_level")));
+      const nextModel = readOption(value.configOptions.find((option) => record11(option) && (option.id === "model" || option.category === "model")));
+      const nextEffort = readOption(value.configOptions.find((option) => record11(option) && (option.id === "effort" || option.id === "thought_level" || option.category === "thought_level")));
       if (!partial2) {
         this.model = nextModel;
         this.effort = nextEffort;
@@ -115830,9 +116024,9 @@ var AcpSessionModelState = class {
           this.effort = void 0;
         }
       }
-      const modeOption = value.configOptions.find((option) => record9(option) && (option.id === "mode" || option.category === "mode"));
-      if (record9(modeOption) && typeof modeOption.id === "string" && Array.isArray(modeOption.options)) {
-        const availableModes = flattenOptions(modeOption.options).flatMap((option) => record9(option) && typeof option.value === "string" && typeof option.name === "string" ? [{
+      const modeOption = value.configOptions.find((option) => record11(option) && (option.id === "mode" || option.category === "mode"));
+      if (record11(modeOption) && typeof modeOption.id === "string" && Array.isArray(modeOption.options)) {
+        const availableModes = flattenOptions(modeOption.options).flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" ? [{
           id: option.value,
           name: option.name,
           ...typeof option.description === "string" ? { description: option.description } : {}
@@ -115848,11 +116042,11 @@ var AcpSessionModelState = class {
         }
       }
       this.legacy = false;
-    } else if (record9(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === "string") {
+    } else if (record11(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === "string") {
       this.model = {
         id: "model",
         current: value.models.currentModelId,
-        options: value.models.availableModels.flatMap((model) => record9(model) && typeof model.modelId === "string" && typeof model.name === "string" ? [{ id: model.modelId, name: model.name }] : [])
+        options: value.models.availableModels.flatMap((model) => record11(model) && typeof model.modelId === "string" && typeof model.name === "string" ? [{ id: model.modelId, name: model.name }] : [])
       };
       this.effort = void 0;
       this.legacy = true;
@@ -115926,36 +116120,36 @@ var AcpSessionModelState = class {
   }
 };
 function flattenOptions(raw) {
-  return raw.flatMap((option) => record9(option) && Array.isArray(option.options) ? option.options : [option]);
+  return raw.flatMap((option) => record11(option) && Array.isArray(option.options) ? option.options : [option]);
 }
 function readOption(value) {
-  if (!record9(value) || value.type !== void 0 && value.type !== "select" || typeof value.id !== "string" || typeof value.currentValue !== "string" || !Array.isArray(value.options)) return void 0;
+  if (!record11(value) || value.type !== void 0 && value.type !== "select" || typeof value.id !== "string" || typeof value.currentValue !== "string" || !Array.isArray(value.options)) return void 0;
   const options = flattenOptions(value.options);
   return {
     id: value.id,
     current: value.currentValue,
-    options: options.flatMap((option) => record9(option) && typeof option.value === "string" && typeof option.name === "string" ? [{ id: option.value, name: option.name }] : [])
+    options: options.flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" ? [{ id: option.value, name: option.name }] : [])
   };
 }
-function record9(value) {
+function record11(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 // packages/plugin/src/acp/adapters/cursor-process.ts
-import { Buffer as Buffer6 } from "node:buffer";
+import { Buffer as Buffer7 } from "node:buffer";
 
 // packages/plugin/src/acp/adapters/stdio-jsonrpc.ts
-import { Buffer as Buffer5 } from "node:buffer";
+import { Buffer as Buffer6 } from "node:buffer";
 var MAX_ACP_LINE_BYTES = 288 * 1024 * 1024;
 var AcpStdioJsonRpcChannel = class {
   constructor(options) {
     this.options = options;
   }
   nextId = 1;
-  stdoutBuffer = Buffer5.alloc(0);
+  stdoutBuffer = Buffer6.alloc(0);
   pending = /* @__PURE__ */ new Map();
   resetBuffer() {
-    this.stdoutBuffer = Buffer5.alloc(0);
+    this.stdoutBuffer = Buffer6.alloc(0);
   }
   request(method, params, timeoutMs) {
     const id7 = this.nextId++;
@@ -115990,7 +116184,7 @@ var AcpStdioJsonRpcChannel = class {
 `);
   }
   consumeStdout(chunk) {
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer5.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer6.concat([this.stdoutBuffer, chunk]);
     if (this.stdoutBuffer.length > MAX_ACP_LINE_BYTES) {
       this.options.onProtocolFailure(
         this.options.errorCode("RESPONSE_TOO_LARGE"),
@@ -116354,11 +116548,11 @@ var CursorAcpClient = class {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer6.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer7.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer6.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES2, this.stderrBytes + Buffer7.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure(this.code("BINARY_UNAVAILABLE"), error62);
@@ -116919,7 +117113,7 @@ var IsolatedAcpClient = class {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer7.byteLength(JSON.stringify(message));
+        rawBytes += Buffer8.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -118562,13 +118756,13 @@ var AcpWorkspaceTools = class {
 };
 
 // packages/plugin/src/acp/gateway.ts
-import { randomUUID as randomUUID19 } from "node:crypto";
+import { randomUUID as randomUUID20 } from "node:crypto";
 import { readdir as readdir6, realpath as realpath9, stat as stat9 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
 import { basename as basename9, isAbsolute as isAbsolute12, join as join17, relative as relative6, resolve as resolve9 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
-import { Buffer as Buffer8 } from "node:buffer";
+import { Buffer as Buffer9 } from "node:buffer";
 var DEFAULT_LOAD_TOMBSTONE_TTL_MS = 6e4;
 var MAX_LOAD_TOMBSTONE_TTL_MS = 5 * 6e4;
 var MAX_LOAD_TOMBSTONES = 256;
@@ -118838,7 +119032,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     this.liveHistoryCollectors.set(sessionId, (message) => {
       if (overflow) return;
       rawCount++;
-      rawBytes += Buffer8.byteLength(JSON.stringify(message));
+      rawBytes += Buffer9.byteLength(JSON.stringify(message));
       if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES) {
         overflow = true;
         return;
@@ -119010,7 +119204,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer8.byteLength(JSON.stringify(message));
+        rawBytes += Buffer9.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || shouldKeep(message) && !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -119273,6 +119467,23 @@ function isRecord23(value) {
 var PiAcpClient = class extends IsolatedAcpClient {
 };
 
+// packages/plugin/src/acp/adapters/antigravity/reply.ts
+function agyReply(content, images) {
+  const blocks = [...acpContentBlocks(content), ...acpContentBlocks(images)];
+  const text = typeof content === "string" ? content : blocks.flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []).join("");
+  return {
+    text,
+    images: blocks.flatMap((block) => {
+      if (block.type !== "image") return [];
+      try {
+        return [parseAcpImage(block)];
+      } catch {
+        return [];
+      }
+    })
+  };
+}
+
 // packages/plugin/src/acp/adapters/antigravity/models.ts
 import { execFile as execFile4 } from "node:child_process";
 import { promisify as promisify4 } from "node:util";
@@ -119335,7 +119546,7 @@ function agySelectionArgs(catalog, modelId, effort) {
 import { promises as fs, realpathSync as realpathSync2, constants as constants6 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join13, basename as basename8 } from "node:path";
-import { createHash as createHash8, randomUUID as randomUUID18 } from "node:crypto";
+import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 var TTL = 24 * 60 * 60 * 1e3;
@@ -119380,7 +119591,7 @@ async function stageImages(sessionId, images, root2) {
   const paths = [];
   try {
     for (const image of parsed) {
-      const path = join13(directory, `${randomUUID18()}.${EXTENSIONS[image.mimeType]}`);
+      const path = join13(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
       await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
       paths.push(path);
     }
@@ -119434,7 +119645,7 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity-process.ts
-import { Buffer as Buffer9 } from "node:buffer";
+import { Buffer as Buffer10 } from "node:buffer";
 import { access as access4 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
@@ -119586,62 +119797,62 @@ var TranscriptWatcher = class extends EventEmitter2 {
     }
   }
   async parseAndDispatch(rawLine) {
-    let record13;
+    let record15;
     try {
-      record13 = JSON.parse(rawLine);
+      record15 = JSON.parse(rawLine);
     } catch {
       return;
     }
-    if (Array.isArray(record13.truncated_fields) && record13.truncated_fields.length > 0) {
-      record13 = await this.enrichFromFullTranscript(record13);
+    if (Array.isArray(record15.truncated_fields) && record15.truncated_fields.length > 0) {
+      record15 = await this.enrichFromFullTranscript(record15);
     }
     if (this.closed) return;
-    this.emit("step", record13);
-    if (record13.type === "PLANNER_RESPONSE") {
-      if (record13.thinking && record13.thinking.trim() !== "") {
+    this.emit("step", record15);
+    if (record15.type === "PLANNER_RESPONSE") {
+      if (record15.thinking && record15.thinking.trim() !== "") {
         this.emit("thinking", {
-          stepIndex: record13.step_index,
-          thinking: record13.thinking,
-          createdAt: record13.created_at
+          stepIndex: record15.step_index,
+          thinking: record15.thinking,
+          createdAt: record15.created_at
         });
       }
-      if (Array.isArray(record13.tool_calls) && record13.tool_calls.length > 0) {
+      if (Array.isArray(record15.tool_calls) && record15.tool_calls.length > 0) {
         this.emit("toolCall", {
-          stepIndex: record13.step_index,
-          toolCalls: record13.tool_calls,
-          createdAt: record13.created_at
+          stepIndex: record15.step_index,
+          toolCalls: record15.tool_calls,
+          createdAt: record15.created_at
         });
       }
-      if (record13.content && record13.content.trim() !== "") {
+      if (typeof record15.content === "string" && record15.content.trim() !== "") {
         this.emit("message", {
-          stepIndex: record13.step_index,
-          text: record13.content,
-          createdAt: record13.created_at
+          stepIndex: record15.step_index,
+          text: record15.content,
+          createdAt: record15.created_at
         });
       }
-    } else if (record13.type === "USER_INPUT" && record13.content) {
+    } else if (record15.type === "USER_INPUT" && record15.content) {
       this.emit("message", {
-        stepIndex: record13.step_index,
-        text: record13.content,
-        createdAt: record13.created_at
+        stepIndex: record15.step_index,
+        text: record15.content,
+        createdAt: record15.created_at
       });
     }
-    if (record13.status === "DONE" && record13.type === "PLANNER_RESPONSE") {
+    if (record15.status === "DONE" && record15.type === "PLANNER_RESPONSE") {
       this.emit("complete", this.conversationId);
     }
   }
-  async enrichFromFullTranscript(record13) {
+  async enrichFromFullTranscript(record15) {
     let handle;
     try {
       handle = await fs2.open(this.transcriptFullPath, "r");
       const stat17 = await handle.stat();
       const cursor3 = this.fullScanCursor;
-      const start = cursor3 !== void 0 && cursor3.dev === stat17.dev && cursor3.ino === stat17.ino && cursor3.size === stat17.size && cursor3.mtimeMs === stat17.mtimeMs && cursor3.ctimeMs === stat17.ctimeMs && record13.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
-      let match = await this.scanFullTranscript(handle, record13.step_index, start, stat17.size);
+      const start = cursor3 !== void 0 && cursor3.dev === stat17.dev && cursor3.ino === stat17.ino && cursor3.size === stat17.size && cursor3.mtimeMs === stat17.mtimeMs && cursor3.ctimeMs === stat17.ctimeMs && record15.step_index > cursor3.stepIndex ? cursor3.nextOffset : 0;
+      let match = await this.scanFullTranscript(handle, record15.step_index, start, stat17.size);
       if (match.record === void 0 && start > 0) {
-        match = await this.scanFullTranscript(handle, record13.step_index, 0, start);
+        match = await this.scanFullTranscript(handle, record15.step_index, 0, start);
       }
-      if (match.record === void 0) return record13;
+      if (match.record === void 0) return record15;
       this.fullScanCursor = match.cursorSafe ? {
         dev: stat17.dev,
         ino: stat17.ino,
@@ -119649,11 +119860,11 @@ var TranscriptWatcher = class extends EventEmitter2 {
         mtimeMs: stat17.mtimeMs,
         ctimeMs: stat17.ctimeMs,
         nextOffset: match.nextOffset,
-        stepIndex: record13.step_index
+        stepIndex: record15.step_index
       } : void 0;
       return match.record;
     } catch {
-      return record13;
+      return record15;
     } finally {
       await handle?.close().catch(() => void 0);
     }
@@ -119764,7 +119975,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
   inboundHandlers = /* @__PURE__ */ new Set();
   unavailableHandlers = /* @__PURE__ */ new Set();
   watcher;
-  stdoutBuffer = Buffer9.alloc(0);
+  stdoutBuffer = Buffer10.alloc(0);
   stderrBytes = 0;
   ready = false;
   closed = false;
@@ -120008,7 +120219,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     const child = this.process;
     this.process = void 0;
     this.ready = false;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutBuffer = Buffer10.alloc(0);
     if (child !== void 0 && child.exitCode === null && child.signalCode === null && !child.killed) {
       child.stdout.removeAllListeners("data");
       child.stderr.removeAllListeners("data");
@@ -120154,7 +120365,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       throw new AntigravityAcpError("ANTIGRAVITY_CLOSED", "The Antigravity domain is closed.");
     }
     this.process = child;
-    this.stdoutBuffer = Buffer9.alloc(0);
+    this.stdoutBuffer = Buffer10.alloc(0);
     this.stderrBytes = 0;
     let streamFailure;
     let initResolved = false;
@@ -120196,7 +120407,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       child.stdout.on("data", (chunk) => {
         if (this.process !== child) return;
         try {
-          const bytes = Buffer9.isBuffer(chunk) ? chunk : Buffer9.from(chunk);
+          const bytes = Buffer10.isBuffer(chunk) ? chunk : Buffer10.from(chunk);
           if (!initResolved) checkInit(bytes);
           else this.consumeStdout(bytes);
         } catch (error62) {
@@ -120206,7 +120417,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
           rejectInit?.(error62);
           this.ready = false;
           this.process = void 0;
-          this.stdoutBuffer = Buffer9.alloc(0);
+          this.stdoutBuffer = Buffer10.alloc(0);
           this.watcher?.stop();
           this.watcher = void 0;
           if (this.currentPromptPending) {
@@ -120228,7 +120439,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
       });
     });
     child.stderr.on("data", (chunk) => {
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer9.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES3, this.stderrBytes + Buffer10.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process !== child) return;
@@ -120299,7 +120510,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
         event: "user",
         message: { content: promptText }
       };
-      const data2 = Buffer9.from(`${JSON.stringify(payload)}
+      const data2 = Buffer10.from(`${JSON.stringify(payload)}
 `, "utf8");
       this.process?.stdin.write(data2);
     });
@@ -120334,7 +120545,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     if (this.stdoutBuffer.length + chunk.length > MAX_ACP_LINE_BYTES2) {
       throw new AntigravityAcpError("ANTIGRAVITY_RESPONSE_TOO_LARGE", "Antigravity ACP emitted an oversized JSONL message.");
     }
-    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer9.concat([this.stdoutBuffer, chunk]);
+    this.stdoutBuffer = this.stdoutBuffer.length === 0 ? chunk : Buffer10.concat([this.stdoutBuffer, chunk]);
     while (true) {
       const newlineIndex = this.stdoutBuffer.indexOf(10);
       if (newlineIndex === -1) break;
@@ -120360,13 +120571,16 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
     if (eventName === "step_update" && typeof event2.step_update === "object" && event2.step_update !== null) {
       const step = event2.step_update;
       const stepType = step.step_type;
-      if (stepType === "agent_response" && typeof step.text_delta === "string") {
-        this.emitNotification("session/update", {
+      if (stepType === "agent_response") {
+        const reply = agyReply(step.content, step.images);
+        const text = typeof step.text_delta === "string" ? step.text_delta : reply.text;
+        if (text) this.emitNotification("session/update", {
           sessionId,
-          update: {
-            sessionUpdate: "agent_message_chunk",
-            text: step.text_delta
-          }
+          update: { sessionUpdate: "agent_message_chunk", text }
+        });
+        for (const content of reply.images) this.emitNotification("session/update", {
+          sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content }
         });
       } else if (stepType === "thought" || stepType === "reasoning") {
         const text = typeof step.text_delta === "string" ? step.text_delta : typeof step.thought === "string" ? step.thought : typeof step.reasoning === "string" ? step.reasoning : void 0;
@@ -120397,6 +120611,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
             }
           });
         } else if (step.state === "DONE") {
+          const reply = agyReply(toolInfo.output);
           const status2 = step.status === "ERROR" ? "failed" : "completed";
           this.emitNotification("session/update", {
             sessionId,
@@ -120404,7 +120619,7 @@ var AntigravityAcpClient = class _AntigravityAcpClient {
               sessionUpdate: "tool_call_update",
               callId,
               status: status2,
-              output: typeof toolInfo.output === "string" ? toolInfo.output : JSON.stringify(toolInfo.output ?? "")
+              ...reply.images.length ? { content: reply.images, output: reply.text } : { output: typeof toolInfo.output === "string" ? toolInfo.output : JSON.stringify(toolInfo.output ?? "") }
             }
           });
         }
@@ -120531,7 +120746,7 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
 };
 
 // packages/plugin/src/acp/adapters/opencode-process.ts
-import { Buffer as Buffer10 } from "node:buffer";
+import { Buffer as Buffer11 } from "node:buffer";
 import { realpath as realpath8 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/opencode-native-api.ts
@@ -120904,7 +121119,7 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
         }
         if (message.method !== "session/update" || message.params?.sessionId !== sessionId || overflow) return;
         rawCount++;
-        rawBytes += Buffer10.byteLength(JSON.stringify(message));
+        rawBytes += Buffer11.byteLength(JSON.stringify(message));
         if (rawBytes > ACP_HISTORY_MAX_RAW_BYTES || rawCount > ACP_HISTORY_MAX_RAW_UPDATES || !accumulator.push(message)) {
           overflow = true;
           void stopReader().catch(() => void 0);
@@ -121213,11 +121428,11 @@ var OpencodeAcpClient = class _OpencodeAcpClient {
     this.rpc.resetBuffer();
     this.stderrBytes = 0;
     child.stdout.on("data", (chunk) => {
-      if (this.process === child) this.rpc.consumeStdout(Buffer10.from(chunk));
+      if (this.process === child) this.rpc.consumeStdout(Buffer11.from(chunk));
     });
     child.stderr.on("data", (chunk) => {
       if (this.process !== child) return;
-      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer10.byteLength(chunk));
+      this.stderrBytes = Math.min(MAX_STDERR_CAPTURE_BYTES4, this.stderrBytes + Buffer11.byteLength(chunk));
     });
     child.on("error", (error62) => {
       if (this.process === child) this.handleProcessFailure("OPENCODE_BINARY_UNAVAILABLE", error62);
@@ -121404,7 +121619,7 @@ function isRecord25(value) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
-import { Buffer as Buffer11 } from "node:buffer";
+import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
 import { isAbsolute as isAbsolute11, join as join15, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
@@ -121422,7 +121637,7 @@ async function readFirstLine(handle) {
   const chunks = [];
   let totalBytes = 0;
   while (totalBytes <= MAX_FIRST_LINE_BYTES) {
-    const chunk = Buffer11.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
+    const chunk = Buffer12.allocUnsafe(FIRST_LINE_CHUNK_BYTES);
     const { bytesRead } = await handle.read(chunk, 0, chunk.length, totalBytes);
     if (bytesRead === 0) break;
     const slice = chunk.subarray(0, bytesRead);
@@ -121431,13 +121646,13 @@ async function readFirstLine(handle) {
       const lineBytes = totalBytes + newlineIndex;
       if (lineBytes > MAX_FIRST_LINE_BYTES) return void 0;
       chunks.push(slice.subarray(0, newlineIndex));
-      return Buffer11.concat(chunks, lineBytes).toString("utf-8");
+      return Buffer12.concat(chunks, lineBytes).toString("utf-8");
     }
     totalBytes += bytesRead;
     if (totalBytes > MAX_FIRST_LINE_BYTES) return void 0;
     chunks.push(slice);
   }
-  return totalBytes > 0 ? Buffer11.concat(chunks, totalBytes).toString("utf-8") : void 0;
+  return totalBytes > 0 ? Buffer12.concat(chunks, totalBytes).toString("utf-8") : void 0;
 }
 function cleanUserPrompt(raw) {
   if (!raw) return "";
@@ -121462,7 +121677,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   if (cursorByte >= fileSize) return fileSize;
   let atLineStart = cursorByte === 0;
   if (!atLineStart) {
-    const prevByte = Buffer11.allocUnsafe(1);
+    const prevByte = Buffer12.allocUnsafe(1);
     const read = await readExact(handle, prevByte, cursorByte - 1, 1);
     atLineStart = read === 1 && prevByte[0] === 10;
   }
@@ -121474,7 +121689,7 @@ async function alignReverseScanEnd(handle, fileSize, beforeSeq, maxLineBytes, si
   while (pos < fileSize) {
     signal?.throwIfAborted();
     const chunkLen = Math.min(REVERSE_CHUNK_BYTES, fileSize - pos);
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer12.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, pos, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -121501,7 +121716,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     signal?.throwIfAborted();
     const readStart = Math.max(0, pos - REVERSE_CHUNK_BYTES);
     const chunkLen = pos - readStart;
-    const chunk = Buffer11.allocUnsafe(chunkLen);
+    const chunk = Buffer12.allocUnsafe(chunkLen);
     const read = await readExact(handle, chunk, readStart, chunkLen);
     if (read === 0) break;
     const slice = chunk.subarray(0, read);
@@ -121514,7 +121729,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         if (tailBytes > maxLineBytes) {
           throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
         }
-        if (segment2.length > 0) tailChunks.push(Buffer11.from(segment2));
+        if (segment2.length > 0) tailChunks.push(Buffer12.from(segment2));
         break;
       }
       const segment = slice.subarray(nl + 1, lineEnd);
@@ -121523,7 +121738,7 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
       }
       if (lineBytes > 0) {
-        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer11.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
+        const text = tailChunks.length === 0 ? segment.toString("utf-8") : Buffer12.concat([segment, ...tailChunks.reverse()], lineBytes).toString("utf-8");
         yield { offset: readStart + nl + 1, text };
         tailChunks = [];
         tailBytes = 0;
@@ -121533,28 +121748,31 @@ async function* readLinesReverse(handle, endOffset, maxLineBytes, signal) {
     pos = readStart;
   }
   if (tailBytes > 0) {
-    const text = Buffer11.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
+    const text = Buffer12.concat(tailChunks.reverse(), tailBytes).toString("utf-8");
     yield { offset: 0, text };
   }
 }
 function parseTranscriptLine(offset2, text) {
   const trimmed = text.trim();
   if (!trimmed) return void 0;
-  let record13;
+  let record15;
   try {
-    record13 = JSON.parse(trimmed);
+    record15 = JSON.parse(trimmed);
   } catch {
     return void 0;
   }
-  if (record13.type === "USER_INPUT") {
-    return { offset: offset2, record: record13, visibleCount: 1 };
+  if (record15.type === "USER_INPUT") {
+    return { offset: offset2, record: record15, visibleCount: 1 };
   }
-  if (record13.type === "PLANNER_RESPONSE") {
-    const toolCount = Array.isArray(record13.tool_calls) ? record13.tool_calls.length : 0;
-    const hasContent = typeof record13.content === "string" && record13.content.trim() !== "";
+  if (record15.type === "PLANNER_RESPONSE") {
+    const toolCount = Array.isArray(record15.tool_calls) ? record15.tool_calls.length : 0;
+    const reply = agyReply(record15.content, record15.images);
+    record15.content = reply.text;
+    record15.images = reply.images;
+    const hasContent = reply.text.trim() !== "" || reply.images.length > 0;
     const visibleCount = toolCount + (hasContent ? 1 : 0);
     if (visibleCount === 0) return void 0;
-    return { offset: offset2, record: record13, visibleCount };
+    return { offset: offset2, record: record15, visibleCount };
   }
   return void 0;
 }
@@ -121566,10 +121784,10 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
     options.signal?.throwIfAborted();
     const entry = records[index];
     const next = records[index + 1];
-    const { record: record13 } = entry;
+    const { record: record15 } = entry;
     const baseSeq = entry.offset * TRANSCRIPT_SEQ_SCALE;
     let subIndex = 0;
-    const time3 = record13.created_at ? new Date(record13.created_at).getTime() : Date.now();
+    const time3 = record15.created_at ? new Date(record15.created_at).getTime() : Date.now();
     const push2 = (type, data2, eventTime2, surface = false) => {
       const seq = baseSeq + subIndex++;
       if (options.beforeSeq !== void 0 && seq >= options.beforeSeq) return;
@@ -121584,33 +121802,33 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
         }
       });
     };
-    if (record13.type === "USER_INPUT") {
+    if (record15.type === "USER_INPUT") {
       currentTurn = entry.offset + 1;
       turnOpen = true;
       push2("turn/start", { turn: currentTurn }, time3);
       push2("step/start", { turn: currentTurn, step: 1 }, time3);
-      const text = cleanUserPrompt(record13.content);
-      const images = (await Promise.all(agyImageReferences(record13.content ?? "").map((path) => options.readImage(conversationId, path)))).filter((image) => image !== void 0);
+      const text = cleanUserPrompt(record15.content);
+      const images = (await Promise.all(agyImageReferences(record15.content ?? "").map((path) => options.readImage(conversationId, path)))).filter((image) => image !== void 0);
       push2("user/message", {
-        id: `user:${record13.step_index}`,
+        id: `user:${record15.step_index}`,
         role: "user",
         content: [...text ? [{ type: "text", text }] : [], ...images],
         source: { kind: "user" }
       }, time3, true);
-    } else if (record13.type === "PLANNER_RESPONSE") {
+    } else if (record15.type === "PLANNER_RESPONSE") {
       if (!turnOpen) {
         currentTurn = entry.offset + 1;
         turnOpen = true;
         push2("turn/start", { turn: currentTurn }, time3);
         push2("step/start", { turn: currentTurn, step: 1 }, time3);
       }
-      if (Array.isArray(record13.tool_calls)) {
+      if (Array.isArray(record15.tool_calls)) {
         const seenNames = /* @__PURE__ */ new Map();
-        for (const call of record13.tool_calls) {
+        for (const call of record15.tool_calls) {
           const toolName = typeof call.name === "string" && call.name.length > 0 ? call.name : "tool";
           const count = seenNames.get(toolName) ?? 0;
           seenNames.set(toolName, count + 1);
-          const callId = count === 0 ? `${record13.step_index}:${toolName}` : `${record13.step_index}:${toolName}:${count}`;
+          const callId = count === 0 ? `${record15.step_index}:${toolName}` : `${record15.step_index}:${toolName}:${count}`;
           const isError = call.status === "ERROR";
           push2("tool/call", {
             turn: currentTurn,
@@ -121623,8 +121841,11 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
             status: isError ? "failed" : "finished"
           }, time3, false);
           if (call.status !== "CALLING" && call.status !== "EXECUTING") {
+            const reply = agyReply(call.result);
+            const images = acpOutputImages(reply.images, `${sessionId}:${callId}`);
             let resultText = "";
-            if (typeof call.result === "string") {
+            if (images.length) resultText = reply.text;
+            else if (typeof call.result === "string") {
               resultText = call.result;
             } else if (call.result !== void 0 && call.result !== null) {
               try {
@@ -121637,13 +121858,13 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
               turn: currentTurn,
               step: 1,
               message: {
-                id: `${sessionId}:${record13.step_index}:tool-result:${callId}`,
+                id: `${sessionId}:${record15.step_index}:tool-result:${callId}`,
                 role: "user",
                 source: { kind: "tool", callId },
                 content: [{
                   type: "tool-result",
                   toolCallId: callId,
-                  content: resultText.length > 0 ? [{ type: "text", text: resultText }] : [],
+                  content: [...resultText.length > 0 ? [{ type: "text", text: resultText }] : [], ...images],
                   ...isError ? { isError: true } : {}
                 }]
               }
@@ -121651,17 +121872,18 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
           }
         }
       }
-      if (record13.content && record13.content.trim() !== "") {
+      if (record15.content?.trim() || record15.images?.length) {
         const contentBlocks2 = [];
-        if (record13.thinking && record13.thinking.trim() !== "") {
-          contentBlocks2.push({ type: "reasoning", text: record13.thinking.trim() });
+        if (record15.thinking && record15.thinking.trim() !== "") {
+          contentBlocks2.push({ type: "reasoning", text: record15.thinking.trim() });
         }
-        contentBlocks2.push({ type: "text", text: record13.content.trim() });
+        if (record15.content?.trim()) contentBlocks2.push({ type: "text", text: record15.content.trim() });
+        contentBlocks2.push(...acpOutputImages(record15.images ?? [], `${sessionId}:${record15.step_index}`));
         push2("assistant/message", {
           turn: currentTurn,
           step: 1,
           message: {
-            id: `${sessionId}:${record13.step_index}`,
+            id: `${sessionId}:${record15.step_index}`,
             role: "assistant",
             content: contentBlocks2
           },
@@ -121720,7 +121942,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
       readImage,
       signal: options.signal
     });
-    if (Buffer11.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
+    if (Buffer12.byteLength(JSON.stringify(events), "utf8") > maxPageBytes) {
       throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
     }
     const oldestSeq = events[0]?.event.seq;
@@ -121759,7 +121981,7 @@ async function loadTranscriptEvents(conversationId, sessionId, baseDir = join15(
       if (turnEvents.length === 0) return true;
       let turnBytes = 0;
       for (const item of turnEvents) {
-        turnBytes += Buffer11.byteLength(JSON.stringify(item), "utf8") + 1;
+        turnBytes += Buffer12.byteLength(JSON.stringify(item), "utf8") + 1;
       }
       if (retainedTurnsRev.length === 0 && 2 + turnBytes > maxBytes2) {
         throw new RpcError("ACP_HISTORY_TOO_LARGE", "Antigravity history exceeds the transfer limit.");
@@ -121874,11 +122096,11 @@ async function readTranscriptSummary(baseDir, conversationId) {
     try {
       const firstLine = await readFirstLine(handle);
       if (!firstLine) return void 0;
-      const record13 = JSON.parse(firstLine);
-      if (record13.type !== "USER_INPUT") return void 0;
-      const title = cleanUserPrompt(record13.content).split("\n")[0]?.trim().slice(0, 40) || (agyImageReferences(record13.content ?? "").length > 0 ? "Image" : void 0);
+      const record15 = JSON.parse(firstLine);
+      if (record15.type !== "USER_INPUT") return void 0;
+      const title = cleanUserPrompt(record15.content).split("\n")[0]?.trim().slice(0, 40) || (agyImageReferences(record15.content ?? "").length > 0 ? "Image" : void 0);
       if (!title) return void 0;
-      return { conversationId, title, createdAt: record13.created_at ? new Date(record13.created_at).getTime() : stat17.mtimeMs, updatedAt: stat17.mtimeMs };
+      return { conversationId, title, createdAt: record15.created_at ? new Date(record15.created_at).getTime() : stat17.mtimeMs, updatedAt: stat17.mtimeMs };
     } finally {
       await handle.close();
     }
@@ -122305,7 +122527,9 @@ var AcpPeerBridge = class {
       hostTurnActive: this.domain.hasTurnInFlight(sessionId),
       ...replayed ? { replayed: true } : {}
     };
-    if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) {
+    const limit = this.maxSecureMessageBytes();
+    const parts = encodeMessage(createEvent("agent.acp.frame", data2)).byteLength <= limit ? [data2] : imageFrameParts("agent.acp.frame", data2, limit);
+    if (!parts) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
         await this.publish("agent.acp.stream.closed", { streamId, reason: "failed" }).catch(() => void 0);
@@ -122314,7 +122538,10 @@ var AcpPeerBridge = class {
       throw new RpcError("RESPONSE_TOO_LARGE", "The ACP frame exceeds the secure channel limit.");
     }
     try {
-      await this.publish("agent.acp.frame", data2);
+      for (const part of parts) {
+        if (this.closed) return;
+        await this.publish("agent.acp.frame", part);
+      }
     } catch (error62) {
       this.logger?.warn("ACP frame publish failed", {
         method: frame.method,
@@ -123645,7 +123872,7 @@ var AcpRemoteGateway = class {
       const task = {
         backend,
         client: this.requireAcp(backend),
-        turnId: randomUUID19(),
+        turnId: randomUUID20(),
         ...clientRequestId2 !== void 0 ? { origin: { connectionId, peer: this.peers.get(connectionId), clientRequestId: clientRequestId2 } } : {}
       };
       this.promptsInProgress.set(sessionId, task);
@@ -124542,7 +124769,7 @@ var AcpRemoteGateway = class {
       await client.respondError(message.id, -32602, "The ACP permission options are invalid.");
       return;
     }
-    const requestHandle = randomUUID19();
+    const requestHandle = randomUUID20();
     const interactionStatus = message.method === "cursor/ask_question" ? "waiting_question" : "waiting_approval";
     const summary3 = acpApprovalSummary(message.method, message.params);
     if (!hasLiveOwner) {
@@ -125968,7 +126195,7 @@ var PluginControlRuntime = class {
         if (this.host?.pairingControl === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "Host device pairing is unavailable.");
         const action = endpoint.slice("host.pairing.".length);
         if (action !== "start" && action !== "status" && action !== "confirm" && action !== "cancel") throw new ClientModeError("METHOD_NOT_ALLOWED", "Unknown pairing action.");
-        const input4 = record10(payload);
+        const input4 = record12(payload);
         if (Object.keys(input4).some((key) => key !== "sessionId" && key !== "verificationCode") || input4.sessionId !== void 0 && typeof input4.sessionId !== "string" || input4.verificationCode !== void 0 && typeof input4.verificationCode !== "string") throw new ClientModeError("INVALID_MESSAGE", "Invalid pairing request.");
         if (action === "start") await this.client?.handleControl("mode.set", { mode: "local" }, signal);
         const view = await this.host.pairingControl(action, input4);
@@ -126001,7 +126228,7 @@ var PluginControlRuntime = class {
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
       if (endpoint === "modelshare.resync") return ok3(await this.modelShareResync());
       if (endpoint === "host.authorization.set" && this.client !== void 0) {
-        const value = record10(payload);
+        const value = record12(payload);
         if (typeof value.enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "Host authorization state is required.");
         if (!value.enabled) {
           this.config.hostControl = { enabled: false };
@@ -126054,7 +126281,7 @@ var PluginControlRuntime = class {
           return result;
         }
         if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
-        const value = record10(payload);
+        const value = record12(payload);
         if (typeof value.email !== "string" || typeof value.password !== "string") {
           throw new ClientModeError("INVALID_MESSAGE", "Email and password are required.");
         }
@@ -126069,7 +126296,7 @@ var PluginControlRuntime = class {
           return result;
         }
         if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
-        const value = record10(payload);
+        const value = record12(payload);
         if (typeof value.code !== "string" || value.code.trim() === "") {
           throw new ClientModeError("INVALID_MESSAGE", "A Host registration code is required.");
         }
@@ -126079,7 +126306,7 @@ var PluginControlRuntime = class {
       }
       if (this.client !== void 0) return this.client.handleControl(endpoint, payload, signal);
       if (endpoint === "devices") return ok3([]);
-      if (endpoint === "mode.set" && record10(payload).mode === "local") {
+      if (endpoint === "mode.set" && record12(payload).mode === "local") {
         return this.statusResult(ok3(this.hostOnlyStatus()));
       }
       if (this.startupFailure instanceof Error) {
@@ -126094,7 +126321,7 @@ var PluginControlRuntime = class {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
-    const value = record10(payload);
+    const value = record12(payload);
     if (value.role !== "host" && value.role !== "client") {
       throw new ClientModeError("INVALID_MESSAGE", "Role must be Host or Client.");
     }
@@ -126232,7 +126459,7 @@ var PluginControlRuntime = class {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
-    const value = record10(payload);
+    const value = record12(payload);
     if (typeof value.serverUrl !== "string") {
       throw new ClientModeError("INVALID_MESSAGE", "Server URL is required.");
     }
@@ -126270,7 +126497,7 @@ var PluginControlRuntime = class {
   }
   async applyResetIdentity(payload) {
     await this.logoutFlight;
-    const value = payload === void 0 ? {} : record10(payload);
+    const value = payload === void 0 ? {} : record12(payload);
     const roleArg = value.role === void 0 ? "all" : value.role;
     if (roleArg !== "host" && roleArg !== "client" && roleArg !== "all") {
       throw new ClientModeError("INVALID_MESSAGE", "Role must be host, client, or all.");
@@ -126306,7 +126533,7 @@ var PluginControlRuntime = class {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
-    const role2 = record10(payload).role;
+    const role2 = record12(payload).role;
     if (role2 !== "host" && role2 !== "client") {
       throw new ClientModeError("INVALID_MESSAGE", "Role must be Host or Client.");
     }
@@ -126329,7 +126556,7 @@ var PluginControlRuntime = class {
     return this.config.logLevel;
   }
   async getLogs(payload) {
-    const value = payload === void 0 ? {} : record10(payload);
+    const value = payload === void 0 ? {} : record12(payload);
     const filter = value.filter;
     if (filter !== void 0 && filter !== "all" && filter !== "warn") {
       throw new ClientModeError("INVALID_MESSAGE", "The log filter must be all or warn.");
@@ -126358,7 +126585,7 @@ var PluginControlRuntime = class {
   }
   async setDevelopment(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const value = record10(payload);
+    const value = record12(payload);
     if (value.debugLogging !== void 0 && typeof value.debugLogging !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The debug logging switch must be a boolean.");
     if (value.remoteToolsEnabled !== void 0 && typeof value.remoteToolsEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Remote Tools switch must be a boolean.");
     if (value.terminalEnabled !== void 0 && typeof value.terminalEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The terminal switch must be a boolean.");
@@ -126379,7 +126606,7 @@ var PluginControlRuntime = class {
   }
   async setAppearance(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const entry = record10(payload).sidebarEntry;
+    const entry = record12(payload).sidebarEntry;
     if (entry !== "standard" && entry !== "compact") throw new ClientModeError("INVALID_MESSAGE", "The sidebar entry style must be Standard or Compact.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })));
@@ -126389,7 +126616,7 @@ var PluginControlRuntime = class {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
-    const enabled = record10(payload).enabled;
+    const enabled = record12(payload).enabled;
     if (typeof enabled !== "boolean") {
       throw new ClientModeError("INVALID_MESSAGE", "Codex Remote enabled must be a boolean.");
     }
@@ -126399,7 +126626,7 @@ var PluginControlRuntime = class {
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
-    const enabled = record10(payload).enabled;
+    const enabled = record12(payload).enabled;
     if (typeof enabled !== "boolean") {
       throw new ClientModeError("INVALID_MESSAGE", "Cursor Remote enabled must be a boolean.");
     }
@@ -126418,7 +126645,7 @@ var PluginControlRuntime = class {
   }
   async setAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const value = record10(payload);
+    const value = record12(payload);
     const backend = value.backend;
     const enabled = value.enabled;
     if (typeof backend !== "string" || typeof enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "ACP backend and enabled are required.");
@@ -126436,7 +126663,7 @@ var PluginControlRuntime = class {
   }
   async addAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const value = record10(payload);
+    const value = record12(payload);
     if (typeof value.id !== "string" || typeof value.command !== "string" || !Array.isArray(value.args) || !value.args.every((item) => typeof item === "string")) {
       throw new ClientModeError("INVALID_MESSAGE", "ACP name, command, and arguments are required.");
     }
@@ -126457,7 +126684,7 @@ var PluginControlRuntime = class {
   }
   async removeAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const id7 = record10(payload).id;
+    const id7 = record12(payload).id;
     if (typeof id7 !== "string" || ["codex", "cursor", "antigravity", "pi", "claude", "opencode", "hermes", "kimi"].includes(id7)) throw new ClientModeError("INVALID_MESSAGE", "Only custom ACP backends can be removed.");
     const current = resolveConfig(this.settings.get());
     const backends = (current.acp?.backends ?? []).filter((item) => item.id !== id7);
@@ -126467,7 +126694,7 @@ var PluginControlRuntime = class {
   }
   async installOrConfigureAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
-    const value = record10(payload);
+    const value = record12(payload);
     const backend = value.backend;
     if (typeof backend !== "string" || !isBuiltinAcpBackend(backend)) {
       throw new ClientModeError("INVALID_MESSAGE", "A valid built-in ACP backend is required.");
@@ -126675,7 +126902,7 @@ var PluginControlRuntime = class {
     })));
   }
   async modelShareConnections(payload) {
-    const value = record10(payload);
+    const value = record12(payload);
     if (value.hostId !== void 0 && (typeof value.hostId !== "string" || value.hostId.length > 256)) {
       throw new ClientModeError("INVALID_MESSAGE", "Invalid Host device id.");
     }
@@ -126711,7 +126938,7 @@ var PluginControlRuntime = class {
   }
   async modelShareSet(payload) {
     const binding = this.modelShareBinding();
-    const raw = record10(payload);
+    const raw = record12(payload);
     if (raw.store === void 0 || raw.expected === void 0) {
       throw new ClientModeError("INVALID_MESSAGE", "The model sharing update requires the previous settings.");
     }
@@ -126816,7 +127043,7 @@ var PluginControlRuntime = class {
    * manager cannot update stay on the manual releases path.
    */
   async updatePlugin(payload) {
-    const version3 = record10(payload).version;
+    const version3 = record12(payload).version;
     if (typeof version3 !== "string" || version3.trim() === "") {
       throw new ClientModeError("INVALID_MESSAGE", "A plugin version is required.");
     }
@@ -126897,7 +127124,7 @@ function editableConfig(config2) {
 function isRecord29(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function record10(value) {
+function record12(value) {
   if (!isRecord29(value)) throw new ClientModeError("INVALID_MESSAGE", "The control request payload is invalid.");
   return value;
 }
@@ -127241,7 +127468,7 @@ function redact(value, key = "") {
 }
 
 // packages/plugin/src/dsh-web-lan.ts
-import { randomBytes as randomBytes14, randomUUID as randomUUID20 } from "node:crypto";
+import { randomBytes as randomBytes14, randomUUID as randomUUID21 } from "node:crypto";
 import { createServer as createServer4, request } from "node:http";
 import { request as secureRequest } from "node:https";
 import { networkInterfaces as networkInterfaces3 } from "node:os";
@@ -127286,7 +127513,7 @@ var DshWebLanPeer = class {
     const { sameLinkIpv6Pair } = dshWebLanOpenSchema.parse(params);
     if (!this.available()) throw new RpcError("FEATURE_NOT_SUPPORTED", "LAN Web is unavailable.");
     this.lease?.abort.abort();
-    const lease = { id: randomUUID20(), abort: new AbortController() };
+    const lease = { id: randomUUID21(), abort: new AbortController() };
     this.lease = lease;
     const signal = lease.abort.signal;
     try {
@@ -127508,7 +127735,7 @@ var DshWebLanPeer = class {
 };
 
 // packages/plugin/src/session-transfer.ts
-import { createHash as createHash9, randomUUID as randomUUID21 } from "node:crypto";
+import { createHash as createHash9, randomUUID as randomUUID23 } from "node:crypto";
 import { stat as stat12 } from "node:fs/promises";
 import { promisify as promisify6 } from "node:util";
 import { gunzip, gzip } from "node:zlib";
@@ -127627,7 +127854,7 @@ var SessionTransferPeer = class {
           }
           sessions.set(sessionId, { throughSeq, inheritedEventCount: snapshot2.inheritedEventCount });
         }
-        const handle = randomUUID21();
+        const handle = randomUUID23();
         this.outgoing = { handle, sessions };
         return { handle, sessions: [...sessions].map(([sessionId, { throughSeq }]) => ({ sessionId, throughSeq })), chunkBytes };
       }
@@ -127678,7 +127905,7 @@ var SessionTransferPeer = class {
         if (!this.capabilities().includes("session.transfer.import.v1")) fail5("FEATURE_NOT_SUPPORTED", "Session import is unavailable.");
         if (this.incoming) fail5("RATE_LIMITED", "An import is already open.");
         this.workspace(input4.workspaceId);
-        const handle = randomUUID21();
+        const handle = randomUUID23();
         this.incoming = { ...input4, handle, received: 0, chunks: [] };
         return { handle, chunkBytes, maxBytes };
       }
@@ -127772,7 +127999,7 @@ var SessionTransferPeer = class {
     if (!(await stat12(cwd2).catch(() => void 0))?.isDirectory() || this.workspace(workspaceId).path !== cwd2) {
       fail5("SESSION_TRANSFER_WORKSPACE_UNAVAILABLE", "The target workspace directory is unavailable.");
     }
-    const sessionId = `session-${randomUUID21()}`;
+    const sessionId = `session-${randomUUID23()}`;
     const { inheritedEventCount } = source;
     const events = source.events.map((item) => {
       if (item.type === "working-directory/change") return { ...item, data: { cwd: cwd2 } };
@@ -128150,12 +128377,12 @@ var HostPairing = class {
     return s;
   }
   save(s, expectedSession) {
-    const { generation, ...record13 } = s;
+    const { generation, ...record15 } = s;
     return this.store.withRefreshLock(async () => {
       await this.store.requireGeneration(generation);
       await this.store.requireIdentity(this.identity.deviceId);
       if (await this.store.pendingPairingId() !== expectedSession) throw new AuthorizationChangedError();
-      await atomicWritePrivate(this.path, JSON.stringify(record13));
+      await atomicWritePrivate(this.path, JSON.stringify(record15));
     });
   }
   async poll(s) {
@@ -128271,7 +128498,7 @@ var HostPairing = class {
 };
 
 // packages/plugin/src/workspace-upload.ts
-import { randomUUID as randomUUID23 } from "node:crypto";
+import { randomUUID as randomUUID24 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath10, stat as stat13, unlink as unlink2 } from "node:fs/promises";
 import { extname, isAbsolute as isAbsolute13, join as join21 } from "node:path";
@@ -128423,7 +128650,7 @@ var WorkspaceUploadHost = class {
     const directory = await stat13(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const reservation = await this.budget.reserve(root2, directory.dev, p.sessionId, p.totalBytes);
-    const temp = join21(root2, `.dsh-upload-${randomUUID23()}.part`);
+    const temp = join21(root2, `.dsh-upload-${randomUUID24()}.part`);
     let handle;
     try {
       handle = await open8(temp, constants8.O_CREAT | constants8.O_EXCL | constants8.O_RDWR | (constants8.O_NOFOLLOW ?? 0), 384);
@@ -131439,7 +131666,7 @@ function closeCode(code) {
 }
 
 // packages/plugin/src/harness-remote-bridge.ts
-import { randomUUID as randomUUID24 } from "node:crypto";
+import { randomUUID as randomUUID25 } from "node:crypto";
 import { homedir as homedir10 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
 import { dirname as dirname12, isAbsolute as isAbsolute15, join as join23, parse as parse6, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
@@ -131509,12 +131736,12 @@ function crumbs(path) {
 // packages/plugin/src/message-file-attachment.ts
 var PREFIX = ".dsh-remote-message-file/";
 var attachmentIdPattern = /^sha256:[a-f0-9]{64}$/;
-function record11(value) {
+function record13(value) {
   return typeof value === "object" && value !== null ? value : void 0;
 }
 function messageFileAttachment(block) {
-  const value = record11(block);
-  const ref = value?.type === "file" ? record11(value.attachment) : void 0;
+  const value = record13(block);
+  const ref = value?.type === "file" ? record13(value.attachment) : void 0;
   if (typeof ref?.attachmentId !== "string" || !attachmentIdPattern.test(ref.attachmentId) || typeof ref.name !== "string" || ref.name.length === 0 || ref.name.length > 255 || ref.name === "." || ref.name === ".." || /[\\/\x00-\x1f]/u.test(ref.name) || typeof ref.bytes !== "number" || !Number.isSafeInteger(ref.bytes) || ref.bytes < 0) return;
   return { attachmentId: ref.attachmentId, name: ref.name, bytes: ref.bytes };
 }
@@ -131527,11 +131754,11 @@ function isMessageFilePath(path) {
 var MessageFileAttachments = class {
   references = /* @__PURE__ */ new Map();
   observe(sessionId, value) {
-    const frame = record11(value);
+    const frame = record13(value);
     const entries = Array.isArray(frame?.records) ? frame.records : [value];
     for (const entry of entries) {
-      const event2 = record11(record11(entry)?.event);
-      const data2 = record11(event2?.data);
+      const event2 = record13(record13(entry)?.event);
+      const data2 = record13(event2?.data);
       if (event2?.type !== "user/message" || data2?.role !== "user" || !Array.isArray(data2.content)) continue;
       for (const block of data2.content) {
         const ref = messageFileAttachment(block);
@@ -132519,7 +132746,7 @@ var HarnessRemoteBridge = class {
     if (params.endpoint === "dsBot/feed") throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this DS Bot feed endpoint.");
     let validatedDsBotBody;
     if (params.endpoint === "dsBot/call") {
-      const root2 = record12(params.payload);
+      const root2 = record14(params.payload);
       const wrappedArgs = isRecord32(root2.args) ? root2.args : void 0;
       const botArgs = wrappedArgs ?? root2;
       const endpoint = typeof botArgs.endpoint === "string" ? botArgs.endpoint : "";
@@ -132625,7 +132852,7 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_UNAVAILABLE", "The workspace is unavailable.", "authority-unavailable");
         }
         nativePayload = search;
-      } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record12(nativePayload)).path)) {
+      } else if ((WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint)) && isMessageFilePath(typertArgsEnvelope(record14(nativePayload)).path)) {
         nativePayload = await this.resolveMessageFilePayload(nativePayload, params.endpoint, signal);
       } else if (this.resolveWorkspaceRoot !== void 0 && (WORKSPACE_FILE_READ_ENDPOINTS.has(params.endpoint) || OFFICE_RENDER_ENDPOINTS.has(params.endpoint) || params.endpoint === "workspaceFiles/list")) {
         nativePayload = await this.assertNativeWorkspaceFileCall(params.endpoint, nativePayload, signal);
@@ -132660,7 +132887,7 @@ var HarnessRemoteBridge = class {
         if (sessionId !== void 0) this.messageFiles.observe(sessionId, nativeResult.value);
       }
       if (params.endpoint === "$events/result" && nativeResult.ok && this.forwardedEventsObserver?.onEventResult !== void 0) {
-        const args = typertArgsEnvelope(record12(params.payload));
+        const args = typertArgsEnvelope(record14(params.payload));
         const eventId = typeof args.eventId === "string" && args.eventId.length > 0 ? args.eventId : void 0;
         const outcomeKind = isRecord32(args.outcome) && typeof args.outcome.kind === "string" ? args.outcome.kind : void 0;
         if (eventId !== void 0) {
@@ -132810,8 +133037,8 @@ var HarnessRemoteBridge = class {
     }
     const { sessionId, ...request2 } = parsed.data;
     try {
-      const record13 = await this.schedule.create(sessionId, request2, AbortSignal.timeout(6e4));
-      return { ok: true, value: record13 };
+      const record15 = await this.schedule.create(sessionId, request2, AbortSignal.timeout(6e4));
+      return { ok: true, value: record15 };
     } catch (error62) {
       const published = isRecord32(error62) && typeof error62.code === "string" ? PUBLIC_SCHEDULE_ERRORS[error62.code] : void 0;
       if (published === void 0) {
@@ -132846,7 +133073,7 @@ var HarnessRemoteBridge = class {
   }
   completeWorkspaceResponseGuard(request2, response) {
     const office = OFFICE_RENDER_ENDPOINTS.has(request2.endpoint);
-    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record12(request2.payload))))) return;
+    if (!office && (request2.endpoint !== "workspaceFiles/readBytes" || !isCompleteWorkspaceRead2(typertArgsEnvelope(record14(request2.payload))))) return;
     if (!response.ok || !isJsonRecord(response.value)) return;
     const { data: data2 } = response.value;
     if (typeof data2 !== "string" && !isBinary(data2)) return;
@@ -132880,7 +133107,7 @@ var HarnessRemoteBridge = class {
     if (bytes.byteLength === 0) {
       return { kind: "inline", response: { ok: true, value: { ...metadata, data: "" } } };
     }
-    return { ...this.transfers.storeResponse(randomUUID24(), bytes, true, validate2), metadata };
+    return { ...this.transfers.storeResponse(randomUUID25(), bytes, true, validate2), metadata };
   }
   readBinaryWorkspaceChunk(input4) {
     return { kind: "workspace.binary.chunk", ...this.transfers.readBytes(transferReadSchema3.parse(input4), true) };
@@ -132927,7 +133154,7 @@ var HarnessRemoteBridge = class {
     let source;
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion);
-      const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record12(payload)).path);
+      const messageFileWatch = params.endpoint === "workspaceFiles/changes" && isMessageFilePath(typertArgsEnvelope(record14(payload)).path);
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
@@ -132965,7 +133192,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID24(), host: { home: homedir10() } };
+      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir10() } };
       await new Promise((resolve13) => {
         if (signal.aborted) {
           resolve13();
@@ -133184,7 +133411,7 @@ var HarnessRemoteBridge = class {
     const bytes = new TextEncoder().encode(JSON.stringify(frame));
     if (bytes.byteLength > MAX_HARNESS_API_TRANSFER_BYTES) throw new Error("Harness Remote stream item exceeds the bounded transfer limit");
     if (!this.transfers.hasActiveCapacity()) throw new Error("Too many Harness Remote response transfers are active");
-    const transferId2 = randomUUID24();
+    const transferId2 = randomUUID25();
     const totalChunks = Math.ceil(bytes.byteLength / HARNESS_API_TRANSFER_CHUNK_BYTES);
     let finish;
     const completed = new Promise((resolve13, reject) => {
@@ -133579,8 +133806,8 @@ function extractAttachmentReference(result, attachmentId) {
     else if (Array.isArray(value.events)) records = value.events;
   }
   if (records === void 0) return void 0;
-  for (const record13 of records) {
-    const found = findImageReference(record13, attachmentId, 0);
+  for (const record15 of records) {
+    const found = findImageReference(record15, attachmentId, 0);
     if (found !== void 0) return found;
   }
   return void 0;
@@ -133792,7 +134019,7 @@ function parseStrictRequestEnvelope(payload, message) {
   }
   return { ...args.request };
 }
-function record12(value) {
+function record14(value) {
   return isRecord32(value) ? value : {};
 }
 function isRecord32(value) {
@@ -133823,7 +134050,7 @@ function mapHarnessTurnEndOutcome(reason) {
 }
 
 // packages/plugin/src/remote-compaction-operations.ts
-import { randomUUID as randomUUID25 } from "node:crypto";
+import { randomUUID as randomUUID26 } from "node:crypto";
 var MIN_BUDGET_MS = 6e4;
 var MAX_BUDGET_MS = 72e5;
 var DEFAULT_BUDGET_MS = 18e5;
@@ -133931,7 +134158,7 @@ var RemoteCompactionOperations = class {
       resolveCommandSettled = resolve13;
     });
     return {
-      operationId: randomUUID25(),
+      operationId: randomUUID26(),
       requestId: params.requestId,
       sessionId: params.sessionId,
       ownerDeviceId: owner.deviceId,
@@ -134278,8 +134505,8 @@ function readCompactionConfirmation(result, acceptedAt, commandId) {
   const records = Array.isArray(result.value.records) ? result.value.records : [];
   const legacy = Array.isArray(result.value.events) ? result.value.events : [];
   const events = [];
-  for (const record13 of [...records, ...legacy]) {
-    const event2 = isRecord33(record13) && isRecord33(record13.event) ? record13.event : record13;
+  for (const record15 of [...records, ...legacy]) {
+    const event2 = isRecord33(record15) && isRecord33(record15.event) ? record15.event : record15;
     if (isRecord33(event2) && typeof event2.type === "string") events.push(event2);
   }
   if (events.length === 0) return { kind: "unknown" };
@@ -135631,7 +135858,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID26 } from "node:crypto";
+import { randomUUID as randomUUID27 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -135677,7 +135904,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID26) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID27) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -135805,7 +136032,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -135868,7 +136095,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID27();
+  const id7 = randomUUID28();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {

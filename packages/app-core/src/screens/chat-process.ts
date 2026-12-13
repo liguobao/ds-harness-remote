@@ -27,6 +27,19 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
     }
   }
   flush()
+  // A live Codex tool and the following reply often arrive in separate batches.
+  // Project at turn scope so changing the final reply never mutates stored rows.
+  const images = items.flatMap(item => item.kind === 'tool' && item.sessionId.startsWith('codex:') ? item.images ?? [] : [])
+  if (images.length) {
+    const response = segments.findLast(segment => segment.kind === 'response')
+    if (response?.kind === 'response') {
+      const merged = [...(response.item.images ?? [])]
+      for (const image of images) {
+        if (!merged.some(existing => image.attachmentId ? image.attachmentId === existing.attachmentId : image.uri === existing.uri)) merged.push(image)
+      }
+      response.item.images = merged
+    }
+  }
   return segments
 }
 

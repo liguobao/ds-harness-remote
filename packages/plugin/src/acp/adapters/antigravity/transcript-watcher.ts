@@ -204,7 +204,7 @@ export class TranscriptWatcher extends EventEmitter {
           createdAt: record.created_at,
         })
       }
-      if (record.content && record.content.trim() !== '') {
+      if (typeof record.content === 'string' && record.content.trim() !== '') {
         this.emit('message', {
           stepIndex: record.step_index,
           text: record.content,

@@ -1,3 +1,4 @@
+import { imageFrameParts } from '../image-frame.js'
 import { compactHistory } from '../compact-history.js'
 import { acpToolStreamSchema } from './method-policy.js'
 import type {
@@ -305,7 +306,10 @@ export class AcpPeerBridge {
       hostTurnActive: this.domain.hasTurnInFlight(sessionId),
       ...(replayed ? { replayed: true } : {}),
     }
-    if (encodeMessage(createEvent('agent.acp.frame', data)).byteLength > this.maxSecureMessageBytes()) {
+    const limit = this.maxSecureMessageBytes()
+    const parts = encodeMessage(createEvent('agent.acp.frame', data)).byteLength <= limit
+      ? [data] : imageFrameParts('agent.acp.frame', data, limit)
+    if (!parts) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId)
         await this.publish('agent.acp.stream.closed', { streamId, reason: 'failed' }).catch(() => undefined)
@@ -314,7 +318,10 @@ export class AcpPeerBridge {
       throw new RpcError('RESPONSE_TOO_LARGE', 'The ACP frame exceeds the secure channel limit.')
     }
     try {
-      await this.publish('agent.acp.frame', data)
+      for (const part of parts) {
+        if (this.closed) return
+        await this.publish('agent.acp.frame', part)
+      }
     } catch (error) {
       this.logger?.warn('ACP frame publish failed', {
         method: frame.method,

@@ -529,3 +529,16 @@ describe('TranscriptLoader', () => {
   })
 
 })
+
+it('hydrates image-only legacy planner responses and structured tool results', async () => {
+  const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
+  await writeTranscript('conversation', [
+    { type: 'USER_INPUT', step_index: 1, created_at: createdAt, content: 'test' },
+    { type: 'PLANNER_RESPONSE', step_index: 2, created_at: createdAt, content: [image] },
+    { type: 'PLANNER_RESPONSE', step_index: 3, created_at: createdAt, tool_calls: [{ name: 'render', result: { content: [image] } }] },
+  ])
+  const events = await loadTranscriptEvents('conversation', 'acp:conversation', base)
+  const message = (type: string) => events.find(row => row.event.type === type)?.event.data
+  expect(message('assistant/message')).toMatchObject({ message: { content: [{ type: 'image', data: image.data }] } })
+  expect(message('tool/result')).toMatchObject({ message: { content: [{ content: [{ type: 'image', data: image.data }] }] } })
+})

@@ -208,8 +208,9 @@ export function sessionChatImageLoader(session: RemoteSession) {
         }
         const candidate = await loadAcpAttachment(session.backend, image.attachmentId)
         if (candidate?.uri === undefined) throw new Error('Image attachment unavailable')
-        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/u.exec(candidate.uri)
-        if (!match) throw new Error('Image attachment unavailable')
+        const comma = candidate.uri.indexOf(',')
+        const match = /^data:(image\/(?:png|jpeg|webp|gif));base64$/u.exec(candidate.uri.slice(0, comma))
+        if (comma < 0 || !match) throw new Error('Image attachment unavailable')
         return {
           attachment: {
             attachmentId: image.attachmentId,
@@ -219,14 +220,13 @@ export function sessionChatImageLoader(session: RemoteSession) {
             ...(candidate.height !== undefined ? { height: candidate.height } : {}),
             ...(candidate.name !== undefined ? { name: candidate.name } : {}),
           },
-          data: match[2],
+          data: candidate.uri.slice(comma + 1),
         }
       }
       if (session.backend !== undefined && session.backend !== 'harness') throw new Error('Image attachment unavailable')
       return runtime.connection.readSessionImageAttachment(sessionId, chatImageAttachmentReference(image), signal)
     },
     workspace: (path, signal) => {
-      if (session.backend === 'codex') throw new Error('Image preview unavailable')
       return loadWorkspacePreview(runtime.connection.requireSessionTools(session.sessionId), session.sessionId, path, 'image', signal)
     },
   })

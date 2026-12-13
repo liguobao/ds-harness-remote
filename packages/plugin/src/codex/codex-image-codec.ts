@@ -1,3 +1,5 @@
+import { codexToolImageSources } from '@ds-harness-remote/protocol'
+
 type JsonRecord = Record<string, unknown>
 
 const CODEX_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -17,19 +19,13 @@ function record(value: unknown): JsonRecord {
   return isRecord(value) ? value : {}
 }
 
-export function toolOutputImageBlocks(item: JsonRecord): JsonRecord[] {
-  const candidates = [
-    record(item.result).content,
-    record(item.output).content,
-    item.contentItems,
-    Array.isArray(item.output) ? item.output : undefined,
-  ]
-  for (const candidate of candidates) {
-    if (!Array.isArray(candidate)) continue
-    const images = candidate.flatMap(value => {
-      const block = record(value)
-      return isImageContent(block) && parseImageBlock(block) !== undefined ? [block] : []
-    })
+export function toolOutputImageBlocks(item: JsonRecord, attachmentSeed: string): JsonRecord[] {
+  for (const candidate of codexToolImageSources(item)) {
+    const images: JsonRecord[] = []
+    for (const value of candidate) {
+      const image = imageContentBlock(record(value), attachmentSeed, images.length)
+      if (image) images.push(image)
+    }
     if (images.length > 0) return images
   }
   return []

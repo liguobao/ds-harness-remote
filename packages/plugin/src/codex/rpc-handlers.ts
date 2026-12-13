@@ -9,7 +9,7 @@ import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-t
 import { CODEX_THREAD_UNMATERIALIZED } from './app-server.js'
 import type { AttentionSessionInfo, CodexApprovalTurnCoordinator } from './approval-turn-coordinator.js'
 import type { CodexFrameBuffer } from './frame-buffer.js'
-import { findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
+import { findImageBlock, findProjectedImageAttachment, type CodexHistoryReader } from './history-reader.js'
 import { codexThreadGoal, type AllowedCodexAppMethod } from './method-policy.js'
 import type { CodexPeerBridge } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
@@ -217,8 +217,13 @@ async function handleSessionAttachment(
   const thread = await ctx.historyReader.readThreadForHistory(connectionId, threadId, () => {
     diagnosticScope.authorized = true
   })
-  const history = projectCodexNativeHistory(thread, `codex:${threadId}`)
-  const found = findProjectedImageAttachment(history.entries, attachmentId)
+  // Tool-only turns have no assistant copy. Resolve their references from the
+  // freshly authorized thread, never from a cross-session cache.
+  let toolImage: ReturnType<typeof findProjectedImageAttachment>
+  const history = projectCodexNativeHistory(thread, `codex:${threadId}`, 'legacy', images => {
+    toolImage ??= findImageBlock(images, attachmentId)
+  })
+  const found = toolImage ?? findProjectedImageAttachment(history.entries, attachmentId)
   if (found === undefined) {
     throw new RpcError('CODEX_ATTACHMENT_NOT_FOUND', 'The CodeX image is not available in this Session.')
   }

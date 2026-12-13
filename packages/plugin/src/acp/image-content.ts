@@ -86,3 +86,14 @@ export function acpImageLimits(backend: string): Record<string, unknown> {
   return backend === 'antigravity' || backend === 'hermes' || backend === 'kimi' ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 40_000_000, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] }
     : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] }
 }
+
+/** Output attachments are always derived from validated inline bytes, never adapter-supplied handles. */
+export function acpOutputImages(images: unknown[], seed: string): Record<string, unknown>[] {
+  return images.flatMap((block, index) => {
+    try {
+      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)]
+    } catch {
+      return []
+    }
+  })
+}

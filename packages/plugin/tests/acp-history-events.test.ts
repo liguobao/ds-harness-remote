@@ -1,3 +1,4 @@
+import { compactHistory } from '../src/compact-history.js'
 import { describe, expect, it } from 'vitest'
 import { acpHistoryEvents, AcpHistoryAccumulator, commandTitleArguments } from '../src/acp/history-events.js'
 
@@ -131,4 +132,18 @@ describe('ACP history tool calls keep their real arguments', () => {
     expect(commandTitleArguments({ kind: 'execute', title: '  ' })).toBe('')
     expect(commandTitleArguments({ kind: 'execute', title: 'ls -la' })).toBe(JSON.stringify({ command: 'ls -la' }))
   })
+})
+
+it('retains ACP assistant and wrapped tool images across status updates and compact history', () => {
+  const image = { type: 'image', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=' }
+  const events = compactHistory(acpHistoryEvents([
+    update('s', { sessionUpdate: 'agent_message_chunk', content: image }),
+    update('s', { sessionUpdate: 'agent_message', content: [{ type: 'text', text: 'caption' }, { ...image, data: 'BAD' }] }),
+    update('s', { sessionUpdate: 'tool_call', toolCallId: 'tool', content: [{ type: 'content', content: image }] }),
+    update('s', { sessionUpdate: 'tool_call_update', toolCallId: 'tool', status: 'completed', rawOutput: 'done' }),
+  ], 's', 'claude')) as Array<{ event: { type: string; data: { message: { content: unknown[] } } } }>
+  const content = (type: string) => events.find(row => row.event.type === type)!.event.data.message.content
+  const expected = { data: image.data, attachment: { mediaType: 'image/png', width: 1, height: 1 } }
+  expect(content('assistant/message')).toMatchObject([expected, { text: 'caption' }])
+  expect(content('tool/result')).toMatchObject([{ type: 'tool-result', content: [{ text: 'done' }, expected] }])
 })

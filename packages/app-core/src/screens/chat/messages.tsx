@@ -344,6 +344,9 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
     if (pending.length) result.push({ kind: 'activity', key: `activity:${pending[0]!.id}`, items: pending })
     return result
   }), [items])
+  const responseImages = useMemo(() => new Set(segments.flatMap(segment =>
+    segment.kind === 'response'
+      ? (segment.item.images ?? []).map(image => image.attachmentId ?? image.uri) : [])), [segments])
   const unavailableUi = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectUnavailableUi(items, availableUiIds)),
     [hiddenResponseItemId, items, availableUiIds],
@@ -417,6 +420,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
         <ChatActivityGroup
           key={segment.key}
           items={segment.items}
+          responseImages={responseImages}
           closed={end !== undefined || index < segments.length - 1}
           busyAction={busyAction}
           onApproval={onApproval}
@@ -781,7 +785,8 @@ function ActivityReasoningRow({ item }: { item: ChatMessage }) {
   )
 }
 
-export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed, dense = false, busyAction, onApproval, onQuestion }: {
+export const ChatActivityGroup = memo(function ChatActivityGroup({ items, responseImages, closed, dense = false, busyAction, onApproval, onQuestion }: {
+  responseImages?: ReadonlySet<string | undefined>
   items: ChatItem[]
   closed: boolean
   dense?: boolean
@@ -944,6 +949,11 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, closed
           </ToolLiveLabel>
         </View>
       )}
+      {!expanded && items.map(item => {
+        if (item.kind !== 'tool' || !item.images?.length) return null
+        const images = item.images.filter(image => !responseImages?.has(image.attachmentId ?? image.uri))
+        return images.length ? <ChatImages key={item.id} images={images} tool /> : null
+      })}
       <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={[styles.processScroll, running && styles.processScrollActive]}>
         {scrollItems.length > 0 && (
           <View style={styles.processBody}>

@@ -2867,7 +2867,7 @@ describe('selector guards, post-stop queue cleanup, and failed message history o
 })
 
 describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP reconnect running, setOffline cleanup, opencode catalog)', () => {
-  it('loads ACP image attachments by Host capability and allows claude/hermes workspace image preview while blocking codex', async () => {
+  it('loads ACP image attachments by Host capability and uses scoped workspace previews for ACP and Codex', async () => {
     const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
     const expectedUri = `data:image/png;base64,${pngBase64}`
     const statFile = vi.fn(async () => ({ absolutePath: '/work/chart.png', version: 'v1', bytes: 68 }))
@@ -2950,7 +2950,12 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     const codexSession: RemoteSession = { sessionId: 'codex:t1', nativeId: 't1', backend: 'codex', updatedAt: 1, running: false, blank: false }
     useAppStore.setState({ selectedSession: codexSession, sessions: [codexSession] })
     await expect(sessionChatImageLoader(codexSession)({ uri: '/work/chart.png' }, new AbortController().signal))
-      .rejects.toThrow('Image preview unavailable')
+      .resolves.toBe(expectedUri)
+    expect(transport.requireSessionTools).toHaveBeenLastCalledWith('codex:t1')
+    const reads = statFile.mock.calls.length
+    await expect(sessionChatImageLoader(codexSession)({ uri: 'https://example.test/chart.png' }, new AbortController().signal))
+      .rejects.toThrow()
+    expect(statFile).toHaveBeenCalledTimes(reads)
 
     // Paginated Host: starts with { maxMessages: 60 }, deduplicates concurrent same-page loads,
     // and walks older pages via beforeSeq when target attachmentId resides in an earlier page.

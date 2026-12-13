@@ -1,3 +1,4 @@
+import { imageFrameParts } from '../image-frame.js'
 import { compactHistory } from '../compact-history.js'
 import { previewCall } from './history-preview.js'
 import type {
@@ -14,6 +15,7 @@ import {
   createEvent,
   encodeMessage,
   MAX_ACTIVE_TRANSFERS_PER_DIRECTION,
+  MAX_IMAGE_FRAME_LENGTH,
   MAX_ALPHA_STREAMS_PER_CONNECTION,
   MAX_CODEX_APP_TRANSFER_BYTES,
   MAX_SECURE_MESSAGE_BYTES,
@@ -34,6 +36,7 @@ interface OpeningStream {
   threadId: string
   queue: Array<{ method: string; params: unknown }>
   truncated: boolean
+  stagedImageBytes: number
 }
 
 const streamOpenSchema = z.object({
@@ -126,7 +129,7 @@ export class CodexPeerBridge {
         if (this.streams.size + this.openingStreams.size + this.pendingOpens.size >= MAX_ACTIVE_STREAMS) {
           throw new RpcError('RATE_LIMITED', 'Too many Codex streams are active for this connection.', undefined, true)
         }
-        const opening: OpeningStream = { threadId: params.threadId, queue: [], truncated: false }
+        const opening: OpeningStream = { threadId: params.threadId, queue: [], truncated: false, stagedImageBytes: 0 }
         this.openingStreams.set(params.streamId, opening)
         try {
           const replay = typeof this.domain.replayBufferedFrames === 'function'
@@ -268,21 +271,36 @@ export class CodexPeerBridge {
 
   async publishReplayFrame(streamId: string, frame: { method: string; params: unknown }): Promise<void> {
     this.requireOpen()
-    const data: CodexAppFrameData = { streamId, frame }
-    if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+    if (!await this.publishFrame({ streamId, frame })) {
       this.logger?.warn('Skipped oversized buffered Codex frame during replay', { streamId, method: frame.method })
-      return
     }
-    await this.publish('codex.app.frame', data)
+  }
+
+  private async publishFrame(data: CodexAppFrameData): Promise<boolean> {
+    const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
+    const parts = encodeMessage(createEvent('codex.app.frame', data)).byteLength <= limit
+      ? [data] : imageFrameParts('codex.app.frame', data, limit)
+    if (!parts) return false
+    for (const part of parts) {
+      this.requireOpen()
+      await this.publish('codex.app.frame', part)
+    }
+    return true
   }
 
   async publishInbound(threadId: string, frame: { method: string; params: unknown }): Promise<void> {
     if (this.closed) return
     for (const [streamId, opening] of this.openingStreams) {
       if (opening.threadId !== threadId) continue
-      if (encodeMessage(createEvent('codex.app.frame', { streamId, frame })).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
-        this.logger?.warn('Skipped oversized live Codex frame while stream is opening', { streamId, method: frame.method })
-        continue
+      const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
+      const bytes = encodeMessage(createEvent('codex.app.frame', { streamId, frame })).byteLength
+      if (bytes > limit) {
+        if (opening.stagedImageBytes + bytes > MAX_IMAGE_FRAME_LENGTH || !imageFrameParts('codex.app.frame', { streamId, frame }, limit)) {
+          opening.truncated = true
+          this.logger?.warn('Skipped oversized live Codex frame while stream is opening', { streamId, method: frame.method })
+          continue
+        }
+        opening.stagedImageBytes += bytes
       }
       opening.queue.push(frame)
       while (opening.queue.length > MAX_BUFFERED_CODEX_FRAMES) {
@@ -295,14 +313,12 @@ export class CodexPeerBridge {
       .map(([streamId]) => streamId)
     for (const streamId of streamIds) {
       const data: CodexAppFrameData = { streamId, frame }
-      if (encodeMessage(createEvent('codex.app.frame', data)).byteLength > (this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES)) {
+      if (!await this.publishFrame(data)) {
         this.streams.delete(streamId)
         void this.domain.releaseThread(threadId).catch(() => undefined)
         await this.publish('codex.app.stream.closed', { streamId, reason: 'failed' }).catch(() => undefined)
         this.logger?.warn('Codex stream closed after oversized frame', { streamId })
-        continue
       }
-      await this.publish('codex.app.frame', data)
     }
   }
 

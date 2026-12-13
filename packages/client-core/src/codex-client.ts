@@ -1,3 +1,4 @@
+import { imageFrameReceiver, codexImagePath, codexToolImageSources } from '@ds-harness-remote/protocol'
 import { isImageBase64, isInlineImageUrl } from './inline-image.js'
 import type {
   CodexAppFrameData,
@@ -140,7 +141,7 @@ export class CodexRemoteClient {
         if (code === 'INVALID_MESSAGE') this.previewSupported = false
       }
     }
-    const largeHistory = method === 'dsh/historyDetail' || method === 'dsh/sessionHistory'
+    const largeHistory = method === 'dsh/historyDetail' || method === 'dsh/sessionHistory' || method === 'dsh/sessionAttachment'
       || method === 'thread/read' && isRecord(params) && params.includeTurns === true
     return this.call(method, params, largeHistory || hasImageInput(params), signal)
   }
@@ -254,6 +255,7 @@ export class CodexRemoteClient {
       signal?.removeEventListener('abort', onAbort)
       return true
     }
+    const receive = imageFrameReceiver('codex')
     unsubscribe = this.core.onEvent(event => {
       if (!isRecord(event.data) || event.data.streamId !== streamId) return
       if (event.event === 'codex.app.stream.closed') {
@@ -263,7 +265,8 @@ export class CodexRemoteClient {
       }
       if (event.event !== 'codex.app.frame' || !isRecord(event.data.frame)
         || typeof event.data.frame.method !== 'string') return
-      onFrame(event.data.frame as CodexAppFrameData['frame'])
+      const data = receive(event.data as unknown as CodexAppFrameData)
+      if (data) onFrame(data.frame)
     })
     unsubscribeCoreClose = typeof this.core.onClose === 'function'
       ? this.core.onClose(() => {
@@ -919,18 +922,12 @@ function itemImages(item: Record<string, unknown>): DisplayImage[] {
 }
 
 function toolItemImages(item: Record<string, unknown>): DisplayImage[] {
-  const candidates = [
-    isRecord(item.result) ? item.result : undefined,
-    isRecord(item.output) ? item.output : undefined,
-    Array.isArray(item.contentItems) ? { content: item.contentItems } : undefined,
-    Array.isArray(item.output) ? { content: item.output } : undefined,
-  ]
-  for (const candidate of candidates) {
-    if (candidate === undefined || !Array.isArray(candidate.content)) continue
-    const images = itemImages(candidate)
+  for (const content of codexToolImageSources(item)) {
+    const images = itemImages({ content })
     if (images.length > 0) return images
   }
-  return []
+  const uri = codexImagePath(item)
+  return uri === undefined ? [] : [{ uri }]
 }
 
 function isImageContent(value: Record<string, unknown>): boolean {

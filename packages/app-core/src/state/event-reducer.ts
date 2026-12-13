@@ -1,3 +1,4 @@
+import { codexImagePath } from '@ds-harness-remote/protocol'
 import { isImageBase64, isInlineImageUrl } from '@ds-harness-remote/client-core'
 import { PREVIEW_IMAGE_MIMES } from '../services/image-preview-metadata'
 import type { HistoryEntry, ApprovalOutcome, ChatFile, ChatItem, ChatMessage, MuxStreamFrame, NativeSessionEvent, ToolActivity, ToolDisplayDetail } from '../types'
@@ -805,7 +806,8 @@ function messageImages(data: UnknownRecord, sessionId: string): NonNullable<Chat
     if (!isRecord(block) || block.type !== 'image') return []
     const attachment: Record<string, unknown> = isRecord(block.attachment) ? block.attachment : {}
     const attachmentId = stringValue(block.attachmentId) ?? stringValue(attachment.attachmentId)
-    const uri = imageDataUri(block)
+    const uri = imageDataUri(block) ?? (sessionId.startsWith('codex:')
+      ? codexImagePath({ type: 'imageView', path: block.workspacePath }) : undefined)
     if (uri === undefined && attachmentId === undefined) return []
     // Image attachments have been recorded under several field names across
     // Harness releases; accept whichever variant the Host persisted.
@@ -858,7 +860,7 @@ function firstNumber(source: Record<string, unknown>, keys: string[]): number | 
   return undefined
 }
 
-function imageDataUri(block: UnknownRecord): string | undefined {
+export function imageDataUri(block: UnknownRecord): string | undefined {
   const url = stringValue(block.url) ?? stringValue(block.uri)
   if (url !== undefined && isInlineImageUrl(url, PREVIEW_IMAGE_MIMES)) return url
   const data = stringValue(block.data)

@@ -1,3 +1,4 @@
+import { agyReply } from './antigravity/reply.js'
 import { readAgyModels, cachedAgyModels, agySelectionArgs, type AgyCatalog, type AgySelection } from './antigravity/models.js'
 import { prepareAgyImageDirectory, stageAgyImages, agyImagePrompt } from './antigravity/image-store.js'
 import { parseAcpImage } from '../image-content.js'
@@ -710,13 +711,14 @@ export class AntigravityAcpClient implements CursorAcpLike {
       const step = event.step_update as Record<string, unknown>
       const stepType = step.step_type
 
-      if (stepType === 'agent_response' && typeof step.text_delta === 'string') {
-        this.emitNotification('session/update', {
-          sessionId,
-          update: {
-            sessionUpdate: 'agent_message_chunk',
-            text: step.text_delta,
-          },
+      if (stepType === 'agent_response') {
+        const reply = agyReply(step.content, step.images)
+        const text = typeof step.text_delta === 'string' ? step.text_delta : reply.text
+        if (text) this.emitNotification('session/update', {
+          sessionId, update: { sessionUpdate: 'agent_message_chunk', text },
+        })
+        for (const content of reply.images) this.emitNotification('session/update', {
+          sessionId, update: { sessionUpdate: 'agent_message_chunk', content },
         })
       } else if (stepType === 'thought' || stepType === 'reasoning') {
         const text = typeof step.text_delta === 'string'
@@ -754,6 +756,7 @@ export class AntigravityAcpClient implements CursorAcpLike {
             },
           })
         } else if (step.state === 'DONE') {
+          const reply = agyReply(toolInfo.output)
           const status = step.status === 'ERROR' ? 'failed' : 'completed'
           this.emitNotification('session/update', {
             sessionId,
@@ -761,7 +764,9 @@ export class AntigravityAcpClient implements CursorAcpLike {
               sessionUpdate: 'tool_call_update',
               callId,
               status,
-              output: typeof toolInfo.output === 'string' ? toolInfo.output : JSON.stringify(toolInfo.output ?? ''),
+              ...(reply.images.length
+                ? { content: reply.images, output: reply.text }
+                : { output: typeof toolInfo.output === 'string' ? toolInfo.output : JSON.stringify(toolInfo.output ?? '') }),
             },
           })
         }
