@@ -41,6 +41,7 @@ import {
 } from '../src/state/attention-store'
 import type { BotState } from '../src/services/bot-catalog'
 import { strings } from '../src/locales/i18n'
+import { resolveCatalogAttentionTitle } from '../src/screens/session-title'
 import {
   buildDigestBreakdownDescriptors,
   buildSortedHostEntries,
@@ -580,6 +581,63 @@ describe('legacy attention display titles', () => {
     const running = derived.find(item => item.sessionId === 'bot-sess-1' && item.status === 'running')
     expect(running?.sessionTitle).toBe('Research Bot')
     expect(running?.summary).toBe('最后一次回复摘要')
+  })
+
+  it('uses subagent descriptor and parent roster names instead of the generic fallback', () => {
+    const parent = {
+      sessionId: 'parent-1',
+      backend: 'harness' as const,
+      title: 'Lead session',
+      running: false,
+      blank: false,
+      updatedAt: 100,
+      projections: {
+        values: {
+          subagentCatalog: [
+            { id: 'child-descriptor', mode: 'continuable', label: 'Side: New thread' },
+            { id: 'child-roster', mode: 'one-shot', name: 'login-audit', label: '审查登录模块' },
+          ],
+        },
+      },
+    }
+    const sessions = [
+      parent,
+      {
+        sessionId: 'child-descriptor',
+        backend: 'harness' as const,
+        title: '',
+        running: true,
+        blank: false,
+        updatedAt: 100,
+        parentSessionId: 'parent-1',
+        origin: 'subagent' as const,
+        projections: { values: { subagent: { mode: 'continuable', label: 'Side: New thread' } } },
+      },
+      {
+        sessionId: 'child-roster',
+        backend: 'harness' as const,
+        title: '',
+        running: true,
+        blank: false,
+        updatedAt: 100,
+        parentSessionId: 'parent-1',
+        origin: 'subagent' as const,
+      },
+    ]
+    const derived = deriveLegacyAttentionItems({ sessions, botState: undefined, now: 1000 })
+    expect(derived.find(item => item.sessionId === 'child-descriptor')?.sessionTitle).toBe('Side: New thread')
+    expect(derived.find(item => item.sessionId === 'child-roster')?.sessionTitle).toBe('审查登录模块')
+
+    // Host items that already collapsed to the generic fallback are rescued from the catalog.
+    const collapsed = makeItem({
+      id: 'run-child',
+      sessionId: 'child-roster',
+      sessionTitle: strings.comfort.liveTaskDefaultTitle,
+      status: 'running',
+    })
+    expect(resolveCatalogAttentionTitle(collapsed, sessions)).toBe('审查登录模块')
+    expect(resolveCatalogAttentionTitle({ ...collapsed, sessionTitle: '审查登录模块' }, sessions)).toBeUndefined()
+    expect(resolveCatalogAttentionTitle({ ...collapsed, mode: 'bot' }, sessions)).toBeUndefined()
   })
 })
 

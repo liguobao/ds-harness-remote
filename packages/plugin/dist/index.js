@@ -107705,8 +107705,12 @@ var SESSION_CATALOG_PROJECTION_KEYS = /* @__PURE__ */ new Set([
   "modelSelection",
   "agentPreset",
   "permissions",
-  "agentTeam"
+  "agentTeam",
+  "subagent",
+  "descriptor",
+  "subagentCatalog"
 ]);
+var MAX_ROSTER_TITLE_LEARNS = 128;
 var HarnessObserver = class {
   constructor(host) {
     this.host = host;
@@ -107906,6 +107910,11 @@ var HarnessObserver = class {
   applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates) {
     if (!isRecord15(block) || !isRecord15(block.values)) return;
     const seq = typeof block.asOfSeq === "number" ? block.asOfSeq : void 0;
+    for (const key of ["sessionListMetadata", "subagent", "descriptor", "subagentCatalog", "agentTeam"]) {
+      if (Object.hasOwn(block.values, key)) {
+        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq);
+      }
+    }
     if (Object.hasOwn(block.values, "title")) {
       this.applyHarnessControlProjection(sessionId, "title", block.values.title, seq);
     }
@@ -107975,13 +107984,21 @@ var HarnessObserver = class {
   }
   applyProjectionChangeList(sessionId, changes, seq) {
     let catalogChanged = false;
+    const deferredOwnTitles = /* @__PURE__ */ new Map();
     for (const change of changes) {
       if (!isRecord15(change) || typeof change.key !== "string") continue;
-      if (change.key === "title") {
-        this.applyHarnessControlProjection(sessionId, "title", change.val, seq);
+      if (change.key === "title" || change.key === "sessionListMetadata" || change.key === "subagent" || change.key === "descriptor") {
+        deferredOwnTitles.set(change.key, change.val);
+      } else if (change.key === "subagentCatalog" || change.key === "agentTeam") {
+        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq);
       }
       if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
         catalogChanged = true;
+      }
+    }
+    for (const key of ["sessionListMetadata", "subagent", "descriptor", "title"]) {
+      if (deferredOwnTitles.has(key)) {
+        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq);
       }
     }
     for (const change of changes) {
@@ -108024,12 +108041,26 @@ var HarnessObserver = class {
       this.applyHarnessTitleProjection(sessionId, value);
       return;
     }
+    if (key === "sessionListMetadata") {
+      if (isRecord15(value)) this.rememberSessionTitle(sessionId, firstNonEmptyString(value.title));
+      return;
+    }
+    if (key === "subagent" || key === "descriptor") {
+      if (isRecord15(value)) this.rememberSessionTitle(sessionId, firstNonEmptyString(value.label, value.name));
+      return;
+    }
+    if (key === "subagentCatalog" || key === "agentTeam") {
+      this.rememberRosterTitles(key, value);
+      return;
+    }
     if (key === "userQuestions") {
       this.applyHarnessUserQuestionsProjection(sessionId, value, seq);
     }
   }
   applyHarnessTitleProjection(sessionId, value) {
-    const sessionTitle = firstNonEmptyString(value);
+    this.rememberSessionTitle(sessionId, firstNonEmptyString(value));
+  }
+  rememberSessionTitle(sessionId, sessionTitle) {
     if (sessionTitle === void 0) return;
     this.host.rememberMeta(sessionItemId("harness", sessionId), {
       backend: "harness",
@@ -108037,6 +108068,25 @@ var HarnessObserver = class {
       sessionId,
       sessionTitle
     });
+  }
+  /** Learn child-session titles from a parent roster projection (`subagentCatalog` / `agentTeam.members`). */
+  rememberRosterTitles(key, value) {
+    const entries = key === "subagentCatalog" ? Array.isArray(value) ? value : void 0 : isRecord15(value) && Array.isArray(value.members) ? value.members : void 0;
+    if (entries === void 0) return;
+    let learned = 0;
+    for (const entry of entries) {
+      if (!isRecord15(entry) || typeof entry.id !== "string" || entry.id.length === 0) continue;
+      if (entry.mode === "external") continue;
+      if (entry.phase === "completed" || entry.phase === "settled") continue;
+      const title = key === "subagentCatalog" ? firstNonEmptyString(entry.label, entry.name, entry.description) : firstNonEmptyString(entry.description, entry.name);
+      if (title === void 0) continue;
+      if (this.host.hasSessionMetaTitle?.(entry.id) === true) continue;
+      if (this.host.hasHarnessAttentionItem?.(entry.id) !== true) {
+        if (learned >= MAX_ROSTER_TITLE_LEARNS) continue;
+        learned += 1;
+      }
+      this.rememberSessionTitle(entry.id, title);
+    }
   }
   applyHarnessUserQuestionsProjection(sessionId, value, seq) {
     const previousSeq = this.harnessQuestionProjectionSeqs.get(sessionId);
@@ -108152,7 +108202,24 @@ var HarnessObserver = class {
     if (!isRecord15(raw) || typeof raw.sessionId !== "string" || raw.sessionId.length === 0) return;
     const sessionId = raw.sessionId;
     const projections = isRecord15(raw.projections) && isRecord15(raw.projections.values) ? raw.projections.values : void 0;
-    const sessionTitle = firstNonEmptyString(projections?.title, raw.title, raw.name);
+    const metadata = isRecord15(projections?.sessionListMetadata) ? projections.sessionListMetadata : void 0;
+    const subagent = isRecord15(projections?.subagent) ? projections.subagent : void 0;
+    const descriptor2 = isRecord15(projections?.descriptor) ? projections.descriptor : void 0;
+    const sessionTitle = firstNonEmptyString(
+      projections?.title,
+      metadata?.title,
+      projections?.sessionTitle,
+      projections?.conversationTitle,
+      projections?.label,
+      projections?.name,
+      subagent?.label,
+      subagent?.name,
+      descriptor2?.label,
+      descriptor2?.name,
+      raw.title,
+      raw.name,
+      raw.label
+    );
     const workspaceId = firstNonEmptyString(raw.workspaceId);
     const workspaceLabel = firstNonEmptyString(raw.workspaceLabel, raw.workspaceName);
     const info = {
@@ -108164,6 +108231,8 @@ var HarnessObserver = class {
       ...workspaceLabel === void 0 ? {} : { workspaceLabel }
     };
     this.host.rememberMeta(sessionItemId("harness", sessionId), info);
+    this.rememberRosterTitles("subagentCatalog", projections?.subagentCatalog);
+    this.rememberRosterTitles("agentTeam", projections?.agentTeam);
     if (raw.running === true) {
       this.host.onSessionRunning(info);
     }
@@ -108295,6 +108364,8 @@ var HostAttentionTracker = class {
       },
       deleteHarnessTurnStarted: () => this.deleteHarnessTurnStarted(),
       rememberMeta: (key, info) => this.rememberMeta(key, info),
+      hasSessionMetaTitle: (sessionId) => this.sessionMeta.get(sessionItemId("harness", sessionId))?.sessionTitle !== void 0,
+      hasHarnessAttentionItem: (sessionId) => [...this.items.values()].some((item) => item.backend === "harness" && item.sessionId === sessionId),
       onSessionRunning: (info) => this.onSessionRunning(info),
       onSessionCompleted: (info) => this.onSessionCompleted(info),
       onSessionRemoved: (backend, sessionId, acpAdapter) => this.onSessionRemoved(backend, sessionId, acpAdapter),
@@ -108643,6 +108714,15 @@ var HostAttentionTracker = class {
     };
     if (next.sessionTitle === void 0 && next.workspaceId === void 0 && next.workspaceLabel === void 0) return;
     setBoundedLru(this.sessionMeta, key, next, MAX_SESSION_METADATA_ENTRIES);
+    if (info.sessionTitle === void 0 || info.sessionTitle === prev?.sessionTitle) return;
+    const sessionTitle = truncateText(info.sessionTitle, MAX_ATTENTION_TITLE_CHARS);
+    if (sessionTitle.length === 0) return;
+    for (const item of [...this.items.values()]) {
+      if (item.backend !== info.backend || item.sessionId !== info.sessionId || item.sessionTitle === sessionTitle) continue;
+      if (info.acpAdapter !== void 0 && item.acpAdapter !== info.acpAdapter) continue;
+      const updated = attentionItemSchema.parse({ ...item, sessionTitle, updatedAt: Math.max(0, Math.floor(this.now())) });
+      this.upsertItem(updated, { mode: "debounced", silentKind: null });
+    }
   }
   buildItem(id7, info, metaKey = id7) {
     const meta3 = this.sessionMeta.get(metaKey);

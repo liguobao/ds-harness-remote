@@ -9,7 +9,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import type { SessionHandoffOrigin } from '../lib/handoff-preview'
 import { isAcpManagedBackend } from '../lib/workspace-key'
-import { resolveSessionDisplayTitle } from '../screens/session-title'
+import { resolveSessionDisplayTitle, resolveSubagentRosterTitle } from '../screens/session-title'
 import type { BotEntry, BotObject, BotRoom, BotState } from '../services/bot-catalog'
 import type { ChatItem, RemoteSession, WorkspaceView } from '../types'
 import {
@@ -58,6 +58,7 @@ interface AgentDerivationContext {
   botIndex?: BotLookupIndex
   acked: ReadonlySet<string>
   completedSessionIds: ReadonlySet<string>
+  sessions: readonly RemoteSession[]
   now: number
 }
 
@@ -412,6 +413,10 @@ function resolveAgentSessionTitle(
   if (resolvedTitle !== undefined && resolvedTitle.trim().length > 0 && !isBareSessionId(resolvedTitle, session.sessionId)) {
     return resolvedTitle.trim().slice(0, MAX_ATTENTION_TITLE_CHARS)
   }
+  const rosterTitle = resolveSubagentRosterTitle(session, ctx.sessions)
+  if (rosterTitle !== undefined && rosterTitle.trim().length > 0 && !isBareSessionId(rosterTitle, session.sessionId)) {
+    return rosterTitle.trim().slice(0, MAX_ATTENTION_TITLE_CHARS)
+  }
   const fallback = isBotSession && ctx.botIndex !== undefined
     ? botSessionTitle(ctx.botIndex, session.sessionId)
     : attentionFallbackTitle({ backend, mode })
@@ -517,6 +522,7 @@ export function deriveLegacyAttentionItems(sources: LegacyAttentionSources): Att
     botIndex,
     acked,
     completedSessionIds: sources.completedSessionIds ?? new Set<string>(),
+    sessions: sources.sessions ?? [],
     now,
   }
   appendAgentLegacyItems(sources.sessions ?? [], ctx, coveredBotSessions, itemsById)

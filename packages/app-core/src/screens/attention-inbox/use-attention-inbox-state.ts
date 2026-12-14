@@ -9,6 +9,7 @@ import {
   useAttentionStore,
 } from '../../state/attention-store'
 import { useAppStore } from '../../state/store'
+import { resolveCatalogAttentionTitle } from '../session-title'
 import {
   buildDigestBreakdownDescriptors,
   buildSortedHostEntries,
@@ -24,6 +25,7 @@ export function useAttentionInboxState(visible: boolean) {
   const connectionPhase = useAppStore(state => state.connection.phase)
   const refreshDevices = useAppStore(state => state.refreshDevices)
   const items = useAttentionStore(state => state.items)
+  const sessions = useAppStore(state => state.sessions)
   const loading = useAttentionStore(state => state.loading)
   const cachedByHost = useAttentionStore(state => state.cachedByHost)
   const ackAllUnread = useAttentionStore(state => state.ackAllUnread)
@@ -75,10 +77,20 @@ export function useAttentionInboxState(visible: boolean) {
   const activeOverview = activeHostEntry?.overview
   const isConnectedHostView = activeOverview?.isConnectedHost === true
 
-  const displayItems = useMemo(
-    () => (activeOverview ? [...activeOverview.items] : isConnectedHostView || hostEntries.length === 0 ? items : []),
-    [activeOverview, isConnectedHostView, hostEntries.length, items],
-  )
+  const displayItems = useMemo(() => {
+    const base = activeOverview ? [...activeOverview.items] : isConnectedHostView || hostEntries.length === 0 ? items : []
+    // The connected host's catalog knows specific titles (incl. subagent
+    // roster names) for items that collapsed to the generic fallback.
+    if (!activeOverview?.isConnectedHost) return base
+    let changed = false
+    const rescued = base.map(item => {
+      const title = resolveCatalogAttentionTitle(item, sessions)
+      if (title === undefined || title === item.sessionTitle) return item
+      changed = true
+      return { ...item, sessionTitle: title }
+    })
+    return changed ? rescued : base
+  }, [activeOverview, isConnectedHostView, hostEntries.length, items, sessions])
 
   const backendFilters = useMemo(
     () => selectAttentionBackendFilters(displayItems),
