@@ -22,6 +22,7 @@ import {
 } from '../src/native-rtc-helper.js'
 import {
   buildWeriftFactory,
+  detectBlockedHostAddresses,
   detectHostIpv4Candidates,
   shouldUseWeriftForLinuxLibc,
   loadNodeRtcFactory,
@@ -328,6 +329,28 @@ describe('werift RTC backend', () => {
     expect(shouldAdvertiseCandidate({
       candidate: 'candidate:5 1 udp 16777215 198.51.100.5 5004 typ relay raddr 0.0.0.0 rport 0',
     }, allowed)).toBe(true)
+  })
+
+  it('keeps the Hyper-V external switch uplink and still filters its internal switches (#993)', () => {
+    expect(detectHostIpv4Candidates({
+      'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+      'vEthernet (WSL)': [ipv4('172.29.48.1')],
+      'vEthernet (WSL (Hyper-V firewall))': [ipv4('172.24.176.1')],
+      'vEthernet (Default Switch)': [ipv4('172.20.16.1')],
+    })).toEqual(['192.168.50.21'])
+
+    const blocked = detectBlockedHostAddresses({
+      'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+      'vEthernet (WSL)': [ipv4('172.29.48.1')],
+    })
+    expect(blocked.has('192.168.50.21')).toBe(false)
+    expect(blocked.has('172.29.48.1')).toBe(true)
+
+    expect(detectHostIpv4Candidates({
+      veth0a1b2c3: [ipv4('10.88.0.2')],
+      vetha1b2c3d: [ipv4('10.89.0.2')],
+      eth0: [ipv4('192.168.50.10')],
+    })).toEqual(['192.168.50.10'])
   })
 
   it('orders TURN urls for werift so TCP/TLS is not hidden behind UDP', () => {

@@ -1013,9 +1013,22 @@ function parseIceCandidate(candidate: RtcIceCandidateInit): WeriftCandidate | un
   }
 }
 
+/**
+ * Linux container pairs are named `veth` plus a random suffix, which may start
+ * with a letter, so only the Windows Hyper-V spelling (`vEthernet`) is excluded
+ * from the `veth` filter. With Hyper-V an external switch renames the adapter
+ * that carries the bridged uplink to `vEthernet (<switch>)`, so dropping every
+ * `vethernet` name hides the only physical LAN address on the host (#993). The
+ * internal switches keep their own names and stay filtered.
+ */
+const VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/
+const HYPERV_INTERNAL_INTERFACE_PATTERN = /^vethernet \((wsl|default switch|nat)/
+
 function physicalInterfaceScore(name: string): number | undefined {
   const value = name.toLowerCase()
-  if (/^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|veth|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/.test(value)) {
+  if (/^veth(?!ernet)/.test(value)) return undefined
+  if (HYPERV_INTERNAL_INTERFACE_PATTERN.test(value)) return undefined
+  if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return undefined
   }
   if (/^(eth|eno|ens|enp)/.test(value)) return 500
