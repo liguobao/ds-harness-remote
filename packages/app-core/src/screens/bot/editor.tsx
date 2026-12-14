@@ -353,7 +353,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   const groupedModels = useMemo(() => groupBotModels(state.models), [state.models])
   const selectedModelEntry = state.models.find(entry => text(entry.ref) === model)
   const selectedModelEngine = engineOfModel(model)
-  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><TextInput accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
+  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><TextInput selectionColor={colors.primary} accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
   const inRooms = useMemo(
     () => (bot ? state.rooms.filter(r => r.members.includes(bot.id)) : []),
     [bot, state.rooms],
@@ -807,7 +807,7 @@ const createEditorStyles = (colors: ThemeColors) =>
     },
     avatarTileSelected: {
       borderColor: colors.primary,
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.primarySoft,
     },
     colorSwatch: {
       width: 26,
@@ -816,9 +816,10 @@ const createEditorStyles = (colors: ThemeColors) =>
       borderWidth: 2,
       borderColor: 'transparent',
     },
+    // Swatch fills are arbitrary avatar colors, so keep a neutral high-contrast ring.
     colorSwatchSelected: {
       borderColor: colors.ink,
     },
     effortStopLabel: { ...type.caption, fontSize: 11, color: colors.muted, textAlign: 'center' },
-    effortStopLabelActive: { color: colors.ink, fontWeight: '600' },
+    effortStopLabelActive: { color: colors.primary, fontWeight: '600' },
   })

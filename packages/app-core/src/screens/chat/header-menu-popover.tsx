@@ -342,7 +342,7 @@ export function ChatHeaderMenuPopover({
                       >
                         <Folder
                           size={18}
-                          color={isCurrent ? colors.ink : colors.muted}
+                          color={isCurrent ? colors.primary : colors.muted}
                           strokeWidth={1.9}
                         />
                         <View style={styles.wsCopy}>
@@ -483,7 +483,7 @@ const createStyles = (colors: ThemeColors) =>
       ...continuousRadius(16),
     },
     wsRowSelected: {
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.primarySoft,
     },
     wsCopy: {
       flex: 1,
@@ -496,7 +496,7 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.ink,
     },
     wsTitleSelected: {
-      color: colors.ink,
+      color: colors.primaryStrong ?? colors.primary,
       fontWeight: '600',
     },
     wsPath: {

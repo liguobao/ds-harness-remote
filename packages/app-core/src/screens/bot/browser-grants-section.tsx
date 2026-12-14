@@ -206,6 +206,7 @@ function BrowserGrantAddForm({
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
         <Text style={[styles.rowSub, { minWidth: 44, marginTop: 0 }]}>{s.dsBotSettings.site}</Text>
         <TextInput
+          selectionColor={colors.primary}
           value={site}
           onChangeText={onChangeSite}
           placeholder={s.dsBotSettings.sitePlaceholder}

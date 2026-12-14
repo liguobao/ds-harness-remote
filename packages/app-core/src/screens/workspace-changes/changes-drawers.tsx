@@ -129,6 +129,7 @@ export function ChangesDrawers({
             </View>
 
             <TextInput
+              selectionColor={colors.primary}
               style={[
                 styles.commentInput,
                 {
@@ -382,8 +383,8 @@ export function ChangesDrawers({
                     style={({ pressed }) => [
                       styles.turnDrawerRow,
                       {
-                        backgroundColor: active ? colors.surfaceStrong : colors.background,
-                        borderColor: colors.separator,
+                        backgroundColor: active ? colors.primarySoft : colors.background,
+                        borderColor: active ? colors.primary : colors.separator,
                         borderWidth: active ? 1 : StyleSheet.hairlineWidth,
                       },
                       pressed && styles.pressed,
@@ -394,7 +395,7 @@ export function ChangesDrawers({
                         numberOfLines={1}
                         style={[
                           styles.turnDrawerRowTitle,
-                          { color: colors.ink },
+                          { color: active ? (colors.primaryStrong ?? colors.primary) : colors.ink },
                         ]}
                       >
                         {t.tools.changesTurnLabel(turn.turnIndex)}

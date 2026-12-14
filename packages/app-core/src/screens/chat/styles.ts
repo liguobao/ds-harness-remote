@@ -75,7 +75,7 @@ export function createStyles(
     modelGroupBlock: { marginBottom: spacing.md },
     modelGroupTitle: { ...t.caption, color: colors.muted, textTransform: 'uppercase', marginBottom: spacing.xs },
     modelOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.grouped, marginBottom: spacing.xs },
-    modelOptionCurrent: { borderColor: colors.border, backgroundColor: colors.surfaceStrong },
+    modelOptionCurrent: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
     modelOptionCopy: { minWidth: 0, flex: 1 },
     modelOptionName: { ...t.small, color: colors.ink },
     permissionOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.grouped, marginBottom: spacing.xs },

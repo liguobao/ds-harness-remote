@@ -46,6 +46,7 @@ export function RenameSessionModal({
         <View style={styles.renameCard}>
           <Text style={styles.renameModalTitle}>{strings.sessions.renameSessionTitle}</Text>
           <TextInput
+            selectionColor={colors.primary}
             value={draft}
             onChangeText={onChangeDraft}
             placeholder={strings.sessions.renamePlaceholder}

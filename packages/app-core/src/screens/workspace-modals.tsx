@@ -339,6 +339,7 @@ export function CreateWorkspaceModal({
                   </View>
                   <View style={styles.createPathBody}>
                     <TextInput
+                      selectionColor={colors.primary}
                       accessibilityLabel={strings.workspaces.deviceDirectory}
                       style={styles.createPathInput}
                       value={path}
@@ -468,6 +469,7 @@ export function RenameWorkspaceModal({
           showsVerticalScrollIndicator={false}
         >
           <TextInput
+            selectionColor={colors.primary}
             style={styles.titleInput}
             value={title}
             onChangeText={setTitle}
@@ -576,6 +578,7 @@ export function DirectoryBrowserModal({
           <View style={styles.browserPath}>
             <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
             <TextInput
+              selectionColor={colors.primary}
               accessibilityLabel={strings.workspaces.deviceDirectory}
               style={styles.browserPathText}
               value={pathInput}
@@ -594,6 +597,7 @@ export function DirectoryBrowserModal({
         {allowCreate && listing?.canCreateDirectory === true && pathInput === listing.path && (
           <View style={styles.browserPath}>
             <TextInput
+              selectionColor={colors.primary}
               accessibilityLabel={strings.workspaces.folderName}
               placeholder={strings.workspaces.folderName}
               placeholderTextColor={colors.muted}

@@ -159,6 +159,7 @@ export function BotSideChatSheet({
 
         <View style={localStyles.inputRow}>
           <TextInput
+            selectionColor={colors.primary}
             value={questionDraft}
             onChangeText={setQuestionDraft}
             placeholder={s.bots.askBot(botName)}

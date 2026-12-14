@@ -530,6 +530,7 @@ function SettingsForm({ settings, writable, onSaved }: {
             </View>
             {(field.kind === 'number' || field.kind === 'string' || field.kind === 'string-list') && (
               <TextInput
+                selectionColor={colors.primary}
                 accessibilityLabel={fieldTitle}
                 value={String(draft[field.key] ?? '')}
                 editable={editable}
