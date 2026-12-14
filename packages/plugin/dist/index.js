@@ -78263,7 +78263,7 @@ var RtcDataChannelTransport = class {
   async resolveSelectedTransport() {
     try {
       let selected = await this.refreshStatsDiagnostics();
-      for (let attempt = 0; attempt < SELECTED_PATH_RETRY_COUNT && !this.closed && (selected.transport === void 0 || selected.mode === void 0 || selected.mode === "P2P"); attempt += 1) {
+      for (let attempt = 0; attempt < SELECTED_PATH_RETRY_COUNT && !this.closed && this.shouldRetrySelectedPath(selected); attempt += 1) {
         await sleep2(SELECTED_PATH_RETRY_DELAY_MS);
         selected = await this.refreshStatsDiagnostics();
       }
@@ -78280,6 +78280,13 @@ var RtcDataChannelTransport = class {
       this.selected = void 0;
       this.selectedMode = void 0;
     }
+  }
+  shouldRetrySelectedPath(selected) {
+    if (selected.transport === void 0 || selected.mode === void 0)
+      return true;
+    if (selected.mode !== "P2P")
+      return false;
+    return selected.explicitlySelected !== true || selected.localCandidateType === void 0 || selected.remoteCandidateType === void 0;
   }
   checkConnectionState() {
     if (this.closed || this.opened)
