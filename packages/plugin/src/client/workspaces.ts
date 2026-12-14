@@ -47,7 +47,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
   const ServerNotice = createServerNotice(React)
   const HostPairingPanel = createHostPairingPanel(React)
   const RemoteProgressView = createRemoteProgressView(React)
-  const Switch = typeof createRemoteSwitch === 'function' ? createRemoteSwitch(React) : undefined
+  const Switch = typeof createRemoteSwitch === 'function' ? createRemoteSwitch(React)
+    : ({ label, checked, disabled, onChange }: Parameters<ReturnType<typeof createRemoteSwitch>>[0]) => React.createElement('input', {
+      type: 'checkbox', role: 'switch', 'aria-label': label, checked, disabled,
+      onChange: (event: Event) => onChange((event.target as HTMLInputElement).checked),
+    })
 
   function workspaceLabel(workspace: RemoteWorkspaceView & { sessionCount?: number }) {
     return React.createElement(React.Fragment, null,
@@ -1506,7 +1510,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 },
                   React.createElement('strong', { className: 'dshRemoteLoginTitle' }, t('signInClient')),
                   React.createElement('span', null, t('signInClientDescription')))),
-              React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist' },
+              providersLoading && !(pairingAvailable && status?.hostAuthorizationAvailable) ? null : React.createElement('div', { className: 'dshRemoteLoginTabs', role: 'tablist' },
                 pairingAvailable && status?.hostAuthorizationAvailable ? React.createElement('button', {
                   type: 'button', role: 'tab', id: 'dsh-remote-pairing-tab',
                   'aria-selected': loginMethod === 'device_pairing', 'aria-controls': 'dsh-remote-pairing-panel',
@@ -1514,16 +1518,16 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   onClick: () => selectLoginMethod('device_pairing'),
                 }, t('pairingLoginTab')) : null,
                 ...orderedQrProviders.map(qrLoginTab),
-                React.createElement('button', {
+                providersLoading ? null : React.createElement('button', {
                   type: 'button', role: 'tab', id: 'dsh-remote-password-tab',
                   'aria-selected': passwordVisible, 'aria-controls': 'dsh-remote-password-panel',
                   className: passwordVisible ? 'isActive' : '', disabled: busy || savingServer || serverDirty,
                   onClick: () => selectLoginMethod('password'),
                 }, t('accountPasswordLogin'))),
               React.createElement('div', { className: 'dshRemoteLoginContent' },
-                alert,
+                qrFailed && selectedProvider !== undefined && !serverDirty && !savingServer ? null : alert,
               savingServer ? loginLoading(React, t('saving'))
-                : serverDirty ? React.createElement('p', { role: 'status' }, t('saveServerBeforeLogin'))
+                : serverDirty && loginMethod !== 'device_pairing' ? React.createElement('p', { role: 'status' }, t('saveServerBeforeLogin'))
                 : providersLoading && loginMethod !== 'device_pairing' ? loginLoading(React, t('loadingLoginProviders')) : null,
               providersFailed ? React.createElement('p', { role: 'status' },
                 t('noLoginProviders'), ' ', React.createElement('button', {
@@ -1537,7 +1541,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   React.createElement(HostPairingPanel, { key: status.serverUrl ?? '', control: props.control,
                     serverUrl: status.serverUrl ?? '', disabled: busy || savingServer || serverDirty, t,
                     onComplete: () => refreshRemote() }))
-                : passwordVisible
+                : providersLoading ? null : passwordVisible
                 ? React.createElement('div', {
                   className: 'dshRemoteClientLogin', role: 'tabpanel', id: 'dsh-remote-password-panel',
                   'aria-labelledby': 'dsh-remote-password-tab',
@@ -1555,7 +1559,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 : selectedProvider === undefined ? null
                 : loginQr(React, t, {
                   tab: `dsh-remote-${loginMethod}`, scanLabel, session: qrSession, image: qrImage,
-                  failed: qrFailed, expired: qrExpired, disabled: busy,
+                  failed: qrFailed, expired: qrExpired, disabled: busy, reason: error,
                   retry: () => {
                     setError(undefined)
                     setQrFailed(false)
@@ -1627,22 +1631,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                   : null,
                 React.createElement('div', { className: 'dshRemoteHostToolbar' },
                   React.createElement('div', { className: 'dshRemoteSectionTitle' },
-                    React.createElement('strong', null, t(status?.host?.pairingHostOnly ? 'thisMachineHost' : 'chooseHost')),
-                    status?.serverUrl !== undefined && !status.host?.pairingHostOnly ? React.createElement('a', {
-                      className: 'dshRemoteManageHosts',
-                      href: `${status.serverUrl}/app/hosts`,
-                      target: '_blank',
-                      rel: 'noreferrer',
-                      title: t('manageHosts'),
-                    }, t('manageHosts')) : null),
-                  status?.hostAuthorizationAvailable ? React.createElement('div', { className: 'dshRemoteHostControlToggle' },
-                    React.createElement('span', null, t('allowControlDevice')),
-                    React.createElement(Switch, {
-                      label: t('allowControlDevice'), disabled: busy,
-                      checked: status.host?.authorized === true,
-                      onChange: (next: boolean) => void setCurrentDeviceControl(next),
-                    })) : null,
+                    React.createElement('strong', null, t(status?.host?.pairingHostOnly ? 'thisMachineHost' : 'chooseHost'))),
                   connectedMenu),
+                connectingHost === undefined && !serverUnavailable && listedHosts.some(device => device.online)
+                  ? React.createElement('p', { className: 'dshRemoteHint' }, t('selectHostHint')) : null,
                 React.createElement('div', {
                   className: `dshRemoteHostList${connectingHost === undefined ? '' : ' isCollapsed'}`,
                   'aria-busy': refreshingHosts || connectingHost !== undefined,
@@ -1663,11 +1655,23 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       device.clientVersion === undefined ? undefined : t('pluginVersion', { version: device.clientVersion }),
                       deviceUpdateAvailable(device) ? t('updateAvailableTag') : undefined,
                     ].filter(Boolean).join(' · '))),
-                    React.createElement('small', null, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
+                    React.createElement('small', null, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline'))))),
+                React.createElement('div', { className: 'dshRemoteDeviceActions' },
+                  status?.hostAuthorizationAvailable ? React.createElement('div', { className: 'dshRemoteHostControlToggle' },
+                    React.createElement('span', null, t('allowControlDevice')),
+                    React.createElement(Switch, {
+                      label: t('allowControlDevice'), disabled: busy,
+                      checked: status.host?.authorized === true,
+                      onChange: (next: boolean) => void setCurrentDeviceControl(next),
+                    })) : null,
+                  status?.serverUrl !== undefined && !status.host?.pairingHostOnly ? React.createElement('a', {
+                    className: 'dshRemoteManageHosts', href: `${status.serverUrl}/app/hosts`,
+                    target: '_blank', rel: 'noreferrer', title: t('manageHosts'),
+                  }, t('manageHosts'), React.createElement('span', { 'aria-hidden': true }, ' ↗')) : null)) : null,
               React.createElement(RemoteProgressView, { progress, t }),
               selectedHost === undefined
                 ? (connectingHost === undefined ? React.createElement(React.Fragment, null,
-                  alert ?? (!serverUnavailable && listedHosts.some(device => device.online) ? React.createElement('p', { className: 'dshRemoteHint' }, t('selectHostHint')) : null),
+                  alert,
                   React.createElement('footer', { className: 'dshRemoteAccountFooter' },
                     refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
                       React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null,

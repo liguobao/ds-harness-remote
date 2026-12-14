@@ -17,6 +17,7 @@ export function loginQr(React: ClientReact, t: Translate, props: {
   image: string | undefined
   expired: boolean
   failed: boolean
+  reason: string | undefined
   disabled: boolean
   retry(): void
 }): unknown {
@@ -24,9 +25,11 @@ export function loginQr(React: ClientReact, t: Translate, props: {
   const panel = { className: 'dshRemoteQrLogin', role: 'tabpanel', id: `${tab}-panel`, 'aria-labelledby': `${tab}-tab` }
   if (failed || expired) {
     return React.createElement('div', panel,
-      expired ? React.createElement('p', { role: 'status' }, t('qrLoginExpired')) : null,
+      React.createElement('div', { className: 'dshRemoteQrInstructions' },
+        React.createElement('strong', null, scanLabel),
+        React.createElement('p', { role: failed ? 'alert' : 'status' }, expired ? t('qrLoginExpired') : props.reason || t('qrLoginFailed'))),
       React.createElement('button', {
-        type: 'button', className: 'dshRemoteReconnect', disabled: props.disabled, onClick: props.retry,
+        type: 'button', className: 'dshRemoteReconnect dshRemoteSave', disabled: props.disabled, onClick: props.retry,
       }, t(expired ? 'refreshQrCode' : 'retryLoginProviders')))
   }
   const ready = session !== undefined && image !== undefined
