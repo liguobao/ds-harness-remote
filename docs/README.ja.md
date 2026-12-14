@@ -108,6 +108,8 @@ DSH 0.2.2 以降では、npm からインストールしたプラグインのバ
 
 デフォルトでは、本プロジェクトが運営する Server [https://dsh.r2049.cn](https://dsh.r2049.cn) を使用します。
 
+アジア以外の地域から接続する場合は、[https://ds-harness-remote.com](https://ds-harness-remote.com) も利用できます。
+
 セルフホスティングには、このリポジトリの[最小構成 Server](../apps/server/README.md) を利用できます。現在のバージョンには WebRTC の LAN/P2P/TURN 接続調整（TURN は別途 coturn のデプロイが必要）と暗号化 Relay Server が含まれますが、ホスト型 Remote Web の全機能は提供しません。
 
 ## スクリーンショット
