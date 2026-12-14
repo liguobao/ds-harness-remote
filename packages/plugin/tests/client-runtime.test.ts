@@ -1516,6 +1516,8 @@ describe('ClientModeRuntime Host account control', () => {
               { local: '0.3.0-alpha.1', remote: 3 },
               { local: '0.3.0-rc.1', remote: 1 },
               { local: '0.3.0-rc.1', remote: 3 },
+              { local: '0.3.0-rc.2', remote: 1 },
+              { local: '0.3.0-rc.2', remote: 3 },
               { local: '0.4.0-alpha.1', remote: 3 },
               { local: '1.0.0', remote: 3 },
             ].map(({ local, remote }) => ({ name: `${local} to Session ${remote}`, run: async () => {

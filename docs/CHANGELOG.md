@@ -4,8 +4,8 @@
 
 ## 未发布 / Unreleased
 
-- **DSH 0.3.0-rc.1** · Web/Desktop Host 插件的开发基线、官方 Gateway 运行测试与版本矩阵切换到 RC，依赖升级到 Cordis 4.2.0 与 Schemastery 3.20.0。TUI 独立包继续使用 0.2.3-alpha.4，直到 DSH 发布四个会话辅助包的 RC 版本。
-- **DSH 0.3.0-rc.1** · The Web/Desktop Host plugin now targets the RC, with the official Gateway tests and version matrices extended to it and dependencies on Cordis 4.2.0 and Schemastery 3.20.0. The separate TUI bundle remains on 0.2.3-alpha.4 until DSH publishes RC builds of four session helper packages.
+- **DSH 0.3.0-rc.2** · Web/Desktop Host 插件、Client UI 类型与独立 TUI 组合包统一升级至 DSH 0.3.0-rc.2 开发基线（沿用 Cordis 4.2.0 与 Schemastery 3.20.0），并扩展官方 Gateway 与版本矩阵测试。
+- **DSH 0.3.0-rc.2** · Unified the Web/Desktop Host plugin, Client UI types, and standalone TUI bundle onto the DSH 0.3.0-rc.2 baseline (keeping Cordis 4.2.0 and Schemastery 3.20.0), with official Gateway and version matrix tests extended.
 
 ## 0.6.10 — 2026-12-11
 
