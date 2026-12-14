@@ -67,10 +67,16 @@ async function play(player: VideoPlayer, file: File, signal: AbortSignal) {
   }
 }
 
-/** Only an explicitly opened viewer can retain a validated file beyond playback. */
+type VideoSource = { ref: DownloadRef | undefined; stat: WorkspaceFileStat; cached: boolean }
+
+interface VideoViewer {
+  previous?: StagedVideo
+  retain(video: StagedVideo, cached: boolean): void
+  remember?(file: File, source: VideoSource, signal: AbortSignal): Promise<boolean>
+}
 export async function playWorkspaceVideo(
-  path: string, populate: (file: File) => Promise<void | { ref?: DownloadRef; stat: WorkspaceFileStat }>,
-  signal: AbortSignal, viewer?: { previous?: StagedVideo; retain(video: StagedVideo): void },
+  path: string, populate: (file: File) => Promise<void | VideoSource>,
+  signal: AbortSignal, viewer?: VideoViewer,
 ) {
   if (signal.aborted) return
   const extension = workspaceVideoExtension(path, Platform.OS)
@@ -99,8 +105,16 @@ export async function playWorkspaceVideo(
     if (signal.aborted) return
     if (!matchesContainer(file, extension) || (source && file.size !== source.stat.bytes)) throw new VideoUnavailable()
     if (viewer && source?.ref) {
-      viewer.retain({ file, ref: source.ref, stat: source.stat, release })
+      viewer.retain({ file, ref: source.ref, stat: source.stat, release }, source.cached)
       retained = true
+      // Start playback immediately. Only publish complete, validated remote reads.
+      if (!source.cached && viewer.remember) {
+        await Promise.all([
+          play(player, file, signal),
+          viewer.remember(file, source, signal).catch(() => false),
+        ])
+        return
+      }
     }
     await play(player, file, signal)
   } finally {

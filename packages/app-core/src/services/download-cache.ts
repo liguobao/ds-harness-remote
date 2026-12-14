@@ -132,7 +132,7 @@ function aad(entry: Entry, part: string) {
   return JSON.stringify([INDEX, entry.key, entry.id, part])
 }
 
-// Called only after a successful explicit save. Read the staging file in bounded
+// Read validated downloads and video previews in bounded
 // chunks so large downloads never become a single JS string.
 export async function cacheDownload(
   ref: DownloadRef | undefined,

@@ -385,13 +385,14 @@ export function WorkspaceFileViewer({
 
   const writeDownloadedFile = async (
     temporary: LocalFile, signal: AbortSignal, resolved?: Awaited<ReturnType<typeof source>>,
+    purpose: 'export' | 'playback' = 'export',
   ) => {
     const { local, remote, ref, video } = resolved ?? await source(signal)
     const write = async (tools: WorkspaceReader) => {
       const handle = temporary.open(FileMode.Truncate)
       try {
         return await loadWorkspaceDownload(
-          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
+          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, purpose === 'playback' && tools === local?.reader ? undefined : setTransferProgress,
         )
       } finally {
         handle.close()
@@ -587,14 +588,15 @@ export function WorkspaceFileViewer({
       if (action === 'video') {
         const resolved = await source(controller.signal)
         await playWorkspaceVideo(file, async staging => {
-          const saved = await writeDownloadedFile(staging, controller.signal, resolved)
+          const saved = await writeDownloadedFile(staging, controller.signal, resolved, 'playback')
           if (!controller.signal.aborted) setTransferProgress(undefined)
-          if (!saved.cached) return saved
+          return saved
         }, controller.signal, {
           previous: resolved.video,
-          retain(video) {
+          remember,
+          retain(video, cached) {
             stagedVideo.current = video
-            setCopyStatus('staged')
+            setCopyStatus(cached ? 'localCopy' : 'staged')
             setFileBytes(video.stat.bytes)
           },
         })
