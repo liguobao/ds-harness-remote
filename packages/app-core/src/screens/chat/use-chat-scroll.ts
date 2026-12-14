@@ -997,7 +997,9 @@ export function useChatScroll({
       // At an edge RN can report velocity without starting momentum, so retain
       // a bounded fallback for that case.
       if (dragEndTimerRef.current !== null) clearTimeout(dragEndTimerRef.current)
+      const generation = scrollIntentGenerationRef.current
       dragEndTimerRef.current = setTimeout(() => {
+        if (scrollIntentGenerationRef.current !== generation) return
         dragEndTimerRef.current = null
         finishListScroll(nativeEvent)
       }, MOMENTUM_START_GRACE_MS)
@@ -1112,6 +1114,8 @@ export function useChatScroll({
     historyGesture.current = null
     const generation = ++scrollIntentGenerationRef.current
     pendingSearchTargetRef.current = undefined
+    cancelPendingScroll()
+    userScrollingRef.current = false
     const previousPin = pinToBottomRef.current
     const previousInitialPin = initialPinRef.current
     const previousAway = awayFromLatestRef.current
