@@ -369,6 +369,11 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
     && segment.items.some(item => item.kind === 'tool'))
   const label = end?.reason === 'stopped' ? zhCN.chatProcess.stopped
     : end?.reason === 'failed' ? zhCN.chat.failed : zhCN.chat.completed
+  // The failure detail is the evidence users report upstream, so it must be
+  // long-press selectable/copyable like message prose, not plain Text (#985).
+  const rawEndDetail = end?.reason !== 'completed' ? end?.detail : undefined
+  const endDetail = rawEndDetail !== undefined && rawEndDetail.trim().length > 0 ? rawEndDetail : undefined
+  const endLabelText = endDetail ? `${label} · ${endDetail}` : label
   const onFilePress = useWorkspaceFilePress()
   const editedFiles = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectEditedFiles(items)),
@@ -400,7 +405,11 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   }, [searchHighlight, segments, hiddenResponseItemId, lastResponseIndex])
   return <View style={styles.processGroup}>
     {end !== undefined && !(end.reason === 'completed' && (hasGroupRelayReplies || hasToolSummary)) && <View style={styles.turnProcessHeader}>
-      <Text style={styles.turnProcessLabel}>{label}{end.reason !== 'completed' && end.detail !== undefined ? ` · ${end.detail}` : ''}</Text>
+      {endDetail ? (
+        <SelectableText selectionText={endLabelText} style={styles.turnProcessLabel}>{endLabelText}</SelectableText>
+      ) : (
+        <Text style={styles.turnProcessLabel}>{label}</Text>
+      )}
     </View>}
     {segments.map((segment, index) => {
       if (segment.kind === 'response') {
