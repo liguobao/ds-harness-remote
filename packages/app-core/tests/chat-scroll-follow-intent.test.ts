@@ -651,6 +651,110 @@ describe('chat scroll follow intent', () => {
     expect(test.scrollCalls()).toBe(0)
   })
 
+  const graceCases = [
+    { platform: 'android' as const, velocity: 0 },
+    { platform: 'android' as const, velocity: 1 },
+    { platform: 'ios' as const, velocity: 1 },
+  ]
+
+  it.each(graceCases)('keeps streaming and layout updates from scrolling during drag-to-momentum grace on $platform at velocity $velocity', ({ platform, velocity }) => {
+    const test = setup('grace-updates', platform)
+    test.clearScrollCalls()
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 200))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET, velocity))
+
+    test.appendMessage()
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 300)
+    test.state.onListLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: VIEWPORT_HEIGHT - 100 } } } as never)
+    vi.advanceTimersByTime(119)
+    flushRafs()
+    test.read()
+    expect(test.scrollCalls()).toBe(0)
+
+    test.state.onMomentumScrollBegin()
+    vi.advanceTimersByTime(1)
+    flushRafs()
+    test.read()
+    expect(test.scrollCalls()).toBe(0)
+
+    // The cancelled drag fallback must not steal control from an active fling.
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 400)
+    vi.advanceTimersByTime(40)
+    flushRafs()
+    expect(test.scrollCalls()).toBe(0)
+
+    test.state.onListMomentumEnd(scrollEvent(MAX_OFFSET + 400, 0, CONTENT_HEIGHT + 400))
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 500)
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it.each(graceCases)('settles at 120ms when edge release has no momentum on $platform at velocity $velocity', ({ platform, velocity }) => {
+    const test = setup('grace-no-momentum', platform)
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 260))
+    test.clearScrollCalls()
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET - 260))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 30))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 30, velocity))
+
+    vi.advanceTimersByTime(119)
+    flushRafs()
+    expect(test.scrollCalls()).toBe(0)
+    vi.advanceTimersByTime(1)
+    flushRafs()
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+
+    test.clearScrollCalls()
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it.each(graceCases)('lets send supersede drag grace and keeps following past its old deadline on $platform at velocity $velocity', ({ platform, velocity }) => {
+    const test = setup('grace-send', platform)
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 300, velocity))
+    vi.advanceTimersByTime(60)
+    test.clearScrollCalls()
+
+    test.state.beginSendScroll()
+    flushRafs()
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+    expect(test.read().awayFromLatest).toBe(false)
+
+    vi.advanceTimersByTime(59)
+    flushRafs()
+    test.clearScrollCalls()
+    vi.advanceTimersByTime(1)
+    flushRafs()
+    expect(test.read().awayFromLatest).toBe(false)
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('ignores an already queued drag fallback after send changes the scroll intent', () => {
+    const test = setup('grace-stale-intent')
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(MAX_OFFSET - 300))
+    const timerSpy = vi.spyOn(globalThis, 'setTimeout')
+    test.state.onListDragEnd(scrollEvent(MAX_OFFSET - 300))
+    const fallback = timerSpy.mock.calls.find(([, delay]) => delay === 120)?.[0]
+    timerSpy.mockRestore()
+    expect(typeof fallback).toBe('function')
+
+    test.state.beginSendScroll()
+    // Simulate a native callback already dispatched when its timer is cancelled.
+    if (typeof fallback === 'function') fallback()
+    expect(test.read().awayFromLatest).toBe(false)
+    test.clearScrollCalls()
+    test.appendMessage()
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
   it('does not treat the end of an upward fling as a reason to snap back', () => {
     const test = setup('sess-up-fling')
     test.clearScrollCalls()
