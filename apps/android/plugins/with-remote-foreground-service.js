@@ -140,6 +140,7 @@ function withRemoteForegroundService(config) {
     try {
       var askAgentItem: android.view.MenuItem? = null
       var copyItem: android.view.MenuItem? = null
+      var selectAllItem: android.view.MenuItem? = null
       val otherItems = mutableListOf<Triple<Int, CharSequence?, android.content.Intent?>>()
 
       for (i in 0 until menu.size()) {
@@ -151,11 +152,15 @@ function withRemoteForegroundService(config) {
           title == "Preguntar al agente" || title.contains("Demander") || title == "Agent fragen" ||
           title == "Спросить агента" || title == "Запитати агента"
         val isCopy = item.itemId == android.R.id.copy || title == "Copy" || title == "复制" || title == "複製"
+        val isSelectAll = item.itemId == android.R.id.selectAll ||
+          title == "Select all" || title == "全选" || title == "全選"
 
         if (isAskAgent) {
           askAgentItem = item
         } else if (isCopy) {
           copyItem = item
+        } else if (isSelectAll) {
+          selectAllItem = item
         } else {
           otherItems.add(Triple(item.itemId, item.title, item.intent))
         }
@@ -192,6 +197,18 @@ function withRemoteForegroundService(config) {
         newCopy.intent = intent
         newCopy.icon = icon
         newCopy.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+      }
+
+      if (selectAllItem != null) {
+        val title = selectAllItem.title
+        val intent = selectAllItem.intent
+        val icon = selectAllItem.icon
+        val itemId = selectAllItem.itemId
+        menu.removeItem(itemId)
+        val newSelectAll = menu.add(android.view.Menu.NONE, itemId, 2, title)
+        newSelectAll.intent = intent
+        newSelectAll.icon = icon
+        newSelectAll.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
       }
     } catch (_: Throwable) {}
   }

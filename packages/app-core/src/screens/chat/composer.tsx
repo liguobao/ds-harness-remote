@@ -1,12 +1,11 @@
-import { ArrowUp, CircleStop, Plus, X, Zap } from 'lucide-react-native'
+import { ArrowUp, CircleStop, Plus, Zap } from 'lucide-react-native'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
 import { useComposerDraftMirror } from './composer-input-mirror'
+import { ComposerQuoteList } from './composer-quote-list'
 import { MentionPopover, splitDraftSegments, type MentionGroup } from '../../ui/mention-popover'
-import { formatQuoteDraftSnippet } from '../../ui/quote-helpers'
-import { QuoteMarkIcon } from '../../ui/quote-preview'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ExpandCornerIcon } from '../../ui/composer-expand-icons'
@@ -132,24 +131,11 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
           <View style={styles.composerTray}>
             {headerSlot}
             {hasQuotes && (
-              <View style={styles.composerQuotesWrap}>
-                {quotes.map((quoteText, index) => (
-                  <Pressable
-                    key={`inline-quote-${index}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${strings.chat.removeQuote ?? '删除引用'}: ${quoteText}`}
-                    onPress={() => onRemoveQuote?.(index)}
-                    hitSlop={4}
-                    style={styles.composerQuotePill}
-                  >
-                    <QuoteMarkIcon size={12} color={colors.muted} />
-                    <Text numberOfLines={1} style={styles.composerQuotePillText}>
-                      “{formatQuoteDraftSnippet(quoteText, 18)}”
-                    </Text>
-                    <X size={12} color={colors.muted} />
-                  </Pressable>
-                ))}
-              </View>
+              <ComposerQuoteList
+                quotes={quotes}
+                onRemoveQuote={onRemoveQuote}
+                maxListHeight={168}
+              />
             )}
           </View>
         )}

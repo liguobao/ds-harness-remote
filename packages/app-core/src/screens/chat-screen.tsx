@@ -161,6 +161,7 @@ import { FileViewerModal } from './workspace-file-viewer'
 
 import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
+import { TextSelectionAskAgentContext } from '../ui/selectable-text'
 const EMPTY_QUOTES: string[] = []
 const EMPTY_IMAGES: PromptImage[] = []
 const EMPTY_CHAT_ITEMS: ChatItem[] = []
@@ -979,35 +980,39 @@ const ChatConversationPane = memo(function ChatConversationPane({
       if (closeMentionRef.current === closeMention) closeMentionRef.current = undefined
     }
   }, [closeMentionRef, closeMention])
-  const lastQuoteCountRef = useRef(quotes.length)
+  const lastQuoteStateRef = useRef({ key: memoryKey, count: quotes.length })
   useEffect(() => {
-    if (quotes.length > lastQuoteCountRef.current) {
-      composerInputRef.current?.focus()
+    const previous = lastQuoteStateRef.current
+    lastQuoteStateRef.current = { key: memoryKey, count: quotes.length }
+    if (previous.key === memoryKey && quotes.length > previous.count) {
+      const frame = requestAnimationFrame(() => composerInputRef.current?.focus())
+      return () => cancelAnimationFrame(frame)
     }
-    lastQuoteCountRef.current = quotes.length
-  }, [quotes.length, composerInputRef])
+    return undefined
+  }, [memoryKey, quotes.length, composerInputRef])
 
+  const acpReadOnlyRef = useRef(acpReadOnly)
+  acpReadOnlyRef.current = acpReadOnly
   useEffect(() => {
+    if (Platform.OS !== 'android') return
+    const applyProcessText = (text: string | null | undefined) => {
+      if (acpReadOnlyRef.current || !text) return
+      const trimmed = text.trim()
+      if (trimmed.length === 0) return
+      setTrajectory(false)
+      setSearchOpen(false)
+      setQuotes(current => [...current, trimmed])
+    }
     if (NativeModules.DshProcessText?.getInitialText) {
-      NativeModules.DshProcessText.getInitialText().then((text: string | null) => {
-        if (text && text.trim().length > 0) {
-          setQuotes(current => [...current, text.trim()])
-          composerInputRef.current?.focus()
-        }
-      }).catch(() => {})
+      NativeModules.DshProcessText.getInitialText().then(applyProcessText).catch(() => {})
     }
 
-    const sub = DeviceEventEmitter.addListener('onProcessText', (text: string) => {
-      if (text && text.trim().length > 0) {
-        setQuotes(current => [...current, text.trim()])
-        composerInputRef.current?.focus()
-      }
-    })
+    const sub = DeviceEventEmitter.addListener('onProcessText', applyProcessText)
 
     return () => {
       sub.remove()
     }
-  }, [setQuotes, composerInputRef])
+  }, [setQuotes])
   const [stagedFiles, setStagedFiles] = useState<StagedFile[]>([])
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress>()
@@ -1392,6 +1397,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setDebouncedSearchQuery('')
     setActiveMatchIndex(-1)
   }
+
+  const handleAskAgentSelection = useCallback((selectedText: string) => {
+    const trimmed = selectedText.trim()
+    if (trimmed.length === 0) return
+    setTrajectory(false)
+    setSearchOpen(false)
+    setQuotes(current => [...current, trimmed])
+  }, [setQuotes])
 
   const stepSearch = (direction: 'prev' | 'next') => {
     if (searchIndex === undefined || searchIndex.matches.length === 0) return
@@ -2602,6 +2615,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
+        <TextSelectionAskAgentContext.Provider value={acpReadOnly ? undefined : handleAskAgentSelection}>
         <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
@@ -2689,6 +2703,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </View>
         )}
       </>}</Animated.View></ChatErrorBoundary>}</BlurHeaderFrame>
+        </TextSelectionAskAgentContext.Provider>
 
 
       {mentionType !== null && (

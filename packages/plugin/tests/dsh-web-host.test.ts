@@ -787,6 +787,7 @@ describe('hostc tunnel stream and lifecycle hardening', () => {
       name: string
       open: OpenMessage
       waitForRequest?: boolean
+      setup?: () => () => void
       trigger: (peerWs: WebSocket, conn: Connection) => void
     }> = [
       {
@@ -799,6 +800,19 @@ describe('hostc tunnel stream and lifecycle hardening', () => {
       {
         name: 'receive-window overflow (multi-frame cumulative)',
         open: { method: 'POST', path: '/hold', headers: [], body: true },
+        setup: () => {
+          // Hold the local socket write callback so loopback buffering of Frame 1 cannot
+          // asynchronously refill receiveCredit (and emit Window) before Frame 2 arrives.
+          const origWrite = http.ClientRequest.prototype.write
+          const spy = vi.spyOn(http.ClientRequest.prototype, 'write').mockImplementation(
+            function (this: http.ClientRequest, ...args: unknown[]) {
+              const last = args[args.length - 1]
+              const nextArgs = typeof last === 'function' ? [...args.slice(0, -1), () => undefined] : args
+              return (origWrite as (...innerArgs: unknown[]) => boolean).apply(this, nextArgs)
+            },
+          )
+          return () => spy.mockRestore()
+        },
         trigger: peerWs => {
           const halfPlusOne = Math.floor(STREAM_WINDOW_BYTES / 2) + 1
           peerWs.send(encodeFrame(FrameType.Data, 1, new Uint8Array(halfPlusOne)))
@@ -881,7 +895,9 @@ describe('hostc tunnel stream and lifecycle hardening', () => {
         })
         const tunnel = await listenWs()
         let conn: Connection | undefined
+        let cleanupScenario: (() => void) | undefined
         try {
+          cleanupScenario = scenario.setup?.()
           const clientPromise = tunnel.nextClient()
           conn = await Connection.open({
             tunnel: { id: 't22222222222', url: 'https://test.tun-test.4ba.io/', connectUrl: tunnel.url, token: 'tok' },
@@ -908,13 +924,14 @@ describe('hostc tunnel stream and lifecycle hardening', () => {
           expect(frames.filter(f => f.type === FrameType.Window)).toHaveLength(0)
           expect(frames.filter(f => f.type === FrameType.Reset)).toHaveLength(0)
         } finally {
+          cleanupScenario?.()
           conn?.close(CLOSE_SHUTDOWN, 'test')
           await tunnel.close()
           await local.close()
         }
       },
     })))
-  })
+  }, 30_000)
 
   it('rejects oversized inbound tunnel WebSocket frames exceeding maxPayload', async () => {
     let localHits = 0
