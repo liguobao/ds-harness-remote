@@ -105,7 +105,7 @@ export function SessionActivityDock({
   }))
   const jobs = jobsState.scope === scopeKey ? jobsState.jobs : (initialJobs ?? [])
   const jobError = jobsState.scope === scopeKey ? jobsState.error : false
-  const jobsLoading = jobsState.scope === scopeKey ? jobsState.loading : (initialJobs === undefined)
+  const jobsLoading = session.backend !== 'codex' && (jobsState.scope === scopeKey ? jobsState.loading : initialJobs === undefined)
   const [attempt, setAttempt] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const phase = (value: unknown) => value === 'complete' || value === 'completed' ? copy.complete
@@ -115,6 +115,8 @@ export function SessionActivityDock({
         : value === 'stopping' ? copy.stopping : value === 'pending' ? copy.pending : copy.active
 
   useEffect(() => {
+    // Codex goals and child threads share the dock, but have no Harness jobs.
+    if (session.backend === 'codex') return
     const controller = new AbortController()
     let stream: RemoteGatewayStream | undefined
     setJobsState(prev => (
@@ -153,7 +155,7 @@ export function SessionActivityDock({
       }
     })()
     return () => { controller.abort(); void stream?.close?.().catch(() => {}) }
-  }, [session.sessionId, connectionGeneration, scopeKey, attempt])
+  }, [session.backend, session.sessionId, connectionGeneration, scopeKey, attempt])
 
   const hasTodos = todos.length > 0
   const hasGoal = goal !== undefined

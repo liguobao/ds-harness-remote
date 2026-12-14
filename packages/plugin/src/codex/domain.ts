@@ -1,3 +1,4 @@
+import { codexTaskName } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import {
   clampDetachedApprovalGraceSec,
@@ -36,7 +37,7 @@ import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { dispatchCodexRpcCall, type CodexRpcContext } from './rpc-handlers.js'
 import {
-  accountCanRun, buildAttentionSessionInfo, canTryNextBinary, codexTaskName, codexThreadMeta, errorCode,
+  accountCanRun, buildAttentionSessionInfo, canTryNextBinary, codexThreadMeta, errorCode,
   extractThreadId, extractTurnId, goalRetainsThread, isActiveGoal, isRecord, isResponseTooLargeError,
   isRetryableCodexStartError, isTerminalThreadStatus, mapAppServerError, maskId, parseCallEnvelope,
   sanitizeCodexInboundParams, type CodexThreadMeta,

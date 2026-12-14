@@ -26,6 +26,7 @@ import {
 import { Alert } from '../ui/alert'
 import { shouldConfirmSwipeRightOpen, shouldStartSwipeRightToOpen } from '../lib/gesture-swipe-rules'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
+import { codexParentSession } from '../services/codex-subagents'
 import { isSubagentSession } from '../lib/session-kind'
 import { applyChangeQuoteDraft, type DiffReviewComment } from '../lib/unified-diff'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
@@ -1499,9 +1500,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
     if (!splitNav && drawerOpenRef.current) {
       return drawerBackRef.current?.() ?? false
     }
-    const parent = session !== undefined && isSubagentSession(session)
-      ? sessions.find(item => item.sessionId === session.parentSessionId)
-      : undefined
+    const parent = session?.backend === 'codex'
+      ? codexParentSession(session, sessions)
+      : session !== undefined && isSubagentSession(session)
+        ? sessions.find(item => item.sessionId === session.parentSessionId)
+        : undefined
     if (parent !== undefined) {
       Keyboard.dismiss()
       void openSession(parent)
@@ -2113,7 +2116,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const supportsModeSelection = (session.backend ?? 'harness') === 'harness'
     || (session.backend !== 'codex' && agentPresetOptions !== undefined && agentPresetOptions.length > 0)
   const currentAgentPresetId = session.agentPreset ?? agentPresetOptions?.find(option => option.isDefault)?.id
+  const codexChild = session.backend === 'codex' && isSubagentSession(session)
   const currentWorkspace = workspaces.find(workspace => workspace.sessionIds.includes(session.sessionId))
+    ?? (codexChild ? workspaces.find(workspace => workspace.backend === 'codex'
+      && workspace.sessionIds.includes(session.parentSessionId)) : undefined)
+  const missingCodexWorkspace = session.backend === 'codex' && currentWorkspace === undefined
   const workspaceLabel = currentWorkspace?.title ?? strings.chat.workspaceNone
   const currentPresetRow = agentPresetOptions?.find(option => option.id === currentAgentPresetId)
   const modeLabel = currentAgentPresetId === undefined
@@ -2201,7 +2208,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
     const now = Date.now()
     if (now - lastNewSessionTimeRef.current < 800) return
-    if (creatingSessionRef.current || newSessionPending || busy !== undefined) return
+    if (missingCodexWorkspace || creatingSessionRef.current || newSessionPending || busy !== undefined) return
 
     if (sessionBlank) {
       Keyboard.dismiss()
@@ -2215,7 +2222,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     lastNewSessionTimeRef.current = now
     setNewSessionPending(true)
     try {
-      const created = await createSession(currentWorkspace?.workspaceId)
+      const created = await createSession(currentWorkspace?.workspaceId, session.backend)
       if (created) {
         const selected = useAppStore.getState().selectedSession
         if (selected !== undefined) {
@@ -2325,6 +2332,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const sessionBackend = session.backend ?? 'harness'
+  const showBackArrow = trajectory || codexChild
   const canPinCurrentSession = !isSubagentSession(session)
     && (sessionBackend === 'harness' || isAcpManagedBackend(sessionBackend))
   const sessionPinned = canPinCurrentSession && pinnedSessionIds.includes(session.sessionId)
@@ -2548,9 +2556,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onSubtitlePress={sessionModels !== undefined ? () => { Keyboard.dismiss(); setMentionType(null); setModelPickerOpen(true) } : undefined}
           titleLines={1}
           titleAlign="between"
-          onBack={trajectory ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
-          backIcon={trajectory ? ArrowLeft : Menu}
-          backLabel={trajectory ? strings.common.back : strings.chat.openHostSessions}
+          onBack={showBackArrow ? handleBack : (splitNav ? undefined : onOpenSessionsDrawer)}
+          backIcon={showBackArrow ? ArrowLeft : Menu}
+          backLabel={showBackArrow ? strings.common.back : strings.chat.openHostSessions}
           action={<>
             {trajectory
               ? (
@@ -2568,7 +2576,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                   icon={OfficialMenuIcons.newChat}
                   dense
                   onPress={() => void startNewSession()}
-                  disabled={(sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
+                  disabled={missingCodexWorkspace || (sessionBlank && !hasComposerContent) || newSessionPending || busy !== undefined}
                 />
               )}
             <IconButton

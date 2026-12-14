@@ -1,4 +1,5 @@
 import { imageFrameReceiver, codexImagePath, codexToolImageSources } from '@ds-harness-remote/protocol'
+import { codexSubagentActivity } from './codex-subagent.js'
 import { isImageBase64, isInlineImageUrl } from './inline-image.js'
 import type {
   CodexAppFrameData,
@@ -761,7 +762,7 @@ export function projectCodexItem(
       text: toolCallText(item),
       ...(images.length === 0 ? {} : { images }),
       status: projectItemStatus(item.status),
-      details: { type },
+      details: type === 'subAgentActivity' ? { type, ...codexSubagentActivity(item) } : { type },
     }
   }
   if (type === 'fileChange') {

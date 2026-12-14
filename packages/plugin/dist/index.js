@@ -80752,6 +80752,38 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/codex-subagent.js
+function codexTaskName(path) {
+  if (typeof path !== "string" || !/^\/root(?:\/[\p{L}\p{N}_-]+)+$/u.test(path))
+    return void 0;
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+function subagentRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function codexThreadSubagent(thread) {
+  const agent = subagentRecord(subagentRecord(thread?.source)?.subAgent);
+  const spawn5 = subagentRecord(agent?.thread_spawn);
+  const agentPath = spawn5?.agent_path;
+  if (typeof agentPath !== "string")
+    return void 0;
+  const taskName = codexTaskName(agentPath);
+  if (taskName === void 0)
+    return void 0;
+  const parent = thread?.parentThreadId ?? spawn5?.parent_thread_id;
+  const parentThreadId = typeof parent === "string" && parent.length > 0 && parent !== thread?.id && (spawn5?.parent_thread_id == null || parent === spawn5.parent_thread_id) ? parent : void 0;
+  return { agentPath, taskName, parentThreadId };
+}
+function codexSubagentActivity(value) {
+  const item = subagentRecord(value);
+  const agentThreadId = item?.agentThreadId;
+  const agentPath = item?.agentPath;
+  const kind = subagentRecord(item?.kind)?.type ?? item?.kind;
+  if (typeof agentThreadId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/u.test(agentThreadId) || typeof agentPath !== "string" || codexTaskName(agentPath) === void 0 || kind !== "started" && kind !== "interacted" && kind !== "interrupted" && kind !== "completed")
+    return void 0;
+  return { agentThreadId, agentPath, kind };
+}
+
 // packages/client-core/dist/inline-image.js
 function isImageBase64(value) {
   if (value.length < 4 || value.length % 4 !== 0)
@@ -81160,7 +81192,7 @@ function projectCodexItem(value, threadId, turnId, sessionId, index) {
       text: toolCallText(item),
       ...images.length === 0 ? {} : { images },
       status: projectItemStatus(item.status),
-      details: { type }
+      details: type === "subAgentActivity" ? { type, ...codexSubagentActivity(item) } : { type }
     };
   }
   if (type === "fileChange") {
@@ -109329,21 +109361,11 @@ function isRetryableCodexStartError(error62) {
 function codexDetachedBudgetKey(handle) {
   return `codex:${handle}`;
 }
-function codexTaskName(path) {
-  if (typeof path !== "string" || !/^\/root(?:\/[\p{L}\p{N}_-]+)+$/u.test(path)) return void 0;
-  return path.slice(path.lastIndexOf("/") + 1);
-}
-function threadTaskName(thread) {
-  const source = thread?.source;
-  const agent = isRecord16(source) ? source.subAgent : void 0;
-  const spawn5 = isRecord16(agent) ? agent.thread_spawn : void 0;
-  return isRecord16(spawn5) ? codexTaskName(spawn5.agent_path) : void 0;
-}
 function codexThreadMeta(thread, cwd2) {
   return {
     name: typeof thread?.name === "string" ? thread.name.trim() || void 0 : void 0,
     sourceKnown: thread?.source != null,
-    taskName: threadTaskName(thread),
+    taskName: codexThreadSubagent(thread)?.taskName,
     preview: typeof thread?.preview === "string" ? thread.preview.trim() || void 0 : void 0,
     cwd: cwd2 ?? (typeof thread?.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0)
   };

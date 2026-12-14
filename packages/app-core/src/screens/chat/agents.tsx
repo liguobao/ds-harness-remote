@@ -160,14 +160,18 @@ export const SubagentsCard = memo(function SubagentsCard({
           const parsed = parseAgentLabel(resolveSessionDisplayTitle(item) ?? item.title)
           const role = (parsed.role && parsed.role.trim().length > 0) ? parsed.role.trim() : (item.title && item.title.trim().length > 0) ? item.title.trim() : strings.sessions.child
           const isRunning = item.running === true
-          const glyphStatus = isRunning ? 'running' : 'idle'
-          const stateLabel = isRunning ? strings.status.running : strings.sessions.child
+          const activity = item.codexSubagent?.kind
+          const glyphStatus = isRunning ? 'running' : activity === 'completed' ? 'completed' : 'idle'
+          const stateLabel = isRunning ? strings.status.running
+            : activity === 'completed' ? copy.complete
+              : activity === 'interrupted' ? copy.killed : strings.sessions.child
+          const task = activity && parsed.task === role ? '' : parsed.task
 
           return (
             <Pressable
               key={item.sessionId}
               accessibilityRole="button"
-              accessibilityLabel={`${role} ${parsed.task} · ${stateLabel}`}
+              accessibilityLabel={`${role} ${task} · ${stateLabel}`}
               onPress={() => onOpen?.(item)}
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
               testID={`${testID}-item-${index}`}
@@ -180,8 +184,8 @@ export const SubagentsCard = memo(function SubagentsCard({
                   <Text style={styles.rowRole} numberOfLines={1}>{role}</Text>
                   <Text style={isRunning ? styles.statusRunning : styles.statusIdle}>{stateLabel}</Text>
                 </View>
-                {parsed.task.length > 0 && (
-                  <Text style={styles.rowTask} numberOfLines={2}>{parsed.task}</Text>
+                {task.length > 0 && (
+                  <Text style={styles.rowTask} numberOfLines={2}>{task}</Text>
                 )}
               </View>
               <ChevronRight size={15} color={colors.subtle ?? colors.muted} />

@@ -1,4 +1,5 @@
 import { useMemo, useRef } from 'react'
+import { codexChildSessions } from '../../services/codex-subagents'
 import { isSubagentSession } from '../../lib/session-kind'
 import { hasVisibleMessageText } from '../../state/event-reducer'
 import type { ChatSection } from '../../state/message-helpers'
@@ -98,9 +99,13 @@ export function useChatTranscript({ session, sessions, messages, hostId }: { ses
     return [...inboxItems, ...pending]
   }, [inboxProjection, messages, idleSubmissionIds])
   // Fork ancestry does not make a conversation a subagent child.
+  const codexParent = session?.backend === 'codex' ? session : undefined
+  const codexMessages = codexParent && messages
   const childSessions = useMemo(
-    () => sessions.filter(item => isSubagentSession(item) && item.parentSessionId === session?.sessionId),
-    [sessions, session?.sessionId])
+    () => codexParent && codexMessages
+      ? codexChildSessions(codexParent, codexMessages)
+      : sessions.filter(item => isSubagentSession(item) && item.parentSessionId === session?.sessionId),
+    [sessions, session?.sessionId, codexParent, codexMessages])
   // Agent team: the `agentTeam` projection carries the durable roster
   // (member name + role description + phase) and the task board (subject +
   // status + owning member). This is the team view — distinct from the

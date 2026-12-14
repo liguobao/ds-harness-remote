@@ -1,4 +1,6 @@
 import {
+  codexSubagentActivity,
+  codexThreadSubagent,
   deriveCodexCwdWorkspaces,
   projectCodexThread,
   type CodexRemoteClient,
@@ -109,7 +111,16 @@ export async function readCodexSession(
   const thread = record(result.thread)
   const display = projectCodexThread(thread)
   if (display === undefined || display.nativeId !== threadId) throw new Error(strings.runtime.codexInvalidResponse)
-  return { thread, session: codexSession(display, permissionPreset) }
+  const session = codexSession(display, permissionPreset)
+  const agent = codexThreadSubagent(thread)
+  if (agent?.parentThreadId !== undefined) {
+    session.origin = 'subagent'
+    session.parentSessionId = `codex:${agent.parentThreadId}`
+    session.codexSubagent = { agentPath: agent.agentPath }
+    session.title = session.title?.trim() || agent.taskName
+    session.blank = false
+  }
+  return { thread, session }
 }
 
 export async function readCodexHistoryPage(
@@ -389,12 +400,16 @@ export function codexItemsToChat(items: DisplayHistoryItem[]): ChatItem[] {
       })
       return
     }
+    // Match the structured arguments in dsh/sessionHistory so live and
+    // paginated rows can be merged by the same native item id.
+    const activity = item.details?.type === 'subAgentActivity' ? codexSubagentActivity(item.details) : undefined
     const text = item.text ?? item.details?.type?.toString() ?? strings.chat.codexOperation
     output.push({
       kind: 'tool',
       id,
       sessionId: item.sessionId,
       toolName: codexToolName(item),
+      ...(activity === undefined ? {} : { arguments: JSON.stringify(activity) }),
       ...(item.kind === 'file-change' ? { toolKey: 'file_change' } : {}),
       ...(item.details?.type === 'commandExecution' ? { toolKey: 'codex.command' } : {}),
       ...(item.details?.type === 'contextCompaction' ? { toolKey: 'codex.compaction' } : {}),

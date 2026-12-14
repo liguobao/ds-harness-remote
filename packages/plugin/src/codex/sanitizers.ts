@@ -1,4 +1,5 @@
 import { basename, isAbsolute } from 'node:path'
+import { codexThreadSubagent } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import { RpcError } from '../safe-error.js'
 import {
@@ -484,24 +485,11 @@ export interface CodexThreadMeta {
   cwd?: string
 }
 
-/** V2 agent paths are logical names such as /root/review/api, never workspace paths. */
-export function codexTaskName(path: unknown): string | undefined {
-  if (typeof path !== 'string' || !/^\/root(?:\/[\p{L}\p{N}_-]+)+$/u.test(path)) return undefined
-  return path.slice(path.lastIndexOf('/') + 1)
-}
-
-function threadTaskName(thread: Record<string, unknown> | undefined): string | undefined {
-  const source = thread?.source
-  const agent = isRecord(source) ? source.subAgent : undefined
-  const spawn = isRecord(agent) ? agent.thread_spawn : undefined
-  return isRecord(spawn) ? codexTaskName(spawn.agent_path) : undefined
-}
-
 export function codexThreadMeta(thread: Record<string, unknown> | undefined, cwd?: string): CodexThreadMeta {
   return {
     name: typeof thread?.name === 'string' ? thread.name.trim() || undefined : undefined,
     sourceKnown: thread?.source != null,
-    taskName: threadTaskName(thread),
+    taskName: codexThreadSubagent(thread)?.taskName,
     preview: typeof thread?.preview === 'string' ? thread.preview.trim() || undefined : undefined,
     cwd: cwd ?? (typeof thread?.cwd === 'string' && thread.cwd.length > 0 ? thread.cwd : undefined),
   }

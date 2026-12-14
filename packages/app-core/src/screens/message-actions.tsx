@@ -6,6 +6,7 @@ import { Alert } from '../ui/alert'
 import * as Clipboard from 'expo-clipboard'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
 import { useAppStore } from '../state/store'
+import { isSubagentSession } from '../lib/session-kind'
 import { strings } from '../locales/i18n'
 import { useTheme } from '../ui/theme-context'
 import { formatTokens } from '../ui/quote-helpers'
@@ -167,7 +168,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     const row = state.selectedSession?.sessionId === item.sessionId
       ? state.selectedSession
       : state.sessions.find(candidate => candidate.sessionId === item.sessionId)
-    if (row?.backend === 'codex') return typeof item.turn === 'string' && item.turn.length > 0
+    if (row?.backend === 'codex') return !isSubagentSession(row) && typeof item.turn === 'string' && item.turn.length > 0
     return row !== undefined && (row.backend === undefined || row.backend === 'harness')
       && item.nativeSeq !== undefined && Number.isSafeInteger(item.nativeSeq) && item.nativeSeq >= 0
   })
