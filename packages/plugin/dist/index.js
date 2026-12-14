@@ -82909,608 +82909,6 @@ var AcpSessionHistoryCache = class {
   }
 };
 
-// packages/plugin/src/virtual-history-pagination.ts
-var VIRTUAL_HISTORY_DEFAULT_MAX_MESSAGES = 50;
-var VIRTUAL_HISTORY_MAX_MESSAGES = 200;
-var VIRTUAL_HISTORY_MAX_BYTES = 256 * 1024;
-var VIRTUAL_HISTORY_RPC_ENVELOPE_RESERVE_BYTES = 256 * 1024;
-var VIRTUAL_HISTORY_HARD_MAX_BYTES = MAX_SECURE_MESSAGE_BYTES - VIRTUAL_HISTORY_RPC_ENVELOPE_RESERVE_BYTES;
-var STAGE_B_STRING_BYTE_LIMITS = [64 * 1024, 8 * 1024, 1024, 256];
-var MAX_COMPACT_ARRAY_ITEMS = 32;
-var MAX_COMPACT_DEPTH = 32;
-var MAX_STUB_ATTACHMENTS = 16;
-var TRUNCATED_STRING_MARKER = "\n[History record truncated to fit transport limit]";
-var OMITTED_RECORD_TEXT = "[History record omitted: exceeds transport size limit]";
-var OMITTED_NESTED_VALUE_TEXT = "[History nested value omitted: exceeds depth limit]";
-var PRESERVED_DATA_KEYS = /* @__PURE__ */ new Set([
-  "id",
-  "role",
-  "source",
-  "turn",
-  "step",
-  "toolCallId",
-  "callId",
-  "name",
-  "status",
-  "isError",
-  "title",
-  "kind",
-  "phase",
-  "attachment",
-  "type"
-]);
-var SCALAR_IDENTITY_KEYS = [
-  "id",
-  "role",
-  "turn",
-  "step",
-  "toolCallId",
-  "callId",
-  "name",
-  "status",
-  "isError",
-  "title",
-  "kind",
-  "phase"
-];
-var VirtualHistoryResponseTooLargeError = class extends Error {
-  constructor(actualBytes, maxBytes2, message = `Virtual history response (${actualBytes} bytes) exceeds transport limit (${maxBytes2} bytes).`) {
-    super(message);
-    this.actualBytes = actualBytes;
-    this.maxBytes = maxBytes2;
-    this.name = "VirtualHistoryResponseTooLargeError";
-  }
-  code = "RESPONSE_TOO_LARGE";
-  retryable = false;
-};
-var utf8Encoder = new TextEncoder();
-function isPlainRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isSafeScalar(value) {
-  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" || value === null;
-}
-function utf8ByteLength(value) {
-  return utf8Encoder.encode(value).byteLength;
-}
-function sliceUtf8BytesSafe(value, maxBytes2) {
-  if (maxBytes2 <= 0 || value.length === 0) return "";
-  let bytes = 0;
-  let index = 0;
-  while (index < value.length) {
-    const codePoint = value.codePointAt(index);
-    const charBytes = codePoint <= 127 ? 1 : codePoint <= 2047 ? 2 : codePoint <= 65535 ? 3 : 4;
-    if (bytes + charBytes > maxBytes2) break;
-    bytes += charBytes;
-    index += codePoint > 65535 ? 2 : 1;
-  }
-  return value.slice(0, index);
-}
-function truncateStringUtf8(value, maxBytes2) {
-  if (value.length <= Math.floor(maxBytes2 / 3)) {
-    return { text: value, truncated: false };
-  }
-  if (value.length <= maxBytes2 && utf8ByteLength(value) <= maxBytes2) {
-    return { text: value, truncated: false };
-  }
-  const markerBytes = utf8ByteLength(TRUNCATED_STRING_MARKER);
-  const prefixBudget = Math.max(0, maxBytes2 - markerBytes);
-  return {
-    text: `${sliceUtf8BytesSafe(value, prefixBudget)}${TRUNCATED_STRING_MARKER}`,
-    truncated: true
-  };
-}
-function containsErrorFlag(value, depth = 0) {
-  if (depth > 4) return false;
-  if (Array.isArray(value)) {
-    return value.some((item) => containsErrorFlag(item, depth + 1));
-  }
-  if (!isPlainRecord(value)) return false;
-  if (value.isError === true) return true;
-  for (const child of Object.values(value)) {
-    if (containsErrorFlag(child, depth + 1)) return true;
-  }
-  return false;
-}
-function setSafeProperty(target3, key, value) {
-  if (key === "__proto__") return;
-  Object.defineProperty(target3, key, {
-    value,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  });
-}
-function stripInlineImagePayloads(value, state2, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
-  if (typeof value !== "object" || value === null) return value;
-  if (depth > MAX_COMPACT_DEPTH || seen.has(value)) {
-    state2.changed = true;
-    return OMITTED_NESTED_VALUE_TEXT;
-  }
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      return value.map((item) => stripInlineImagePayloads(item, state2, depth + 1, seen));
-    }
-    if (!isPlainRecord(value)) return value;
-    if ((value.type === "image" || value.type === "input_image") && ("data" in value || "url" in value || "image_url" in value)) {
-      state2.changed = true;
-      const next2 = {};
-      for (const [key, child] of Object.entries(value)) {
-        if (key === "data" || key === "url" || key === "image_url") continue;
-        setSafeProperty(next2, key, child);
-      }
-      next2.truncated = true;
-      return next2;
-    }
-    const next = {};
-    for (const [key, child] of Object.entries(value)) {
-      if (key === "__proto__") {
-        state2.changed = true;
-        continue;
-      }
-      setSafeProperty(next, key, stripInlineImagePayloads(child, state2, depth + 1, seen));
-    }
-    return next;
-  } finally {
-    seen.delete(value);
-  }
-}
-function compactValueForBudget(value, maxStringBytes, state2, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
-  if (typeof value === "string") {
-    const truncated = truncateStringUtf8(value, maxStringBytes);
-    if (truncated.truncated) state2.changed = true;
-    return truncated.text;
-  }
-  if (typeof value !== "object" || value === null) return value;
-  if (depth > MAX_COMPACT_DEPTH || seen.has(value)) {
-    state2.changed = true;
-    return OMITTED_NESTED_VALUE_TEXT;
-  }
-  seen.add(value);
-  try {
-    if (Array.isArray(value)) {
-      if (value.length <= MAX_COMPACT_ARRAY_ITEMS) {
-        return value.map((item) => compactValueForBudget(item, maxStringBytes, state2, depth + 1, seen));
-      }
-      state2.changed = true;
-      const kept = value.slice(0, MAX_COMPACT_ARRAY_ITEMS).map((item) => compactValueForBudget(item, maxStringBytes, state2, depth + 1, seen));
-      const omitted = value.slice(MAX_COMPACT_ARRAY_ITEMS);
-      const omittedCount = omitted.length;
-      const omittedHadError = containsErrorFlag(omitted);
-      kept.push({
-        type: "text",
-        text: `[${omittedCount} history item${omittedCount === 1 ? "" : "s"} omitted to fit transport limit]`,
-        truncated: true,
-        ...omittedHadError ? { isError: true } : {}
-      });
-      return kept;
-    }
-    if (!isPlainRecord(value)) return value;
-    const next = {};
-    for (const [key, child] of Object.entries(value)) {
-      if (key === "__proto__") {
-        state2.changed = true;
-        continue;
-      }
-      if (PRESERVED_DATA_KEYS.has(key)) {
-        setSafeProperty(next, key, child);
-        continue;
-      }
-      setSafeProperty(next, key, compactValueForBudget(child, maxStringBytes, state2, depth + 1, seen));
-    }
-    return next;
-  } finally {
-    seen.delete(value);
-  }
-}
-function pickSafeScalars(source) {
-  const out = {};
-  for (const [key, child] of Object.entries(source)) {
-    if (isSafeScalar(child)) setSafeProperty(out, key, child);
-  }
-  return out;
-}
-function pickSafeScalarIdentity(source) {
-  const out = {};
-  for (const key of SCALAR_IDENTITY_KEYS) {
-    const child = source[key];
-    if (isSafeScalar(child)) setSafeProperty(out, key, child);
-  }
-  if (isPlainRecord(source.source)) {
-    const safeSource = pickSafeScalars(source.source);
-    if (Object.keys(safeSource).length > 0) out.source = safeSource;
-  }
-  if (isPlainRecord(source.attachment)) {
-    const safeAttachment = pickSafeScalars(source.attachment);
-    if (Object.keys(safeAttachment).length > 0) out.attachment = safeAttachment;
-  }
-  return out;
-}
-function collectAttachmentStubs(value, out, depth = 0) {
-  if (depth > 6 || out.length >= MAX_STUB_ATTACHMENTS) return;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (out.length >= MAX_STUB_ATTACHMENTS) break;
-      collectAttachmentStubs(item, out, depth + 1);
-    }
-    return;
-  }
-  if (!isPlainRecord(value)) return;
-  if ((value.type === "image" || value.type === "input_image") && isPlainRecord(value.attachment)) {
-    const safeAttachment = pickSafeScalars(value.attachment);
-    if (Object.keys(safeAttachment).length > 0) {
-      out.push({
-        type: value.type,
-        attachment: safeAttachment,
-        ...typeof value.mediaType === "string" ? { mediaType: value.mediaType } : {},
-        truncated: true
-      });
-    }
-    return;
-  }
-  for (const child of Object.values(value)) {
-    if (out.length >= MAX_STUB_ATTACHMENTS) break;
-    collectAttachmentStubs(child, out, depth + 1);
-  }
-}
-function buildMinimalTransportableStub(entry, attachmentStubs) {
-  const origData = entry.event.data;
-  let stubData;
-  if (isPlainRecord(origData)) {
-    const base = pickSafeScalarIdentity(origData);
-    const hadError = containsErrorFlag(origData);
-    if (isPlainRecord(origData.message)) {
-      const msgBase = pickSafeScalarIdentity(origData.message);
-      const message = {
-        ...msgBase,
-        ...Array.isArray(origData.message.content) ? {
-          content: [
-            { type: "text", text: OMITTED_RECORD_TEXT },
-            ...attachmentStubs
-          ]
-        } : { text: OMITTED_RECORD_TEXT }
-      };
-      stubData = {
-        ...base,
-        message,
-        ...Array.isArray(origData.stream) ? { stream: [] } : {},
-        ...hadError && base.isError === void 0 ? { isError: true } : {},
-        truncated: true
-      };
-    } else if (Array.isArray(origData.content)) {
-      stubData = {
-        ...base,
-        content: [
-          { type: "text", text: OMITTED_RECORD_TEXT },
-          ...attachmentStubs
-        ],
-        ...hadError && base.isError === void 0 ? { isError: true } : {},
-        truncated: true
-      };
-    } else {
-      stubData = {
-        ...base,
-        text: OMITTED_RECORD_TEXT,
-        ...hadError && base.isError === void 0 ? { isError: true } : {},
-        truncated: true
-      };
-    }
-  } else {
-    stubData = {
-      text: OMITTED_RECORD_TEXT,
-      truncated: true
-    };
-  }
-  const stubEvent = {
-    type: entry.event.type,
-    seq: entry.event.seq,
-    ...entry.event.time !== void 0 ? { time: entry.event.time } : {},
-    data: stubData,
-    ...entry.event.surfaceOp !== void 0 ? { surfaceOp: entry.event.surfaceOp } : {},
-    ...entry.event.sourceEventSeqs !== void 0 ? { sourceEventSeqs: [...entry.event.sourceEventSeqs] } : {}
-  };
-  return {
-    ...entry.type !== void 0 ? { type: entry.type } : {},
-    event: stubEvent
-  };
-}
-function withCompactedEventFields(entry, nextData, nextView, markTruncated) {
-  const data2 = markTruncated && isPlainRecord(nextData) ? { ...nextData, truncated: true } : nextData;
-  return {
-    ...entry,
-    event: {
-      ...entry.event,
-      data: data2
-    },
-    ...entry.view !== void 0 ? { view: nextView } : {}
-  };
-}
-function compactOversizedVirtualHistoryEntry(entry, availableRecordBytes, measureRecordBytes) {
-  if (availableRecordBytes <= 0) return void 0;
-  const stageAState = { changed: false };
-  const stageAData = stripInlineImagePayloads(entry.event.data, stageAState);
-  const stageAView = entry.view === void 0 ? void 0 : stripInlineImagePayloads(entry.view, stageAState);
-  const stageACandidate = stageAState.changed ? withCompactedEventFields(entry, stageAData, stageAView, true) : entry;
-  if (stageAState.changed && measureRecordBytes(stageACandidate) <= availableRecordBytes) {
-    return stageACandidate;
-  }
-  for (const maxStringBytes of STAGE_B_STRING_BYTE_LIMITS) {
-    const stageBState = { changed: false };
-    const stageBData = compactValueForBudget(stageAData, maxStringBytes, stageBState);
-    const stageBView = stageAView === void 0 ? void 0 : compactValueForBudget(stageAView, maxStringBytes, stageBState);
-    if (!stageAState.changed && !stageBState.changed) continue;
-    const candidate = withCompactedEventFields(entry, stageBData, stageBView, true);
-    if (measureRecordBytes(candidate) <= availableRecordBytes) {
-      return candidate;
-    }
-  }
-  const attachmentStubs = [];
-  collectAttachmentStubs(entry.event.data, attachmentStubs);
-  if (attachmentStubs.length > 0) {
-    const stubWithAttachments = buildMinimalTransportableStub(entry, attachmentStubs);
-    if (measureRecordBytes(stubWithAttachments) <= availableRecordBytes) {
-      return stubWithAttachments;
-    }
-  }
-  const minimalStub = buildMinimalTransportableStub(entry, []);
-  if (measureRecordBytes(minimalStub) <= availableRecordBytes) {
-    return minimalStub;
-  }
-  return void 0;
-}
-function positiveSafeInt(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : void 0;
-}
-function isSurfaceAppendEvent(entry) {
-  const { type, surfaceOp } = entry.event;
-  return surfaceOp === "append" && (type === "user/message" || type === "assistant/message" || type === "tool/result");
-}
-function utf8JsonByteLength(value) {
-  const serialized = JSON.stringify(value);
-  return serialized === void 0 ? 0 : utf8Encoder.encode(serialized).byteLength;
-}
-function normalizeVirtualHistoryTurnWindow(value) {
-  if (value === void 0 || value === null) return void 0;
-  const direct = positiveSafeInt(value);
-  if (direct !== void 0) return Math.min(direct, VIRTUAL_HISTORY_MAX_MESSAGES);
-  if (!isPlainRecord(value)) return void 0;
-  const rawMinMessages = positiveSafeInt(value.minMessages);
-  const rawMinTurns = positiveSafeInt(value.minTurns);
-  const minMessages = rawMinMessages === void 0 ? void 0 : Math.min(rawMinMessages, VIRTUAL_HISTORY_MAX_MESSAGES);
-  const minTurns = rawMinTurns === void 0 ? void 0 : Math.min(rawMinTurns, VIRTUAL_HISTORY_MAX_MESSAGES);
-  if (minMessages === void 0 && minTurns === void 0) return void 0;
-  return {
-    ...minMessages === void 0 ? {} : { minMessages },
-    ...minTurns === void 0 ? {} : { minTurns }
-  };
-}
-function boundedVirtualHistoryMaxMessages(value, hasTurnWindow = false) {
-  if (value !== void 0) {
-    const clamped = Math.max(1, Math.floor(value));
-    return Math.min(clamped, VIRTUAL_HISTORY_MAX_MESSAGES);
-  }
-  return hasTurnWindow ? VIRTUAL_HISTORY_MAX_MESSAGES : VIRTUAL_HISTORY_DEFAULT_MAX_MESSAGES;
-}
-function findTurnStartIndices(window2, hasLeadingHistory) {
-  const turnStarts = [];
-  let hasExplicitTurnStart = false;
-  for (let index = 0; index < window2.length; index += 1) {
-    if (window2[index].event.type === "turn/start") {
-      hasExplicitTurnStart = true;
-      turnStarts.push(index);
-    }
-  }
-  if (hasExplicitTurnStart || hasLeadingHistory) return turnStarts;
-  for (let index = 0; index < window2.length; index += 1) {
-    if (window2[index].event.type === "user/message") {
-      turnStarts.push(index);
-    }
-  }
-  return turnStarts;
-}
-function selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages) {
-  if (!countSurfaceMessages) {
-    return Math.max(0, window2.length - maxMessages);
-  }
-  let messages = 0;
-  let cutSeq = -Infinity;
-  for (let index = window2.length - 1; index >= 0; index -= 1) {
-    const entry = window2[index];
-    if (!isSurfaceAppendEvent(entry)) continue;
-    messages += 1;
-    if (messages >= maxMessages) {
-      cutSeq = Math.min(entry.event.seq, ...entry.event.sourceEventSeqs ?? []);
-      break;
-    }
-  }
-  if (cutSeq === -Infinity) return 0;
-  for (let index = 0; index < window2.length; index += 1) {
-    if (window2[index].event.seq >= cutSeq) return index;
-  }
-  return window2.length;
-}
-function buildSuffixUnitCounts(window2, countSurfaceMessages) {
-  const suffix = new Int32Array(window2.length + 1);
-  for (let index = window2.length - 1; index >= 0; index -= 1) {
-    const weight = countSurfaceMessages ? isSurfaceAppendEvent(window2[index]) ? 1 : 0 : 1;
-    suffix[index] = suffix[index + 1] + weight;
-  }
-  return suffix;
-}
-function selectTurnWindowCutIndex(window2, turnStarts, turnWindow2, maxMessages, countSurfaceMessages, hasLeadingHistory) {
-  if (turnStarts.length === 0) {
-    return selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages);
-  }
-  const targetMinTurns = typeof turnWindow2 === "number" ? turnWindow2 : turnWindow2.minTurns ?? 1;
-  const targetMinMessages = typeof turnWindow2 === "number" ? 0 : turnWindow2.minMessages ?? 0;
-  const suffixUnits = buildSuffixUnitCounts(window2, countSurfaceMessages);
-  let turnsIncluded = 0;
-  let cutIndex = window2.length;
-  for (let turnIndex = turnStarts.length - 1; turnIndex >= 0; turnIndex -= 1) {
-    const candidateStart = turnStarts[turnIndex];
-    const candidateUnits = suffixUnits[candidateStart];
-    if (candidateUnits > maxMessages) {
-      if (turnsIncluded === 0) {
-        return selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages);
-      }
-      break;
-    }
-    cutIndex = candidateStart;
-    turnsIncluded += 1;
-    if (turnsIncluded >= targetMinTurns && candidateUnits >= targetMinMessages) {
-      break;
-    }
-  }
-  if (!hasLeadingHistory && cutIndex === turnStarts[0] && cutIndex > 0 && suffixUnits[0] <= maxMessages) {
-    return 0;
-  }
-  return cutIndex;
-}
-function selectVirtualHistorySlice(window2, options = {}) {
-  const maxBytes2 = options.maxBytes ?? VIRTUAL_HISTORY_MAX_BYTES;
-  const hardMaxBytes = options.hardMaxBytes ?? Math.max(maxBytes2, VIRTUAL_HISTORY_HARD_MAX_BYTES);
-  const envelopeBytes = options.envelopeBytes ?? 0;
-  if (window2.length === 0) {
-    if (envelopeBytes > hardMaxBytes) {
-      throw new VirtualHistoryResponseTooLargeError(envelopeBytes, hardMaxBytes);
-    }
-    return { records: [], hasMore: false, cutIndex: 0 };
-  }
-  const turnWindow2 = normalizeVirtualHistoryTurnWindow(options.turnWindow);
-  const countSurfaceMessages = options.countSurfaceMessages === true;
-  const hasLeadingHistory = options.hasLeadingHistory === true;
-  const maxMessages = boundedVirtualHistoryMaxMessages(options.maxMessages, turnWindow2 !== void 0);
-  const turnStarts = turnWindow2 === void 0 ? [] : findTurnStartIndices(window2, hasLeadingHistory);
-  let cutIndex = turnWindow2 === void 0 ? selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages) : selectTurnWindowCutIndex(window2, turnStarts, turnWindow2, maxMessages, countSurfaceMessages, hasLeadingHistory);
-  const measureRecordBytes = options.measureRecordBytes ?? ((entry) => utf8JsonByteLength(entry));
-  let totalBytes = envelopeBytes;
-  let byteCutIndex = window2.length;
-  let trimmedByBytes = false;
-  for (let index = window2.length - 1; index >= cutIndex; index -= 1) {
-    const entry = window2[index];
-    const entryBytes = measureRecordBytes(entry) + (byteCutIndex < window2.length ? 1 : 0);
-    if (byteCutIndex < window2.length && totalBytes + entryBytes > maxBytes2) {
-      trimmedByBytes = true;
-      break;
-    }
-    if (byteCutIndex === window2.length && totalBytes + entryBytes > hardMaxBytes) {
-      const availableRecordBytes = hardMaxBytes - totalBytes;
-      const compacted = availableRecordBytes > 0 ? compactOversizedVirtualHistoryEntry(entry, availableRecordBytes, measureRecordBytes) : void 0;
-      if (compacted === void 0) {
-        throw new VirtualHistoryResponseTooLargeError(totalBytes + entryBytes, hardMaxBytes);
-      }
-      return {
-        records: [compacted],
-        hasMore: index > 0,
-        cutIndex: index
-      };
-    }
-    totalBytes += entryBytes;
-    byteCutIndex = index;
-  }
-  if (trimmedByBytes) {
-    cutIndex = byteCutIndex;
-    if (turnWindow2 !== void 0 && turnStarts.length > 0 && !turnStarts.includes(cutIndex)) {
-      const nextTurnStart = turnStarts.find((start) => start > cutIndex && start < window2.length);
-      if (nextTurnStart !== void 0) {
-        cutIndex = nextTurnStart;
-      }
-    }
-  }
-  return {
-    records: window2.slice(cutIndex),
-    hasMore: cutIndex > 0,
-    cutIndex
-  };
-}
-
-// packages/plugin/src/acp/image-content.ts
-var AGY_IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-var AGY_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-var AGY_MAX_IMAGES = 4;
-var AGY_MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
-function parseAcpImage(value) {
-  const image = value;
-  const mimeType = image?.mimeType ?? image?.mediaType;
-  const data2 = image?.data;
-  if (image?.type !== "image" || typeof mimeType !== "string" || !AGY_IMAGE_MEDIA_TYPES.includes(mimeType) || typeof data2 !== "string" || data2.length === 0 || data2.length > Math.ceil(AGY_MAX_IMAGE_BYTES / 3) * 4 || data2.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data2)) throw new Error("Invalid AGY image attachment.");
-  const tail = data2.slice(-4);
-  if (btoa(atob(tail)) !== tail) throw new Error("Invalid AGY image base64.");
-  const bytes = imageByteLength(data2);
-  if (bytes > AGY_MAX_IMAGE_BYTES) throw new Error("AGY image attachment exceeds the size limit.");
-  const dimensions2 = imageDimensions(mimeType, data2);
-  if (!dimensions2 || dimensions2.width < 1 || dimensions2.height < 1 || dimensions2.width > 8192 || dimensions2.height > 8192 || dimensions2.width * dimensions2.height > 4e7) throw new Error("Invalid AGY image dimensions or media type.");
-  return { type: "image", mimeType, data: data2 };
-}
-function imageByteLength(data2) {
-  return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
-}
-function jpegDimensions(data2) {
-  const size2 = imageByteLength(data2);
-  if (size2 > AGY_MAX_IMAGE_BYTES) return void 0;
-  let start = -1;
-  let buffer3 = "";
-  const byte = (offset3) => {
-    if (offset3 < start || offset3 >= start + buffer3.length) {
-      start = offset3 - offset3 % 3;
-      buffer3 = atob(data2.slice(start / 3 * 4, start / 3 * 4 + 256));
-    }
-    return buffer3.charCodeAt(offset3 - start);
-  };
-  const uint16 = (offset3) => byte(offset3) * 256 + byte(offset3 + 1);
-  if (size2 < 4 || uint16(0) !== 65496) return void 0;
-  let offset2 = 2;
-  while (offset2 < size2 && byte(offset2) === 255) {
-    do {
-      offset2++;
-    } while (offset2 < size2 && byte(offset2) === 255);
-    const marker = byte(offset2++);
-    if (marker === 217 || marker === 218) return void 0;
-    if (marker === 1 || marker >= 208 && marker <= 215) continue;
-    if (offset2 + 2 > size2) return void 0;
-    const length = uint16(offset2);
-    if (length < 2 || offset2 + length > size2) return void 0;
-    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
-      return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
-    }
-    offset2 += length;
-  }
-  return void 0;
-}
-function imageDimensions(mediaType, data2) {
-  if (mediaType === "image/jpeg") return jpegDimensions(data2);
-  const bytes = Uint8Array.from(atob(data2.slice(0, 40)), (char) => char.charCodeAt(0));
-  const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
-  const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
-  const le24 = (i) => bytes[i] + bytes[i + 1] * 256 + bytes[i + 2] * 65536;
-  const text = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
-  if (mediaType === "image/png" && bytes.length >= 24 && text(1, 3) === "PNG" && bytes[0] === 137 && text(12, 4) === "IHDR") return { width: be32(16), height: be32(20) };
-  if (mediaType === "image/gif" && bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(text(0, 6))) return { width: le16(6), height: le16(8) };
-  if (mediaType === "image/webp" && bytes.length >= 30 && text(0, 4) === "RIFF" && text(8, 4) === "WEBP") {
-    if (text(12, 4) === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
-    if (text(12, 4) === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 };
-    if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
-  }
-  return void 0;
-}
-function acpImageContent(image, attachmentId) {
-  const dimensions2 = imageDimensions(image.mimeType, image.data);
-  return { type: "image", attachment: { attachmentId, mediaType: image.mimeType, bytes: imageByteLength(image.data), ...dimensions2 }, mediaType: image.mimeType, data: image.data };
-}
-function acpImageLimits(backend) {
-  return backend === "antigravity" || backend === "hermes" || backend === "kimi" ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 4e7, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] } : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] };
-}
-function acpOutputImages(images, seed) {
-  return images.flatMap((block, index) => {
-    try {
-      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)];
-    } catch {
-      return [];
-    }
-  });
-}
-
 // packages/plugin/src/acp/virtual-catalog.ts
 var CURSOR_WORKSPACE_PREFIX = "cursor:cwd:";
 var AGY_WORKSPACE_PREFIX = "antigravity:cwd:";
@@ -83928,7 +83326,7 @@ function projectSessionUpstreamFailure(raw, maxBytes2 = MAX_SESSION_UPSTREAM_FAI
     const message = sanitizeDiagnosticString(raw, cap);
     return message !== void 0 ? { message } : void 0;
   }
-  if (!isPlainRecord2(raw)) return void 0;
+  if (!isPlainRecord(raw)) return void 0;
   const budget = { remaining: Math.max(0, maxBytes2 - 2) };
   const seen = /* @__PURE__ */ new Set();
   const projected = projectRecord(raw, 0, budget, seen);
@@ -84026,7 +83424,7 @@ function projectStringOnly(value, availableBytes) {
 }
 function projectCodexErrorInfo(value, depth, maxBytes2, seen) {
   if (typeof value === "string") return sanitizeDiagnosticString(value, maxBytes2);
-  if (isPlainRecord2(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
+  if (isPlainRecord(value) && depth + 1 < MAX_DIAGNOSTIC_DEPTH) {
     const subBudget = { remaining: Math.max(0, maxBytes2 - 2) };
     return projectRecord(value, depth + 1, subBudget, seen);
   }
@@ -84077,13 +83475,13 @@ function projectChildValue(value, depth, budget, seen) {
       seen.delete(value);
     }
   }
-  if (isPlainRecord2(value)) {
+  if (isPlainRecord(value)) {
     const subBudget = { remaining: Math.max(0, budget.remaining - 2) };
     return projectRecord(value, depth, subBudget, seen);
   }
   return void 0;
 }
-function isPlainRecord2(value) {
+function isPlainRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -84416,6 +83814,608 @@ var AcpEventCarrier = class {
     }
   }
 };
+
+// packages/plugin/src/virtual-history-pagination.ts
+var VIRTUAL_HISTORY_DEFAULT_MAX_MESSAGES = 50;
+var VIRTUAL_HISTORY_MAX_MESSAGES = 200;
+var VIRTUAL_HISTORY_MAX_BYTES = 256 * 1024;
+var VIRTUAL_HISTORY_RPC_ENVELOPE_RESERVE_BYTES = 256 * 1024;
+var VIRTUAL_HISTORY_HARD_MAX_BYTES = MAX_SECURE_MESSAGE_BYTES - VIRTUAL_HISTORY_RPC_ENVELOPE_RESERVE_BYTES;
+var STAGE_B_STRING_BYTE_LIMITS = [64 * 1024, 8 * 1024, 1024, 256];
+var MAX_COMPACT_ARRAY_ITEMS = 32;
+var MAX_COMPACT_DEPTH = 32;
+var MAX_STUB_ATTACHMENTS = 16;
+var TRUNCATED_STRING_MARKER = "\n[History record truncated to fit transport limit]";
+var OMITTED_RECORD_TEXT = "[History record omitted: exceeds transport size limit]";
+var OMITTED_NESTED_VALUE_TEXT = "[History nested value omitted: exceeds depth limit]";
+var PRESERVED_DATA_KEYS = /* @__PURE__ */ new Set([
+  "id",
+  "role",
+  "source",
+  "turn",
+  "step",
+  "toolCallId",
+  "callId",
+  "name",
+  "status",
+  "isError",
+  "title",
+  "kind",
+  "phase",
+  "attachment",
+  "type"
+]);
+var SCALAR_IDENTITY_KEYS = [
+  "id",
+  "role",
+  "turn",
+  "step",
+  "toolCallId",
+  "callId",
+  "name",
+  "status",
+  "isError",
+  "title",
+  "kind",
+  "phase"
+];
+var VirtualHistoryResponseTooLargeError = class extends Error {
+  constructor(actualBytes, maxBytes2, message = `Virtual history response (${actualBytes} bytes) exceeds transport limit (${maxBytes2} bytes).`) {
+    super(message);
+    this.actualBytes = actualBytes;
+    this.maxBytes = maxBytes2;
+    this.name = "VirtualHistoryResponseTooLargeError";
+  }
+  code = "RESPONSE_TOO_LARGE";
+  retryable = false;
+};
+var utf8Encoder = new TextEncoder();
+function isPlainRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isSafeScalar(value) {
+  return typeof value === "string" || typeof value === "number" || typeof value === "boolean" || value === null;
+}
+function utf8ByteLength(value) {
+  return utf8Encoder.encode(value).byteLength;
+}
+function sliceUtf8BytesSafe(value, maxBytes2) {
+  if (maxBytes2 <= 0 || value.length === 0) return "";
+  let bytes = 0;
+  let index = 0;
+  while (index < value.length) {
+    const codePoint = value.codePointAt(index);
+    const charBytes = codePoint <= 127 ? 1 : codePoint <= 2047 ? 2 : codePoint <= 65535 ? 3 : 4;
+    if (bytes + charBytes > maxBytes2) break;
+    bytes += charBytes;
+    index += codePoint > 65535 ? 2 : 1;
+  }
+  return value.slice(0, index);
+}
+function truncateStringUtf8(value, maxBytes2) {
+  if (value.length <= Math.floor(maxBytes2 / 3)) {
+    return { text: value, truncated: false };
+  }
+  if (value.length <= maxBytes2 && utf8ByteLength(value) <= maxBytes2) {
+    return { text: value, truncated: false };
+  }
+  const markerBytes = utf8ByteLength(TRUNCATED_STRING_MARKER);
+  const prefixBudget = Math.max(0, maxBytes2 - markerBytes);
+  return {
+    text: `${sliceUtf8BytesSafe(value, prefixBudget)}${TRUNCATED_STRING_MARKER}`,
+    truncated: true
+  };
+}
+function containsErrorFlag(value, depth = 0) {
+  if (depth > 4) return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => containsErrorFlag(item, depth + 1));
+  }
+  if (!isPlainRecord2(value)) return false;
+  if (value.isError === true) return true;
+  for (const child of Object.values(value)) {
+    if (containsErrorFlag(child, depth + 1)) return true;
+  }
+  return false;
+}
+function setSafeProperty(target3, key, value) {
+  if (key === "__proto__") return;
+  Object.defineProperty(target3, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  });
+}
+function stripInlineImagePayloads(value, state2, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
+  if (typeof value !== "object" || value === null) return value;
+  if (depth > MAX_COMPACT_DEPTH || seen.has(value)) {
+    state2.changed = true;
+    return OMITTED_NESTED_VALUE_TEXT;
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) => stripInlineImagePayloads(item, state2, depth + 1, seen));
+    }
+    if (!isPlainRecord2(value)) return value;
+    if ((value.type === "image" || value.type === "input_image") && ("data" in value || "url" in value || "image_url" in value)) {
+      state2.changed = true;
+      const next2 = {};
+      for (const [key, child] of Object.entries(value)) {
+        if (key === "data" || key === "url" || key === "image_url") continue;
+        setSafeProperty(next2, key, child);
+      }
+      next2.truncated = true;
+      return next2;
+    }
+    const next = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "__proto__") {
+        state2.changed = true;
+        continue;
+      }
+      setSafeProperty(next, key, stripInlineImagePayloads(child, state2, depth + 1, seen));
+    }
+    return next;
+  } finally {
+    seen.delete(value);
+  }
+}
+function compactValueForBudget(value, maxStringBytes, state2, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
+  if (typeof value === "string") {
+    const truncated = truncateStringUtf8(value, maxStringBytes);
+    if (truncated.truncated) state2.changed = true;
+    return truncated.text;
+  }
+  if (typeof value !== "object" || value === null) return value;
+  if (depth > MAX_COMPACT_DEPTH || seen.has(value)) {
+    state2.changed = true;
+    return OMITTED_NESTED_VALUE_TEXT;
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      if (value.length <= MAX_COMPACT_ARRAY_ITEMS) {
+        return value.map((item) => compactValueForBudget(item, maxStringBytes, state2, depth + 1, seen));
+      }
+      state2.changed = true;
+      const kept = value.slice(0, MAX_COMPACT_ARRAY_ITEMS).map((item) => compactValueForBudget(item, maxStringBytes, state2, depth + 1, seen));
+      const omitted = value.slice(MAX_COMPACT_ARRAY_ITEMS);
+      const omittedCount = omitted.length;
+      const omittedHadError = containsErrorFlag(omitted);
+      kept.push({
+        type: "text",
+        text: `[${omittedCount} history item${omittedCount === 1 ? "" : "s"} omitted to fit transport limit]`,
+        truncated: true,
+        ...omittedHadError ? { isError: true } : {}
+      });
+      return kept;
+    }
+    if (!isPlainRecord2(value)) return value;
+    const next = {};
+    for (const [key, child] of Object.entries(value)) {
+      if (key === "__proto__") {
+        state2.changed = true;
+        continue;
+      }
+      if (PRESERVED_DATA_KEYS.has(key)) {
+        setSafeProperty(next, key, child);
+        continue;
+      }
+      setSafeProperty(next, key, compactValueForBudget(child, maxStringBytes, state2, depth + 1, seen));
+    }
+    return next;
+  } finally {
+    seen.delete(value);
+  }
+}
+function pickSafeScalars(source) {
+  const out = {};
+  for (const [key, child] of Object.entries(source)) {
+    if (isSafeScalar(child)) setSafeProperty(out, key, child);
+  }
+  return out;
+}
+function pickSafeScalarIdentity(source) {
+  const out = {};
+  for (const key of SCALAR_IDENTITY_KEYS) {
+    const child = source[key];
+    if (isSafeScalar(child)) setSafeProperty(out, key, child);
+  }
+  if (isPlainRecord2(source.source)) {
+    const safeSource = pickSafeScalars(source.source);
+    if (Object.keys(safeSource).length > 0) out.source = safeSource;
+  }
+  if (isPlainRecord2(source.attachment)) {
+    const safeAttachment = pickSafeScalars(source.attachment);
+    if (Object.keys(safeAttachment).length > 0) out.attachment = safeAttachment;
+  }
+  return out;
+}
+function collectAttachmentStubs(value, out, depth = 0) {
+  if (depth > 6 || out.length >= MAX_STUB_ATTACHMENTS) return;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (out.length >= MAX_STUB_ATTACHMENTS) break;
+      collectAttachmentStubs(item, out, depth + 1);
+    }
+    return;
+  }
+  if (!isPlainRecord2(value)) return;
+  if ((value.type === "image" || value.type === "input_image") && isPlainRecord2(value.attachment)) {
+    const safeAttachment = pickSafeScalars(value.attachment);
+    if (Object.keys(safeAttachment).length > 0) {
+      out.push({
+        type: value.type,
+        attachment: safeAttachment,
+        ...typeof value.mediaType === "string" ? { mediaType: value.mediaType } : {},
+        truncated: true
+      });
+    }
+    return;
+  }
+  for (const child of Object.values(value)) {
+    if (out.length >= MAX_STUB_ATTACHMENTS) break;
+    collectAttachmentStubs(child, out, depth + 1);
+  }
+}
+function buildMinimalTransportableStub(entry, attachmentStubs) {
+  const origData = entry.event.data;
+  let stubData;
+  if (isPlainRecord2(origData)) {
+    const base = pickSafeScalarIdentity(origData);
+    const hadError = containsErrorFlag(origData);
+    if (isPlainRecord2(origData.message)) {
+      const msgBase = pickSafeScalarIdentity(origData.message);
+      const message = {
+        ...msgBase,
+        ...Array.isArray(origData.message.content) ? {
+          content: [
+            { type: "text", text: OMITTED_RECORD_TEXT },
+            ...attachmentStubs
+          ]
+        } : { text: OMITTED_RECORD_TEXT }
+      };
+      stubData = {
+        ...base,
+        message,
+        ...Array.isArray(origData.stream) ? { stream: [] } : {},
+        ...hadError && base.isError === void 0 ? { isError: true } : {},
+        truncated: true
+      };
+    } else if (Array.isArray(origData.content)) {
+      stubData = {
+        ...base,
+        content: [
+          { type: "text", text: OMITTED_RECORD_TEXT },
+          ...attachmentStubs
+        ],
+        ...hadError && base.isError === void 0 ? { isError: true } : {},
+        truncated: true
+      };
+    } else {
+      stubData = {
+        ...base,
+        text: OMITTED_RECORD_TEXT,
+        ...hadError && base.isError === void 0 ? { isError: true } : {},
+        truncated: true
+      };
+    }
+  } else {
+    stubData = {
+      text: OMITTED_RECORD_TEXT,
+      truncated: true
+    };
+  }
+  const stubEvent = {
+    type: entry.event.type,
+    seq: entry.event.seq,
+    ...entry.event.time !== void 0 ? { time: entry.event.time } : {},
+    data: stubData,
+    ...entry.event.surfaceOp !== void 0 ? { surfaceOp: entry.event.surfaceOp } : {},
+    ...entry.event.sourceEventSeqs !== void 0 ? { sourceEventSeqs: [...entry.event.sourceEventSeqs] } : {}
+  };
+  return {
+    ...entry.type !== void 0 ? { type: entry.type } : {},
+    event: stubEvent
+  };
+}
+function withCompactedEventFields(entry, nextData, nextView, markTruncated) {
+  const data2 = markTruncated && isPlainRecord2(nextData) ? { ...nextData, truncated: true } : nextData;
+  return {
+    ...entry,
+    event: {
+      ...entry.event,
+      data: data2
+    },
+    ...entry.view !== void 0 ? { view: nextView } : {}
+  };
+}
+function compactOversizedVirtualHistoryEntry(entry, availableRecordBytes, measureRecordBytes) {
+  if (availableRecordBytes <= 0) return void 0;
+  const stageAState = { changed: false };
+  const stageAData = stripInlineImagePayloads(entry.event.data, stageAState);
+  const stageAView = entry.view === void 0 ? void 0 : stripInlineImagePayloads(entry.view, stageAState);
+  const stageACandidate = stageAState.changed ? withCompactedEventFields(entry, stageAData, stageAView, true) : entry;
+  if (stageAState.changed && measureRecordBytes(stageACandidate) <= availableRecordBytes) {
+    return stageACandidate;
+  }
+  for (const maxStringBytes of STAGE_B_STRING_BYTE_LIMITS) {
+    const stageBState = { changed: false };
+    const stageBData = compactValueForBudget(stageAData, maxStringBytes, stageBState);
+    const stageBView = stageAView === void 0 ? void 0 : compactValueForBudget(stageAView, maxStringBytes, stageBState);
+    if (!stageAState.changed && !stageBState.changed) continue;
+    const candidate = withCompactedEventFields(entry, stageBData, stageBView, true);
+    if (measureRecordBytes(candidate) <= availableRecordBytes) {
+      return candidate;
+    }
+  }
+  const attachmentStubs = [];
+  collectAttachmentStubs(entry.event.data, attachmentStubs);
+  if (attachmentStubs.length > 0) {
+    const stubWithAttachments = buildMinimalTransportableStub(entry, attachmentStubs);
+    if (measureRecordBytes(stubWithAttachments) <= availableRecordBytes) {
+      return stubWithAttachments;
+    }
+  }
+  const minimalStub = buildMinimalTransportableStub(entry, []);
+  if (measureRecordBytes(minimalStub) <= availableRecordBytes) {
+    return minimalStub;
+  }
+  return void 0;
+}
+function positiveSafeInt(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : void 0;
+}
+function isSurfaceAppendEvent(entry) {
+  const { type, surfaceOp } = entry.event;
+  return surfaceOp === "append" && (type === "user/message" || type === "assistant/message" || type === "tool/result");
+}
+function utf8JsonByteLength(value) {
+  const serialized = JSON.stringify(value);
+  return serialized === void 0 ? 0 : utf8Encoder.encode(serialized).byteLength;
+}
+function normalizeVirtualHistoryTurnWindow(value) {
+  if (value === void 0 || value === null) return void 0;
+  const direct = positiveSafeInt(value);
+  if (direct !== void 0) return Math.min(direct, VIRTUAL_HISTORY_MAX_MESSAGES);
+  if (!isPlainRecord2(value)) return void 0;
+  const rawMinMessages = positiveSafeInt(value.minMessages);
+  const rawMinTurns = positiveSafeInt(value.minTurns);
+  const minMessages = rawMinMessages === void 0 ? void 0 : Math.min(rawMinMessages, VIRTUAL_HISTORY_MAX_MESSAGES);
+  const minTurns = rawMinTurns === void 0 ? void 0 : Math.min(rawMinTurns, VIRTUAL_HISTORY_MAX_MESSAGES);
+  if (minMessages === void 0 && minTurns === void 0) return void 0;
+  return {
+    ...minMessages === void 0 ? {} : { minMessages },
+    ...minTurns === void 0 ? {} : { minTurns }
+  };
+}
+function boundedVirtualHistoryMaxMessages(value, hasTurnWindow = false) {
+  if (value !== void 0) {
+    const clamped = Math.max(1, Math.floor(value));
+    return Math.min(clamped, VIRTUAL_HISTORY_MAX_MESSAGES);
+  }
+  return hasTurnWindow ? VIRTUAL_HISTORY_MAX_MESSAGES : VIRTUAL_HISTORY_DEFAULT_MAX_MESSAGES;
+}
+function findTurnStartIndices(window2, hasLeadingHistory) {
+  const turnStarts = [];
+  let hasExplicitTurnStart = false;
+  for (let index = 0; index < window2.length; index += 1) {
+    if (window2[index].event.type === "turn/start") {
+      hasExplicitTurnStart = true;
+      turnStarts.push(index);
+    }
+  }
+  if (hasExplicitTurnStart || hasLeadingHistory) return turnStarts;
+  for (let index = 0; index < window2.length; index += 1) {
+    if (window2[index].event.type === "user/message") {
+      turnStarts.push(index);
+    }
+  }
+  return turnStarts;
+}
+function selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages) {
+  if (!countSurfaceMessages) {
+    return Math.max(0, window2.length - maxMessages);
+  }
+  let messages = 0;
+  let cutSeq = -Infinity;
+  for (let index = window2.length - 1; index >= 0; index -= 1) {
+    const entry = window2[index];
+    if (!isSurfaceAppendEvent(entry)) continue;
+    messages += 1;
+    if (messages >= maxMessages) {
+      cutSeq = Math.min(entry.event.seq, ...entry.event.sourceEventSeqs ?? []);
+      break;
+    }
+  }
+  if (cutSeq === -Infinity) return 0;
+  for (let index = 0; index < window2.length; index += 1) {
+    if (window2[index].event.seq >= cutSeq) return index;
+  }
+  return window2.length;
+}
+function buildSuffixUnitCounts(window2, countSurfaceMessages) {
+  const suffix = new Int32Array(window2.length + 1);
+  for (let index = window2.length - 1; index >= 0; index -= 1) {
+    const weight = countSurfaceMessages ? isSurfaceAppendEvent(window2[index]) ? 1 : 0 : 1;
+    suffix[index] = suffix[index + 1] + weight;
+  }
+  return suffix;
+}
+function selectTurnWindowCutIndex(window2, turnStarts, turnWindow2, maxMessages, countSurfaceMessages, hasLeadingHistory) {
+  if (turnStarts.length === 0) {
+    return selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages);
+  }
+  const targetMinTurns = typeof turnWindow2 === "number" ? turnWindow2 : turnWindow2.minTurns ?? 1;
+  const targetMinMessages = typeof turnWindow2 === "number" ? 0 : turnWindow2.minMessages ?? 0;
+  const suffixUnits = buildSuffixUnitCounts(window2, countSurfaceMessages);
+  let turnsIncluded = 0;
+  let cutIndex = window2.length;
+  for (let turnIndex = turnStarts.length - 1; turnIndex >= 0; turnIndex -= 1) {
+    const candidateStart = turnStarts[turnIndex];
+    const candidateUnits = suffixUnits[candidateStart];
+    if (candidateUnits > maxMessages) {
+      if (turnsIncluded === 0) {
+        return selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages);
+      }
+      break;
+    }
+    cutIndex = candidateStart;
+    turnsIncluded += 1;
+    if (turnsIncluded >= targetMinTurns && candidateUnits >= targetMinMessages) {
+      break;
+    }
+  }
+  if (!hasLeadingHistory && cutIndex === turnStarts[0] && cutIndex > 0 && suffixUnits[0] <= maxMessages) {
+    return 0;
+  }
+  return cutIndex;
+}
+function selectVirtualHistorySlice(window2, options = {}) {
+  const maxBytes2 = options.maxBytes ?? VIRTUAL_HISTORY_MAX_BYTES;
+  const hardMaxBytes = options.hardMaxBytes ?? Math.max(maxBytes2, VIRTUAL_HISTORY_HARD_MAX_BYTES);
+  const envelopeBytes = options.envelopeBytes ?? 0;
+  if (window2.length === 0) {
+    if (envelopeBytes > hardMaxBytes) {
+      throw new VirtualHistoryResponseTooLargeError(envelopeBytes, hardMaxBytes);
+    }
+    return { records: [], hasMore: false, cutIndex: 0 };
+  }
+  const turnWindow2 = normalizeVirtualHistoryTurnWindow(options.turnWindow);
+  const countSurfaceMessages = options.countSurfaceMessages === true;
+  const hasLeadingHistory = options.hasLeadingHistory === true;
+  const maxMessages = boundedVirtualHistoryMaxMessages(options.maxMessages, turnWindow2 !== void 0);
+  const turnStarts = turnWindow2 === void 0 ? [] : findTurnStartIndices(window2, hasLeadingHistory);
+  let cutIndex = turnWindow2 === void 0 ? selectMessageLimitCutIndex(window2, maxMessages, countSurfaceMessages) : selectTurnWindowCutIndex(window2, turnStarts, turnWindow2, maxMessages, countSurfaceMessages, hasLeadingHistory);
+  const measureRecordBytes = options.measureRecordBytes ?? ((entry) => utf8JsonByteLength(entry));
+  let totalBytes = envelopeBytes;
+  let byteCutIndex = window2.length;
+  let trimmedByBytes = false;
+  for (let index = window2.length - 1; index >= cutIndex; index -= 1) {
+    const entry = window2[index];
+    const entryBytes = measureRecordBytes(entry) + (byteCutIndex < window2.length ? 1 : 0);
+    if (byteCutIndex < window2.length && totalBytes + entryBytes > maxBytes2) {
+      trimmedByBytes = true;
+      break;
+    }
+    if (byteCutIndex === window2.length && totalBytes + entryBytes > hardMaxBytes) {
+      const availableRecordBytes = hardMaxBytes - totalBytes;
+      const compacted = availableRecordBytes > 0 ? compactOversizedVirtualHistoryEntry(entry, availableRecordBytes, measureRecordBytes) : void 0;
+      if (compacted === void 0) {
+        throw new VirtualHistoryResponseTooLargeError(totalBytes + entryBytes, hardMaxBytes);
+      }
+      return {
+        records: [compacted],
+        hasMore: index > 0,
+        cutIndex: index
+      };
+    }
+    totalBytes += entryBytes;
+    byteCutIndex = index;
+  }
+  if (trimmedByBytes) {
+    cutIndex = byteCutIndex;
+    if (turnWindow2 !== void 0 && turnStarts.length > 0 && !turnStarts.includes(cutIndex)) {
+      const nextTurnStart = turnStarts.find((start) => start > cutIndex && start < window2.length);
+      if (nextTurnStart !== void 0) {
+        cutIndex = nextTurnStart;
+      }
+    }
+  }
+  return {
+    records: window2.slice(cutIndex),
+    hasMore: cutIndex > 0,
+    cutIndex
+  };
+}
+
+// packages/plugin/src/acp/image-content.ts
+var AGY_IMAGE_MEDIA_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+var AGY_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+var AGY_MAX_IMAGES = 4;
+var AGY_MAX_MESSAGE_IMAGE_BYTES = 32 * 1024 * 1024;
+function parseAcpImage(value) {
+  const image = value;
+  const mimeType = image?.mimeType ?? image?.mediaType;
+  const data2 = image?.data;
+  if (image?.type !== "image" || typeof mimeType !== "string" || !AGY_IMAGE_MEDIA_TYPES.includes(mimeType) || typeof data2 !== "string" || data2.length === 0 || data2.length > Math.ceil(AGY_MAX_IMAGE_BYTES / 3) * 4 || data2.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(data2)) throw new Error("Invalid AGY image attachment.");
+  const tail = data2.slice(-4);
+  if (btoa(atob(tail)) !== tail) throw new Error("Invalid AGY image base64.");
+  const bytes = imageByteLength(data2);
+  if (bytes > AGY_MAX_IMAGE_BYTES) throw new Error("AGY image attachment exceeds the size limit.");
+  const dimensions2 = imageDimensions(mimeType, data2);
+  if (!dimensions2 || dimensions2.width < 1 || dimensions2.height < 1 || dimensions2.width > 8192 || dimensions2.height > 8192 || dimensions2.width * dimensions2.height > 4e7) throw new Error("Invalid AGY image dimensions or media type.");
+  return { type: "image", mimeType, data: data2 };
+}
+function imageByteLength(data2) {
+  return data2.length / 4 * 3 - (data2.endsWith("==") ? 2 : data2.endsWith("=") ? 1 : 0);
+}
+function jpegDimensions(data2) {
+  const size2 = imageByteLength(data2);
+  if (size2 > AGY_MAX_IMAGE_BYTES) return void 0;
+  let start = -1;
+  let buffer3 = "";
+  const byte = (offset3) => {
+    if (offset3 < start || offset3 >= start + buffer3.length) {
+      start = offset3 - offset3 % 3;
+      buffer3 = atob(data2.slice(start / 3 * 4, start / 3 * 4 + 256));
+    }
+    return buffer3.charCodeAt(offset3 - start);
+  };
+  const uint16 = (offset3) => byte(offset3) * 256 + byte(offset3 + 1);
+  if (size2 < 4 || uint16(0) !== 65496) return void 0;
+  let offset2 = 2;
+  while (offset2 < size2 && byte(offset2) === 255) {
+    do {
+      offset2++;
+    } while (offset2 < size2 && byte(offset2) === 255);
+    const marker = byte(offset2++);
+    if (marker === 217 || marker === 218) return void 0;
+    if (marker === 1 || marker >= 208 && marker <= 215) continue;
+    if (offset2 + 2 > size2) return void 0;
+    const length = uint16(offset2);
+    if (length < 2 || offset2 + length > size2) return void 0;
+    if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+      return length >= 8 ? { width: uint16(offset2 + 5), height: uint16(offset2 + 3) } : void 0;
+    }
+    offset2 += length;
+  }
+  return void 0;
+}
+function imageDimensions(mediaType, data2) {
+  if (mediaType === "image/jpeg") return jpegDimensions(data2);
+  const bytes = Uint8Array.from(atob(data2.slice(0, 40)), (char) => char.charCodeAt(0));
+  const be32 = (i) => bytes[i] * 16777216 + bytes[i + 1] * 65536 + bytes[i + 2] * 256 + bytes[i + 3] >>> 0;
+  const le16 = (i) => bytes[i] + bytes[i + 1] * 256;
+  const le24 = (i) => bytes[i] + bytes[i + 1] * 256 + bytes[i + 2] * 65536;
+  const text = (i, n) => String.fromCharCode(...bytes.slice(i, i + n));
+  if (mediaType === "image/png" && bytes.length >= 24 && text(1, 3) === "PNG" && bytes[0] === 137 && text(12, 4) === "IHDR") return { width: be32(16), height: be32(20) };
+  if (mediaType === "image/gif" && bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(text(0, 6))) return { width: le16(6), height: le16(8) };
+  if (mediaType === "image/webp" && bytes.length >= 30 && text(0, 4) === "RIFF" && text(8, 4) === "WEBP") {
+    if (text(12, 4) === "VP8X") return { width: le24(24) + 1, height: le24(27) + 1 };
+    if (text(12, 4) === "VP8 " && bytes[23] === 157 && bytes[24] === 1 && bytes[25] === 42) return { width: le16(26) & 16383, height: le16(28) & 16383 };
+    if (text(12, 4) === "VP8L" && bytes[20] === 47) return { width: 1 + bytes[21] + ((bytes[22] & 63) << 8), height: 1 + (bytes[22] >> 6) + (bytes[23] << 2) + ((bytes[24] & 15) << 10) };
+  }
+  return void 0;
+}
+function acpImageContent(image, attachmentId) {
+  const dimensions2 = imageDimensions(image.mimeType, image.data);
+  return { type: "image", attachment: { attachmentId, mediaType: image.mimeType, bytes: imageByteLength(image.data), ...dimensions2 }, mediaType: image.mimeType, data: image.data };
+}
+function acpImageLimits(backend) {
+  return backend === "antigravity" || backend === "hermes" || backend === "kimi" ? { maxImageBytes: AGY_MAX_IMAGE_BYTES, maxImagesPerMessage: AGY_MAX_IMAGES, maxMessageImageBytes: AGY_MAX_MESSAGE_IMAGE_BYTES, maxImagePixels: 4e7, maxImageDimension: 8192, mediaTypes: [...AGY_IMAGE_MEDIA_TYPES] } : { maxImageBytes: 0, maxImagesPerMessage: 0, mediaTypes: [] };
+}
+function acpOutputImages(images, seed) {
+  return images.flatMap((block, index) => {
+    try {
+      return [acpImageContent(parseAcpImage(block), `agy-image:reply-${seed}-${index}`)];
+    } catch {
+      return [];
+    }
+  });
+}
 
 // packages/plugin/src/acp/history-events.ts
 import { Buffer as Buffer2 } from "node:buffer";
@@ -85523,6 +85523,831 @@ function normalizeAcpTodos(value) {
   return items;
 }
 
+// packages/plugin/src/acp/virtual-history.ts
+var VIRTUAL_ACP_HOST_PAGE_SIZE = 60;
+var STRICT_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var IMAGE_ATTACHMENT_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
+function normalizeNativeEventEntry(value) {
+  if (!isRecord6(value) || value.type !== "event" || !isRecord6(value.event)) return void 0;
+  const { event: event2 } = value;
+  if (typeof event2.type !== "string" || typeof event2.seq !== "number" || !Number.isFinite(event2.seq)) {
+    return void 0;
+  }
+  if (typeof event2.time === "number" && Number.isFinite(event2.time)) {
+    return value;
+  }
+  return {
+    ...value,
+    type: "event",
+    event: { ...event2, type: event2.type, seq: event2.seq, time: 0 }
+  };
+}
+function eventContentBlocks(entry) {
+  const data2 = record5(entry.event.data);
+  return array2(data2.content ?? record5(data2.message).content);
+}
+function cacheSeqBounds(events, count) {
+  if (count <= 0) return { firstSeq: void 0, lastSeq: void 0 };
+  const startIndex = Math.max(0, count - MAX_ACP_CACHED_EVENTS_PER_SESSION);
+  return { firstSeq: events[startIndex]?.event.seq, lastSeq: events[count - 1]?.event.seq };
+}
+function wrapHistoryPage(run2) {
+  try {
+    return run2();
+  } catch (error62) {
+    if (error62 instanceof VirtualHistoryResponseTooLargeError) {
+      return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
+    }
+    throw error62;
+  }
+}
+var AcpVirtualHistory = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  pendingHistory = /* @__PURE__ */ new Map();
+  pendingOlderHistory = /* @__PURE__ */ new Map();
+  sessionCacheSync = /* @__PURE__ */ new WeakMap();
+  cacheImageAttachments(sessionId, content) {
+    for (const value of content) {
+      const block = record5(value);
+      const attachment = record5(block.attachment);
+      if (block.type === "image" && typeof attachment.attachmentId === "string" && typeof block.data === "string") {
+        this.ctx.imageAttachments.set(attachment.attachmentId, { sessionId, attachment, data: block.data });
+      }
+    }
+  }
+  cacheEventsImages(sessionId, events) {
+    for (const entry of events) this.cacheImageAttachments(sessionId, eventContentBlocks(entry));
+  }
+  deleteCachedSession(sessionId) {
+    this.ctx.historyCache.delete(sessionId);
+  }
+  async attachment(request2) {
+    const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
+    const session2 = this.ctx.lookupSession(extractSessionId(request2));
+    if (!IMAGE_ATTACHMENT_BACKENDS.has(this.ctx.backend) || session2 === void 0 || !attachmentId?.startsWith("agy-image:")) {
+      return failure2("attachment-error", "The image is not referenced by this Session.");
+    }
+    await this.hydrateSession(session2);
+    let cached2 = this.ctx.imageAttachments.get(attachmentId);
+    for (let page = 0; page < 100 && cached2?.sessionId !== session2.sessionId && session2.hostHistoryHasMore; page += 1) {
+      if (!await this.loadOlderHostPage(session2)) break;
+      cached2 = this.ctx.imageAttachments.get(attachmentId);
+    }
+    return cached2?.sessionId === session2.sessionId ? success2({ attachment: cached2.attachment, data: cached2.data }) : failure2("attachment-error", "The image attachment is unavailable or expired.");
+  }
+  supportsHostPagination() {
+    return this.ctx.client.loadSessionDetails !== void 0 && this.ctx.client.supportsHistoryPagination?.() === true;
+  }
+  async hydrateSession(session2) {
+    if (session2.blank || session2.events.length > 0 && !session2.staleHistory) return;
+    const cached2 = this.ctx.historyCache.getFresh(session2.sessionId);
+    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt === cached2.hostUpdatedAt)) {
+      this.restoreCachedSession(session2, cached2, false, this.ctx.historyCache.getVersion(session2.sessionId));
+      return;
+    }
+    const pending = this.pendingHistory.get(session2.sessionId);
+    if (pending) return pending;
+    const read = this.hydrateSessionOnce(session2);
+    this.pendingHistory.set(session2.sessionId, read);
+    try {
+      await read;
+    } finally {
+      if (this.pendingHistory.get(session2.sessionId) === read) this.pendingHistory.delete(session2.sessionId);
+    }
+  }
+  async hydrateSessionOnce(session2) {
+    const rawEvents = this.ctx.client.loadSessionDetails !== void 0 ? await this.loadHostSessionDetails(session2) : this.ctx.client.loadSessionHistory !== void 0 ? await this.loadLegacySessionHistory(session2) : [];
+    if (rawEvents !== void 0 && rawEvents.length > 0) this.applyHydratedEvents(session2, rawEvents);
+  }
+  async loadHostSessionDetails(session2) {
+    try {
+      const paginated = this.supportsHostPagination();
+      const details2 = paginated ? await this.ctx.client.loadSessionDetails(session2.sessionId, this.ctx.backend, void 0, { maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE }) : await this.ctx.client.loadSessionDetails(session2.sessionId, this.ctx.backend);
+      this.applySessionDetailMetadata(session2, details2, paginated);
+      return details2.events;
+    } catch (error62) {
+      return this.handleHistoryLoadError(session2, error62);
+    }
+  }
+  applySessionDetailMetadata(session2, details2, paginated) {
+    if (details2.modes !== void 0) {
+      session2.modes = details2.modes;
+      if (details2.modes.currentModeId) session2.agentPreset = details2.modes.currentModeId;
+    }
+    const commands = details2.availableCommands ?? details2.commands;
+    if (commands !== void 0) session2.availableCommands = commands;
+    if (details2.permissionPreset !== void 0 && isAcpPermissionPreset(details2.permissionPreset) && !this.ctx.selectedPermissions.has(session2.sessionId)) {
+      this.ctx.selectedPermissions.set(session2.sessionId, details2.permissionPreset);
+    }
+    session2.hostHistoryHasMore = paginated && details2.hasMore === true && typeof details2.oldestSeq === "number" && Number.isFinite(details2.oldestSeq);
+    session2.hostHistoryOldestSeq = session2.hostHistoryHasMore ? details2.oldestSeq : void 0;
+  }
+  async loadLegacySessionHistory(session2) {
+    try {
+      const events = await this.ctx.client.loadSessionHistory(session2.sessionId, this.ctx.backend);
+      session2.hostHistoryHasMore = false;
+      session2.hostHistoryOldestSeq = void 0;
+      return events;
+    } catch (error62) {
+      return this.handleHistoryLoadError(session2, error62);
+    }
+  }
+  handleHistoryLoadError(session2, error62) {
+    const stale = this.ctx.historyCache.getStale(session2.sessionId);
+    if (stale !== void 0 && stale.events.length > 0) {
+      this.restoreCachedSession(session2, stale, true, this.ctx.historyCache.getVersion(session2.sessionId));
+      return void 0;
+    }
+    if (STRICT_HISTORY_BACKENDS.has(this.ctx.backend)) throw error62;
+    return void 0;
+  }
+  applyHydratedEvents(session2, rawEvents) {
+    const events = [];
+    for (const rawEntry of rawEvents) {
+      const entry = normalizeNativeEventEntry(rawEntry);
+      if (entry !== void 0) events.push(entry);
+    }
+    if (events.length === 0) return;
+    session2.hydrated = true;
+    session2.staleHistory = false;
+    session2.events = events;
+    this.cacheEventsImages(session2.sessionId, session2.events);
+    this.syncSessionCache(session2, void 0, true);
+    const firstUser = session2.events.find((entry) => entry.event.type === "user/message");
+    this.ctx.applyPromptTitle(session2, extractPromptText(array2(record5(firstUser?.event.data).content)));
+    session2.blank = false;
+  }
+  async loadOlderHostPage(session2) {
+    if (!this.supportsHostPagination() || !session2.hostHistoryHasMore || session2.hostHistoryOldestSeq === void 0) return false;
+    const existing = this.pendingOlderHistory.get(session2.sessionId);
+    if (existing) return existing;
+    const task = this.fetchOlderHostPage(session2, session2.hostHistoryOldestSeq);
+    this.pendingOlderHistory.set(session2.sessionId, task);
+    try {
+      return await task;
+    } finally {
+      if (this.pendingOlderHistory.get(session2.sessionId) === task) this.pendingOlderHistory.delete(session2.sessionId);
+    }
+  }
+  async fetchOlderHostPage(session2, cursorBefore) {
+    const details2 = await this.ctx.client.loadSessionDetails(
+      session2.sessionId,
+      this.ctx.backend,
+      void 0,
+      { beforeSeq: cursorBefore, maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE }
+    );
+    const seenSeq = new Set(session2.events.map((entry) => entry.event.seq));
+    const prepended = [];
+    for (const rawEntry of details2.events) {
+      const entry = normalizeNativeEventEntry(rawEntry);
+      if (entry === void 0 || seenSeq.has(entry.event.seq)) continue;
+      seenSeq.add(entry.event.seq);
+      prepended.push(entry);
+    }
+    if (prepended.length > 0) {
+      session2.events = [...prepended, ...session2.events].sort((a, b) => a.event.seq - b.event.seq);
+      this.cacheEventsImages(session2.sessionId, prepended);
+    }
+    const nextOldest = typeof details2.oldestSeq === "number" && Number.isFinite(details2.oldestSeq) ? details2.oldestSeq : prepended[0]?.event.seq;
+    const advanced = details2.hasMore === true && typeof nextOldest === "number" && Number.isFinite(nextOldest) && nextOldest < cursorBefore;
+    session2.hostHistoryHasMore = advanced;
+    session2.hostHistoryOldestSeq = advanced ? nextOldest : void 0;
+    this.syncSessionCache(session2, void 0, prepended.length > 0);
+    return prepended.length > 0 || advanced;
+  }
+  async ensureHostHistoryBefore(session2, beforeSeq, limit) {
+    if (beforeSeq === void 0 || !session2.hostHistoryHasMore) return;
+    const targetCount = limit ?? 1;
+    for (let page = 0; page < 2 && session2.hostHistoryHasMore; page += 1) {
+      let count = 0;
+      for (const entry of session2.events) if (entry.event.seq < beforeSeq) count += 1;
+      if (count >= targetCount || !await this.loadOlderHostPage(session2)) break;
+    }
+  }
+  recordSessionCacheSync(session2, version3) {
+    this.sessionCacheSync.set(session2, { version: version3, eventsRef: session2.events, length: session2.events.length });
+  }
+  restoreCachedSession(session2, cached2, staleFallback, cacheVersion) {
+    session2.events = cached2.events;
+    session2.hydrated = !staleFallback && !cached2.stale && !cached2.truncated;
+    session2.staleHistory = staleFallback || Boolean(cached2.stale) || Boolean(cached2.truncated);
+    session2.hostHistoryHasMore = Boolean(cached2.truncated);
+    session2.hostHistoryOldestSeq = cached2.truncated ? cached2.events[0]?.event.seq : void 0;
+    session2.blank = cached2.blank;
+    this.restoreCachedMetadata(session2, cached2);
+    this.cacheEventsImages(session2.sessionId, session2.events);
+    if (cacheVersion !== void 0) this.recordSessionCacheSync(session2, cacheVersion);
+    else this.sessionCacheSync.delete(session2);
+  }
+  restoreCachedMetadata(session2, cached2) {
+    if (cached2.title !== void 0 && (!session2.titleOverridden || cached2.titleOverridden)) {
+      session2.title = cached2.title;
+      session2.titleOverridden = cached2.titleOverridden;
+      session2.titleFromPrompt = cached2.titleFromPrompt;
+    }
+    if (cached2.selectedModel !== void 0 && !this.ctx.selectedModels.has(session2.sessionId)) {
+      this.ctx.selectedModels.set(session2.sessionId, cached2.selectedModel);
+    }
+    if (cached2.permissionPreset !== void 0 && !this.ctx.selectedPermissions.has(session2.sessionId)) {
+      this.ctx.selectedPermissions.set(session2.sessionId, cached2.permissionPreset);
+    }
+  }
+  syncSessionCache(session2, appendedEvent, forceFullSync = false) {
+    const metadata = this.buildCachedMetadata(session2);
+    const synced = this.sessionCacheSync.get(session2);
+    if (!forceFullSync && synced !== void 0 && synced.eventsRef === session2.events) {
+      if (appendedEvent !== void 0 && this.tryAppendCachedEvent(session2, appendedEvent, metadata, synced)) return;
+      if (appendedEvent === void 0 && this.tryUpdateCachedMetadata(session2, metadata, synced)) return;
+    }
+    const nextVersion = this.ctx.historyCache.set(session2.sessionId, { events: session2.events, ...metadata });
+    this.recordSessionCacheSync(session2, nextVersion);
+  }
+  buildCachedMetadata(session2) {
+    const existingHostUpdatedAt = this.ctx.historyCache.getHostUpdatedAt(session2.sessionId);
+    const selectedModel = this.ctx.selectedModels.get(session2.sessionId);
+    const permissionPreset2 = this.ctx.selectedPermissions.get(session2.sessionId);
+    return {
+      blank: session2.blank && session2.events.length === 0,
+      hydrated: Boolean((session2.hydrated || session2.events.length > 0) && !session2.staleHistory),
+      stale: Boolean(session2.running || session2.staleHistory),
+      ...session2.hostHistoryHasMore ? { truncated: true } : {},
+      ...session2.title === void 0 ? {} : { title: session2.title },
+      ...session2.titleOverridden === void 0 ? {} : { titleOverridden: session2.titleOverridden },
+      ...session2.titleFromPrompt === void 0 ? {} : { titleFromPrompt: session2.titleFromPrompt },
+      hostUpdatedAt: session2.staleHistory && existingHostUpdatedAt !== void 0 ? existingHostUpdatedAt : session2.updatedAt,
+      ...selectedModel === void 0 ? {} : { selectedModel },
+      ...permissionPreset2 === void 0 ? {} : { permissionPreset: permissionPreset2 }
+    };
+  }
+  tryAppendCachedEvent(session2, appendedEvent, metadata, synced) {
+    if (session2.events.length === 0 || session2.events.length !== synced.length + 1 || session2.events[session2.events.length - 1] !== appendedEvent) return false;
+    const priorCount = session2.events.length - 1;
+    const { firstSeq, lastSeq } = cacheSeqBounds(session2.events, priorCount);
+    const nextVersion = this.ctx.historyCache.appendEvent(session2.sessionId, appendedEvent, metadata, synced.version, priorCount, firstSeq, lastSeq);
+    if (nextVersion === false) return false;
+    this.recordSessionCacheSync(session2, nextVersion);
+    return true;
+  }
+  tryUpdateCachedMetadata(session2, metadata, synced) {
+    if (session2.events.length !== synced.length) return false;
+    const { firstSeq, lastSeq } = cacheSeqBounds(session2.events, session2.events.length);
+    const nextVersion = this.ctx.historyCache.updateMetadata(session2.sessionId, metadata, synced.version, session2.events.length, firstSeq, lastSeq);
+    if (nextVersion === false) return false;
+    this.recordSessionCacheSync(session2, nextVersion);
+    return true;
+  }
+  async prepareHistoryRequest(request2, preferMaxMessages) {
+    const session2 = this.ctx.lookupSession(extractSessionId(request2));
+    if (session2 === void 0) return void 0;
+    await this.hydrateSession(session2);
+    const beforeSeq = optionalInteger(request2.beforeSeq);
+    const limit = preferMaxMessages ? optionalPositiveInteger(request2.maxMessages) ?? optionalPositiveInteger(request2.limit) : optionalPositiveInteger(request2.limit) ?? optionalPositiveInteger(request2.maxMessages);
+    await this.ensureHostHistoryBefore(session2, beforeSeq, limit);
+    return { session: session2, beforeSeq, limit, throughSeq: optionalInteger(request2.throughSeq), turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow) };
+  }
+  async sessionHistory(request2) {
+    const prepared = await this.prepareHistoryRequest(request2, true);
+    if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
+    const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
+    if (beforeSeq === void 0) this.ctx.rememberOpenedSession(session2.sessionId);
+    const projections = {
+      asOfSeq: session2.projectionSeq ?? -1,
+      values: {
+        title: session2.title ?? acpBackendLabel(this.ctx.backend),
+        sessionListMetadata: { blank: session2.blank && session2.events.length === 0, lastPromptAt: null },
+        modelSelection: this.ctx.modelSelectionProjection(session2.sessionId),
+        permissions: this.ctx.permissionsProjection(session2.sessionId),
+        imageLimits: acpImageLimits(this.ctx.backend),
+        ...session2.agentPreset !== void 0 ? { agentPreset: session2.agentPreset } : {},
+        ...session2.todos !== void 0 ? { todos: session2.todos } : {},
+        ...session2.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session2.contextUsage) } : {}
+      }
+    };
+    return wrapHistoryPage(() => {
+      const page = this.historyPage(session2, {
+        beforeSeq,
+        throughSeq,
+        limit,
+        turnWindow: turnWindow2,
+        extraEnvelopeBytes: utf8JsonByteLength({ events: [], projections }) + 16,
+        measureRecordBytes: (entry) => utf8JsonByteLength(entry) + utf8JsonByteLength({ event: entry.event }) + 1
+      });
+      return success2({ ...page, events: page.records.map((entry) => ({ event: entry.event })), projections });
+    });
+  }
+  async sessionPage(request2) {
+    const prepared = await this.prepareHistoryRequest(request2, false);
+    if (prepared === void 0) return failure2("session-not-found", "The Session was not found.");
+    const { session: session2, beforeSeq, limit, throughSeq, turnWindow: turnWindow2 } = prepared;
+    return wrapHistoryPage(() => {
+      const page = this.historyPage(session2, { beforeSeq, throughSeq, limit, turnWindow: turnWindow2 });
+      return success2({ records: page.records, hasMore: page.hasMore, cursor: page.cursor });
+    });
+  }
+  historyPage(session2, options = {}) {
+    const lastSessionSeq = session2.events.at(-1)?.event.seq ?? -1;
+    const throughSeq = Math.min(options.throughSeq ?? lastSessionSeq, lastSessionSeq);
+    const endSeq = Math.min(throughSeq, options.beforeSeq === void 0 ? throughSeq : options.beforeSeq - 1);
+    const window2 = endSeq < 0 ? [] : session2.events.filter((entry) => entry.event.seq <= endSeq);
+    let maxTurn = 0;
+    for (const entry of session2.events) {
+      if (isRecord6(entry.event.data) && typeof entry.event.data.turn === "number" && entry.event.data.turn > maxTurn) maxTurn = entry.event.data.turn;
+    }
+    const header = { version: 3, id: session2.sessionId, createdAt: session2.createdAt, cwd: session2.cwd, isSeeded: false };
+    const baseEnvelopeBytes = utf8JsonByteLength({
+      header,
+      cursor: endSeq,
+      nextTurn: maxTurn + 1,
+      records: [],
+      hasMore: true,
+      ...session2.running ? { activeTurnId: "cursor-live" } : {},
+      assistantStream: { revision: 0 }
+    }) + (options.extraEnvelopeBytes ?? 0);
+    const slice = selectVirtualHistorySlice(window2, {
+      maxMessages: options.limit,
+      turnWindow: options.turnWindow,
+      countSurfaceMessages: false,
+      maxBytes: options.maxBytes ?? VIRTUAL_HISTORY_MAX_BYTES,
+      hardMaxBytes: options.hardMaxBytes,
+      envelopeBytes: baseEnvelopeBytes,
+      measureRecordBytes: options.measureRecordBytes
+    });
+    return {
+      header,
+      cursor: slice.records.at(-1)?.event.seq ?? -1,
+      nextTurn: maxTurn + 1,
+      records: slice.records,
+      hasMore: slice.hasMore || Boolean(session2.hostHistoryHasMore),
+      ...session2.running ? { activeTurnId: "cursor-live" } : {},
+      assistantStream: { revision: 0 }
+    };
+  }
+};
+
+// packages/plugin/src/acp/virtual-prompt-commands.ts
+var IMAGE_PROMPT_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
+function parsePromptContent(rawContent, backend) {
+  const parts = array2(rawContent);
+  const text = extractPromptText(parts);
+  let images;
+  try {
+    images = parts.filter((part) => record5(part).type === "image").map(parseAcpImage);
+    const hasInvalidPart = parts.some((part) => !["text", "image"].includes(String(record5(part).type)));
+    if (images.length > 4 || images.length > 0 && !IMAGE_PROMPT_BACKENDS.has(backend) || hasInvalidPart) {
+      throw new Error("Unsupported ACP content.");
+    }
+  } catch {
+    return { ok: false, error: failure2("attachment-error", "Invalid or unsupported image attachment.") };
+  }
+  if (text === void 0 && images.length === 0) return { ok: false, error: failure2("attachment-error", "A prompt or image is required.") };
+  const imageBlocks = images.map((image) => acpImageContent(image, `agy-image:${crypto.randomUUID()}.${image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.slice(6)}`));
+  return { ok: true, value: { text, images, imageBlocks } };
+}
+function rollbackNewAttachments(imageAttachments, prevIds) {
+  for (const id7 of [...imageAttachments.keys()]) {
+    if (!prevIds.has(id7)) imageAttachments.delete(id7);
+  }
+}
+function findCatalogModel(catalog, provider, model) {
+  const group = catalog.groups.find((g) => g.id === provider || g.id.toLowerCase() === provider.toLowerCase());
+  let targetModel = group?.models.find((item) => item.id === model);
+  if (targetModel === void 0) {
+    const aliases = group?.models.filter((item) => item.id.endsWith(`/${model}`) || model.endsWith(`/${item.id}`));
+    if (aliases?.length === 1) targetModel = aliases[0];
+  }
+  return { group, targetModel };
+}
+function mergeAvailableCommands(base, remote, backendLabel, hasRemoteSupport) {
+  const merged = [...base];
+  for (const cmd of remote) {
+    if (merged.some((item) => item.name === cmd.name)) continue;
+    const hint = typeof cmd.input?.hint === "string" ? cmd.input.hint : void 0;
+    merged.push({ name: cmd.name, description: cmd.description ?? `Run /${cmd.name} on ${backendLabel}`, ...hint !== void 0 ? { input: { hint } } : {} });
+  }
+  if ((hasRemoteSupport || remote.length > 0) && !merged.some((item) => item.name === "compact")) {
+    merged.push({ name: "compact", description: `Compact conversation history in ${backendLabel}` });
+  }
+  return merged;
+}
+var AcpPromptCommands = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  commandSeq = 0;
+  async prompt(request2, signal) {
+    const session2 = this.ctx.lookupSession(extractSessionId(request2));
+    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
+    await this.ctx.hydrateSession(session2);
+    const parsed = parsePromptContent(request2.content, this.ctx.backend);
+    if (!parsed.ok) return parsed.error;
+    const { text, images, imageBlocks } = parsed.value;
+    const snapshot2 = this.snapshotPromptState(session2);
+    this.ctx.cacheImageAttachments(session2.sessionId, imageBlocks);
+    try {
+      await this.ctx.live.ensureFollow(session2);
+    } catch (error62) {
+      rollbackNewAttachments(this.ctx.imageAttachments, snapshot2.prevAttachmentIds);
+      throw error62;
+    }
+    const follow = [...this.ctx.follows].find((f) => f.sessionId === session2.sessionId);
+    const followSnapshot = { turn: follow?.turn, stepOpen: follow?.stepOpen, nextSeq: follow?.nextSeq };
+    const requestId2 = typeof request2.requestId === "string" && request2.requestId.length > 0 ? request2.requestId : void 0;
+    this.emitOptimisticTurn(session2, follow, text, imageBlocks, requestId2);
+    try {
+      await this.ctx.client.prompt(session2.acpSessionId, text ?? "", signal, images, this.ctx.backend);
+    } catch (error62) {
+      this.rollbackPromptFailure(session2, follow, snapshot2, followSnapshot, error62);
+      throw error62;
+    }
+    return success2({ accepted: true });
+  }
+  snapshotPromptState(session2) {
+    return {
+      hadFollow: [...this.ctx.follows].some((f) => f.sessionId === session2.sessionId),
+      prevEventsLen: session2.events.length,
+      prevBlank: session2.blank,
+      prevHydrated: session2.hydrated,
+      prevRunning: session2.running,
+      prevUpdatedAt: session2.updatedAt,
+      prevTitle: session2.title,
+      prevTitleFromPrompt: session2.titleFromPrompt,
+      prevTitleOverridden: session2.titleOverridden,
+      prevAttachmentIds: new Set(this.ctx.imageAttachments.keys())
+    };
+  }
+  emitOptimisticTurn(session2, follow, text, imageBlocks, requestId2) {
+    if (follow !== void 0) {
+      follow.turn += 1;
+      follow.stepOpen = true;
+      this.ctx.live.pushEvent(follow, "turn/start", { turn: follow.turn });
+      this.ctx.live.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
+      this.ctx.live.pushEvent(follow, "user/message", {
+        id: `user:${Date.now()}`,
+        role: "user",
+        content: [...text ? [{ type: "text", text }] : [], ...imageBlocks],
+        source: requestId2 ? { kind: "user", rpcId: requestId2 } : { kind: "user" }
+      });
+    }
+    this.ctx.titles.applyPrompt(session2, text);
+    session2.blank = false;
+    session2.hydrated = true;
+    session2.running = true;
+    session2.updatedAt = Date.now();
+    this.ctx.syncSessionCache(session2);
+    this.ctx.events.emitRemoteEvent("api-session/status", [session2.sessionId, true]);
+    this.ctx.publishWorkspaceBaseline();
+  }
+  rollbackPromptFailure(session2, follow, snapshot2, followSnapshot, error62) {
+    if (!follow?.streamActive && session2.events.length === snapshot2.prevEventsLen + 3) {
+      this.restoreCleanPromptSnapshot(session2, follow, snapshot2, followSnapshot);
+    } else {
+      session2.running = false;
+      if (follow !== void 0 && !follow.closed && (follow.stepOpen || follow.streamActive)) {
+        const code = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : "ACP_PROMPT_FAILED";
+        const message = error62 instanceof Error ? error62.message : String(error62);
+        this.ctx.live.closeFollowAfterRemoteStreamClosed(follow, { kind: "error", error: { code, message } });
+      }
+    }
+    this.ctx.events.emitRemoteEvent("api-session/status", [session2.sessionId, false]);
+    this.ctx.syncSessionCache(session2);
+    this.ctx.publishWorkspaceBaseline();
+  }
+  restoreCleanPromptSnapshot(session2, follow, snapshot2, followSnapshot) {
+    session2.events.length = snapshot2.prevEventsLen;
+    session2.blank = snapshot2.prevBlank;
+    session2.hydrated = snapshot2.prevHydrated;
+    session2.running = snapshot2.prevRunning;
+    session2.updatedAt = snapshot2.prevUpdatedAt;
+    const titleChanged = session2.title !== snapshot2.prevTitle;
+    session2.title = snapshot2.prevTitle;
+    session2.titleFromPrompt = snapshot2.prevTitleFromPrompt;
+    session2.titleOverridden = snapshot2.prevTitleOverridden;
+    if (titleChanged) this.ctx.publishProjection(session2.sessionId, "title", snapshot2.prevTitle ?? this.ctx.backendLabel());
+    rollbackNewAttachments(this.ctx.imageAttachments, snapshot2.prevAttachmentIds);
+    if (follow !== void 0) {
+      follow.turn = followSnapshot.turn;
+      follow.stepOpen = followSnapshot.stepOpen;
+      follow.nextSeq = followSnapshot.nextSeq;
+      if (!snapshot2.hadFollow || follow.hasConsumer) {
+        follow.closed = true;
+        this.ctx.follows.delete(follow);
+        follow.queue.close();
+        void follow.close?.().catch(() => void 0);
+      }
+    }
+  }
+  async cancel(request2, signal) {
+    const session2 = this.ctx.lookupSession(extractSessionId(request2));
+    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
+    await this.ctx.client.cancel(session2.acpSessionId, signal);
+    session2.running = false;
+    for (const follow of this.ctx.follows) {
+      if (follow.sessionId === session2.sessionId) {
+        this.ctx.live.closeFollowAfterRemoteStreamClosed(follow, { kind: "aborted", reason: { kind: "user" } });
+      }
+    }
+    this.ctx.syncSessionCache(session2);
+    this.ctx.events.emitRemoteEvent("api-session/status", [session2.sessionId, false]);
+    return success2({ accepted: true });
+  }
+  async agentPresetsList() {
+    const sessionId = await this.ctx.preferredSessionId();
+    if (sessionId === void 0 || this.ctx.client.sessionModes === void 0) return success2({ presets: [] });
+    const session2 = this.ctx.sessions.get(sessionId);
+    const modes = session2?.modes ?? await this.ctx.client.sessionModes(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend);
+    if (session2 !== void 0) {
+      session2.modes = modes;
+      if (modes.currentModeId) session2.agentPreset = modes.currentModeId;
+    }
+    const presets = modes.availableModes.map((mode2) => ({
+      id: mode2.id,
+      isDefault: mode2.id === "default" || mode2.id === modes.currentModeId,
+      ...mode2.name !== void 0 ? { name: mode2.name } : {},
+      ...mode2.description !== void 0 ? { description: mode2.description } : {}
+    }));
+    return success2({ presets });
+  }
+  async agentPresetSelect(args, signal) {
+    const req = requestArg(args);
+    const sessionId = this.ctx.resolveSessionId(string4(args.agentId) ?? extractSessionId(req));
+    const session2 = this.ctx.sessions.get(sessionId);
+    const agentPreset = requiredString(args.agentPreset ?? req.agentPreset ?? req.modeId, "agentPreset");
+    if (this.ctx.client.setMode === void 0) return failure2("mode-unavailable", `${this.ctx.backendLabel()} Remote does not support mode switching.`);
+    const result = await this.ctx.client.setMode(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend, agentPreset, signal);
+    const committed = result.currentModeId ?? agentPreset;
+    if (session2 !== void 0) {
+      session2.agentPreset = committed;
+      if (session2.modes !== void 0) session2.modes = { ...session2.modes, currentModeId: committed };
+    }
+    this.ctx.events.publishProjection(sessionId, "agentPreset", committed, this.ctx.nextProjectionSeq(sessionId));
+    return success2(committed);
+  }
+  modelSelection(sessionId) {
+    const resolved = this.ctx.resolveSessionId(sessionId);
+    return this.ctx.selectedModels.get(resolved) ?? this.ctx.selectedModels.get(sessionId) ?? modelCatalog(this.ctx.backend).default;
+  }
+  modelSelectionProjection(sessionId) {
+    const selection = this.modelSelection(sessionId);
+    return { lastUsed: selection, next: selection };
+  }
+  permissionSelection(sessionId) {
+    const resolved = this.ctx.resolveSessionId(sessionId);
+    return this.ctx.selectedPermissions.get(resolved) ?? this.ctx.selectedPermissions.get(sessionId);
+  }
+  permissionsProjection(sessionId) {
+    return acpPermissionsProjection(this.permissionSelection(sessionId));
+  }
+  setPermissionSelection(sessionId, preset) {
+    const resolved = this.ctx.resolveSessionId(sessionId);
+    if (preset === void 0) {
+      this.ctx.selectedPermissions.delete(resolved);
+      this.ctx.selectedPermissions.delete(sessionId);
+    } else {
+      this.ctx.selectedPermissions.set(resolved, preset);
+      this.ctx.selectedPermissions.set(sessionId, preset);
+    }
+    const seq = this.ctx.nextProjectionSeq(resolved);
+    this.ctx.events.publishProjection(resolved, "permissions", this.permissionsProjection(resolved), seq);
+    if (resolved !== sessionId) this.ctx.events.publishProjection(sessionId, "permissions", this.permissionsProjection(resolved), seq);
+    const session2 = this.ctx.sessions.get(resolved);
+    if (session2 !== void 0) this.ctx.syncSessionCache(session2);
+    if (this.ctx.client.selectPermission) {
+      void this.ctx.client.selectPermission(nativeAcpId(resolved, this.ctx.backend), this.ctx.backend, preset ?? "workspace-write").catch(() => void 0);
+    }
+  }
+  async commandList(args) {
+    const rawId = extractSessionId(args);
+    const sessionId = rawId ? this.ctx.resolveSessionId(rawId) : void 0;
+    const session2 = sessionId ? this.ctx.sessions.get(sessionId) : void 0;
+    const base = [{
+      name: "permission",
+      description: `Switch the ${this.ctx.backendLabel()} Remote sandbox mode and approval policy`,
+      input: { hint: "<preset>" }
+    }];
+    const remote = await this.loadRemoteCommands(sessionId, session2);
+    return mergeAvailableCommands(base, remote, this.ctx.backendLabel(), this.ctx.client.sessionCommands !== void 0);
+  }
+  async loadRemoteCommands(sessionId, session2) {
+    const cached2 = session2?.availableCommands ?? [];
+    if (cached2.length > 0 || sessionId === void 0 || this.ctx.client.sessionCommands === void 0) return cached2;
+    try {
+      const fetched = await this.ctx.client.sessionCommands(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend);
+      if (session2 !== void 0 && fetched.length > 0) session2.availableCommands = fetched;
+      return fetched;
+    } catch {
+      return [];
+    }
+  }
+  async executeCommand(args, signal) {
+    const sessionId = this.ctx.resolveSessionId(requiredString(args.agentId ?? args.sessionId, "agentId"));
+    const session2 = this.ctx.sessions.get(sessionId);
+    const line = requiredString(args.line, "command line").trim();
+    const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
+    if (permissionMatch !== null) return this.executePermissionCommand(sessionId, permissionMatch[1] ?? "");
+    const slashMatch = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/u.exec(line);
+    if (slashMatch === null || session2 === void 0) return void 0;
+    const commandName = slashMatch[1].toLowerCase();
+    const upstreamNames = new Set((session2.availableCommands ?? []).map((cmd) => cmd.name.toLowerCase()));
+    if (commandName !== "compact" && !upstreamNames.has(commandName)) return void 0;
+    const commandId = `acp-command:${++this.commandSeq}`;
+    await this.prompt({ sessionId, content: [{ type: "text", text: line }] }, signal ?? new AbortController().signal);
+    return { commandId, result: { kind: "success", text: `Ran ${line}` } };
+  }
+  executePermissionCommand(sessionId, rawArg) {
+    const commandId = `acp-permission:${++this.commandSeq}`;
+    const requested = rawArg.trim();
+    if (requested === "") {
+      return { commandId, result: { kind: "success", text: `current preset ${this.permissionSelection(sessionId) ?? "Host settings (not reported)"}` } };
+    }
+    if (!isAcpPermissionPreset(requested)) {
+      return { commandId, result: { kind: "error", text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` } };
+    }
+    this.setPermissionSelection(sessionId, requested);
+    return { commandId, result: { kind: "success", text: `preset ${requested}` } };
+  }
+  async hostSessionModels(sessionId) {
+    const resolvedId = this.ctx.resolveSessionId(sessionId);
+    if (!this.ctx.client.sessionModels) {
+      const catalog = modelCatalog(this.ctx.backend);
+      return { current: this.modelSelection(resolvedId), routable: false, groups: catalog.groups, failures: [] };
+    }
+    const models = await this.ctx.client.sessionModels(nativeAcpId(resolvedId, this.ctx.backend), this.ctx.backend);
+    this.ctx.selectedModels.set(resolvedId, models.current);
+    return models;
+  }
+  async selectModel(request2) {
+    const rawSessionId = extractSessionId(request2);
+    const sessionId = this.ctx.resolveSessionId(rawSessionId);
+    const provider = requiredString(request2.provider, "provider");
+    const model = requiredString(request2.model, "model");
+    const reasoningEffort = string4(request2.reasoningEffort);
+    const catalog = await this.hostSessionModels(sessionId);
+    const { group, targetModel } = findCatalogModel(catalog, provider, model);
+    if (group === void 0 || targetModel === void 0) return failure2("model-unavailable", `The selected ${this.ctx.backend} model is unavailable on this Host.`);
+    const supportedEfforts = targetModel.reasoning?.efforts.map((effort) => effort.id) ?? [];
+    if (reasoningEffort !== void 0 && !supportedEfforts.includes(reasoningEffort)) {
+      return failure2("model-unavailable", `The selected reasoning effort is unavailable for this ${this.ctx.backend} model.`);
+    }
+    if (!this.ctx.client.selectModel) return failure2("model-unavailable", "The Host does not support ACP model selection.");
+    const selected = { provider: group.id, model: targetModel.id, ...reasoningEffort === void 0 ? {} : { reasoningEffort } };
+    const confirmed = await this.ctx.client.selectModel(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend, selected);
+    this.ctx.selectedModels.set(sessionId, confirmed);
+    if (rawSessionId && rawSessionId !== sessionId) this.ctx.selectedModels.set(rawSessionId, confirmed);
+    const session2 = this.ctx.sessions.get(sessionId);
+    if (session2 !== void 0) this.ctx.syncSessionCache(session2);
+    const seq = this.ctx.nextProjectionSeq(sessionId);
+    this.ctx.events.publishProjection(sessionId, "modelSelection", this.modelSelectionProjection(sessionId), seq);
+    if (rawSessionId && rawSessionId !== sessionId) this.ctx.events.publishProjection(rawSessionId, "modelSelection", this.modelSelectionProjection(sessionId), seq);
+    return success2({ selected: this.modelSelection(sessionId) });
+  }
+};
+
+// packages/plugin/src/acp/virtual-rpc-router.ts
+var ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES = [
+  "settings/",
+  "pluginManager/",
+  "pluginMarket/",
+  "pluginRecommendations/",
+  "pluginRegistryProbe/",
+  "credentials/",
+  "llm/",
+  "account/"
+];
+var ALLOWED_HOST_CARRIER_DISPATCH_EXACT = /* @__PURE__ */ new Set([
+  "pluginInventory/list",
+  "permissionPresets/catalog",
+  "speech/catalog",
+  "speech/transcribe",
+  "speech/prepare",
+  "speech/configure",
+  "speech/cancelPreparation"
+]);
+function isAllowedHostCarrierDispatch(endpoint) {
+  return ALLOWED_HOST_CARRIER_DISPATCH_EXACT.has(endpoint) || ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES.some((prefix) => endpoint.startsWith(prefix));
+}
+function isAllowedHostCarrierOpen(endpoint) {
+  return endpoint === "remoteAccess/follow" || endpoint === "speech/follow" || endpoint.startsWith("account/") || endpoint.startsWith("settings/");
+}
+function describeHost(ctx) {
+  const selectedId = ctx.workspaceSessions.selectedWorkspaceId;
+  const workspace2 = selectedId === void 0 ? void 0 : ctx.workspaceById.get(selectedId);
+  const name2 = ctx.backendLabel();
+  return {
+    version: `${name2} Remote`,
+    cwd: workspace2?.path ?? "",
+    home: workspace2?.path ?? "",
+    provider: name2,
+    model: modelCatalog(ctx.backend).default.model,
+    attachedSessions: ctx.sessions.size,
+    canOpenPath: workspace2 !== void 0
+  };
+}
+async function listDirectory(ctx, request2, signal) {
+  const selectedId = ctx.workspaceSessions.selectedWorkspaceId;
+  const workspace2 = selectedId === void 0 ? void 0 : ctx.workspaceById.get(selectedId);
+  if (workspace2 === void 0) return failure2("workspace-not-found", `The ${ctx.backendLabel()} virtual Workspace was not found.`);
+  const path = string4(request2.path) ?? workspace2.path;
+  return success2(await ctx.client.listDirectory(path, signal));
+}
+async function handleModelCatalog(ctx) {
+  const sessionId = await ctx.workspaceSessions.preferredSessionId();
+  const catalog = modelCatalog(ctx.backend);
+  if (!sessionId) return success2(catalog);
+  const models = await ctx.promptCommands.hostSessionModels(sessionId);
+  return success2({
+    default: models.current,
+    routableProviders: models.routable ? [models.current.provider] : [],
+    groups: models.groups,
+    failures: models.failures
+  });
+}
+async function handleSessionModels(ctx, args) {
+  const sessionId = ctx.workspaceSessions.resolveSessionId(extractSessionId(requestArg(args)));
+  try {
+    return success2(await ctx.promptCommands.hostSessionModels(sessionId));
+  } catch {
+    return failure2("model-unavailable", "The Host model catalog is unavailable.");
+  }
+}
+function handleSelectPermission(ctx, args) {
+  const req = requestArg(args);
+  const sessionId = ctx.workspaceSessions.resolveSessionId(extractSessionId(req));
+  const preset = requiredString(req.preset, "preset");
+  if (!isAcpPermissionPreset(preset)) return failure2("invalid-preset", `unknown preset "${preset}"`);
+  ctx.promptCommands.setPermissionSelection(sessionId, preset);
+  return success2({ preset });
+}
+var ACP_VIRTUAL_RPC_HANDLERS = Object.freeze({
+  // Events
+  "$events/result": (ctx, args, signal) => ctx.events.answerRemoteEvent(args, signal),
+  // Workspace management
+  "workspace/list": (ctx) => success2({
+    items: ctx.workspaceSessions.visibleWorkspaces().map(nativeWorkspace),
+    archivedSessionIds: [...ctx.archivedSessionIds],
+    pinnedSessionIds: [...ctx.pinnedSessionIds]
+  }),
+  "workspace/create": (ctx, args) => ctx.workspaceSessions.createWorkspace(requestArg(args)),
+  "workspace/rename": (ctx, args) => ctx.workspaceSessions.renameWorkspace(requestArg(args)),
+  "workspace/delete": (ctx, args) => ctx.workspaceSessions.deleteWorkspace(requestArg(args)),
+  "workspace/insertBefore": (ctx, args) => ctx.workspaceSessions.reorderWorkspaces(requestArg(args)),
+  "workspace/insertSessionBefore": (ctx, args) => ctx.workspaceSessions.workspaceForSession(requestArg(args)),
+  "workspace/archiveSession": (ctx, args) => ctx.workspaceSessions.archiveSession(requestArg(args)),
+  "workspace/pinSession": (ctx, args) => ctx.workspaceSessions.pinSession(requestArg(args)),
+  "workspace/unpinSession": (ctx, args) => ctx.workspaceSessions.unpinSession(requestArg(args)),
+  // Session lifecycle & history
+  "session/list": async (ctx) => success2({ items: await ctx.workspaceSessions.handleSessionList() }),
+  "session/projections": (ctx, args) => ctx.workspaceSessions.sessionProjections(requestArg(args)),
+  "session/search": (ctx, args) => success2(ctx.workspaceSessions.searchSessions(requestArg(args))),
+  "session/create": (ctx, args, signal) => ctx.workspaceSessions.createSession(requestArg(args), signal),
+  "session/fork": (ctx, args, signal) => ctx.workspaceSessions.forkSession(requestArg(args), signal),
+  "session/history": (ctx, args) => ctx.history.sessionHistory(requestArg(args)),
+  "session/events": (ctx, args) => ctx.history.sessionPage(requestArg(args)),
+  "session/page": (ctx, args) => ctx.history.sessionPage(requestArg(args)),
+  "session/prompt": (ctx, args, signal) => ctx.promptCommands.prompt(requestArg(args), signal),
+  "session/cancel": (ctx, args, signal) => ctx.promptCommands.cancel(requestArg(args), signal),
+  "session/rename": (ctx, args) => ctx.workspaceSessions.renameSession(requestArg(args)),
+  "session/updateQueue": (ctx) => failure2("queue-item-not-found", `${ctx.backendLabel()} does not expose a DSH inbox queue.`),
+  "session/attachment": (ctx, args) => ctx.history.attachment(requestArg(args)),
+  // Presets, models & permissions
+  "agentPresets/list": (ctx) => ctx.promptCommands.agentPresetsList(),
+  "agentPresets/select": (ctx, args, signal) => ctx.promptCommands.agentPresetSelect(args, signal),
+  "session/modelCatalog": (ctx) => handleModelCatalog(ctx),
+  "models/catalog": (ctx) => handleModelCatalog(ctx),
+  "session/models": (ctx, args) => handleSessionModels(ctx, args),
+  "session/selectModel": (ctx, args) => ctx.promptCommands.selectModel(requestArg(args)),
+  "session/selectPermission": (ctx, args) => handleSelectPermission(ctx, args),
+  "session/initializeDefaultModel": () => success2(void 0),
+  "models/initializeDefaultModel": () => success2(void 0),
+  // Workspace paths, host metadata, skills, jobs & commands
+  "session/canOpenWorkspacePath": (ctx) => ctx.workspaceSessions.selectedWorkspaceId !== void 0,
+  "session/openWorkspacePath": (ctx) => failure2("bad-request", `Opening Host paths is unavailable in ${ctx.backendLabel()} mode.`),
+  "host/describe": (ctx) => success2(describeHost(ctx)),
+  "host/listDirectory": (ctx, args, signal) => listDirectory(ctx, requestArg(args), signal),
+  "directoryPicker/list": (ctx, args, signal) => listDirectory(ctx, requestArg(args), signal),
+  "skills/list": () => success2({ skills: [] }),
+  "job/kill": () => success2({ outcome: "already-finished" }),
+  "commands/list": (ctx, args) => ctx.promptCommands.commandList(requestArg(args)),
+  "commands/execute": (ctx, args, signal) => ctx.promptCommands.executeCommand(requestArg(args), signal)
+});
+async function dispatchAcpVirtualRpc(ctx, endpoint, payload, signal) {
+  try {
+    const args = carrierArgs(payload);
+    if (ACP_TOOL_CALL_ENDPOINTS.some((item) => item === endpoint)) {
+      if (!ctx.client.workspaceToolCall) return business(failure2("method-not-found", "The Host does not support ACP workspace tools."));
+      const sessionId = requiredString(args.workspaceFileScopeId ?? args.agentId ?? args.sessionId, "sessionId");
+      return business(await ctx.client.workspaceToolCall(nativeAcpId(sessionId, ctx.backend), ctx.backend, endpoint, args, signal));
+    }
+    if (Object.prototype.hasOwnProperty.call(ACP_VIRTUAL_RPC_HANDLERS, endpoint)) {
+      return business(await ACP_VIRTUAL_RPC_HANDLERS[endpoint](ctx, args, signal));
+    }
+    return ctx.hostCarrier !== void 0 && isAllowedHostCarrierDispatch(endpoint) ? await ctx.hostCarrier.dispatch(endpoint, payload, signal) : fail2("method-not-found", `${ctx.backendLabel()} virtual Harness does not implement ${endpoint}.`);
+  } catch (error62) {
+    return failFrom(error62);
+  }
+}
+
 // packages/plugin/src/acp/virtual-titles.ts
 var OPENCODE_DEFAULT_TITLE = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 var AcpSessionTitles = class {
@@ -85603,8 +86428,394 @@ function waitForTitle(delay2, signal) {
   });
 }
 
+// packages/plugin/src/acp/virtual-workspace-sessions.ts
+var STRICT_DISCOVERY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "hermes", "kimi"]);
+function isMethodNotFoundError(err5) {
+  const code = err5 && typeof err5 === "object" && "code" in err5 ? err5.code : void 0;
+  return code === "METHOD_NOT_FOUND" || code === "method-not-found" || code === -32601;
+}
+function matchesSessionQuery(session2, query) {
+  if (!query) return true;
+  if ((session2.title ?? "").toLowerCase().includes(query) || session2.cwd.toLowerCase().includes(query)) return true;
+  return session2.events.some((entry) => JSON.stringify(entry.event.data ?? "").toLowerCase().includes(query));
+}
+var AcpWorkspaceSessions = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  _selectedWorkspaceId;
+  lastOpenedSessionId;
+  openedWorkspaceSessions = /* @__PURE__ */ new Map();
+  workspaceOrder = [];
+  hasExplicitWorkspaceOrder = false;
+  get selectedWorkspaceId() {
+    return this._selectedWorkspaceId;
+  }
+  get openedSessionId() {
+    return this.lastOpenedSessionId;
+  }
+  get openedSessions() {
+    return new Map(this.openedWorkspaceSessions);
+  }
+  workspaceNotFound() {
+    return failure2("workspace-not-found", `The ${this.ctx.backendLabel()} virtual Workspace was not found.`);
+  }
+  rememberOpenedSession(sessionId) {
+    if (this.ctx.isClosed()) return;
+    this.lastOpenedSessionId = sessionId;
+    for (const workspace2 of this.ctx.workspaceById.values()) {
+      if (!workspace2.sessionIds.includes(sessionId)) continue;
+      this.openedWorkspaceSessions.delete(workspace2.workspaceId);
+      this.openedWorkspaceSessions.set(workspace2.workspaceId, sessionId);
+      if (this.openedWorkspaceSessions.size > 64) this.openedWorkspaceSessions.delete(this.openedWorkspaceSessions.keys().next().value);
+    }
+  }
+  async workspaces() {
+    for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
+    return [...this.ctx.workspaceById.values()];
+  }
+  visibleWorkspaces() {
+    for (const workspace2 of this.ctx.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
+    const ordered = [];
+    for (const id7 of this.workspaceOrder) {
+      const item = this.ctx.workspaceById.get(id7);
+      if (item !== void 0) ordered.push(item);
+    }
+    for (const item of this.ctx.workspaceById.values()) {
+      if (!ordered.some((existing) => existing.workspaceId === item.workspaceId)) ordered.push(item);
+    }
+    if (this.hasExplicitWorkspaceOrder || this._selectedWorkspaceId === void 0) return ordered;
+    const selected = this.ctx.workspaceById.get(this._selectedWorkspaceId);
+    return selected === void 0 ? ordered : [selected, ...ordered.filter((item) => item.workspaceId !== selected.workspaceId)];
+  }
+  rememberWorkspace(workspace2) {
+    this.ctx.workspaceById.set(workspace2.workspaceId, workspace2);
+    if (!this.workspaceOrder.includes(workspace2.workspaceId)) this.workspaceOrder.push(workspace2.workspaceId);
+  }
+  async selectWorkspace(workspaceId) {
+    const workspace2 = this.ctx.workspaceById.get(workspaceId) ?? recreateWorkspaceFromId(workspaceId, this.ctx.backend);
+    if (workspace2 === void 0) throw new Error(`The selected ${this.ctx.backendLabel()} workspace is no longer available.`);
+    return this.activateWorkspace(workspace2);
+  }
+  async selectOrCreateWorkspace(path, title) {
+    const trimmed = path.trim();
+    if (trimmed.length === 0) throw new Error(`A ${this.ctx.backendLabel()} working directory is required.`);
+    const existing = [...this.ctx.workspaceById.values()].find((item) => item.path === trimmed);
+    return this.activateWorkspace(existing ?? await this.buildNewWorkspace(trimmed, title));
+  }
+  async buildNewWorkspace(trimmedPath, title) {
+    let persisted;
+    if (this.ctx.client.createWorkspace !== void 0) {
+      try {
+        persisted = await this.ctx.client.createWorkspace(trimmedPath, this.ctx.backend, title);
+      } catch (err5) {
+        if (!isMethodNotFoundError(err5)) throw err5;
+      }
+    }
+    return createAcpWorkspaceView(persisted?.path ?? trimmedPath, this.ctx.backend, persisted?.title ?? title);
+  }
+  async activateWorkspace(workspace2) {
+    this.rememberWorkspace(workspace2);
+    this._selectedWorkspaceId = workspace2.workspaceId;
+    await this.discoverAndAttachSessions(workspace2);
+    if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
+    this.ctx.publishWorkspaceBaseline();
+    return this.ctx.workspaceById.get(workspace2.workspaceId) ?? workspace2;
+  }
+  async createWorkspace(request2) {
+    const path = string4(request2.path)?.trim();
+    const title = string4(request2.title)?.trim();
+    if (!path) return failure2("bad-request", `A ${this.ctx.backendLabel()} working directory is required.`);
+    const workspace2 = await this.selectOrCreateWorkspace(path, title);
+    this.ctx.publishWorkspaceBaseline();
+    return success2({ workspace: nativeWorkspace(workspace2), created: true });
+  }
+  async renameWorkspace(request2) {
+    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
+    const title = string4(request2.title)?.trim();
+    const workspace2 = this.ctx.workspaceById.get(workspaceId);
+    if (workspace2 === void 0) return this.workspaceNotFound();
+    if (!title) return failure2("bad-request", "A Workspace name is required.");
+    if (this.ctx.client.renameWorkspace !== void 0) await this.ctx.client.renameWorkspace(workspace2.path, this.ctx.backend, title);
+    const next = { ...workspace2, title, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    this.ctx.workspaceById.set(workspaceId, next);
+    this.ctx.publishWorkspaceBaseline();
+    return success2({ workspace: nativeWorkspace(next) });
+  }
+  async deleteWorkspace(request2) {
+    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
+    const workspace2 = this.ctx.workspaceById.get(workspaceId);
+    if (workspace2 === void 0) return this.workspaceNotFound();
+    if (this.ctx.client.deleteWorkspace !== void 0) await this.ctx.client.deleteWorkspace(workspace2.path, this.ctx.backend);
+    this.ctx.workspaceById.delete(workspaceId);
+    const idx = this.workspaceOrder.indexOf(workspaceId);
+    if (idx !== -1) this.workspaceOrder.splice(idx, 1);
+    if (this._selectedWorkspaceId === workspaceId) this._selectedWorkspaceId = this.visibleWorkspaces()[0]?.workspaceId;
+    this.ctx.publishWorkspaceBaseline();
+    return success2({ workspaceIds: this.visibleWorkspaces().map((item) => item.workspaceId) });
+  }
+  async reorderWorkspaces(request2) {
+    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
+    const beforeWorkspaceId = string4(request2.beforeWorkspaceId);
+    const current = this.visibleWorkspaces().map((item) => item.workspaceId);
+    if (!current.includes(workspaceId)) return this.workspaceNotFound();
+    const remaining = current.filter((id7) => id7 !== workspaceId);
+    const targetIdx = beforeWorkspaceId !== void 0 ? remaining.indexOf(beforeWorkspaceId) : -1;
+    if (targetIdx === -1) remaining.push(workspaceId);
+    else remaining.splice(targetIdx, 0, workspaceId);
+    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...remaining);
+    this.hasExplicitWorkspaceOrder = true;
+    if (this.ctx.client.reorderWorkspaces !== void 0) {
+      const paths = remaining.map((id7) => this.ctx.workspaceById.get(id7)?.path).filter((p) => p !== void 0);
+      await this.ctx.client.reorderWorkspaces(this.ctx.backend, paths);
+    }
+    this.ctx.publishWorkspaceBaseline();
+    return success2({ workspaceIds: remaining });
+  }
+  async workspaceForSession(request2) {
+    const sessionId = string4(request2.sessionId);
+    const workspace2 = [...this.ctx.workspaceById.values()].find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
+    return workspace2 === void 0 ? this.workspaceNotFound() : success2({ workspace: nativeWorkspace(workspace2) });
+  }
+  async preferredSessionId(preferred = this.openedWorkspaceSessions.get(this._selectedWorkspaceId ?? "")) {
+    const selected = this._selectedWorkspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(this._selectedWorkspaceId);
+    const sessionIds = selected?.sessionIds ?? [];
+    if (preferred !== void 0 && sessionIds.includes(preferred) && !this.ctx.archivedSessionIds.has(preferred)) return preferred;
+    return this.findLatestIdleNonBlankSession(sessionIds) ?? this.findFirstIdleSession(sessionIds) ?? sessionIds[0] ?? sessionIds.at(-1);
+  }
+  findLatestIdleNonBlankSession(sessionIds) {
+    let bestSessionId;
+    let bestUpdatedAt = -1;
+    for (const sessionId of sessionIds) {
+      const session2 = this.ctx.sessions.get(sessionId);
+      if (session2 !== void 0 && !session2.running && !session2.blank && session2.updatedAt > bestUpdatedAt) {
+        bestUpdatedAt = session2.updatedAt;
+        bestSessionId = sessionId;
+      }
+    }
+    return bestSessionId;
+  }
+  findFirstIdleSession(sessionIds) {
+    for (const sessionId of sessionIds) {
+      const session2 = this.ctx.sessions.get(sessionId);
+      if (session2 !== void 0 && !session2.running) return sessionId;
+    }
+    return void 0;
+  }
+  pinSession(request2) {
+    return this.updatePinnedSession(request2, "pin");
+  }
+  unpinSession(request2) {
+    return this.updatePinnedSession(request2, "unpin");
+  }
+  async updatePinnedSession(request2, action) {
+    const sessionId = this.resolveSessionId(extractSessionId(request2));
+    const remoteCall = action === "pin" ? this.ctx.client.pinSession : this.ctx.client.unpinSession;
+    if (remoteCall !== void 0) {
+      const updated = await remoteCall.call(this.ctx.client, nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend);
+      const prefix = sessionPrefix(this.ctx.backend);
+      this.ctx.pinnedSessionIds.clear();
+      for (const raw of updated) this.ctx.pinnedSessionIds.add(raw.startsWith(prefix) ? raw : `${prefix}${raw}`);
+    } else if (action === "pin") this.ctx.pinnedSessionIds.add(sessionId);
+    else this.ctx.pinnedSessionIds.delete(sessionId);
+    this.ctx.publishWorkspaceBaseline();
+    return success2({ pinnedSessionIds: [...this.ctx.pinnedSessionIds] });
+  }
+  searchSessions(request2) {
+    const query = (string4(request2.query) ?? "").trim().toLowerCase();
+    const workspaceId = string4(request2.workspaceId);
+    const allowedWorkspace = workspaceId !== void 0 ? this.ctx.workspaceById.get(workspaceId) : void 0;
+    const allowedIds = allowedWorkspace !== void 0 ? new Set(allowedWorkspace.sessionIds) : void 0;
+    const limit = optionalPositiveInteger(request2.limit) ?? 30;
+    const matched = [...this.ctx.sessions.values()].filter((s) => !this.ctx.archivedSessionIds.has(s.sessionId) && (allowedIds === void 0 || allowedIds.has(s.sessionId)) && matchesSessionQuery(s, query)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
+    const slice = matched.slice(0, limit).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
+    return { items: slice, hasMore: matched.length > slice.length };
+  }
+  async forkSession(request2, signal) {
+    const source = this.lookupSession(extractSessionId(request2));
+    if (source === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (this.ctx.client.forkSession === void 0) return failure2("fork-unavailable", `${this.ctx.backendLabel()} Remote does not support session fork yet.`);
+    const forked = await this.ctx.client.forkSession(source.acpSessionId, this.ctx.backend, signal);
+    const session2 = this.registerSession(forked.sessionId, source.cwd, source.title ? `${source.title} (fork)` : void 0, Date.now(), Date.now(), source.blank);
+    if (source.modes !== void 0) session2.modes = { ...source.modes };
+    if (source.agentPreset !== void 0) session2.agentPreset = source.agentPreset;
+    this.announceNewSession(session2, source.cwd);
+    return success2({ sessionId: session2.sessionId });
+  }
+  async archiveSession(request2) {
+    const sessionId = extractSessionId(request2);
+    if (this.ctx.backend !== "opencode") return failure2("archive-unavailable", `Native session archiving is unavailable for ${this.ctx.backendLabel()}.`);
+    if (!this.ctx.client.supportsArchive?.(this.ctx.backend) || !this.ctx.client.archiveSession) {
+      return failure2("archive-unavailable", "Update the Host plugin to archive OpenCode conversations.");
+    }
+    await this.ctx.client.archiveSession(nativeAcpId(sessionId, this.ctx.backend), this.ctx.backend);
+    this.applyArchived(sessionId);
+    return success2({ archivedSessionIds: [...this.ctx.archivedSessionIds] });
+  }
+  applyArchived(sessionId) {
+    this.ctx.archivedSessionIds.add(sessionId);
+    this.ctx.deleteCachedSession(sessionId);
+    for (const [workspaceId, workspace2] of this.ctx.workspaceById) {
+      if (!workspace2.sessionIds.includes(sessionId)) continue;
+      const sessionIds = workspace2.sessionIds.filter((id7) => id7 !== sessionId);
+      this.ctx.workspaceById.set(workspaceId, { ...workspace2, sessionIds, sessionCount: sessionIds.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
+    }
+    this.ctx.emitRemoteEvent("api-session/removed", [sessionId]);
+    this.ctx.publishWorkspaceBaseline();
+  }
+  async createSession(request2, signal) {
+    const workspaceId = string4(request2.workspaceId) ?? this._selectedWorkspaceId;
+    const workspace2 = workspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(workspaceId);
+    const cwd2 = string4(request2.cwd) ?? workspace2?.path;
+    if (cwd2 === void 0) return this.workspaceNotFound();
+    const requestedSessionId = string4(request2.sessionId);
+    const reusable = requestedSessionId === void 0 ? void 0 : this.ctx.sessions.get(requestedSessionId);
+    if (reusable !== void 0 && reusable.cwd === cwd2 && reusable.blank && !reusable.running) return success2({ sessionId: reusable.sessionId });
+    const created = await this.ctx.client.createSession(cwd2, "agent", this.ctx.backend, signal);
+    if (this.ctx.backend !== "cursor" && this.ctx.sessions.has(`${sessionPrefix(this.ctx.backend)}${created.sessionId}`)) {
+      return failure2("session-already-exists", "The backend returned an existing conversation for a new Session.");
+    }
+    const session2 = this.registerSession(created.sessionId, cwd2, workspace2?.title);
+    this.announceNewSession(session2, cwd2);
+    return success2({ sessionId: session2.sessionId });
+  }
+  announceNewSession(session2, cwd2) {
+    this.attachSessionToWorkspace(cwd2, session2.sessionId);
+    this.ctx.publishWorkspaceBaseline();
+    const summarySeq = this.ctx.nextProjectionSeq(session2.sessionId);
+    this.ctx.emitRemoteEvent("api-session/added", [this.sessionSummary(session2, summarySeq)]);
+    this.ctx.publishProjection(session2.sessionId, "title", session2.title ?? this.ctx.backendLabel(), this.ctx.nextProjectionSeq(session2.sessionId));
+    this.ctx.publishProjection(session2.sessionId, "modelSelection", this.ctx.modelSelectionProjection(session2.sessionId), this.ctx.nextProjectionSeq(session2.sessionId));
+  }
+  registerSession(acpSessionId, cwd2, title, createdAt = Date.now(), updatedAt = Date.now(), blank = true) {
+    const nativeTitle = this.ctx.titles.nativeTitle(title);
+    const session2 = {
+      sessionId: `${sessionPrefix(this.ctx.backend)}${acpSessionId}`,
+      acpSessionId,
+      cwd: cwd2,
+      ...nativeTitle === void 0 ? {} : { title: nativeTitle },
+      blank,
+      running: false,
+      createdAt,
+      updatedAt,
+      events: []
+    };
+    this.ctx.sessions.set(session2.sessionId, session2);
+    return session2;
+  }
+  async discoverAndAttachSessions(workspace2) {
+    const previousTitles = new Map([...this.ctx.sessions].map(([id7, session2]) => [id7, session2.title]));
+    try {
+      for (const item of await this.fetchDiscoveredSessions(workspace2.path)) this.mergeDiscoveredSession(workspace2, item, previousTitles);
+      workspace2.sessionCount = workspace2.sessionIds.length;
+      this.sortWorkspaceSessions(workspace2);
+      workspace2.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    } catch (error62) {
+      if (STRICT_DISCOVERY_BACKENDS.has(this.ctx.backend)) throw error62;
+    }
+  }
+  async fetchDiscoveredSessions(cwd2) {
+    if (this.ctx.client.listSessions === void 0) return [];
+    try {
+      return await this.ctx.client.listSessions(cwd2, this.ctx.backend, 30);
+    } catch (error62) {
+      if (STRICT_DISCOVERY_BACKENDS.has(this.ctx.backend)) throw error62;
+      return [];
+    }
+  }
+  mergeDiscoveredSession(workspace2, item, previousTitles) {
+    const sessionId = `${sessionPrefix(this.ctx.backend)}${item.conversationId}`;
+    const existing = this.ctx.sessions.get(sessionId) ?? this.registerSession(item.conversationId, workspace2.path, item.title, item.createdAt, item.updatedAt, false);
+    if (Number.isFinite(item.updatedAt)) existing.updatedAt = Math.max(existing.updatedAt, item.updatedAt);
+    if (!previousTitles.has(sessionId) || existing.title === previousTitles.get(sessionId)) this.ctx.titles.applyNative(existing, item.title);
+    if (item.pinned) this.ctx.pinnedSessionIds.add(sessionId);
+    if (!this.ctx.archivedSessionIds.has(sessionId) && !workspace2.sessionIds.includes(sessionId)) workspace2.sessionIds.push(sessionId);
+  }
+  attachSessionToWorkspace(cwd2, sessionId) {
+    const workspace2 = [...this.ctx.workspaceById.values()].find((item) => item.path === cwd2) ?? createAcpWorkspaceView(cwd2, this.ctx.backend);
+    const sessionIds = [sessionId, ...workspace2.sessionIds.filter((id7) => id7 !== sessionId)];
+    const next = { ...workspace2, sessionIds, sessionCount: sessionIds.length, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
+    this.rememberWorkspace(next);
+    if (this._selectedWorkspaceId === void 0) this._selectedWorkspaceId = next.workspaceId;
+  }
+  async ensureInitialSession(workspace2) {
+    const created = await this.ctx.client.createSession(workspace2.path, "agent", this.ctx.backend);
+    const title = this.ctx.backend === "antigravity" ? "Antigravity" : this.ctx.backend === "opencode" ? "OpenCode" : workspace2.title;
+    const session2 = this.registerSession(created.sessionId, workspace2.path, title);
+    this.announceNewSession(session2, workspace2.path);
+    return session2;
+  }
+  async handleSessionList() {
+    for (const workspace2 of this.ctx.workspaceById.values()) {
+      await this.discoverAndAttachSessions(workspace2);
+      if (workspace2.sessionIds.length === 0) await this.ensureInitialSession(workspace2);
+    }
+    return this.sessionSummaries();
+  }
+  sessionSummaries() {
+    const selected = this._selectedWorkspaceId === void 0 ? void 0 : this.ctx.workspaceById.get(this._selectedWorkspaceId);
+    const allowed = new Set(selected?.sessionIds ?? [...this.ctx.sessions.keys()]);
+    return [...this.ctx.sessions.values()].filter((session2) => allowed.has(session2.sessionId) && !this.ctx.archivedSessionIds.has(session2.sessionId)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId)).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
+  }
+  sortWorkspaceSessions(workspace2) {
+    workspace2.sessionIds.sort((a, b) => (this.ctx.sessions.get(b)?.updatedAt ?? 0) - (this.ctx.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b));
+  }
+  sessionSummary(session2, asOfSeq) {
+    return {
+      sessionId: session2.sessionId,
+      agentAvailable: true,
+      running: session2.running,
+      blank: session2.blank,
+      cwd: session2.cwd,
+      updatedAt: session2.updatedAt,
+      projections: {
+        kind: "sequenced",
+        asOfSeq,
+        values: {
+          title: session2.title ?? acpBackendLabel(this.ctx.backend),
+          sessionListMetadata: { blank: session2.blank, lastPromptAt: null },
+          modelSelection: this.ctx.modelSelectionProjection(session2.sessionId),
+          permissions: this.ctx.permissionsProjection(session2.sessionId),
+          imageLimits: acpImageLimits(this.ctx.backend),
+          ...session2.agentPreset !== void 0 ? { agentPreset: session2.agentPreset } : {},
+          ...session2.todos !== void 0 ? { todos: session2.todos } : {},
+          ...session2.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session2.contextUsage) } : {}
+        }
+      }
+    };
+  }
+  async sessionProjections(request2) {
+    const session2 = this.lookupSession(extractSessionId(request2));
+    if (session2 === void 0) return success2(null);
+    await this.ctx.hydrateSession(session2);
+    return success2(this.sessionSummary(session2, session2.projectionSeq ?? -1).projections);
+  }
+  async renameSession(request2) {
+    const title = string4(request2.title)?.trim();
+    const session2 = this.lookupSession(extractSessionId(request2));
+    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
+    if (!title) return failure2("bad-request", "A Session title is required.");
+    session2.title = title;
+    session2.titleOverridden = true;
+    session2.updatedAt = Date.now();
+    this.ctx.syncSessionCache(session2);
+    const seq = this.ctx.nextProjectionSeq(session2.sessionId);
+    this.ctx.publishProjection(session2.sessionId, "title", title, seq);
+    return success2({ title, seq });
+  }
+  lookupSession(sessionId) {
+    const direct = this.ctx.sessions.get(sessionId);
+    return direct !== void 0 ? direct : this.ctx.backend === "cursor" ? void 0 : this.ctx.sessions.get(`${sessionPrefix(this.ctx.backend)}${sessionId}`);
+  }
+  resolveSessionId(rawId) {
+    if (this.ctx.sessions.has(rawId)) return rawId;
+    const prefixed = `${sessionPrefix(this.ctx.backend)}${rawId}`;
+    if (this.ctx.sessions.has(prefixed)) return prefixed;
+    throw Object.assign(new Error("The Session was not found."), { code: "session-not-found" });
+  }
+};
+
 // packages/plugin/src/acp/virtual-harness.ts
-var VIRTUAL_ACP_HOST_PAGE_SIZE = 60;
 var AcpVirtualHarness = class _AcpVirtualHarness {
   constructor(client, host, backend = "cursor", hostCarrier, historyCache = new AcpSessionHistoryCache()) {
     this.client = client;
@@ -85613,95 +86824,134 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
     this.hostCarrier = hostCarrier;
     this.historyCache = historyCache;
     const owner = this;
-    this.live = new AcpLiveProjection({
-      lookupSession: (...args) => owner.lookupSession(...args),
-      get sessions() {
-        return owner.sessions;
-      },
-      hydrateSession: (...args) => owner.hydrateSession(...args),
-      historyPage: (...args) => owner.historyPage(...args),
-      get follows() {
-        return owner.follows;
-      },
-      get backend() {
-        return owner.backend;
-      },
-      modelSelectionProjection: (...args) => owner.modelSelectionProjection(...args),
-      get client() {
-        return owner.client;
-      },
-      emitRemoteEvent: (...args) => owner.events.emitRemoteEvent(...args),
-      get selectedModels() {
-        return owner.selectedModels;
-      },
-      publishProjection: (...args) => owner.publishProjection(...args),
-      nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
-      refreshSessionTitle: (...args) => owner.titles.refresh(...args),
-      applySessionTitle: (...args) => owner.titles.applyNative(...args),
-      publishWorkspaceBaseline: () => owner.publishWorkspaceBaseline(),
-      get pendingApprovals() {
-        return owner.pendingApprovals;
-      },
-      emitApproval: (...args) => owner.events.emitApproval(...args),
-      modelSelection: (...args) => owner.modelSelection(...args),
-      permissionsProjection: (...args) => owner.permissionsProjection(...args),
-      permissionSelection: (...args) => owner.permissionSelection(...args),
-      rememberOpenedSession: (sessionId) => owner.rememberOpenedSession(sessionId),
-      syncSessionCache: (session2, appendedEvent) => owner.syncSessionCache(session2, appendedEvent)
+    const backendLabel = () => acpBackendLabel(this.backend);
+    this.titles = new AcpSessionTitles(backend, client, this.sessions, (sessionId, title) => {
+      const session2 = this.sessions.get(sessionId);
+      if (session2 !== void 0) this.history.syncSessionCache(session2);
+      this.publishProjection(sessionId, "title", title);
     });
     this.events = new AcpEventCarrier({
-      get archivedSessionIds() {
-        return owner.archivedSessionIds;
-      },
-      get workspaceStreams() {
-        return owner.workspaceStreams;
-      },
-      visibleWorkspaces: (...args) => owner.visibleWorkspaces(...args),
-      get controlStreams() {
-        return owner.controlStreams;
-      },
-      get eventStreams() {
-        return owner.eventStreams;
-      },
+      archivedSessionIds: this.archivedSessionIds,
+      workspaceStreams: this.workspaceStreams,
+      visibleWorkspaces: () => owner.workspaceSessions.visibleWorkspaces(),
+      controlStreams: this.controlStreams,
+      eventStreams: this.eventStreams,
       get selectedWorkspaceId() {
-        return owner.selectedWorkspaceId;
+        return owner.workspaceSessions.selectedWorkspaceId;
       },
-      get workspaceById() {
-        return owner.workspaceById;
-      },
-      backendLabel: (...args) => owner.backendLabel(...args),
-      get pendingApprovals() {
-        return owner.pendingApprovals;
-      },
-      get client() {
-        return owner.client;
-      },
-      get sessions() {
-        return owner.sessions;
-      },
-      nextProjectionSeq: (...args) => owner.nextProjectionSeq(...args),
-      get pinnedSessionIds() {
-        return owner.pinnedSessionIds;
-      }
+      workspaceById: this.workspaceById,
+      backendLabel,
+      pendingApprovals: this.pendingApprovals,
+      client: this.client,
+      sessions: this.sessions,
+      nextProjectionSeq: () => owner.nextProjectionSeq(),
+      pinnedSessionIds: this.pinnedSessionIds
     });
-    this.titles = new AcpSessionTitles(
-      backend,
-      client,
-      this.sessions,
-      (sessionId, title) => {
-        const session2 = this.sessions.get(sessionId);
-        if (session2 !== void 0) this.syncSessionCache(session2);
-        this.publishProjection(sessionId, "title", title);
-      }
-    );
+    this.history = new AcpVirtualHistory({
+      client: this.client,
+      backend: this.backend,
+      historyCache: this.historyCache,
+      selectedModels: this.selectedModels,
+      selectedPermissions: this.selectedPermissions,
+      imageAttachments: this.imageAttachments,
+      lookupSession: (sessionId) => owner.workspaceSessions.lookupSession(sessionId),
+      rememberOpenedSession: (sessionId) => owner.workspaceSessions.rememberOpenedSession(sessionId),
+      modelSelectionProjection: (sessionId) => owner.promptCommands.modelSelectionProjection(sessionId),
+      permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
+      applyPromptTitle: (session2, text) => owner.titles.applyPrompt(session2, text)
+    });
+    this.workspaceSessions = new AcpWorkspaceSessions({
+      client: this.client,
+      backend: this.backend,
+      workspaceById: this.workspaceById,
+      sessions: this.sessions,
+      archivedSessionIds: this.archivedSessionIds,
+      pinnedSessionIds: this.pinnedSessionIds,
+      titles: this.titles,
+      isClosed: () => owner.closed,
+      backendLabel,
+      emitRemoteEvent: (event2, args) => owner.events.emitRemoteEvent(event2, args),
+      publishProjection: (sessionId, key, value, seq) => owner.publishProjection(sessionId, key, value, seq),
+      nextProjectionSeq: (sessionId) => owner.nextProjectionSeq(sessionId),
+      publishWorkspaceBaseline: () => owner.publishWorkspaceBaseline(),
+      modelSelectionProjection: (sessionId) => owner.promptCommands.modelSelectionProjection(sessionId),
+      permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
+      hydrateSession: (session2) => owner.history.hydrateSession(session2),
+      syncSessionCache: (session2) => owner.history.syncSessionCache(session2),
+      deleteCachedSession: (sessionId) => owner.history.deleteCachedSession(sessionId)
+    });
+    this.live = new AcpLiveProjection({
+      lookupSession: (sessionId) => owner.workspaceSessions.lookupSession(sessionId),
+      sessions: this.sessions,
+      hydrateSession: (session2) => owner.history.hydrateSession(session2),
+      historyPage: (session2, options) => owner.history.historyPage(session2, options),
+      follows: this.follows,
+      backend: this.backend,
+      modelSelectionProjection: (sessionId) => owner.promptCommands.modelSelectionProjection(sessionId),
+      client: this.client,
+      emitRemoteEvent: (event2, args) => owner.events.emitRemoteEvent(event2, args),
+      selectedModels: this.selectedModels,
+      publishProjection: (sessionId, key, value, seq) => owner.publishProjection(sessionId, key, value, seq),
+      nextProjectionSeq: (sessionId) => owner.nextProjectionSeq(sessionId),
+      refreshSessionTitle: (session2) => owner.titles.refresh(session2),
+      applySessionTitle: (session2, title) => owner.titles.applyNative(session2, title),
+      publishWorkspaceBaseline: () => owner.publishWorkspaceBaseline(),
+      pendingApprovals: this.pendingApprovals,
+      emitApproval: (input4) => owner.events.emitApproval(input4),
+      modelSelection: (sessionId) => owner.promptCommands.modelSelection(sessionId),
+      permissionsProjection: (sessionId) => owner.promptCommands.permissionsProjection(sessionId),
+      permissionSelection: (sessionId) => owner.promptCommands.permissionSelection(sessionId),
+      rememberOpenedSession: (sessionId) => owner.workspaceSessions.rememberOpenedSession(sessionId),
+      syncSessionCache: (session2, appendedEvent) => owner.history.syncSessionCache(session2, appendedEvent)
+    });
+    this.promptCommands = new AcpPromptCommands({
+      client: this.client,
+      backend: this.backend,
+      sessions: this.sessions,
+      follows: this.follows,
+      selectedModels: this.selectedModels,
+      selectedPermissions: this.selectedPermissions,
+      imageAttachments: this.imageAttachments,
+      live: this.live,
+      events: this.events,
+      titles: this.titles,
+      backendLabel,
+      lookupSession: (sessionId) => owner.workspaceSessions.lookupSession(sessionId),
+      resolveSessionId: (rawId) => owner.workspaceSessions.resolveSessionId(rawId),
+      preferredSessionId: () => owner.workspaceSessions.preferredSessionId(),
+      hydrateSession: (session2) => owner.history.hydrateSession(session2),
+      syncSessionCache: (session2) => owner.history.syncSessionCache(session2),
+      cacheImageAttachments: (sessionId, content) => owner.history.cacheImageAttachments(sessionId, content),
+      publishProjection: (sessionId, key, value, seq) => owner.publishProjection(sessionId, key, value, seq),
+      nextProjectionSeq: (sessionId) => owner.nextProjectionSeq(sessionId),
+      publishWorkspaceBaseline: () => owner.publishWorkspaceBaseline()
+    });
+    this.rpcContext = {
+      client: this.client,
+      backend: this.backend,
+      hostCarrier: this.hostCarrier,
+      workspaceById: this.workspaceById,
+      sessions: this.sessions,
+      archivedSessionIds: this.archivedSessionIds,
+      pinnedSessionIds: this.pinnedSessionIds,
+      events: this.events,
+      history: this.history,
+      workspaceSessions: this.workspaceSessions,
+      promptCommands: this.promptCommands,
+      backendLabel
+    };
     this.unsubscribeArchived = client.onSessionArchived?.((data2) => {
       if (this.closed || data2.backend !== this.backend) return;
-      this.applyArchived(`${sessionPrefix(this.backend)}${data2.sessionId}`);
+      this.workspaceSessions.applyArchived(`${sessionPrefix(this.backend)}${data2.sessionId}`);
     });
   }
   live;
   events;
   titles;
+  history;
+  workspaceSessions;
+  promptCommands;
+  rpcContext;
   workspaceById = /* @__PURE__ */ new Map();
   sessions = /* @__PURE__ */ new Map();
   workspaceStreams = /* @__PURE__ */ new Set();
@@ -85709,116 +86959,34 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   eventStreams = /* @__PURE__ */ new Map();
   follows = /* @__PURE__ */ new Set();
   pendingApprovals = /* @__PURE__ */ new Map();
-  pendingHistory = /* @__PURE__ */ new Map();
-  pendingOlderHistory = /* @__PURE__ */ new Map();
-  sessionCacheSync = /* @__PURE__ */ new WeakMap();
-  selectedWorkspaceId;
-  lastOpenedSessionId;
-  openedWorkspaceSessions = /* @__PURE__ */ new Map();
   selectedModels = /* @__PURE__ */ new Map();
   selectedPermissions = /* @__PURE__ */ new Map();
-  commandSeq = 0;
-  lastProjectionSeq = 0;
   imageAttachments = /* @__PURE__ */ new Map();
-  closed = false;
   archivedSessionIds = /* @__PURE__ */ new Set();
   pinnedSessionIds = /* @__PURE__ */ new Set();
-  workspaceOrder = [];
+  lastProjectionSeq = 0;
+  closed = false;
   unsubscribeArchived;
   static remote(core, host, backend = "cursor", capabilities = [], hostCarrier, historyCache) {
     return new _AcpVirtualHarness(new AgentAcpClient(core, capabilities), host, backend, hostCarrier, historyCache);
   }
   get openedSessionId() {
-    return this.lastOpenedSessionId;
+    return this.workspaceSessions.openedSessionId;
   }
   get openedSessions() {
-    return new Map(this.openedWorkspaceSessions);
+    return this.workspaceSessions.openedSessions;
   }
-  rememberOpenedSession(sessionId) {
-    if (this.closed) return;
-    this.lastOpenedSessionId = sessionId;
-    for (const workspace2 of this.workspaceById.values()) {
-      if (!workspace2.sessionIds.includes(sessionId)) continue;
-      this.openedWorkspaceSessions.delete(workspace2.workspaceId);
-      this.openedWorkspaceSessions.set(workspace2.workspaceId, sessionId);
-      if (this.openedWorkspaceSessions.size > 64) {
-        this.openedWorkspaceSessions.delete(this.openedWorkspaceSessions.keys().next().value);
-      }
-    }
+  workspaces() {
+    return this.workspaceSessions.workspaces();
   }
-  async workspaces() {
-    for (const workspace2 of this.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
-    return [...this.workspaceById.values()];
+  selectWorkspace(workspaceId) {
+    return this.workspaceSessions.selectWorkspace(workspaceId);
   }
-  backendLabel() {
-    return acpBackendLabel(this.backend);
+  selectOrCreateWorkspace(path, title) {
+    return this.workspaceSessions.selectOrCreateWorkspace(path, title);
   }
-  rememberWorkspace(workspace2) {
-    this.workspaceById.set(workspace2.workspaceId, workspace2);
-    if (!this.workspaceOrder.includes(workspace2.workspaceId)) {
-      this.workspaceOrder.push(workspace2.workspaceId);
-    }
-  }
-  async selectWorkspace(workspaceId) {
-    const workspace2 = this.workspaceById.get(workspaceId) ?? recreateWorkspaceFromId(workspaceId, this.backend);
-    if (workspace2 === void 0) throw new Error(`The selected ${this.backendLabel()} workspace is no longer available.`);
-    this.rememberWorkspace(workspace2);
-    this.selectedWorkspaceId = workspace2.workspaceId;
-    await this.discoverAndAttachSessions(workspace2);
-    if (workspace2.sessionIds.length === 0) {
-      await this.ensureInitialSession(workspace2);
-    }
-    this.publishWorkspaceBaseline();
-    return this.workspaceById.get(workspace2.workspaceId) ?? workspace2;
-  }
-  async selectOrCreateWorkspace(path, title) {
-    const trimmed = path.trim();
-    if (trimmed.length === 0) throw new Error(`A ${this.backendLabel()} working directory is required.`);
-    const existing = [...this.workspaceById.values()].find((item) => item.path === trimmed);
-    let persisted;
-    if (existing === void 0 && this.client.createWorkspace !== void 0) {
-      try {
-        persisted = await this.client.createWorkspace(trimmed, this.backend, title);
-      } catch (err5) {
-        const code = err5 && typeof err5 === "object" && "code" in err5 ? err5.code : void 0;
-        if (code !== "METHOD_NOT_FOUND" && code !== "method-not-found" && code !== -32601) {
-          throw err5;
-        }
-      }
-    }
-    const resolvedPath = persisted?.path ?? trimmed;
-    const resolvedTitle = persisted?.title ?? title;
-    const workspace2 = existing ?? createAcpWorkspaceView(resolvedPath, this.backend, resolvedTitle);
-    this.rememberWorkspace(workspace2);
-    this.selectedWorkspaceId = workspace2.workspaceId;
-    await this.discoverAndAttachSessions(workspace2);
-    if (workspace2.sessionIds.length === 0) {
-      await this.ensureInitialSession(workspace2);
-    }
-    this.publishWorkspaceBaseline();
-    return this.workspaceById.get(workspace2.workspaceId) ?? workspace2;
-  }
-  async preferredSessionId(preferredSessionId = this.openedWorkspaceSessions.get(this.selectedWorkspaceId ?? "")) {
-    const selected = this.selectedWorkspaceId === void 0 ? void 0 : this.workspaceById.get(this.selectedWorkspaceId);
-    const sessionIds = selected?.sessionIds ?? [];
-    if (preferredSessionId !== void 0 && sessionIds.includes(preferredSessionId) && !this.archivedSessionIds.has(preferredSessionId)) {
-      return preferredSessionId;
-    }
-    let bestSessionId;
-    let bestUpdatedAt = -1;
-    for (const sessionId of sessionIds) {
-      const session2 = this.sessions.get(sessionId);
-      if (session2 !== void 0 && !session2.running && !session2.blank && session2.updatedAt > bestUpdatedAt) {
-        bestUpdatedAt = session2.updatedAt;
-        bestSessionId = sessionId;
-      }
-    }
-    if (bestSessionId !== void 0) return bestSessionId;
-    for (const sessionId of sessionIds) {
-      const session2 = this.sessions.get(sessionId);
-      if (session2 !== void 0 && !session2.running) return sessionId;
-    }
-    return sessionIds[0] ?? sessionIds.at(-1);
+  preferredSessionId(preferredSessionId) {
+    return this.workspaceSessions.preferredSessionId(preferredSessionId);
   }
   async invoke(request2) {
     const result = await this.dispatch(
@@ -85833,120 +87001,8 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
       details: result.error.details
     });
   }
-  async dispatch(endpoint, payload, signal) {
-    try {
-      const args = carrierArgs(payload);
-      if (ACP_TOOL_CALL_ENDPOINTS.some((item) => item === endpoint)) {
-        if (!this.client.workspaceToolCall) return business(failure2("method-not-found", "The Host does not support ACP workspace tools."));
-        const sessionId = requiredString(args.workspaceFileScopeId ?? args.agentId ?? args.sessionId, "sessionId");
-        return business(await this.client.workspaceToolCall(nativeAcpId(sessionId, this.backend), this.backend, endpoint, args, signal));
-      }
-      switch (endpoint) {
-        case "$events/result":
-          return business(await this.events.answerRemoteEvent(args, signal));
-        case "workspace/list":
-          return business(success2({
-            items: this.visibleWorkspaces().map(nativeWorkspace),
-            archivedSessionIds: [...this.archivedSessionIds],
-            pinnedSessionIds: [...this.pinnedSessionIds]
-          }));
-        case "workspace/create":
-          return business(await this.createWorkspace(requestArg(args)));
-        case "workspace/rename":
-          return business(await this.renameWorkspace(requestArg(args)));
-        case "workspace/delete":
-          return business(await this.deleteWorkspace(requestArg(args)));
-        case "workspace/insertBefore":
-          return business(await this.reorderWorkspaces(requestArg(args)));
-        case "workspace/insertSessionBefore":
-          return business(await this.workspaceForSession(requestArg(args)));
-        case "workspace/archiveSession":
-          return business(await this.archiveSession(requestArg(args)));
-        case "workspace/pinSession":
-          return business(await this.pinSession(requestArg(args)));
-        case "workspace/unpinSession":
-          return business(await this.unpinSession(requestArg(args)));
-        case "session/list":
-          return business(success2({ items: await this.handleSessionList() }));
-        case "session/projections":
-          return business(await this.sessionProjections(requestArg(args)));
-        case "session/search":
-          return business(success2(this.searchSessions(requestArg(args))));
-        case "session/create":
-          return business(await this.createSession(requestArg(args), signal));
-        case "session/fork":
-          return business(await this.forkSession(requestArg(args), signal));
-        case "session/history":
-          return business(await this.sessionHistory(requestArg(args)));
-        case "session/events":
-        case "session/page":
-          return business(await this.sessionPage(requestArg(args)));
-        case "session/prompt":
-          return business(await this.prompt(requestArg(args), signal));
-        case "session/cancel":
-          return business(await this.cancel(requestArg(args), signal));
-        case "session/rename":
-          return business(await this.renameSession(requestArg(args)));
-        case "session/updateQueue":
-          return business(failure2("queue-item-not-found", `${this.backendLabel()} does not expose a DSH inbox queue.`));
-        case "session/attachment":
-          return business(await this.attachment(requestArg(args)));
-        case "agentPresets/list":
-          return business(await this.agentPresetsList());
-        case "agentPresets/select":
-          return business(await this.agentPresetSelect(args, signal));
-        case "session/modelCatalog":
-        case "models/catalog": {
-          const sessionId = await this.preferredSessionId();
-          const catalog = modelCatalog(this.backend);
-          if (!sessionId) return business(success2(catalog));
-          const models = await this.hostSessionModels(sessionId);
-          return business(success2({ default: models.current, routableProviders: models.routable ? [models.current.provider] : [], groups: models.groups, failures: models.failures }));
-        }
-        case "session/models": {
-          const sessionId = this.resolveSessionId(extractSessionId(requestArg(args)));
-          try {
-            return business(success2(await this.hostSessionModels(sessionId)));
-          } catch {
-            return business(failure2("model-unavailable", "The Host model catalog is unavailable."));
-          }
-        }
-        case "session/selectModel":
-          return business(await this.selectModel(requestArg(args)));
-        case "session/selectPermission": {
-          const rawId = extractSessionId(requestArg(args));
-          const sessionId = this.resolveSessionId(rawId);
-          const preset = requiredString(requestArg(args).preset, "preset");
-          if (!isAcpPermissionPreset(preset)) return business(failure2("invalid-preset", `unknown preset "${preset}"`));
-          this.setPermissionSelection(sessionId, preset);
-          return business(success2({ preset }));
-        }
-        case "session/initializeDefaultModel":
-        case "models/initializeDefaultModel":
-          return business(success2(void 0));
-        case "session/canOpenWorkspacePath":
-          return business(this.selectedWorkspaceId !== void 0);
-        case "session/openWorkspacePath":
-          return business(failure2("bad-request", `Opening Host paths is unavailable in ${this.backendLabel()} mode.`));
-        case "host/describe":
-          return business(success2(this.describeHost()));
-        case "host/listDirectory":
-        case "directoryPicker/list":
-          return business(await this.listDirectory(requestArg(args), signal));
-        case "skills/list":
-          return business(success2({ skills: [] }));
-        case "job/kill":
-          return business(success2({ outcome: "already-finished" }));
-        case "commands/list":
-          return business(await this.commandList(requestArg(args)));
-        case "commands/execute":
-          return business(await this.executeCommand(requestArg(args), signal));
-        default:
-          return this.hostCarrier !== void 0 && isAllowedHostCarrierDispatch(endpoint) ? await this.hostCarrier.dispatch(endpoint, payload, signal) : fail2("method-not-found", `${this.backendLabel()} virtual Harness does not implement ${endpoint}.`);
-      }
-    } catch (error62) {
-      return failFrom(error62);
-    }
+  dispatch(endpoint, payload, signal) {
+    return dispatchAcpVirtualRpc(this.rpcContext, endpoint, payload, signal);
   }
   async open(endpoint, payload, signal) {
     const args = carrierArgs(payload);
@@ -85968,7 +87024,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
     if (this.hostCarrier !== void 0 && isAllowedHostCarrierOpen(endpoint)) {
       return this.hostCarrier.open(endpoint, payload, signal);
     }
-    throw Object.assign(new Error(`${this.backendLabel()} virtual Harness does not implement stream ${endpoint}.`), {
+    throw Object.assign(new Error(`${acpBackendLabel(this.backend)} virtual Harness does not implement stream ${endpoint}.`), {
       isDSHRemoteError: true,
       code: "method-not-found",
       details: {}
@@ -85978,9 +87034,7 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
     if (this.closed) return;
     this.closed = true;
     for (const session2 of this.sessions.values()) {
-      if (session2.hydrated || session2.events.length > 0) {
-        this.syncSessionCache(session2);
-      }
+      if (session2.hydrated || session2.events.length > 0) this.history.syncSessionCache(session2);
     }
     this.titles.close();
     this.unsubscribeArchived?.();
@@ -86000,1077 +87054,9 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
     this.pendingApprovals.clear();
     this.imageAttachments.clear();
   }
-  hasExplicitWorkspaceOrder = false;
-  visibleWorkspaces() {
-    for (const workspace2 of this.workspaceById.values()) this.sortWorkspaceSessions(workspace2);
-    const ordered = [];
-    for (const id7 of this.workspaceOrder) {
-      const item = this.workspaceById.get(id7);
-      if (item !== void 0) ordered.push(item);
-    }
-    for (const item of this.workspaceById.values()) {
-      if (!ordered.some((existing) => existing.workspaceId === item.workspaceId)) ordered.push(item);
-    }
-    if (this.hasExplicitWorkspaceOrder || this.selectedWorkspaceId === void 0) return ordered;
-    const selected = this.workspaceById.get(this.selectedWorkspaceId);
-    if (selected === void 0) return ordered;
-    return [
-      selected,
-      ...ordered.filter((item) => item.workspaceId !== selected.workspaceId)
-    ];
-  }
-  async createWorkspace(request2) {
-    const path = string4(request2.path)?.trim();
-    const title = string4(request2.title)?.trim();
-    if (path === void 0 || path.length === 0) return failure2("bad-request", `A ${this.backendLabel()} working directory is required.`);
-    const workspace2 = await this.selectOrCreateWorkspace(path, title);
-    this.publishWorkspaceBaseline();
-    return success2({ workspace: nativeWorkspace(workspace2), created: true });
-  }
-  async renameWorkspace(request2) {
-    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
-    const title = string4(request2.title)?.trim();
-    const workspace2 = this.workspaceById.get(workspaceId);
-    if (workspace2 === void 0) return failure2("workspace-not-found", `The ${this.backendLabel()} virtual Workspace was not found.`);
-    if (title === void 0 || title.length === 0) return failure2("bad-request", "A Workspace name is required.");
-    if (this.client.renameWorkspace !== void 0) {
-      await this.client.renameWorkspace(workspace2.path, this.backend, title);
-    }
-    const next = { ...workspace2, title, updatedAt: (/* @__PURE__ */ new Date()).toISOString() };
-    this.workspaceById.set(workspaceId, next);
-    this.publishWorkspaceBaseline();
-    return success2({ workspace: nativeWorkspace(next) });
-  }
-  async deleteWorkspace(request2) {
-    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
-    const workspace2 = this.workspaceById.get(workspaceId);
-    if (workspace2 === void 0) return failure2("workspace-not-found", `The ${this.backendLabel()} virtual Workspace was not found.`);
-    if (this.client.deleteWorkspace !== void 0) {
-      await this.client.deleteWorkspace(workspace2.path, this.backend);
-    }
-    this.workspaceById.delete(workspaceId);
-    const idx = this.workspaceOrder.indexOf(workspaceId);
-    if (idx !== -1) this.workspaceOrder.splice(idx, 1);
-    if (this.selectedWorkspaceId === workspaceId) {
-      this.selectedWorkspaceId = this.visibleWorkspaces()[0]?.workspaceId;
-    }
-    this.publishWorkspaceBaseline();
-    return success2({ workspaceIds: this.visibleWorkspaces().map((item) => item.workspaceId) });
-  }
-  async reorderWorkspaces(request2) {
-    const workspaceId = requiredString(request2.workspaceId, "workspaceId");
-    const beforeWorkspaceId = string4(request2.beforeWorkspaceId);
-    const current = this.visibleWorkspaces().map((item) => item.workspaceId);
-    if (!current.includes(workspaceId)) {
-      return failure2("workspace-not-found", `The ${this.backendLabel()} virtual Workspace was not found.`);
-    }
-    const remaining = current.filter((id7) => id7 !== workspaceId);
-    const targetIdx = beforeWorkspaceId !== void 0 ? remaining.indexOf(beforeWorkspaceId) : -1;
-    if (targetIdx === -1) remaining.push(workspaceId);
-    else remaining.splice(targetIdx, 0, workspaceId);
-    this.workspaceOrder.splice(0, this.workspaceOrder.length, ...remaining);
-    this.hasExplicitWorkspaceOrder = true;
-    if (this.client.reorderWorkspaces !== void 0) {
-      const paths = remaining.map((id7) => this.workspaceById.get(id7)?.path).filter((p) => p !== void 0);
-      await this.client.reorderWorkspaces(this.backend, paths);
-    }
-    this.publishWorkspaceBaseline();
-    return success2({ workspaceIds: remaining });
-  }
-  async pinSession(request2) {
-    const sessionId = this.resolveSessionId(extractSessionId(request2));
-    if (this.client.pinSession !== void 0) {
-      const updated = await this.client.pinSession(nativeAcpId(sessionId, this.backend), this.backend);
-      this.pinnedSessionIds.clear();
-      for (const raw of updated) {
-        this.pinnedSessionIds.add(raw.startsWith(sessionPrefix(this.backend)) ? raw : `${sessionPrefix(this.backend)}${raw}`);
-      }
-    } else {
-      this.pinnedSessionIds.add(sessionId);
-    }
-    this.publishWorkspaceBaseline();
-    return success2({ pinnedSessionIds: [...this.pinnedSessionIds] });
-  }
-  async unpinSession(request2) {
-    const sessionId = this.resolveSessionId(extractSessionId(request2));
-    if (this.client.unpinSession !== void 0) {
-      const updated = await this.client.unpinSession(nativeAcpId(sessionId, this.backend), this.backend);
-      this.pinnedSessionIds.clear();
-      for (const raw of updated) {
-        this.pinnedSessionIds.add(raw.startsWith(sessionPrefix(this.backend)) ? raw : `${sessionPrefix(this.backend)}${raw}`);
-      }
-    } else {
-      this.pinnedSessionIds.delete(sessionId);
-    }
-    this.publishWorkspaceBaseline();
-    return success2({ pinnedSessionIds: [...this.pinnedSessionIds] });
-  }
-  searchSessions(request2) {
-    const query = (string4(request2.query) ?? "").trim().toLowerCase();
-    const workspaceId = string4(request2.workspaceId);
-    const allowedWorkspace = workspaceId !== void 0 ? this.workspaceById.get(workspaceId) : void 0;
-    const allowedIds = allowedWorkspace !== void 0 ? new Set(allowedWorkspace.sessionIds) : void 0;
-    const limit = optionalPositiveInteger(request2.limit) ?? 30;
-    const matched = [...this.sessions.values()].filter((session2) => !this.archivedSessionIds.has(session2.sessionId)).filter((session2) => allowedIds === void 0 || allowedIds.has(session2.sessionId)).filter((session2) => {
-      if (!query) return true;
-      if ((session2.title ?? "").toLowerCase().includes(query)) return true;
-      if (session2.cwd.toLowerCase().includes(query)) return true;
-      return session2.events.some((entry) => {
-        const text = JSON.stringify(entry.event.data ?? "").toLowerCase();
-        return text.includes(query);
-      });
-    }).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId));
-    const slice = matched.slice(0, limit).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
-    return { items: slice, hasMore: matched.length > slice.length };
-  }
-  async forkSession(request2, signal) {
-    const rawId = extractSessionId(request2);
-    const source = this.lookupSession(rawId);
-    if (source === void 0) return failure2("session-not-found", "The Session was not found.");
-    if (this.client.forkSession === void 0) {
-      return failure2("fork-unavailable", `${this.backendLabel()} Remote does not support session fork yet.`);
-    }
-    const forked = await this.client.forkSession(source.acpSessionId, this.backend, signal);
-    const session2 = this.registerSession(forked.sessionId, source.cwd, source.title ? `${source.title} (fork)` : void 0, Date.now(), Date.now(), source.blank);
-    if (source.modes !== void 0) session2.modes = { ...source.modes };
-    if (source.agentPreset !== void 0) session2.agentPreset = source.agentPreset;
-    this.attachSessionToWorkspace(source.cwd, session2.sessionId);
-    this.publishWorkspaceBaseline();
-    const summarySeq = this.nextProjectionSeq(session2.sessionId);
-    this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(session2, summarySeq)]);
-    this.events.publishProjection(session2.sessionId, "title", session2.title ?? this.backendLabel(), this.nextProjectionSeq(session2.sessionId));
-    this.events.publishProjection(session2.sessionId, "modelSelection", this.modelSelectionProjection(session2.sessionId), this.nextProjectionSeq(session2.sessionId));
-    return success2({ sessionId: session2.sessionId });
-  }
-  async agentPresetsList() {
-    const sessionId = await this.preferredSessionId();
-    if (sessionId === void 0 || this.client.sessionModes === void 0) {
-      return success2({ presets: [] });
-    }
-    const session2 = this.sessions.get(sessionId);
-    const modes = session2?.modes ?? await this.client.sessionModes(nativeAcpId(sessionId, this.backend), this.backend);
-    if (session2 !== void 0) {
-      session2.modes = modes;
-      if (modes.currentModeId) session2.agentPreset = modes.currentModeId;
-    }
-    const presets = modes.availableModes.map((mode2) => ({
-      id: mode2.id,
-      isDefault: mode2.id === "default" || mode2.id === modes.currentModeId,
-      ...mode2.name !== void 0 ? { name: mode2.name } : {},
-      ...mode2.description !== void 0 ? { description: mode2.description } : {}
-    }));
-    return success2({ presets });
-  }
-  async agentPresetSelect(args, signal) {
-    const req = requestArg(args);
-    const rawId = string4(args.agentId) ?? extractSessionId(req);
-    const sessionId = this.resolveSessionId(rawId);
-    const session2 = this.sessions.get(sessionId);
-    const agentPreset = requiredString(args.agentPreset ?? req.agentPreset ?? req.modeId, "agentPreset");
-    if (this.client.setMode === void 0) {
-      return failure2("mode-unavailable", `${this.backendLabel()} Remote does not support mode switching.`);
-    }
-    const result = await this.client.setMode(nativeAcpId(sessionId, this.backend), this.backend, agentPreset, signal);
-    const committed = result.currentModeId ?? agentPreset;
-    if (session2 !== void 0) {
-      session2.agentPreset = committed;
-      if (session2.modes !== void 0) session2.modes = { ...session2.modes, currentModeId: committed };
-    }
-    const seq = this.nextProjectionSeq(sessionId);
-    this.events.publishProjection(sessionId, "agentPreset", committed, seq);
-    return success2(committed);
-  }
-  async workspaceForSession(request2) {
-    const sessionId = string4(request2.sessionId);
-    const workspace2 = [...this.workspaceById.values()].find((item) => sessionId !== void 0 && item.sessionIds.includes(sessionId));
-    return workspace2 === void 0 ? failure2("workspace-not-found", "The Cursor virtual Workspace was not found.") : success2({ workspace: nativeWorkspace(workspace2) });
-  }
-  async archiveSession(request2) {
-    const sessionId = extractSessionId(request2);
-    if (this.backend === "opencode") {
-      if (!this.client.supportsArchive?.(this.backend) || !this.client.archiveSession) return failure2("archive-unavailable", "Update the Host plugin to archive OpenCode conversations.");
-      await this.client.archiveSession(nativeAcpId(sessionId, this.backend), this.backend);
-      this.applyArchived(sessionId);
-      return success2({ archivedSessionIds: [...this.archivedSessionIds] });
-    }
-    return failure2("archive-unavailable", `Native session archiving is unavailable for ${this.backendLabel()}.`);
-  }
-  applyArchived(sessionId) {
-    this.archivedSessionIds.add(sessionId);
-    this.historyCache.delete(sessionId);
-    for (const [workspaceId, workspace2] of this.workspaceById) {
-      if (!workspace2.sessionIds.includes(sessionId)) continue;
-      const sessionIds = workspace2.sessionIds.filter((id7) => id7 !== sessionId);
-      this.workspaceById.set(workspaceId, {
-        ...workspace2,
-        sessionIds,
-        sessionCount: sessionIds.length,
-        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-      });
-    }
-    this.events.emitRemoteEvent("api-session/removed", [sessionId]);
-    this.publishWorkspaceBaseline();
-  }
-  async createSession(request2, signal) {
-    const workspaceId = string4(request2.workspaceId) ?? this.selectedWorkspaceId;
-    const workspace2 = workspaceId === void 0 ? void 0 : this.workspaceById.get(workspaceId);
-    const cwd2 = string4(request2.cwd) ?? workspace2?.path;
-    if (cwd2 === void 0) return failure2("workspace-not-found", "The Cursor virtual Workspace was not found.");
-    const requestedSessionId = string4(request2.sessionId);
-    const reusable = requestedSessionId === void 0 ? void 0 : this.sessions.get(requestedSessionId);
-    if (reusable !== void 0 && reusable.cwd === cwd2 && reusable.blank && !reusable.running) {
-      return success2({ sessionId: reusable.sessionId });
-    }
-    const created = await this.client.createSession(cwd2, "agent", this.backend, signal);
-    if (this.backend !== "cursor" && this.sessions.has(`${sessionPrefix(this.backend)}${created.sessionId}`)) {
-      return failure2("session-already-exists", "The backend returned an existing conversation for a new Session.");
-    }
-    const session2 = this.registerSession(created.sessionId, cwd2, workspace2?.title);
-    this.attachSessionToWorkspace(cwd2, session2.sessionId);
-    this.publishWorkspaceBaseline();
-    const summarySeq = this.nextProjectionSeq(session2.sessionId);
-    this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(session2, summarySeq)]);
-    this.events.publishProjection(session2.sessionId, "title", session2.title ?? this.backendLabel(), this.nextProjectionSeq(session2.sessionId));
-    this.events.publishProjection(session2.sessionId, "modelSelection", this.modelSelectionProjection(session2.sessionId), this.nextProjectionSeq(session2.sessionId));
-    return success2({ sessionId: session2.sessionId });
-  }
-  lookupSession(sessionId) {
-    const direct = this.sessions.get(sessionId);
-    if (direct !== void 0) return direct;
-    if (this.backend !== "cursor") {
-      return this.sessions.get(`${sessionPrefix(this.backend)}${sessionId}`);
-    }
-    return void 0;
-  }
-  async prompt(request2, signal) {
-    const requestedId = extractSessionId(request2);
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    const sessionId = session2.sessionId;
-    await this.hydrateSession(session2);
-    const text = extractPromptText(array2(request2.content));
-    let images;
-    try {
-      images = array2(request2.content).filter((part) => record5(part).type === "image").map(parseAcpImage);
-      if (images.length > 4 || images.length > 0 && this.backend !== "antigravity" && this.backend !== "hermes" && this.backend !== "kimi" || array2(request2.content).some((part) => !["text", "image"].includes(String(record5(part).type)))) throw new Error("Unsupported ACP content.");
-    } catch {
-      return failure2("attachment-error", "Invalid or unsupported image attachment.");
-    }
-    if (text === void 0 && images.length === 0) return failure2("attachment-error", "A prompt or image is required.");
-    const imageBlocks = images.map((image) => acpImageContent(image, `agy-image:${crypto.randomUUID()}.${image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.slice(6)}`));
-    const hadFollow = [...this.follows].some((f) => f.sessionId === sessionId);
-    const prevEventsLen = session2.events.length;
-    const prevBlank = session2.blank;
-    const prevHydrated = session2.hydrated;
-    const prevRunning = session2.running;
-    const prevUpdatedAt = session2.updatedAt;
-    const prevTitle = session2.title;
-    const prevTitleFromPrompt = session2.titleFromPrompt;
-    const prevTitleOverridden = session2.titleOverridden;
-    const prevAttachmentIds = new Set(this.imageAttachments.keys());
-    this.cacheImageAttachments(sessionId, imageBlocks);
-    const requestId2 = typeof request2.requestId === "string" && request2.requestId.length > 0 ? request2.requestId : void 0;
-    try {
-      await this.live.ensureFollow(session2);
-    } catch (error62) {
-      for (const id7 of [...this.imageAttachments.keys()]) {
-        if (!prevAttachmentIds.has(id7)) this.imageAttachments.delete(id7);
-      }
-      throw error62;
-    }
-    const follow = [...this.follows].find((f) => f.sessionId === sessionId);
-    const prevTurn = follow?.turn;
-    const prevStepOpen = follow?.stepOpen;
-    const prevNextSeq = follow?.nextSeq;
-    if (follow !== void 0) {
-      follow.turn += 1;
-      follow.stepOpen = true;
-      this.live.pushEvent(follow, "turn/start", { turn: follow.turn });
-      this.live.pushEvent(follow, "step/start", { turn: follow.turn, step: 1 });
-      this.live.pushEvent(follow, "user/message", {
-        id: `user:${Date.now()}`,
-        role: "user",
-        content: [...text ? [{ type: "text", text }] : [], ...imageBlocks],
-        source: requestId2 ? { kind: "user", rpcId: requestId2 } : { kind: "user" }
-      });
-    }
-    this.titles.applyPrompt(session2, text);
-    session2.blank = false;
-    session2.hydrated = true;
-    session2.running = true;
-    session2.updatedAt = Date.now();
-    this.syncSessionCache(session2);
-    this.events.emitRemoteEvent("api-session/status", [sessionId, true]);
-    this.publishWorkspaceBaseline();
-    try {
-      await this.client.prompt(session2.acpSessionId, text ?? "", signal, images, this.backend);
-    } catch (error62) {
-      if (!follow?.streamActive && session2.events.length === prevEventsLen + 3) {
-        session2.events.length = prevEventsLen;
-        session2.blank = prevBlank;
-        session2.hydrated = prevHydrated;
-        session2.running = prevRunning;
-        session2.updatedAt = prevUpdatedAt;
-        const titleChanged = session2.title !== prevTitle;
-        session2.title = prevTitle;
-        session2.titleFromPrompt = prevTitleFromPrompt;
-        session2.titleOverridden = prevTitleOverridden;
-        if (titleChanged) {
-          this.publishProjection(sessionId, "title", prevTitle ?? this.backendLabel());
-        }
-        for (const id7 of [...this.imageAttachments.keys()]) {
-          if (!prevAttachmentIds.has(id7)) this.imageAttachments.delete(id7);
-        }
-        if (follow !== void 0) {
-          follow.turn = prevTurn;
-          follow.stepOpen = prevStepOpen;
-          follow.nextSeq = prevNextSeq;
-          if (!hadFollow || follow.hasConsumer) {
-            follow.closed = true;
-            this.follows.delete(follow);
-            follow.queue.close();
-            void follow.close?.().catch(() => void 0);
-          }
-        }
-      } else {
-        session2.running = false;
-        if (follow !== void 0 && !follow.closed && (follow.stepOpen || follow.streamActive)) {
-          const code = error62 instanceof Error && "code" in error62 && typeof error62.code === "string" ? error62.code : "ACP_PROMPT_FAILED";
-          const message = error62 instanceof Error ? error62.message : String(error62);
-          this.live.closeFollowAfterRemoteStreamClosed(follow, { kind: "error", error: { code, message } });
-        }
-      }
-      this.events.emitRemoteEvent("api-session/status", [sessionId, false]);
-      this.syncSessionCache(session2);
-      this.publishWorkspaceBaseline();
-      throw error62;
-    }
-    return success2({ accepted: true });
-  }
-  async cancel(request2, signal) {
-    const requestedId = extractSessionId(request2);
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    const sessionId = session2.sessionId;
-    await this.client.cancel(session2.acpSessionId, signal);
-    session2.running = false;
-    for (const follow of this.follows) {
-      if (follow.sessionId === sessionId) {
-        this.live.closeFollowAfterRemoteStreamClosed(follow, { kind: "aborted", reason: { kind: "user" } });
-      }
-    }
-    this.syncSessionCache(session2);
-    this.events.emitRemoteEvent("api-session/status", [sessionId, false]);
-    return success2({ accepted: true });
-  }
-  async renameSession(request2) {
-    const requestedId = extractSessionId(request2);
-    const title = string4(request2.title)?.trim();
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    if (!title) return failure2("bad-request", "A Session title is required.");
-    session2.title = title;
-    session2.titleOverridden = true;
-    session2.updatedAt = Date.now();
-    this.syncSessionCache(session2);
-    const seq = this.nextProjectionSeq(session2.sessionId);
-    this.events.publishProjection(session2.sessionId, "title", title, seq);
-    return success2({ title, seq });
-  }
-  cacheImageAttachments(sessionId, content) {
-    for (const value of content) {
-      const block = record5(value);
-      const attachment = record5(block.attachment);
-      if (block.type === "image" && typeof attachment.attachmentId === "string" && typeof block.data === "string") {
-        this.imageAttachments.set(attachment.attachmentId, { sessionId, attachment, data: block.data });
-      }
-    }
-  }
-  async attachment(request2) {
-    const requestedId = extractSessionId(request2);
-    const attachmentId = string4(request2.attachmentId) ?? string4(record5(request2.attachment).attachmentId);
-    const session2 = this.lookupSession(requestedId);
-    if (this.backend !== "antigravity" && this.backend !== "hermes" && this.backend !== "kimi" || session2 === void 0 || !attachmentId?.startsWith("agy-image:")) return failure2("attachment-error", "The image is not referenced by this Session.");
-    await this.hydrateSession(session2);
-    let cached2 = this.imageAttachments.get(attachmentId);
-    for (let page = 0; page < 100 && cached2?.sessionId !== session2.sessionId && session2.hostHistoryHasMore; page += 1) {
-      if (!await this.loadOlderHostPage(session2)) break;
-      cached2 = this.imageAttachments.get(attachmentId);
-    }
-    return cached2?.sessionId === session2.sessionId ? success2({ attachment: cached2.attachment, data: cached2.data }) : failure2("attachment-error", "The image attachment is unavailable or expired.");
-  }
-  supportsHostPagination() {
-    return this.client.loadSessionDetails !== void 0 && this.client.supportsHistoryPagination?.() === true;
-  }
-  async hydrateSession(session2) {
-    if (session2.blank || session2.events.length > 0 && !session2.staleHistory) return;
-    const cached2 = this.historyCache.getFresh(session2.sessionId);
-    if (cached2 !== void 0 && (!Number.isFinite(session2.updatedAt) || session2.updatedAt === cached2.hostUpdatedAt)) {
-      this.restoreCachedSession(session2, cached2, false, this.historyCache.getVersion(session2.sessionId));
-      return;
-    }
-    const pending = this.pendingHistory.get(session2.sessionId);
-    if (pending) return pending;
-    const read = this.hydrateSessionOnce(session2);
-    this.pendingHistory.set(session2.sessionId, read);
-    try {
-      await read;
-    } finally {
-      if (this.pendingHistory.get(session2.sessionId) === read) this.pendingHistory.delete(session2.sessionId);
-    }
-  }
-  async hydrateSessionOnce(session2) {
-    let events = [];
-    if (this.client.loadSessionDetails !== void 0) {
-      try {
-        const paginated = this.supportsHostPagination();
-        const details2 = paginated ? await this.client.loadSessionDetails(session2.sessionId, this.backend, void 0, { maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE }) : await this.client.loadSessionDetails(session2.sessionId, this.backend);
-        events = details2.events;
-        const commands = details2.availableCommands ?? details2.commands;
-        if (details2.modes !== void 0) {
-          session2.modes = details2.modes;
-          if (details2.modes.currentModeId) session2.agentPreset = details2.modes.currentModeId;
-        }
-        if (commands !== void 0) {
-          session2.availableCommands = commands;
-        }
-        if (details2.permissionPreset !== void 0 && isAcpPermissionPreset(details2.permissionPreset) && !this.selectedPermissions.has(session2.sessionId)) {
-          this.selectedPermissions.set(session2.sessionId, details2.permissionPreset);
-        }
-        if (paginated) {
-          session2.hostHistoryHasMore = details2.hasMore === true && typeof details2.oldestSeq === "number";
-          session2.hostHistoryOldestSeq = session2.hostHistoryHasMore ? details2.oldestSeq : void 0;
-        } else {
-          session2.hostHistoryHasMore = false;
-          session2.hostHistoryOldestSeq = void 0;
-        }
-      } catch (error62) {
-        const stale = this.historyCache.getStale(session2.sessionId);
-        if (stale !== void 0 && stale.events.length > 0) {
-          this.restoreCachedSession(session2, stale, true, this.historyCache.getVersion(session2.sessionId));
-          return;
-        }
-        if (this.backend === "pi" || this.backend === "claude" || this.backend === "opencode" || this.backend === "hermes" || this.backend === "kimi") throw error62;
-      }
-    } else if (this.client.loadSessionHistory !== void 0) {
-      try {
-        events = await this.client.loadSessionHistory(session2.sessionId, this.backend);
-        session2.hostHistoryHasMore = false;
-        session2.hostHistoryOldestSeq = void 0;
-      } catch (error62) {
-        const stale = this.historyCache.getStale(session2.sessionId);
-        if (stale !== void 0 && stale.events.length > 0) {
-          this.restoreCachedSession(session2, stale, true, this.historyCache.getVersion(session2.sessionId));
-          return;
-        }
-        if (this.backend === "pi" || this.backend === "claude" || this.backend === "opencode" || this.backend === "hermes" || this.backend === "kimi") throw error62;
-      }
-    }
-    if (events.length > 0) {
-      session2.hydrated = true;
-      session2.staleHistory = false;
-      session2.events = events;
-      for (const event2 of session2.events) this.cacheImageAttachments(session2.sessionId, array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content));
-      this.syncSessionCache(session2, void 0, true);
-      const firstUser = session2.events.find((entry) => entry.event.type === "user/message");
-      this.titles.applyPrompt(session2, extractPromptText(array2(record5(firstUser?.event.data).content)));
-      session2.blank = false;
-    }
-  }
-  async loadOlderHostPage(session2) {
-    if (!this.supportsHostPagination() || !session2.hostHistoryHasMore || session2.hostHistoryOldestSeq === void 0) {
-      return false;
-    }
-    const existing = this.pendingOlderHistory.get(session2.sessionId);
-    if (existing) return existing;
-    const cursorBefore = session2.hostHistoryOldestSeq;
-    const task = (async () => {
-      const details2 = await this.client.loadSessionDetails(
-        session2.sessionId,
-        this.backend,
-        void 0,
-        { beforeSeq: cursorBefore, maxMessages: VIRTUAL_ACP_HOST_PAGE_SIZE }
-      );
-      const incoming = details2.events;
-      const seenSeq = new Set(session2.events.map((entry) => entry.event.seq));
-      const prepended = [];
-      for (const entry of incoming) {
-        if (!isRecord6(entry) || !isRecord6(entry.event) || typeof entry.event.seq !== "number") continue;
-        if (seenSeq.has(entry.event.seq)) continue;
-        seenSeq.add(entry.event.seq);
-        prepended.push(entry);
-      }
-      if (prepended.length > 0) {
-        session2.events = [...prepended, ...session2.events].sort((a, b) => a.event.seq - b.event.seq);
-        for (const event2 of prepended) {
-          this.cacheImageAttachments(
-            session2.sessionId,
-            array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content)
-          );
-        }
-      }
-      const nextOldest = typeof details2.oldestSeq === "number" ? details2.oldestSeq : prepended[0]?.event.seq;
-      const advanced = details2.hasMore === true && typeof nextOldest === "number" && nextOldest < cursorBefore;
-      session2.hostHistoryHasMore = advanced;
-      session2.hostHistoryOldestSeq = advanced ? nextOldest : void 0;
-      this.syncSessionCache(session2, void 0, prepended.length > 0);
-      return prepended.length > 0 || advanced;
-    })();
-    this.pendingOlderHistory.set(session2.sessionId, task);
-    try {
-      return await task;
-    } finally {
-      if (this.pendingOlderHistory.get(session2.sessionId) === task) {
-        this.pendingOlderHistory.delete(session2.sessionId);
-      }
-    }
-  }
-  async ensureHostHistoryBefore(session2, beforeSeq, limit) {
-    if (beforeSeq === void 0 || !session2.hostHistoryHasMore) return;
-    const targetCount = limit ?? 1;
-    for (let page = 0; page < 2 && session2.hostHistoryHasMore; page += 1) {
-      let count = 0;
-      for (const entry of session2.events) {
-        if (entry.event.seq < beforeSeq) count += 1;
-      }
-      if (count >= targetCount) break;
-      if (!await this.loadOlderHostPage(session2)) break;
-    }
-  }
-  recordSessionCacheSync(session2, version3) {
-    this.sessionCacheSync.set(session2, {
-      version: version3,
-      eventsRef: session2.events,
-      length: session2.events.length
-    });
-  }
-  restoreCachedSession(session2, cached2, staleFallback, cacheVersion) {
-    session2.events = cached2.events;
-    session2.hydrated = !staleFallback && !cached2.stale && !cached2.truncated;
-    session2.staleHistory = staleFallback || Boolean(cached2.stale) || Boolean(cached2.truncated);
-    session2.hostHistoryHasMore = Boolean(cached2.truncated);
-    session2.hostHistoryOldestSeq = cached2.truncated ? cached2.events[0]?.event.seq : void 0;
-    session2.blank = cached2.blank;
-    if (cached2.title !== void 0 && (!session2.titleOverridden || cached2.titleOverridden)) {
-      session2.title = cached2.title;
-      session2.titleOverridden = cached2.titleOverridden;
-      session2.titleFromPrompt = cached2.titleFromPrompt;
-    }
-    if (cached2.selectedModel !== void 0 && !this.selectedModels.has(session2.sessionId)) {
-      this.selectedModels.set(session2.sessionId, cached2.selectedModel);
-    }
-    if (cached2.permissionPreset !== void 0 && !this.selectedPermissions.has(session2.sessionId)) {
-      this.selectedPermissions.set(session2.sessionId, cached2.permissionPreset);
-    }
-    for (const event2 of session2.events) {
-      this.cacheImageAttachments(session2.sessionId, array2(record5(event2.event.data).content ?? record5(record5(event2.event.data).message).content));
-    }
-    if (cacheVersion !== void 0) {
-      this.recordSessionCacheSync(session2, cacheVersion);
-    } else {
-      this.sessionCacheSync.delete(session2);
-    }
-  }
-  syncSessionCache(session2, appendedEvent, forceFullSync = false) {
-    const existingHostUpdatedAt = this.historyCache.getHostUpdatedAt(session2.sessionId);
-    const isStale = Boolean(session2.running || session2.staleHistory);
-    const hostUpdatedAt = session2.staleHistory && existingHostUpdatedAt !== void 0 ? existingHostUpdatedAt : session2.updatedAt;
-    const selectedModel = this.selectedModels.get(session2.sessionId);
-    const permissionPreset2 = this.selectedPermissions.get(session2.sessionId);
-    const metadata = {
-      blank: session2.blank && session2.events.length === 0,
-      hydrated: Boolean((session2.hydrated || session2.events.length > 0) && !session2.staleHistory),
-      stale: isStale,
-      ...session2.hostHistoryHasMore ? { truncated: true } : {},
-      ...session2.title === void 0 ? {} : { title: session2.title },
-      ...session2.titleOverridden === void 0 ? {} : { titleOverridden: session2.titleOverridden },
-      ...session2.titleFromPrompt === void 0 ? {} : { titleFromPrompt: session2.titleFromPrompt },
-      hostUpdatedAt,
-      ...selectedModel === void 0 ? {} : { selectedModel },
-      ...permissionPreset2 === void 0 ? {} : { permissionPreset: permissionPreset2 }
-    };
-    const synced = this.sessionCacheSync.get(session2);
-    if (!forceFullSync && synced !== void 0 && synced.eventsRef === session2.events) {
-      if (appendedEvent !== void 0 && session2.events.length > 0 && session2.events.length === synced.length + 1 && session2.events[session2.events.length - 1] === appendedEvent) {
-        const priorEventCount = session2.events.length - 1;
-        const priorStartIndex = Math.max(0, priorEventCount - MAX_ACP_CACHED_EVENTS_PER_SESSION);
-        const priorFirstSeq = priorEventCount > 0 ? session2.events[priorStartIndex]?.event.seq : void 0;
-        const priorLastSeq = priorEventCount > 0 ? session2.events[priorEventCount - 1]?.event.seq : void 0;
-        const nextVersion2 = this.historyCache.appendEvent(
-          session2.sessionId,
-          appendedEvent,
-          metadata,
-          synced.version,
-          priorEventCount,
-          priorFirstSeq,
-          priorLastSeq
-        );
-        if (nextVersion2 !== false) {
-          this.recordSessionCacheSync(session2, nextVersion2);
-          return;
-        }
-      } else if (appendedEvent === void 0 && session2.events.length === synced.length) {
-        const expectedEventCount = session2.events.length;
-        const expectedStartIndex = Math.max(0, expectedEventCount - MAX_ACP_CACHED_EVENTS_PER_SESSION);
-        const expectedFirstSeq = expectedEventCount > 0 ? session2.events[expectedStartIndex]?.event.seq : void 0;
-        const expectedLastSeq = expectedEventCount > 0 ? session2.events[expectedEventCount - 1]?.event.seq : void 0;
-        const nextVersion2 = this.historyCache.updateMetadata(
-          session2.sessionId,
-          metadata,
-          synced.version,
-          expectedEventCount,
-          expectedFirstSeq,
-          expectedLastSeq
-        );
-        if (nextVersion2 !== false) {
-          this.recordSessionCacheSync(session2, nextVersion2);
-          return;
-        }
-      }
-    }
-    const nextVersion = this.historyCache.set(session2.sessionId, {
-      events: session2.events,
-      ...metadata
-    });
-    this.recordSessionCacheSync(session2, nextVersion);
-  }
-  async sessionHistory(request2) {
-    const requestedId = extractSessionId(request2);
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    const sessionId = session2.sessionId;
-    await this.hydrateSession(session2);
-    const beforeSeq = optionalInteger(request2.beforeSeq);
-    const limit = optionalPositiveInteger(request2.maxMessages) ?? optionalPositiveInteger(request2.limit);
-    await this.ensureHostHistoryBefore(session2, beforeSeq, limit);
-    if (beforeSeq === void 0) {
-      this.rememberOpenedSession(sessionId);
-    }
-    const projections = {
-      asOfSeq: session2.projectionSeq ?? -1,
-      values: {
-        title: session2.title ?? acpBackendLabel(this.backend),
-        sessionListMetadata: { blank: session2.blank && session2.events.length === 0, lastPromptAt: null },
-        modelSelection: this.modelSelectionProjection(sessionId),
-        permissions: this.permissionsProjection(sessionId),
-        imageLimits: acpImageLimits(this.backend),
-        ...session2.agentPreset !== void 0 ? { agentPreset: session2.agentPreset } : {},
-        ...session2.todos !== void 0 ? { todos: session2.todos } : {},
-        ...session2.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session2.contextUsage) } : {}
-      }
-    };
-    let page;
-    try {
-      page = this.historyPage(session2, {
-        beforeSeq,
-        throughSeq: optionalInteger(request2.throughSeq),
-        limit,
-        turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow),
-        extraEnvelopeBytes: utf8JsonByteLength({ events: [], projections }) + 16,
-        measureRecordBytes: (entry) => utf8JsonByteLength(entry) + utf8JsonByteLength({ event: entry.event }) + 1
-      });
-    } catch (error62) {
-      if (error62 instanceof VirtualHistoryResponseTooLargeError) {
-        return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
-      }
-      throw error62;
-    }
-    return success2({
-      ...page,
-      events: page.records.map((entry) => ({ event: entry.event })),
-      projections
-    });
-  }
-  async sessionProjections(request2) {
-    const requestedId = extractSessionId(request2);
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return success2(null);
-    await this.hydrateSession(session2);
-    return success2(this.sessionSummary(session2, session2.projectionSeq ?? -1).projections);
-  }
-  async sessionPage(request2) {
-    const requestedId = extractSessionId(request2);
-    const session2 = this.lookupSession(requestedId);
-    if (session2 === void 0) return failure2("session-not-found", "The Session was not found.");
-    await this.hydrateSession(session2);
-    const beforeSeq = optionalInteger(request2.beforeSeq);
-    const limit = optionalPositiveInteger(request2.limit) ?? optionalPositiveInteger(request2.maxMessages);
-    await this.ensureHostHistoryBefore(session2, beforeSeq, limit);
-    try {
-      const page = this.historyPage(session2, {
-        beforeSeq,
-        throughSeq: optionalInteger(request2.throughSeq),
-        limit,
-        turnWindow: normalizeVirtualHistoryTurnWindow(request2.turnWindow)
-      });
-      return success2({ records: page.records, hasMore: page.hasMore, cursor: page.cursor });
-    } catch (error62) {
-      if (error62 instanceof VirtualHistoryResponseTooLargeError) {
-        return failure2("response-too-large", error62.message, { actualBytes: error62.actualBytes, maxBytes: error62.maxBytes });
-      }
-      throw error62;
-    }
-  }
-  historyPage(session2, options = {}) {
-    const lastSessionSeq = session2.events.at(-1)?.event.seq ?? -1;
-    const throughSeq = Math.min(options.throughSeq ?? lastSessionSeq, lastSessionSeq);
-    const endSeq = Math.min(throughSeq, options.beforeSeq === void 0 ? throughSeq : options.beforeSeq - 1);
-    const window2 = endSeq < 0 ? [] : session2.events.filter((entry) => entry.event.seq <= endSeq);
-    let maxTurn = 0;
-    for (const entry of session2.events) {
-      if (isRecord6(entry.event.data) && typeof entry.event.data.turn === "number" && entry.event.data.turn > maxTurn) {
-        maxTurn = entry.event.data.turn;
-      }
-    }
-    const header = {
-      version: 3,
-      id: session2.sessionId,
-      createdAt: session2.createdAt,
-      cwd: session2.cwd,
-      isSeeded: false
-    };
-    const baseEnvelopeBytes = utf8JsonByteLength({
-      header,
-      cursor: endSeq,
-      nextTurn: maxTurn + 1,
-      records: [],
-      hasMore: true,
-      ...session2.running ? { activeTurnId: "cursor-live" } : {},
-      assistantStream: { revision: 0 }
-    }) + (options.extraEnvelopeBytes ?? 0);
-    const slice = selectVirtualHistorySlice(window2, {
-      maxMessages: options.limit,
-      turnWindow: options.turnWindow,
-      countSurfaceMessages: false,
-      maxBytes: options.maxBytes ?? VIRTUAL_HISTORY_MAX_BYTES,
-      hardMaxBytes: options.hardMaxBytes,
-      envelopeBytes: baseEnvelopeBytes,
-      measureRecordBytes: options.measureRecordBytes
-    });
-    const cursor3 = slice.records.at(-1)?.event.seq ?? -1;
-    return {
-      header,
-      cursor: cursor3,
-      nextTurn: maxTurn + 1,
-      records: slice.records,
-      hasMore: slice.hasMore || Boolean(session2.hostHistoryHasMore),
-      ...session2.running ? { activeTurnId: "cursor-live" } : {},
-      assistantStream: { revision: 0 }
-    };
-  }
-  describeHost() {
-    const workspace2 = this.selectedWorkspaceId === void 0 ? void 0 : this.workspaceById.get(this.selectedWorkspaceId);
-    const name2 = this.backendLabel();
-    return {
-      version: `${name2} Remote`,
-      cwd: workspace2?.path ?? "",
-      home: workspace2?.path ?? "",
-      provider: name2,
-      model: modelCatalog(this.backend).default.model,
-      attachedSessions: this.sessions.size,
-      canOpenPath: workspace2 !== void 0
-    };
-  }
-  async listDirectory(request2, signal) {
-    const workspace2 = this.selectedWorkspaceId === void 0 ? void 0 : this.workspaceById.get(this.selectedWorkspaceId);
-    if (workspace2 === void 0) return failure2("workspace-not-found", `The ${this.backendLabel()} virtual Workspace was not found.`);
-    const path = string4(request2.path) ?? workspace2.path;
-    return success2(await this.client.listDirectory(path, signal));
-  }
-  registerSession(acpSessionId, cwd2, title, createdAt = Date.now(), updatedAt = Date.now(), blank = true) {
-    const nativeTitle = this.titles.nativeTitle(title);
-    const session2 = {
-      sessionId: `${sessionPrefix(this.backend)}${acpSessionId}`,
-      acpSessionId,
-      cwd: cwd2,
-      ...nativeTitle === void 0 ? {} : { title: nativeTitle },
-      blank,
-      running: false,
-      createdAt,
-      updatedAt,
-      events: []
-    };
-    this.sessions.set(session2.sessionId, session2);
-    return session2;
-  }
-  async discoverAndAttachSessions(workspace2) {
-    const previousTitles = new Map([...this.sessions].map(([id7, session2]) => [id7, session2.title]));
-    try {
-      let discovered = [];
-      if (this.client.listSessions !== void 0) {
-        try {
-          discovered = await this.client.listSessions(workspace2.path, this.backend, 30);
-        } catch (error62) {
-          if (this.backend === "pi" || this.backend === "claude" || this.backend === "hermes" || this.backend === "kimi") throw error62;
-        }
-      }
-      for (const item of discovered) {
-        const sessionId = `${sessionPrefix(this.backend)}${item.conversationId}`;
-        if (!this.sessions.has(sessionId)) {
-          this.registerSession(item.conversationId, workspace2.path, item.title, item.createdAt, item.updatedAt, false);
-        }
-        const existing = this.sessions.get(sessionId);
-        if (existing !== void 0) {
-          if (Number.isFinite(item.updatedAt)) existing.updatedAt = Math.max(existing.updatedAt, item.updatedAt);
-          if (!previousTitles.has(sessionId) || existing.title === previousTitles.get(sessionId)) {
-            this.titles.applyNative(existing, item.title);
-          }
-        }
-        if (item.pinned) this.pinnedSessionIds.add(sessionId);
-        if (!this.archivedSessionIds.has(sessionId) && !workspace2.sessionIds.includes(sessionId)) {
-          workspace2.sessionIds.push(sessionId);
-        }
-      }
-      workspace2.sessionCount = workspace2.sessionIds.length;
-      this.sortWorkspaceSessions(workspace2);
-      workspace2.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
-    } catch (error62) {
-      if (this.backend === "pi" || this.backend === "claude" || this.backend === "hermes" || this.backend === "kimi") throw error62;
-    }
-  }
-  attachSessionToWorkspace(cwd2, sessionId) {
-    const workspace2 = [...this.workspaceById.values()].find((item) => item.path === cwd2) ?? createAcpWorkspaceView(cwd2, this.backend);
-    const sessionIds = [sessionId, ...workspace2.sessionIds.filter((id7) => id7 !== sessionId)];
-    const next = {
-      ...workspace2,
-      sessionIds,
-      sessionCount: sessionIds.length,
-      updatedAt: (/* @__PURE__ */ new Date()).toISOString()
-    };
-    this.rememberWorkspace(next);
-    if (this.selectedWorkspaceId === void 0) this.selectedWorkspaceId = next.workspaceId;
-  }
-  async ensureInitialSession(workspace2) {
-    const cwd2 = workspace2.path;
-    const created = await this.client.createSession(cwd2, "agent", this.backend);
-    const sessionId = created.sessionId;
-    const title = this.backend === "antigravity" ? "Antigravity" : this.backend === "opencode" ? "OpenCode" : workspace2.title;
-    const session2 = this.registerSession(sessionId, cwd2, title);
-    this.attachSessionToWorkspace(cwd2, session2.sessionId);
-    const summarySeq = this.nextProjectionSeq(session2.sessionId);
-    this.events.emitRemoteEvent("api-session/added", [this.sessionSummary(session2, summarySeq)]);
-    this.events.publishProjection(session2.sessionId, "title", session2.title ?? this.backendLabel(), this.nextProjectionSeq(session2.sessionId));
-    this.events.publishProjection(session2.sessionId, "modelSelection", this.modelSelectionProjection(session2.sessionId), this.nextProjectionSeq(session2.sessionId));
-    this.publishWorkspaceBaseline();
-    return session2;
-  }
-  async handleSessionList() {
-    for (const workspace2 of this.workspaceById.values()) {
-      await this.discoverAndAttachSessions(workspace2);
-      if (workspace2.sessionIds.length === 0) {
-        await this.ensureInitialSession(workspace2);
-      }
-    }
-    return this.sessionSummaries();
-  }
-  sessionSummaries() {
-    const selected = this.selectedWorkspaceId === void 0 ? void 0 : this.workspaceById.get(this.selectedWorkspaceId);
-    const allowed = new Set(selected?.sessionIds ?? [...this.sessions.keys()]);
-    return [...this.sessions.values()].filter((session2) => allowed.has(session2.sessionId) && !this.archivedSessionIds.has(session2.sessionId)).sort((a, b) => b.updatedAt - a.updatedAt || a.sessionId.localeCompare(b.sessionId)).map((session2) => this.sessionSummary(session2, session2.projectionSeq ?? -1));
-  }
-  sortWorkspaceSessions(workspace2) {
-    workspace2.sessionIds.sort((a, b) => (this.sessions.get(b)?.updatedAt ?? 0) - (this.sessions.get(a)?.updatedAt ?? 0) || a.localeCompare(b));
-  }
-  sessionSummary(session2, asOfSeq) {
-    return {
-      sessionId: session2.sessionId,
-      agentAvailable: true,
-      running: session2.running,
-      blank: session2.blank,
-      cwd: session2.cwd,
-      updatedAt: session2.updatedAt,
-      projections: {
-        kind: "sequenced",
-        asOfSeq,
-        values: {
-          title: session2.title ?? acpBackendLabel(this.backend),
-          sessionListMetadata: { blank: session2.blank, lastPromptAt: null },
-          modelSelection: this.modelSelectionProjection(session2.sessionId),
-          permissions: this.permissionsProjection(session2.sessionId),
-          imageLimits: acpImageLimits(this.backend),
-          ...session2.agentPreset !== void 0 ? { agentPreset: session2.agentPreset } : {},
-          ...session2.todos !== void 0 ? { todos: session2.todos } : {},
-          ...session2.contextUsage !== void 0 ? { contextPressure: contextPressureProjection(session2.contextUsage) } : {}
-        }
-      }
-    };
-  }
-  resolveSessionId(rawId) {
-    if (this.sessions.has(rawId)) {
-      return rawId;
-    }
-    const prefixed = `${sessionPrefix(this.backend)}${rawId}`;
-    if (this.sessions.has(prefixed)) {
-      return prefixed;
-    }
-    throw Object.assign(new Error("The Session was not found."), { code: "session-not-found" });
-  }
-  modelSelection(sessionId) {
-    const resolved = this.resolveSessionId(sessionId);
-    return this.selectedModels.get(resolved) ?? this.selectedModels.get(sessionId) ?? modelCatalog(this.backend).default;
-  }
-  modelSelectionProjection(sessionId) {
-    const selection = this.modelSelection(sessionId);
-    return { lastUsed: selection, next: selection };
-  }
-  permissionSelection(sessionId) {
-    const resolved = this.resolveSessionId(sessionId);
-    return this.selectedPermissions.get(resolved) ?? this.selectedPermissions.get(sessionId);
-  }
-  permissionsProjection(sessionId) {
-    return acpPermissionsProjection(this.permissionSelection(sessionId));
-  }
-  setPermissionSelection(sessionId, preset) {
-    const resolved = this.resolveSessionId(sessionId);
-    if (preset === void 0) {
-      this.selectedPermissions.delete(resolved);
-      this.selectedPermissions.delete(sessionId);
-    } else {
-      this.selectedPermissions.set(resolved, preset);
-      this.selectedPermissions.set(sessionId, preset);
-    }
-    const seq = this.nextProjectionSeq(resolved);
-    this.events.publishProjection(resolved, "permissions", this.permissionsProjection(resolved), seq);
-    if (resolved !== sessionId) {
-      this.events.publishProjection(sessionId, "permissions", this.permissionsProjection(resolved), seq);
-    }
-    const session2 = this.sessions.get(resolved);
-    if (session2 !== void 0) this.syncSessionCache(session2);
-    if (this.client.selectPermission) {
-      void this.client.selectPermission(nativeAcpId(resolved, this.backend), this.backend, preset ?? "workspace-write").catch(() => void 0);
-    }
-  }
-  async commandList(args) {
-    const rawId = extractSessionId(args);
-    const sessionId = rawId ? this.resolveSessionId(rawId) : void 0;
-    const session2 = sessionId ? this.sessions.get(sessionId) : void 0;
-    const base = [
-      {
-        name: "permission",
-        description: `Switch the ${this.backendLabel()} Remote sandbox mode and approval policy`,
-        input: { hint: "<preset>" }
-      }
-    ];
-    let remote = session2?.availableCommands ?? [];
-    if (remote.length === 0 && sessionId !== void 0 && this.client.sessionCommands !== void 0) {
-      try {
-        remote = await this.client.sessionCommands(nativeAcpId(sessionId, this.backend), this.backend);
-        if (session2 !== void 0 && remote.length > 0) session2.availableCommands = remote;
-      } catch {
-      }
-    }
-    const merged = [...base];
-    for (const cmd of remote) {
-      if (merged.some((item) => item.name === cmd.name)) continue;
-      const hint = typeof cmd.input?.hint === "string" ? cmd.input.hint : void 0;
-      merged.push({
-        name: cmd.name,
-        description: cmd.description ?? `Run /${cmd.name} on ${this.backendLabel()}`,
-        ...hint !== void 0 ? { input: { hint } } : {}
-      });
-    }
-    if ((this.client.sessionCommands !== void 0 || remote.length > 0) && !merged.some((item) => item.name === "compact")) {
-      merged.push({
-        name: "compact",
-        description: `Compact conversation history in ${this.backendLabel()}`
-      });
-    }
-    return merged;
-  }
-  async executeCommand(args, signal) {
-    const rawId = requiredString(args.agentId ?? args.sessionId, "agentId");
-    const sessionId = this.resolveSessionId(rawId);
-    const session2 = this.sessions.get(sessionId);
-    const line = requiredString(args.line, "command line").trim();
-    const permissionMatch = /^\/permission(?:\s+([\s\S]*))?$/u.exec(line);
-    if (permissionMatch !== null) {
-      const commandId2 = `acp-permission:${++this.commandSeq}`;
-      const requested = (permissionMatch[1] ?? "").trim();
-      if (requested === "") {
-        return {
-          commandId: commandId2,
-          result: { kind: "success", text: `current preset ${this.permissionSelection(sessionId) ?? "Host settings (not reported)"}` }
-        };
-      }
-      if (!isAcpPermissionPreset(requested)) {
-        return {
-          commandId: commandId2,
-          result: { kind: "error", text: `unknown preset "${requested}" (available: workspace-write, danger-full-access)` }
-        };
-      }
-      this.setPermissionSelection(sessionId, requested);
-      return { commandId: commandId2, result: { kind: "success", text: `preset ${requested}` } };
-    }
-    const slashMatch = /^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/u.exec(line);
-    if (slashMatch === null || session2 === void 0) return void 0;
-    const commandName = slashMatch[1].toLowerCase();
-    const upstreamNames = new Set((session2.availableCommands ?? []).map((cmd) => cmd.name.toLowerCase()));
-    if (commandName !== "compact" && !upstreamNames.has(commandName)) {
-      return void 0;
-    }
-    const commandId = `acp-command:${++this.commandSeq}`;
-    await this.prompt(
-      { sessionId, content: [{ type: "text", text: line }] },
-      signal ?? new AbortController().signal
-    );
-    return { commandId, result: { kind: "success", text: `Ran ${line}` } };
-  }
-  async hostSessionModels(sessionId) {
-    const resolvedId = this.resolveSessionId(sessionId);
-    if (!this.client.sessionModels) {
-      const catalog = modelCatalog(this.backend);
-      return {
-        current: this.modelSelection(resolvedId),
-        routable: false,
-        groups: catalog.groups,
-        failures: []
-      };
-    }
-    const models = await this.client.sessionModels(nativeAcpId(resolvedId, this.backend), this.backend);
-    this.selectedModels.set(resolvedId, models.current);
-    return models;
-  }
-  async selectModel(request2) {
-    const rawSessionId = extractSessionId(request2);
-    const sessionId = this.resolveSessionId(rawSessionId);
-    const provider = requiredString(request2.provider, "provider");
-    const model = requiredString(request2.model, "model");
-    const reasoningEffort = string4(request2.reasoningEffort);
-    const catalog = await this.hostSessionModels(sessionId);
-    const group = catalog.groups.find((g) => g.id === provider || g.id.toLowerCase() === provider.toLowerCase());
-    let targetModel = group?.models.find((item) => item.id === model);
-    if (targetModel === void 0) {
-      const aliases = group?.models.filter((item) => item.id.endsWith(`/${model}`) || model.endsWith(`/${item.id}`));
-      if (aliases?.length === 1) targetModel = aliases[0];
-    }
-    if (group === void 0 || targetModel === void 0) {
-      return failure2("model-unavailable", `The selected ${this.backend} model is unavailable on this Host.`);
-    }
-    const supportedEfforts = targetModel.reasoning?.efforts.map((effort) => effort.id) ?? [];
-    if (reasoningEffort !== void 0 && !supportedEfforts.includes(reasoningEffort)) {
-      return failure2("model-unavailable", `The selected reasoning effort is unavailable for this ${this.backend} model.`);
-    }
-    const selected = {
-      provider: group.id,
-      model: targetModel.id,
-      ...reasoningEffort === void 0 ? {} : { reasoningEffort }
-    };
-    if (!this.client.selectModel) return failure2("model-unavailable", "The Host does not support ACP model selection.");
-    const confirmed = await this.client.selectModel(nativeAcpId(sessionId, this.backend), this.backend, selected);
-    this.selectedModels.set(sessionId, confirmed);
-    if (rawSessionId && rawSessionId !== sessionId) this.selectedModels.set(rawSessionId, confirmed);
-    const session2 = this.sessions.get(sessionId);
-    if (session2 !== void 0) this.syncSessionCache(session2);
-    const seq = this.nextProjectionSeq(sessionId);
-    this.events.publishProjection(sessionId, "modelSelection", this.modelSelectionProjection(sessionId), seq);
-    if (rawSessionId && rawSessionId !== sessionId) {
-      this.events.publishProjection(rawSessionId, "modelSelection", this.modelSelectionProjection(sessionId), seq);
-    }
-    return success2({ selected: this.modelSelection(sessionId) });
-  }
   publishWorkspaceBaseline() {
     for (const queue of this.workspaceStreams) {
-      for (const workspace2 of this.visibleWorkspaces()) {
+      for (const workspace2 of this.workspaceSessions.visibleWorkspaces()) {
         queue.push({ type: "upsert", workspace: nativeWorkspace(workspace2) });
       }
       queue.push({ type: "archived", archivedSessionIds: [...this.archivedSessionIds] });
@@ -87083,37 +87069,12 @@ var AcpVirtualHarness = class _AcpVirtualHarness {
   nextProjectionSeq(sessionId) {
     this.lastProjectionSeq += 1;
     if (sessionId !== void 0) {
-      const session2 = this.lookupSession(sessionId);
+      const session2 = this.workspaceSessions.lookupSession(sessionId);
       if (session2 !== void 0) session2.projectionSeq = this.lastProjectionSeq;
     }
     return this.lastProjectionSeq;
   }
 };
-var ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES = [
-  "settings/",
-  "pluginManager/",
-  "pluginMarket/",
-  "pluginRecommendations/",
-  "pluginRegistryProbe/",
-  "credentials/",
-  "llm/",
-  "account/"
-];
-var ALLOWED_HOST_CARRIER_DISPATCH_EXACT = /* @__PURE__ */ new Set([
-  "pluginInventory/list",
-  "permissionPresets/catalog",
-  "speech/catalog",
-  "speech/transcribe",
-  "speech/prepare",
-  "speech/configure",
-  "speech/cancelPreparation"
-]);
-function isAllowedHostCarrierDispatch(endpoint) {
-  return ALLOWED_HOST_CARRIER_DISPATCH_EXACT.has(endpoint) || ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES.some((prefix) => endpoint.startsWith(prefix));
-}
-function isAllowedHostCarrierOpen(endpoint) {
-  return endpoint === "remoteAccess/follow" || endpoint === "speech/follow" || endpoint.startsWith("account/") || endpoint.startsWith("settings/");
-}
 
 // packages/plugin/src/client-capabilities.ts
 function remoteHostFeatures(clientVersion) {
