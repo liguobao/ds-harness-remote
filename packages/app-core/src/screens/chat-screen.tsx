@@ -2455,7 +2455,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 onPress={() => setImages(current => current.filter((_, imageIndex) => imageIndex !== index))}
                 style={styles.removeImageButton}
               >
-                <X size={12} color={colors.white} />
+                <X size={12} color={colors.onInverse} />
               </Pressable>
             </View>
           ))}
