@@ -325,6 +325,147 @@ describe('HostAttentionTracker', () => {
     expect(lifecycle.indexOf('iterator.return')).toBeLessThan(lifecycle.indexOf('peer.dispose'))
   })
 
+  it('refreshes a running subagent item when its title arrives late, and learns roster/descriptor names', async () => {
+    const manual = createManualEventStream()
+    const realistic = createRealisticGateway({ controlStream: manual.stream })
+    const tracker = new HostAttentionTracker({
+      localGateway: realistic.rootGateway,
+      logger: silentLogger(),
+      debounceMs: 5,
+    })
+    tracker.start('0.2.2')
+    await vi.waitFor(() => { expect(realistic.openedEndpoints).toHaveLength(1) })
+
+    // Child starts running before any title exists: host item falls back to the bare id.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-1', true] })
+    expect(tracker.list().items.find(item => item.sessionId === 'child-1')?.sessionTitle).toBe('child-1')
+
+    // The generated title arrives afterwards on the control stream.
+    manual.push({ type: 'projection', sessionId: 'child-1', seq: 2, key: 'title', value: '审查登录模块' })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-1')?.sessionTitle).toBe('审查登录模块')
+    })
+
+    // A parent upsert carrying only subagentCatalog names the already-running child.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-2', true] })
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{
+        sessionId: 'parent-1',
+        running: false,
+        projections: {
+          values: {
+            subagentCatalog: [{ id: 'child-2', mode: 'one-shot', name: 'login-audit', label: '审查登录模块' }],
+          },
+        },
+      }],
+    })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-2')?.sessionTitle).toBe('审查登录模块')
+    })
+
+    // A child spawned with only a subagent descriptor gets the descriptor label.
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{
+        sessionId: 'child-3',
+        running: true,
+        projections: { values: { subagent: { mode: 'continuable', label: 'Side: New thread' } } },
+      }],
+    })
+    expect(tracker.list().items.find(item => item.sessionId === 'child-3')?.sessionTitle).toBe('Side: New thread')
+
+    // Baseline block carrying both a generated title and a descriptor: title wins.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-b1', true] })
+    manual.push({
+      type: 'baseline',
+      value: {
+        projections: {
+          'child-b1': {
+            asOfSeq: 3,
+            values: { title: '生成标题', subagent: { mode: 'continuable', label: 'Side: New thread' } },
+          },
+        },
+      },
+    })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-b1')?.sessionTitle).toBe('生成标题')
+    })
+
+    // Parent roster entry in the same baseline must not overwrite the child's own title.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-b2', true] })
+    manual.push({
+      type: 'baseline',
+      value: {
+        projections: {
+          'parent-b2': {
+            asOfSeq: 3,
+            values: { subagentCatalog: [{ id: 'child-b2', mode: 'one-shot', name: 'login-audit', label: '名单标签' }] },
+          },
+          'child-b2': { asOfSeq: 3, values: { title: '子级生成标题' } },
+        },
+      },
+    })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-b2')?.sessionTitle).toBe('子级生成标题')
+    })
+
+    // changes[] list order must not flip own-title priority: title beats descriptor.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-c1', true] })
+    manual.push({
+      type: 'projection',
+      sessionId: 'child-c1',
+      seq: 4,
+      changes: [
+        { key: 'title', val: '生成标题' },
+        { key: 'subagent', val: { mode: 'continuable', label: 'Side: New thread' } },
+      ],
+    })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-c1')?.sessionTitle).toBe('生成标题')
+    })
+
+    // agentTeam members on a parent upsert name the running child (description first).
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-t1', true] })
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{
+        sessionId: 'parent-t1',
+        running: false,
+        projections: {
+          values: {
+            agentTeam: { members: [{ id: 'child-t1', name: 'checker', description: '你是审查员。任务：审查登录' }] },
+          },
+        },
+      }],
+    })
+    await vi.waitFor(() => {
+      expect(tracker.list().items.find(item => item.sessionId === 'child-t1')?.sessionTitle).toBe('你是审查员。任务：审查登录')
+    })
+
+    // External catalog entries are never learned, even for a running item.
+    tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['child-ext', true] })
+    tracker.observeHarnessEventFrame({
+      type: 'emit',
+      event: 'api-session/added',
+      args: [{
+        sessionId: 'parent-ext',
+        running: false,
+        projections: {
+          values: {
+            subagentCatalog: [{ id: 'child-ext', mode: 'external', label: '外部条目标签' }],
+          },
+        },
+      }],
+    })
+    expect(tracker.list().items.find(item => item.sessionId === 'child-ext')?.sessionTitle).toBe('child-ext')
+
+    await tracker.close()
+  })
+
   it.each([
     'gateway/interactions-forbidden',
     'gateway/not-found',
@@ -1679,7 +1820,7 @@ describe('HostAttentionTracker', () => {
       await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(2))
 
       // Catalog metadata keys (including permissions and agentTeam) on known session invalidate.
-      for (const [index, key] of ['title', 'modelSelection', 'agentPreset', 'sessionListMetadata', 'permissions', 'agentTeam'].entries()) {
+      for (const [index, key] of ['title', 'modelSelection', 'agentPreset', 'sessionListMetadata', 'permissions', 'agentTeam', 'subagent', 'descriptor', 'subagentCatalog'].entries()) {
         manual.push({
           type: 'projection',
           sessionId: 's1',
@@ -1687,15 +1828,15 @@ describe('HostAttentionTracker', () => {
           changes: [{ key, val: `v-${index}` }],
         })
       }
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(8))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(11))
 
       // Pre-baseline-only sessionId was cleared on baseline, so a runtime projection for it invalidates again.
       manual.push({ type: 'projection', sessionId: 'pre-baseline-only', seq: 1, key: 'turn', value: { id: 't1' } })
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(9))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(12))
 
       // Unseen sessionId invalidates even with a runtime projection key.
       manual.push({ type: 'projection', sessionId: 's2', seq: 1, key: 'turn', value: { id: 't1' } })
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(10))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(13))
 
       // Subsequent baseline with changed session set invalidates.
       manual.push({
@@ -1708,7 +1849,7 @@ describe('HostAttentionTracker', () => {
           },
         },
       })
-      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(11))
+      await vi.waitFor(() => expect(onHarnessSessionCatalogChanged).toHaveBeenCalledTimes(14))
 
       // Bounded observedControlSessionIds (MAX_TRACKED_TITLES = 2048) evicts the oldest entry.
       onHarnessSessionCatalogChanged.mockClear()

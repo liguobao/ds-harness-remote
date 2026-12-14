@@ -33,7 +33,14 @@ const SESSION_CATALOG_PROJECTION_KEYS = new Set([
   'agentPreset',
   'permissions',
   'agentTeam',
+  'subagent',
+  'descriptor',
+  'subagentCatalog',
 ])
+
+/** Cap unknown roster titles learned per roster frame so historical/external
+ * catalog entries cannot evict active titles from the bounded meta LRU. */
+const MAX_ROSTER_TITLE_LEARNS = 128
 
 type ControlStateKey = 'status' | 'turnState'
 type BaselineStateEntry = [string, ControlStateKey, unknown]
@@ -49,6 +56,10 @@ interface HarnessObserverHost {
   deleteTurnStarted: (key: string) => void
   deleteHarnessTurnStarted: () => void
   rememberMeta: (key: string, info: AttentionSessionInfo) => void
+  /** Whether a harness session already has a learned title (roster never overwrites it). */
+  hasSessionMetaTitle?: (sessionId: string) => boolean
+  /** Whether a harness attention item already exists for the session. */
+  hasHarnessAttentionItem?: (sessionId: string) => boolean
   onSessionRunning: (info: AttentionSessionInfo) => void
   onSessionCompleted: (info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }) => void
   onSessionRemoved: (backend: AttentionBackend, sessionId: string, acpAdapter?: string) => void
@@ -303,6 +314,13 @@ export class HarnessObserver {
   ): void {
     if (!isRecord(block) || !isRecord(block.values)) return
     const seq = typeof block.asOfSeq === 'number' ? block.asOfSeq : undefined
+    // Apply own-title sources low-to-high priority so the generated `title`
+    // wins over descriptor labels within the same block (mirrors upsert order).
+    for (const key of ['sessionListMetadata', 'subagent', 'descriptor', 'subagentCatalog', 'agentTeam'] as const) {
+      if (Object.hasOwn(block.values, key)) {
+        this.applyHarnessControlProjection(sessionId, key, block.values[key], seq)
+      }
+    }
     if (Object.hasOwn(block.values, 'title')) {
       this.applyHarnessControlProjection(sessionId, 'title', block.values.title, seq)
     }
@@ -376,13 +394,23 @@ export class HarnessObserver {
 
   private applyProjectionChangeList(sessionId: string, changes: readonly unknown[], seq?: number): boolean {
     let catalogChanged = false
+    const deferredOwnTitles = new Map<string, unknown>()
     for (const change of changes) {
       if (!isRecord(change) || typeof change.key !== 'string') continue
-      if (change.key === 'title') {
-        this.applyHarnessControlProjection(sessionId, 'title', change.val, seq)
+      if (change.key === 'title' || change.key === 'sessionListMetadata' || change.key === 'subagent'
+        || change.key === 'descriptor') {
+        deferredOwnTitles.set(change.key, change.val)
+      } else if (change.key === 'subagentCatalog' || change.key === 'agentTeam') {
+        this.applyHarnessControlProjection(sessionId, change.key, change.val, seq)
       }
       if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
         catalogChanged = true
+      }
+    }
+    // Own title sources apply low-to-high regardless of list order.
+    for (const key of ['sessionListMetadata', 'subagent', 'descriptor', 'title'] as const) {
+      if (deferredOwnTitles.has(key)) {
+        this.applyHarnessControlProjection(sessionId, key, deferredOwnTitles.get(key), seq)
       }
     }
     for (const change of changes) {
@@ -435,13 +463,30 @@ export class HarnessObserver {
       this.applyHarnessTitleProjection(sessionId, value)
       return
     }
+    if (key === 'sessionListMetadata') {
+      if (isRecord(value)) this.rememberSessionTitle(sessionId, firstNonEmptyString(value.title))
+      return
+    }
+    if (key === 'subagent' || key === 'descriptor') {
+      // DSH 0.3 subagent children carry their descriptor here instead of a
+      // `title` projection; the label is the child's own display name.
+      if (isRecord(value)) this.rememberSessionTitle(sessionId, firstNonEmptyString(value.label, value.name))
+      return
+    }
+    if (key === 'subagentCatalog' || key === 'agentTeam') {
+      this.rememberRosterTitles(key, value)
+      return
+    }
     if (key === 'userQuestions') {
       this.applyHarnessUserQuestionsProjection(sessionId, value, seq)
     }
   }
 
   private applyHarnessTitleProjection(sessionId: string, value: unknown): void {
-    const sessionTitle = firstNonEmptyString(value)
+    this.rememberSessionTitle(sessionId, firstNonEmptyString(value))
+  }
+
+  private rememberSessionTitle(sessionId: string, sessionTitle: string | undefined): void {
     if (sessionTitle === undefined) return
     this.host.rememberMeta(sessionItemId('harness', sessionId), {
       backend: 'harness',
@@ -449,6 +494,33 @@ export class HarnessObserver {
       sessionId,
       sessionTitle,
     })
+  }
+
+  /** Learn child-session titles from a parent roster projection (`subagentCatalog` / `agentTeam.members`). */
+  private rememberRosterTitles(key: string, value: unknown): void {
+    const entries = key === 'subagentCatalog'
+      ? (Array.isArray(value) ? value : undefined)
+      : (isRecord(value) && Array.isArray(value.members) ? value.members : undefined)
+    if (entries === undefined) return
+    let learned = 0
+    for (const entry of entries) {
+      if (!isRecord(entry) || typeof entry.id !== 'string' || entry.id.length === 0) continue
+      // External children can never be opened and settled history never
+      // produces items; learning them only pollutes the bounded meta LRU.
+      if (entry.mode === 'external') continue
+      if (entry.phase === 'completed' || entry.phase === 'settled') continue
+      const title = key === 'subagentCatalog'
+        ? firstNonEmptyString(entry.label, entry.name, entry.description)
+        : firstNonEmptyString(entry.description, entry.name)
+      if (title === undefined) continue
+      // A child's own generated/descriptor title outranks the roster name.
+      if (this.host.hasSessionMetaTitle?.(entry.id) === true) continue
+      if (this.host.hasHarnessAttentionItem?.(entry.id) !== true) {
+        if (learned >= MAX_ROSTER_TITLE_LEARNS) continue
+        learned += 1
+      }
+      this.rememberSessionTitle(entry.id, title)
+    }
   }
 
   private applyHarnessUserQuestionsProjection(sessionId: string, value: unknown, seq?: number): void {
@@ -581,7 +653,24 @@ export class HarnessObserver {
     if (!isRecord(raw) || typeof raw.sessionId !== 'string' || raw.sessionId.length === 0) return
     const sessionId = raw.sessionId
     const projections = isRecord(raw.projections) && isRecord(raw.projections.values) ? raw.projections.values : undefined
-    const sessionTitle = firstNonEmptyString(projections?.title, raw.title, raw.name)
+    const metadata = isRecord(projections?.sessionListMetadata) ? projections.sessionListMetadata : undefined
+    const subagent = isRecord(projections?.subagent) ? projections.subagent : undefined
+    const descriptor = isRecord(projections?.descriptor) ? projections.descriptor : undefined
+    const sessionTitle = firstNonEmptyString(
+      projections?.title,
+      metadata?.title,
+      projections?.sessionTitle,
+      projections?.conversationTitle,
+      projections?.label,
+      projections?.name,
+      subagent?.label,
+      subagent?.name,
+      descriptor?.label,
+      descriptor?.name,
+      raw.title,
+      raw.name,
+      raw.label,
+    )
     const workspaceId = firstNonEmptyString(raw.workspaceId)
     const workspaceLabel = firstNonEmptyString(raw.workspaceLabel, raw.workspaceName)
     const info: AttentionSessionInfo = {
@@ -593,6 +682,10 @@ export class HarnessObserver {
       ...(workspaceLabel === undefined ? {} : { workspaceLabel }),
     }
     this.host.rememberMeta(sessionItemId('harness', sessionId), info)
+    // A parent upsert carries the roster names of its subagent children; learn
+    // them so child items never fall back to the bare session id.
+    this.rememberRosterTitles('subagentCatalog', projections?.subagentCatalog)
+    this.rememberRosterTitles('agentTeam', projections?.agentTeam)
     if (raw.running === true) {
       this.host.onSessionRunning(info)
     }

@@ -1,6 +1,6 @@
 import { isAcpManagedBackend } from '../lib/workspace-key'
 import { strings } from '../locales/i18n'
-import { resolveSessionDisplayTitle } from '../screens/session-title'
+import { resolveSessionDisplayTitle, resolveSubagentRosterTitle } from '../screens/session-title'
 import { AppState, Platform } from 'react-native'
 import { deriveLegacyAttentionItems, useAttentionStore } from '../state/attention-store'
 import { isBareSessionId } from '../state/attention-text'
@@ -161,9 +161,12 @@ export function pickActiveLiveTask(state: LiveTaskEvaluationState): LiveTaskSumm
     storedOrigin,
     sessionMessages,
   )
-  const title = resolvedTitle && resolvedTitle.length > 0
+  const rosterTitle = resolvedTitle && resolvedTitle.length > 0 && !isBareSessionId(resolvedTitle, top.session.sessionId)
+    ? undefined
+    : resolveSubagentRosterTitle(top.session, state.sessions)
+  const title = resolvedTitle && resolvedTitle.length > 0 && !isBareSessionId(resolvedTitle, top.session.sessionId)
     ? resolvedTitle
-    : strings.comfort.liveTaskDefaultTitle
+    : rosterTitle ?? strings.comfort.liveTaskDefaultTitle
   const detail = taskPhase(state, top.session)
   const count = candidates.filter(item => item.active && !item.session.parentSessionId && item.session.origin === undefined).length
 
@@ -348,7 +351,8 @@ export function startBrowseTracking(): () => void {
           memory.handoffOrigins?.[scope]?.[item.sessionId],
           state.messages[item.sessionId],
         )
-        return isBareSessionId(title, item.sessionId) ? undefined : title
+        if (title !== undefined && title.length > 0 && !isBareSessionId(title, item.sessionId)) return title
+        return resolveSubagentRosterTitle(session, state.sessions)
       },
       items: latestAttention.items,
       workspaces: state.workspaces,
