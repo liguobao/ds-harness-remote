@@ -4,7 +4,7 @@
 
 | 文档 | 用途 |
 | --- | --- |
-| [项目介绍](README.zh.md)（[English](../README.md) · [日本語](README.ja.md)） | 功能、下载和快速开始 |
+| [项目介绍](README.zh.md)（[English](../README.md) · [日本語](README.ja.md) · [Português](README.pt-BR.md)） | 功能、下载和快速开始 |
 | [插件安装](installation.zh.md)（[English](installation.md)） | profile、在线更新、CLI、Linux 服务与卸载 |
 | [TUI 组合包](../packages/tui/README.md) | 终端 profile 的 Remote Host 与账号入口 |
 | [版本兼容](compatibility.zh.md)（[English](compatibility.md)） | 当前基线、旧 Host 边界与平台限制 |
