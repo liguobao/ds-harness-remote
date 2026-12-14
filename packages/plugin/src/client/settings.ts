@@ -1232,7 +1232,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         }, t('retryLoginProviders'))) : null,
       loginMethod === 'device_pairing' && pairingAvailable
         ? React.createElement('div', { role: 'tabpanel', id: 'dsh-remote-settings-device-pairing-panel', 'aria-labelledby': 'dsh-remote-settings-device-pairing-tab' },
-          React.createElement(HostPairingPanel, { key: settingsView?.config.serverUrl ?? '', control: props.control, serverUrl: settingsView?.config.serverUrl ?? '', disabled: busy || !writable || serverDirty, t, onComplete: async () => { const view = await props.control<PluginSettingsView>('settings.get'); applyView(view); setSignInOpen(false); props.onSignIn?.() } }))
+          React.createElement(HostPairingPanel, { key: settingsView?.config.serverUrl ?? '', control: props.control, serverUrl: settingsView?.config.serverUrl ?? '', serverDirty, disabled: busy || !writable || serverDirty, t, onComplete: async () => { const view = await props.control<PluginSettingsView>('settings.get'); applyView(view); setSignInOpen(false); props.onSignIn?.() } }))
         : passwordVisible
         ? React.createElement('div', {
           className: 'dshRemoteClientLogin', role: 'tabpanel', id: 'dsh-remote-settings-password-panel',
@@ -1280,8 +1280,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               : oauthQr(React, t, qrSession, qrImage, scanLabel),
             qrCompleted || qrFailed || qrExpired ? null : React.createElement('strong', null, scanLabel),
             qrCompleted || qrFailed || qrExpired ? null : React.createElement('p', null, t('scanLoginHint')),
-            !qrCompleted && !qrFailed && !qrExpired && qrSession !== undefined
-              ? loginProgress(React, t('loginWaitingAuthorization')) : null)
+            !qrCompleted && !qrFailed && !qrExpired
+              ? loginProgress(React, t('loginWaitingAuthorization'), qrSession === undefined) : null)
           : null,
       ),
               React.createElement('div', { className: 'dshRemoteServiceAddress' },

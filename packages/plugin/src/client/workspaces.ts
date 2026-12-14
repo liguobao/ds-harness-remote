@@ -216,6 +216,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const progressRun = React.useRef(0)
     const qrFlowRun = React.useRef(0)
     const pageRef = React.useRef<HTMLElement | null>(null)
+    const folderBrowserRef = React.useRef<HTMLDivElement | null>(null)
+    const connectedButtonRef = React.useRef<HTMLButtonElement | null>(null)
     const [notice, setNotice] = React.useState<string | undefined>(undefined)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry.read())
@@ -257,6 +259,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         if (devicesOpen) {
           event.stopPropagation()
           setDevicesOpen(false)
+          connectedButtonRef.current?.focus()
           return
         }
         setOpen(false)
@@ -609,6 +612,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           targetDeviceId: selectedHost.deviceId,
           ...(nextPath === undefined ? {} : { path: nextPath }),
         })
+        if (folderBrowserRef.current) folderBrowserRef.current.scrollTop = 0
         setDirectory(listing)
         setCodexWorkspaceId(undefined)
         setCursorWorkspaceId(undefined)
@@ -1294,7 +1298,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         className: `dshRemoteConnectedMenu${devicesOpen ? ' isOpen' : ''}`,
       },
         React.createElement('button', {
-          type: 'button', disabled: connectedCount === 0,
+          type: 'button', ref: connectedButtonRef, disabled: connectedCount === 0,
           className: `dshRemoteConnectedCount${connectedCount > 0 ? ' isOnline isInteractive' : ''}`,
           'aria-expanded': connectedCount > 0 ? devicesOpen : undefined,
           'aria-haspopup': connectedCount > 0 ? 'dialog' : undefined,
@@ -1504,7 +1508,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               loginMethod === 'device_pairing' && pairingAvailable && status?.hostAuthorizationAvailable
                 ? React.createElement('div', { role: 'tabpanel', id: 'dsh-remote-pairing-panel', 'aria-labelledby': 'dsh-remote-pairing-tab', className: 'dshRemotePanelPairing' },
                   React.createElement(HostPairingPanel, { key: status.serverUrl ?? '', control: props.control,
-                    serverUrl: status.serverUrl ?? '', disabled: busy || savingServer || serverDirty, t,
+                    serverUrl: status.serverUrl ?? '', serverDirty, disabled: busy || savingServer || serverDirty, t,
                     onComplete: () => refreshRemote() }))
                 : passwordVisible
                 ? React.createElement('div', {
@@ -1542,8 +1546,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       : oauthQr(React, t, qrSession, qrImage, scanLabel),
                     qrFailed || qrExpired ? null : React.createElement('strong', null, scanLabel),
                     qrFailed || qrExpired ? null : React.createElement('p', null, t('scanLoginHint')),
-                    !qrFailed && !qrExpired && qrSession !== undefined
-                      ? loginProgress(React, t(busy ? 'loginLoadingDevices' : 'loginWaitingAuthorization')) : null)
+                    !qrFailed && !qrExpired
+                      ? loginProgress(React, t('loginWaitingAuthorization'), qrSession === undefined) : null)
                   : null,
               ),
               React.createElement('div', { className: 'dshRemoteServiceAddress' },
@@ -1590,7 +1594,8 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
                       'aria-hidden': true,
                     }, React.createElement('path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z' })))))) : null,
-            needsAuthorization !== false ? null : React.createElement(React.Fragment, null,
+            needsAuthorization !== false ? null : busy && qrSession !== undefined
+              ? loginProgress(React, t('loginLoadingDevices')) : React.createElement(React.Fragment, null,
               selectedHost === undefined ? React.createElement('section', { className: 'dshRemoteHosts', 'aria-label': t('chooseHost') },
                 status?.hostAuthorizationAvailable && status.host?.accountRequired
                   ? React.createElement('section', { className: 'dshRemoteHostAccount' },
@@ -1744,7 +1749,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         className: 'dshRemoteAddWorkspaceIcon', viewBox: '0 0 16 16', 'aria-hidden': true, focusable: false,
                       }, React.createElement('path', { d: 'M8 3v10M3 8h10', fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' })))),
                   addingWorkspace
-                    ? React.createElement('div', { className: 'dshRemoteFolderBrowser', key: directory?.path, 'aria-busy': browsingDirectory },
+                    ? React.createElement('div', { className: 'dshRemoteFolderBrowser', ref: folderBrowserRef, 'aria-busy': browsingDirectory },
                       React.createElement('form', {
                         className: 'dshRemotePathBar',
                         onSubmit: (event: Event) => {

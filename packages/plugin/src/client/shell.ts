@@ -493,7 +493,7 @@ export function installStyle(clientModuleId: string): () => void {
       @media(prefers-reduced-motion:reduce) { .dshRemoteLoginSpinner { animation:none } }
       .dshRemoteQrLogin { display:flex; flex-direction:column; align-items:center; gap:4px; margin-bottom:auto; text-align:center }
       .dshRemoteQrLogin .dshRemoteQrOpen { display:flex; flex-direction:column; align-items:center; gap:6px; width:min(200px,100%); padding:0; border:0; color:var(--dsw-alias-label-secondary); font-size:13px; text-decoration:none }
-      .dshRemoteQrOpen>span[aria-hidden=true] { visibility:hidden }
+      .dshRemoteQrOpen>span[aria-hidden=true], .dshRemoteLoginProgress[aria-hidden=true], .dshRemotePairingCountdown[aria-hidden=true] { visibility:hidden }
       .dshRemoteQrLogin a:hover>span { color:var(--dsw-alias-label-primary); text-decoration:underline; text-underline-offset:3px }
       .dshRemoteQrLogin .dshRemoteQrOpen, .dshRemoteQrLogin .dshRemoteQrOpen img, .dshRemotePairing .dshRemotePairingQr { transform:none; scale:none; transition:none }
       .dshRemoteQrOpen img, .dshRemotePairingQr, .dshRemoteQrPlaceholder { display:block; box-sizing:border-box; flex:none; width:min(200px,100%); height:auto; aspect-ratio:1; padding:8px; border:0; border-radius:12px; background:#fff }

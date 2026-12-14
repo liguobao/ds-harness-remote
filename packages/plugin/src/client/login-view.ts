@@ -1,8 +1,8 @@
 import type { Translate } from '../client-locale.js'
 import type { ClientReact, OAuthQrSession } from './types.js'
 
-export function loginProgress(React: ClientReact, label: string): unknown {
-  return React.createElement('div', { className: 'dshRemoteLoginProgress', role: 'status' },
+export function loginProgress(React: ClientReact, label: string, reserved = false): unknown {
+  return React.createElement('div', { className: 'dshRemoteLoginProgress', role: 'status', 'aria-hidden': reserved },
     React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true }), label)
 }
 

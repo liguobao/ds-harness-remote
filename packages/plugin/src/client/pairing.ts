@@ -9,7 +9,7 @@ import { qrPlaceholder } from './login-view.js'
 export function createHostPairingPanel(React: ClientReact) {
   return function HostPairingPanel(props: {
     control: <T>(endpoint: string, payload?: unknown) => Promise<T>
-    serverUrl: string; disabled: boolean; t: Translate; onComplete(): void | Promise<void>
+    serverUrl: string; serverDirty: boolean; disabled: boolean; t: Translate; onComplete(): void | Promise<void>
   }): unknown {
     const { t } = props
     const [view, setView] = React.useState<HostPairingView | undefined>(undefined)
@@ -171,19 +171,20 @@ export function createHostPairingPanel(React: ClientReact) {
       : view.state === 'claimed' ? 'pairingEnter' : view.state === 'completed' ? 'pairingComplete'
         : view.state === 'approved' ? 'pairingPending' : 'pairingClosed'
     const instructionLines = t(status).split('\n')
-    const countdown = !active ? null : React.createElement('span', { className: 'dshRemotePairingCountdown', role: 'timer' }, remaining > 0 ? t('pairingExpires', { time: remainingText }) : t('pairingExpired'))
+    const countdown = React.createElement('span', { className: 'dshRemotePairingCountdown', role: 'timer', 'aria-hidden': starting },
+      starting || remaining > 0 ? t('pairingExpires', { time: remainingText }) : t('pairingExpired'))
     return React.createElement('section', { className: 'dshRemotePairing', 'aria-label': t('pairingTitle') },
       React.createElement('div', { className: 'dshRemotePairingHeading' },
       React.createElement('p', { role: 'status', 'aria-live': 'polite', className: 'dshRemotePairingInstructions' }, ...instructionLines.flatMap((line, lineIndex) => [React.createElement('span', { key: lineIndex, className: lineIndex === 0 ? 'dshRemotePairingInstructionPrimary' : 'dshRemotePairingInstructionSecondary' }, ...line.split('DSH Go').flatMap((part, index) => index === 0 ? [part] : [React.createElement('a', { key: index, href: 'https://github.com/ccch1mneyyy/dsh-go', target: '_blank', rel: 'noopener noreferrer' }, 'DSH Go'), part])), lineIndex < instructionLines.length - 1 ? React.createElement('br', { key: `break-${lineIndex}` }) : null])),
         active && view?.state !== 'created' ? countdown : null),
-      props.disabled ? React.createElement('p', null, t('pairingSaveServer')) : null,
+      props.serverDirty ? React.createElement('p', null, t('pairingSaveServer')) : null,
       !scanning ? null : image !== undefined && !starting
         ? React.createElement('img', { src: image, width: 200, height: 200, alt: t('pairingQr'), className: 'dshRemotePairingQr' })
         : error === undefined ? qrPlaceholder(React, t) : null,
       !scanning ? null : React.createElement('div', { className: 'dshRemotePairingQrActions' },
         countdown,
         React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy || props.disabled,
-          onClick: () => void run('cancel') }, t(busy ? 'pairingBusy' : 'pairingCancel'))),
+          onClick: () => void run('cancel') }, t(busy && !starting ? 'pairingBusy' : 'pairingCancel'))),
       starting || view?.mobile === undefined ? null : React.createElement('p', { className: 'dshRemotePairingIdentity' }, React.createElement('strong', null, view.mobile.name), React.createElement('br'), React.createElement('code', null, view.mobile.fingerprint)),
       view?.state !== 'claimed' || retry ? null : React.createElement('form', { className: 'dshRemotePairingCodeForm', onSubmit: (event: { preventDefault(): void; nativeEvent?: Event }) => {
         event.preventDefault()
