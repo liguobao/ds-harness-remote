@@ -97,6 +97,7 @@ vi.mock('../src/services/remote-runtime', () => {
   }
 })
 
+import { codexChildSessions, codexParentSession } from '../src/services/codex-subagents'
 import { browseKey, browseScope } from '../src/services/browse-memory'
 import { reconcileCodexSessionIfNeeded } from '../src/state/codex-reconcile'
 import { createConnectionActions } from '../src/state/connection-actions'
@@ -270,6 +271,54 @@ describe('Codex turn completion recovery (#655)', () => {
       streamId: 'stream-1',
       close: vi.fn(async () => undefined),
     }))
+  })
+
+  it('opens V2 children through Codex and returns through nested parents missing from thread/list', async () => {
+    const { store } = createHarness()
+    const device = { deviceId: 'host-1', name: 'Host 1', trusted: true, identityKey: 'ik-1' } as never
+    expect(await store.getState().connectDevice(device)).toBe(true)
+    const root = codexSessionFixture(false)
+    store.setState({ sessions: [root] })
+    const paths = new Map([
+      ['child', { parent_thread_id: 'thread-1', agent_path: '/root/review' }],
+      ['nested', { parent_thread_id: 'child', agent_path: '/root/review/api' }],
+    ])
+    mocks.codexRequest.mockImplementation(async (method, params) => {
+      const { threadId } = params as { threadId: string }
+      const spawn = paths.get(threadId)
+      if (method === 'thread/read') return { thread: {
+        id: threadId, cwd: '/repo', status: { type: 'idle' }, createdAt: 100, updatedAt: 200,
+        ...(spawn ? { source: { subAgent: { thread_spawn: spawn } }, parentThreadId: spawn.parent_thread_id } : {}),
+      } }
+      if (method === 'dsh/sessionHistory') return {
+        header: { id: `codex:${threadId}` }, hasMore: false,
+        records: [...paths].filter(([, row]) => row.parent_thread_id === threadId).map(([id, row]) => ({
+          type: 'event', event: { type: 'tool/call', seq: 1, time: 100, data: {
+            callId: 'agent-1', name: 'codex.subagent',
+            arguments: JSON.stringify({ agentThreadId: id, agentPath: row.agent_path, kind: 'completed' }),
+          } },
+        })),
+      }
+      if (method === 'model/list') return { data: [{ model: 'gpt-5' }] }
+      return {}
+    })
+    const children = () => {
+      const { selectedSession, messages } = store.getState()
+      return codexChildSessions(selectedSession!, messages[selectedSession!.sessionId] ?? [])
+    }
+    const parent = () => codexParentSession(store.getState().selectedSession!, store.getState().sessions)
+    const open = store.getState().openSession
+    expect(await open(root)).toBe(true)
+    expect(await open(children()[0]!)).toBe(true)
+    expect(store.getState().selectedSession).toMatchObject({ sessionId: 'codex:child', origin: 'subagent', title: 'review' })
+    expect(await open(children()[0]!)).toBe(true)
+    expect(parent()).toMatchObject({ backend: 'codex', nativeId: 'child' })
+    expect(await open(parent()!)).toBe(true)
+    expect(parent()?.sessionId).toBe(root.sessionId)
+    expect(await open(parent()!)).toBe(true)
+    expect(children()).toMatchObject([{ sessionId: 'codex:child', running: false }])
+    expect(store.getState().sessions.map(item => item.sessionId)).toEqual([root.sessionId])
+    expect(mocks.codexSubscribe.mock.calls.map(([id]) => id)).toEqual(['thread-1', 'child', 'nested', 'child', 'thread-1'])
   })
 
   it('clears stale running state on normal openSession when thread/read is active but dsh/sessionHistory has no activeTurnId', async () => {

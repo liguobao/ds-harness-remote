@@ -80752,6 +80752,38 @@ function createRemoteId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+// packages/client-core/dist/codex-subagent.js
+function codexTaskName(path) {
+  if (typeof path !== "string" || !/^\/root(?:\/[\p{L}\p{N}_-]+)+$/u.test(path))
+    return void 0;
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+function subagentRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? value : void 0;
+}
+function codexThreadSubagent(thread) {
+  const agent = subagentRecord(subagentRecord(thread?.source)?.subAgent);
+  const spawn5 = subagentRecord(agent?.thread_spawn);
+  const agentPath = spawn5?.agent_path;
+  if (typeof agentPath !== "string")
+    return void 0;
+  const taskName = codexTaskName(agentPath);
+  if (taskName === void 0)
+    return void 0;
+  const parent = thread?.parentThreadId ?? spawn5?.parent_thread_id;
+  const parentThreadId = typeof parent === "string" && parent.length > 0 && parent !== thread?.id && (spawn5?.parent_thread_id == null || parent === spawn5.parent_thread_id) ? parent : void 0;
+  return { agentPath, taskName, parentThreadId };
+}
+function codexSubagentActivity(value) {
+  const item = subagentRecord(value);
+  const agentThreadId = item?.agentThreadId;
+  const agentPath = item?.agentPath;
+  const kind = subagentRecord(item?.kind)?.type ?? item?.kind;
+  if (typeof agentThreadId !== "string" || !/^[A-Za-z0-9_-]{1,256}$/u.test(agentThreadId) || typeof agentPath !== "string" || codexTaskName(agentPath) === void 0 || kind !== "started" && kind !== "interacted" && kind !== "interrupted" && kind !== "completed")
+    return void 0;
+  return { agentThreadId, agentPath, kind };
+}
+
 // packages/client-core/dist/inline-image.js
 function isImageBase64(value) {
   if (value.length < 4 || value.length % 4 !== 0)
@@ -81160,7 +81192,7 @@ function projectCodexItem(value, threadId, turnId, sessionId, index) {
       text: toolCallText(item),
       ...images.length === 0 ? {} : { images },
       status: projectItemStatus(item.status),
-      details: { type }
+      details: type === "subAgentActivity" ? { type, ...codexSubagentActivity(item) } : { type }
     };
   }
   if (type === "fileChange") {
@@ -108548,6 +108580,10 @@ var HostAttentionTracker = class {
     return { ok: true, revision: this.revision };
   }
   // ── Backend push hooks (Codex / ACP / Harness) ────────────────────────────
+  onSessionTitleChanged(info) {
+    if (this.closed || info.sessionTitle === void 0) return;
+    this.rememberMeta(sessionItemId(info.backend, info.sessionId, info.acpAdapter), info);
+  }
   onSessionRunning(info) {
     if (this.closed) return;
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return;
@@ -108651,6 +108687,9 @@ var HostAttentionTracker = class {
       this.removeItem(item.id);
     }
     const prefix = acpAdapter === void 0 ? `${backend}:` : `${backend}:${acpAdapter}:`;
+    for (const key of this.sessionMeta.keys()) {
+      if (key.startsWith(prefix)) this.sessionMeta.delete(key);
+    }
     for (const key of [...this.turnStartedAt.keys()]) {
       if (key.startsWith(prefix)) this.turnStartedAt.delete(key);
     }
@@ -109322,19 +109361,23 @@ function isRetryableCodexStartError(error62) {
 function codexDetachedBudgetKey(handle) {
   return `codex:${handle}`;
 }
-function computeThreadMetaUpdate(prev, thread, cwd2) {
-  const rawTitle = typeof thread?.name === "string" && thread.name.trim().length > 0 ? thread.name.trim() : typeof thread?.preview === "string" && thread.preview.trim().length > 0 ? thread.preview.trim() : void 0;
-  const resolvedCwd = cwd2 ?? (typeof thread?.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0);
-  const next = { title: rawTitle ?? prev?.title, cwd: resolvedCwd ?? prev?.cwd };
-  return next.title === void 0 && next.cwd === void 0 ? void 0 : next;
+function codexThreadMeta(thread, cwd2) {
+  return {
+    name: typeof thread?.name === "string" ? thread.name.trim() || void 0 : void 0,
+    sourceKnown: thread?.source != null,
+    taskName: codexThreadSubagent(thread)?.taskName,
+    preview: typeof thread?.preview === "string" ? thread.preview.trim() || void 0 : void 0,
+    cwd: cwd2 ?? (typeof thread?.cwd === "string" && thread.cwd.length > 0 ? thread.cwd : void 0)
+  };
 }
 function buildAttentionSessionInfo(threadId, meta3) {
+  const title = meta3?.name ?? meta3?.taskName ?? meta3?.preview;
   const workspaceLabel = meta3?.cwd === void 0 ? void 0 : basename5(meta3.cwd) || meta3.cwd;
   return {
     backend: "codex",
     mode: "agent",
     sessionId: `codex:${threadId}`,
-    ...meta3?.title === void 0 ? {} : { sessionTitle: meta3.title },
+    ...title === void 0 ? {} : { sessionTitle: title },
     ...meta3?.cwd === void 0 ? {} : { workspaceId: `codex:cwd:${meta3.cwd}` },
     ...workspaceLabel === void 0 ? {} : { workspaceLabel }
   };
@@ -115673,7 +115716,7 @@ var CodexRemoteDomain = class {
       approvalsAndTurns: this.approvalsAndTurns,
       threadLifecycle: this.threadLifecycle,
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
-      rememberThreadMeta: (threadId, thread, cwd2) => this.rememberThreadMeta(threadId, thread, cwd2),
+      rememberThreadMeta: (threadId, thread, cwd2) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd2)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
       getPermissionPreset: (threadId) => this.permissionPresets.get(threadId),
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
@@ -115694,6 +115737,7 @@ var CodexRemoteDomain = class {
   peerDeviceIds = /* @__PURE__ */ new Map();
   permissionPresets = /* @__PURE__ */ new Map();
   threadMeta = /* @__PURE__ */ new Map();
+  pendingTaskNames = /* @__PURE__ */ new Map();
   inboundChains = /* @__PURE__ */ new Map();
   pendingRequestThreads = /* @__PURE__ */ new Map();
   workspaceAuthority;
@@ -115892,7 +115936,6 @@ var CodexRemoteDomain = class {
     for (const bridge of [...this.peers.values()]) await bridge.closeAll();
     this.peers.clear();
     this.peerDeviceIds.clear();
-    this.threadMeta.clear();
     this.inboundChains.clear();
     this.pendingRequestThreads.clear();
     await this.disposeAppServer(this.appServer);
@@ -116013,6 +116056,8 @@ var CodexRemoteDomain = class {
     this.scheduleRestart(generation);
   }
   resetLifecycleMaps() {
+    this.threadMeta.clear();
+    this.pendingTaskNames.clear();
     this.threadLifecycle.reset();
     this.peerThreads.clear();
     this.threadGoals.clear();
@@ -116196,13 +116241,22 @@ var CodexRemoteDomain = class {
       return;
     }
     if (message.method === "thread/name/updated" && threadId !== void 0 && isRecord16(message.params)) {
-      const name2 = typeof message.params.name === "string" ? message.params.name : void 0;
-      if (name2 !== void 0 && name2.trim().length > 0) this.rememberThreadMeta(threadId, { name: name2 });
+      const name2 = message.params.threadName ?? message.params.name;
+      if (typeof name2 === "string" && name2.trim()) this.rememberThreadMeta(threadId, { name: name2.trim(), renamed: true });
+    }
+    if ((message.method === "item/started" || message.method === "item/completed") && threadId !== void 0 && isRecord16(message.params) && isRecord16(message.params.item)) {
+      const item = message.params.item;
+      if (item.type === "subAgentActivity" && typeof item.agentThreadId === "string" && item.agentThreadId.length > 0 && item.agentThreadId !== threadId) {
+        const taskName = codexTaskName(item.agentPath);
+        if (taskName !== void 0) this.rememberThreadMeta(item.agentThreadId, { taskName });
+      }
     }
     if (message.method === "thread/settings/updated" && threadId !== void 0) {
       this.rememberPermission(threadId, message.params);
     }
     if (message.method === "thread/closed" && threadId !== void 0) {
+      this.pendingTaskNames.delete(threadId);
+      this.threadMeta.delete(threadId);
       const releasing = this.threadLifecycle.isReleasing(threadId);
       this.permissionPresets.delete(threadId);
       this.approvalsAndTurns.clearTurnOwner(threadId);
@@ -116225,6 +116279,7 @@ var CodexRemoteDomain = class {
       this.threadLifecycle.endDraft(threadId);
       this.threadLifecycle.active(threadId, true);
       this.approvalsAndTurns.handleTurnStarted(threadId, extractTurnId(message.params));
+      void this.recoverTaskName(threadId);
     }
     if (message.method === "thread/status/changed" && threadId !== void 0 && isRecord16(message.params) && isRecord16(message.params.status) && message.params.status.type === "active") {
       this.threadLifecycle.active(threadId, true);
@@ -116291,15 +116346,41 @@ var CodexRemoteDomain = class {
     this.rememberPermission(threadId, params);
     await this.publishToThread(threadId, { method: "thread/settings/updated", params });
   }
-  rememberThreadMeta(threadId, thread, cwd2) {
-    const next = computeThreadMetaUpdate(this.threadMeta.get(threadId), thread, cwd2);
-    if (next === void 0) return;
-    this.threadMeta.delete(threadId);
-    this.threadMeta.set(threadId, next);
-    while (this.threadMeta.size > MAX_THREAD_META_ENTRIES) {
-      const oldest = this.threadMeta.keys().next().value;
-      if (oldest === void 0) break;
-      this.threadMeta.delete(oldest);
+  needsTaskName(threadId) {
+    const meta3 = this.threadMeta.get(threadId);
+    return !meta3?.sourceKnown && !meta3?.name && !meta3?.taskName;
+  }
+  // A child can start without thread/started or a visible parent stream. Never
+  // stall the inbound chain (especially approvals) on a metadata-only read.
+  async recoverTaskName(threadId) {
+    if (!this.attention || !this.needsTaskName(threadId) || this.pendingTaskNames.has(threadId) || this.pendingTaskNames.size >= MAX_THREAD_META_ENTRIES) return;
+    const token = Symbol();
+    this.pendingTaskNames.set(threadId, token);
+    try {
+      const { thread } = await this.workspaceAuthority.readKnownThread(threadId);
+      if (this.pendingTaskNames.get(threadId) !== token || !this.needsTaskName(threadId)) return;
+      const { name: name2, taskName, sourceKnown } = codexThreadMeta(thread);
+      if (taskName !== void 0) this.rememberThreadMeta(threadId, { name: name2, taskName });
+      else if (sourceKnown) this.rememberThreadMeta(threadId, { sourceKnown });
+    } catch {
+    } finally {
+      if (this.pendingTaskNames.get(threadId) === token) this.pendingTaskNames.delete(threadId);
+    }
+  }
+  rememberThreadMeta(threadId, update) {
+    const prev = this.threadMeta.get(threadId);
+    const name2 = prev?.renamed && !update.renamed ? prev.name : update.name ?? prev?.name;
+    const renamed = update.renamed ?? prev?.renamed;
+    const sourceKnown = update.sourceKnown || prev?.sourceKnown;
+    const taskName = update.taskName ?? prev?.taskName;
+    const preview = name2 || taskName ? void 0 : update.preview ?? prev?.preview;
+    const cwd2 = update.cwd ?? prev?.cwd;
+    if (!name2 && !taskName && !preview && !cwd2 && !sourceKnown) return;
+    const next = { name: name2, renamed, sourceKnown, taskName, preview, cwd: cwd2 };
+    setBoundedLru(this.threadMeta, threadId, next, MAX_THREAD_META_ENTRIES);
+    const title = next.name ?? next.taskName;
+    if (title !== void 0 && title !== (prev?.name ?? prev?.taskName)) {
+      this.attention?.onSessionTitleChanged?.(this.attentionSessionInfo(threadId));
     }
   }
   attentionSessionInfo(threadId) {

@@ -46,6 +46,7 @@ const DEFAULT_DIGEST_DEBOUNCE_MS = 1_500
 export const NORMAL_TURN_COMPLETED_MIN_MS = 15_000
 
 export interface AttentionBackendObserver {
+  onSessionTitleChanged?(info: AttentionSessionInfo): void
   onSessionRunning(info: AttentionSessionInfo): void
   onSessionCompleted(info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }): void
   onSessionCancelled(backend: AttentionBackend, sessionId: string, acpAdapter?: string): void
@@ -351,6 +352,11 @@ export class HostAttentionTracker implements AttentionBackendObserver {
 
   // ── Backend push hooks (Codex / ACP / Harness) ────────────────────────────
 
+  onSessionTitleChanged(info: AttentionSessionInfo): void {
+    if (this.closed || info.sessionTitle === undefined) return
+    this.rememberMeta(sessionItemId(info.backend, info.sessionId, info.acpAdapter), info)
+  }
+
   onSessionRunning(info: AttentionSessionInfo): void {
     if (this.closed) return
     // DS-Bot owns reporting for its sessions: a harness-side duplicate would
@@ -470,6 +476,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       this.removeItem(item.id)
     }
     const prefix = acpAdapter === undefined ? `${backend}:` : `${backend}:${acpAdapter}:`
+    for (const key of this.sessionMeta.keys()) {
+      if (key.startsWith(prefix)) this.sessionMeta.delete(key)
+    }
     for (const key of [...this.turnStartedAt.keys()]) {
       if (key.startsWith(prefix)) this.turnStartedAt.delete(key)
     }

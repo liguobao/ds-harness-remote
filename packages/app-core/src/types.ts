@@ -1,5 +1,5 @@
 import type { AttentionDigest, TransportStats } from '@ds-harness-remote/protocol'
-import type { HarnessRemoteSession } from '@ds-harness-remote/client-core'
+import type { CodexSubagentActivity, HarnessRemoteSession } from '@ds-harness-remote/client-core'
 import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 import { strings as zhCN } from './locales/i18n'
 
@@ -218,6 +218,7 @@ export interface RemoteSession {
   blank: boolean
   title?: string
   parentSessionId?: string
+  codexSubagent?: { agentPath: string; kind?: CodexSubagentActivity['kind'] }
   origin?: HarnessRemoteSession['origin']
   cwd?: string
   agentPreset?: string

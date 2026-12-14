@@ -4,16 +4,59 @@ import { createCodexTimelineState, reduceCodexTimelineFrame, type CodexRemoteCli
 import type { ChatItem } from '../src/types'
 import {
   codexItemsToChat,
+  codexSession,
   codexPermissionPresetFromResponse,
   loadCodexCatalog,
   mergeCodexLive,
   normalizeCachedCodexItems,
   readCodexHistoryPage,
 } from '../src/services/codex'
+import { codexChildSessions } from '../src/services/codex-subagents'
 import { foldHistory } from '../src/state/event-reducer'
 import { mergeHistoryAndLive } from '../src/state/message-helpers'
 
 describe('Android CodeX Remote projection', () => {
+  it('merges V2 child lifecycle events across live tool completion, replay and paginated history', async () => {
+    const parent = codexSession(createCodexTimelineState({ id: 'parent' })!.session)
+    const activity = { type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/review' }
+    const start = { ...activity, id: 'spawn', kind: 'started' }
+    const live = (item: Record<string, unknown>) => codexItemsToChat(reduceCodexTimelineFrame(
+      createCodexTimelineState({ id: 'parent' })!,
+      { method: 'item/completed', params: { threadId: 'parent', turnId: 't', item } },
+    ).items)
+    const history = foldHistory([
+      { event: { type: 'tool/call', seq: 1, time: 100, data: {
+        callId: 'spawn', name: 'codex.subagent', arguments: JSON.stringify(start),
+      } } },
+      { event: { type: 'tool/result', seq: 2, time: 200, data: { callId: 'spawn' } } },
+    ], parent.sessionId)
+    const expected = { backend: 'codex', sessionId: 'codex:child', parentSessionId: parent.sessionId, title: 'review' }
+    expect(codexChildSessions(parent, history)).toMatchObject([{ ...expected, running: true }])
+    expect(codexChildSessions(parent, live(start))).toMatchObject([{ ...expected, running: true }])
+    const end = live({ ...activity, id: 'end', kind: 'completed' })
+    expect(codexChildSessions(parent, mergeCodexLive(end, live(start)))).toMatchObject([{ ...expected, running: false }])
+    let rows = mergeCodexLive(history, end)
+    rows = mergeCodexLive(rows, live(start))
+    expect(codexChildSessions(parent, rows)).toMatchObject([{ ...expected, running: false }])
+    rows = mergeCodexLive(rows, live({ ...activity, id: 'followup', kind: { type: 'interacted' } }))
+    expect(codexChildSessions(parent, rows)).toMatchObject([{ ...expected, running: true }])
+    rows = mergeCodexLive(rows, live({ ...activity, id: 'stop', kind: 'interrupted' }))
+    expect(codexChildSessions(parent, mergeHistoryAndLive(history, rows))).toMatchObject([
+      { ...expected, running: false, codexSubagent: { kind: 'interrupted' } },
+    ])
+
+    await runScenarios([
+      { name: 'legacy', item: { ...start, type: 'collabAgentToolCall' } },
+      { name: 'wrong level', item: { ...start, agentPath: '/root/sibling/review' } },
+      { name: 'self', item: { ...start, agentThreadId: 'parent' } },
+      { name: 'invalid', item: { ...start, agentPath: '/root/../private' } },
+      { name: 'unknown state', item: { ...start, kind: 'other' } },
+    ].map(({ name, item }) => ({ name, run: () => {
+      expect(codexChildSessions(parent, live(item))).toEqual([])
+    } })))
+    expect(codexChildSessions({ ...parent, sessionId: 'codex:other' }, history)).toEqual([])
+  })
+
   it('replaces optimistic local user rows with live echoes without duplicates', async () => {
     const optimistic = (id: string, text: string): ChatItem => ({
       kind: 'message', id, sessionId: 's1', role: 'user', text, createdAt: 1,

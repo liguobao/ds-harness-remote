@@ -1,3 +1,4 @@
+import { codexTaskName } from '@ds-harness-remote/client-core'
 import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
 import {
   clampDetachedApprovalGraceSec,
@@ -27,6 +28,7 @@ import {
   DEFAULT_TURN_SILENCE_TIMEOUT_MS,
   type AttentionSessionInfo,
 } from './approval-turn-coordinator.js'
+import { setBoundedLru } from '../attention-tracker/helpers.js'
 import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './binary-discovery.js'
 import { CodexFrameBuffer, MAX_BUFFERED_CODEX_FRAMES } from './frame-buffer.js'
 import { CodexHistoryReader } from './history-reader.js'
@@ -35,10 +37,10 @@ import { CodexPeerBridge, type PublishCodexFrame } from './peer-bridge.js'
 import { codexPermissionPresetFromResponse } from './permissions.js'
 import { dispatchCodexRpcCall, type CodexRpcContext } from './rpc-handlers.js'
 import {
-  accountCanRun, buildAttentionSessionInfo, canTryNextBinary, computeThreadMetaUpdate, errorCode,
+  accountCanRun, buildAttentionSessionInfo, canTryNextBinary, codexThreadMeta, errorCode,
   extractThreadId, extractTurnId, goalRetainsThread, isActiveGoal, isRecord, isResponseTooLargeError,
   isRetryableCodexStartError, isTerminalThreadStatus, mapAppServerError, maskId, parseCallEnvelope,
-  sanitizeCodexInboundParams,
+  sanitizeCodexInboundParams, type CodexThreadMeta,
 } from './sanitizers.js'
 import { CodexThreadLifecycle } from './thread-lifecycle.js'
 import { CodexWorkspaceAuthorityService } from './workspace-authority.js'
@@ -64,7 +66,8 @@ export class CodexRemoteDomain {
   private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly peerDeviceIds = new Map<string, string>()
   private readonly permissionPresets = new Map<string, CodexPermissionPreset>()
-  private readonly threadMeta = new Map<string, { title?: string; cwd?: string }>()
+  private readonly threadMeta = new Map<string, CodexThreadMeta>()
+  private readonly pendingTaskNames = new Map<string, symbol>()
   private readonly inboundChains = new Map<string, Promise<void>>()
   private readonly pendingRequestThreads = new Map<string | number, { id: string | number; threadId: string }>()
   private readonly workspaceAuthority: CodexWorkspaceAuthorityService
@@ -146,7 +149,7 @@ export class CodexRemoteDomain {
       approvalsAndTurns: this.approvalsAndTurns,
       threadLifecycle: this.threadLifecycle,
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
-      rememberThreadMeta: (threadId, thread, cwd) => this.rememberThreadMeta(threadId, thread, cwd),
+      rememberThreadMeta: (threadId, thread, cwd) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
       getPermissionPreset: threadId => this.permissionPresets.get(threadId),
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
@@ -364,7 +367,6 @@ export class CodexRemoteDomain {
     for (const bridge of [...this.peers.values()]) await bridge.closeAll()
     this.peers.clear()
     this.peerDeviceIds.clear()
-    this.threadMeta.clear()
     this.inboundChains.clear()
     this.pendingRequestThreads.clear()
     await this.disposeAppServer(this.appServer)
@@ -494,6 +496,8 @@ export class CodexRemoteDomain {
   }
 
   private resetLifecycleMaps(): void {
+    this.threadMeta.clear()
+    this.pendingTaskNames.clear()
     this.threadLifecycle.reset()
     this.peerThreads.clear()
     this.threadGoals.clear()
@@ -707,13 +711,24 @@ export class CodexRemoteDomain {
       return
     }
     if (message.method === 'thread/name/updated' && threadId !== undefined && isRecord(message.params)) {
-      const name = typeof message.params.name === 'string' ? message.params.name : undefined
-      if (name !== undefined && name.trim().length > 0) this.rememberThreadMeta(threadId, { name })
+      const name = message.params.threadName ?? message.params.name
+      if (typeof name === 'string' && name.trim()) this.rememberThreadMeta(threadId, { name: name.trim(), renamed: true })
+    }
+    if ((message.method === 'item/started' || message.method === 'item/completed')
+      && threadId !== undefined && isRecord(message.params) && isRecord(message.params.item)) {
+      const item = message.params.item
+      if (item.type === 'subAgentActivity' && typeof item.agentThreadId === 'string'
+        && item.agentThreadId.length > 0 && item.agentThreadId !== threadId) {
+        const taskName = codexTaskName(item.agentPath)
+        if (taskName !== undefined) this.rememberThreadMeta(item.agentThreadId, { taskName })
+      }
     }
     if (message.method === 'thread/settings/updated' && threadId !== undefined) {
       this.rememberPermission(threadId, message.params)
     }
     if (message.method === 'thread/closed' && threadId !== undefined) {
+      this.pendingTaskNames.delete(threadId)
+      this.threadMeta.delete(threadId)
       const releasing = this.threadLifecycle.isReleasing(threadId)
       this.permissionPresets.delete(threadId)
       this.approvalsAndTurns.clearTurnOwner(threadId)
@@ -737,6 +752,7 @@ export class CodexRemoteDomain {
       this.threadLifecycle.endDraft(threadId)
       this.threadLifecycle.active(threadId, true)
       this.approvalsAndTurns.handleTurnStarted(threadId, extractTurnId(message.params))
+      void this.recoverTaskName(threadId)
     }
     if (message.method === 'thread/status/changed' && threadId !== undefined
       && isRecord(message.params) && isRecord(message.params.status) && message.params.status.type === 'active') {
@@ -819,15 +835,47 @@ export class CodexRemoteDomain {
     await this.publishToThread(threadId, { method: 'thread/settings/updated', params })
   }
 
-  private rememberThreadMeta(threadId: string, thread: Record<string, unknown> | undefined, cwd?: string): void {
-    const next = computeThreadMetaUpdate(this.threadMeta.get(threadId), thread, cwd)
-    if (next === undefined) return
-    this.threadMeta.delete(threadId)
-    this.threadMeta.set(threadId, next)
-    while (this.threadMeta.size > MAX_THREAD_META_ENTRIES) {
-      const oldest = this.threadMeta.keys().next().value
-      if (oldest === undefined) break
-      this.threadMeta.delete(oldest)
+  private needsTaskName(threadId: string): boolean {
+    const meta = this.threadMeta.get(threadId)
+    // A list fallback can provide cwd/preview but omit the thread source.
+    return !meta?.sourceKnown && !meta?.name && !meta?.taskName
+  }
+
+  // A child can start without thread/started or a visible parent stream. Never
+  // stall the inbound chain (especially approvals) on a metadata-only read.
+  private async recoverTaskName(threadId: string): Promise<void> {
+    if (!this.attention || !this.needsTaskName(threadId) || this.pendingTaskNames.has(threadId)
+      || this.pendingTaskNames.size >= MAX_THREAD_META_ENTRIES) return
+    const token = Symbol()
+    this.pendingTaskNames.set(threadId, token)
+    try {
+      const { thread } = await this.workspaceAuthority.readKnownThread(threadId)
+      if (this.pendingTaskNames.get(threadId) !== token || !this.needsTaskName(threadId)) return
+      const { name, taskName, sourceKnown } = codexThreadMeta(thread)
+      if (taskName !== undefined) this.rememberThreadMeta(threadId, { name, taskName })
+      else if (sourceKnown) this.rememberThreadMeta(threadId, { sourceKnown })
+    } catch {
+      // Unavailable or unauthorized metadata must leave the original fallback intact.
+    } finally {
+      if (this.pendingTaskNames.get(threadId) === token) this.pendingTaskNames.delete(threadId)
+    }
+  }
+
+  private rememberThreadMeta(threadId: string, update: CodexThreadMeta): void {
+    const prev = this.threadMeta.get(threadId)
+    // A read shared with an RPC may resolve after a newer rename notification.
+    const name = prev?.renamed && !update.renamed ? prev.name : update.name ?? prev?.name
+    const renamed = update.renamed ?? prev?.renamed
+    const sourceKnown = update.sourceKnown || prev?.sourceKnown
+    const taskName = update.taskName ?? prev?.taskName
+    const preview = name || taskName ? undefined : update.preview ?? prev?.preview
+    const cwd = update.cwd ?? prev?.cwd
+    if (!name && !taskName && !preview && !cwd && !sourceKnown) return
+    const next = { name, renamed, sourceKnown, taskName, preview, cwd }
+    setBoundedLru(this.threadMeta, threadId, next, MAX_THREAD_META_ENTRIES)
+    const title = next.name ?? next.taskName
+    if (title !== undefined && title !== (prev?.name ?? prev?.taskName)) {
+      this.attention?.onSessionTitleChanged?.(this.attentionSessionInfo(threadId))
     }
   }
 
