@@ -60,6 +60,7 @@ import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
 import { acpCwdWorkspaceId } from './virtual-catalog.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
+import { isAnyCommandResolvableAsync } from './backend-installer.js'
 import {
   BackendProbeCache,
   computeBackendProbeFingerprint,
@@ -2172,12 +2173,22 @@ export class AcpRemoteGateway {
       const cached = await this.probeCache.getNegative(candidate.id, fingerprint)
       if (this.closed || !this.backendCurrent(candidate)) return
       if (cached !== undefined) {
-        this.backendErrors.set(candidate.id, cached.code)
-        this.logger.debug?.('ACP backend startup skipped due to cached binary unavailability', {
-          id: candidate.id,
-          code: cached.code,
-        })
-        throw new CachedBinaryUnavailableError(cached.code, `${candidate.id} binary unavailable (cached).`)
+        // The fingerprint cannot observe a binary installed into a directory
+        // that was already on PATH, so revalidate resolvability before
+        // trusting the cached failure for the rest of its TTL. The actual
+        // spawn below remains authoritative if this check passes wrongly.
+        const resolvable = await isAnyCommandResolvableAsync(cursorBinaryCandidates(candidate.command), { cwd: candidate.cwd })
+        if (this.closed || !this.backendCurrent(candidate)) return
+        if (!resolvable) {
+          this.backendErrors.set(candidate.id, cached.code)
+          this.logger.debug?.('ACP backend startup skipped due to cached binary unavailability', {
+            id: candidate.id,
+            code: cached.code,
+          })
+          throw new CachedBinaryUnavailableError(cached.code, `${candidate.id} binary unavailable (cached).`)
+        }
+        await this.probeCache.clear(candidate.id)
+        if (this.closed || !this.backendCurrent(candidate)) return
       }
     }
     let lastError: unknown

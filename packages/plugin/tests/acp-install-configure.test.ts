@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -13,6 +13,8 @@ import {
   findExistingBinary,
   isBuiltinAcpBackend,
   BUILTIN_ACP_SPECS,
+  isAnyCommandResolvableAsync,
+  isCommandResolvableAsync,
 } from '../src/acp/backend-installer.js'
 
 const directories: string[] = []
@@ -33,6 +35,41 @@ describe('acp-backend-installer candidate paths & safety', () => {
     expect(isBuiltinAcpBackend('opencode')).toBe(true)
     expect(isBuiltinAcpBackend('antigravity')).toBe(true)
     expect(isBuiltinAcpBackend('malicious-pkg')).toBe(false)
+  })
+
+  it('isCommandResolvableAsync distinguishes missing and installed path-like commands', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-resolvable-'))
+    directories.push(dir)
+    const binaryPath = join(dir, process.platform === 'win32' ? 'fake-acp.cmd' : 'fake-acp')
+    expect(await isCommandResolvableAsync(binaryPath)).toBe(false)
+    expect(await isCommandResolvableAsync('dsh-definitely-missing-acp-binary-818')).toBe(false)
+    expect(await isCommandResolvableAsync('   ')).toBe(false)
+    await writeFile(binaryPath, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    expect(await isCommandResolvableAsync(binaryPath)).toBe(true)
+    expect(await isCommandResolvableAsync(process.execPath)).toBe(true)
+    expect(await isAnyCommandResolvableAsync([join(dir, 'missing'), binaryPath])).toBe(true)
+    expect(await isAnyCommandResolvableAsync([join(dir, 'missing'), 'dsh-definitely-missing-acp-binary-818'])).toBe(false)
+    // Extensionless Windows paths try the usual executable extensions,
+    // mirroring spawn-time resolution.
+    expect(await isCommandResolvableAsync('C:\\tools\\fake-acp', {
+      platform: 'win32',
+      checkExecutable: candidate => candidate === 'C:\\tools\\fake-acp.cmd',
+    })).toBe(true)
+    expect(await isCommandResolvableAsync('C:\\tools\\fake-acp', {
+      platform: 'win32',
+      checkExecutable: () => false,
+    })).toBe(false)
+    // Relative paths resolve against the provided spawn cwd.
+    expect(await isCommandResolvableAsync('bin/fake-acp', {
+      platform: 'linux',
+      cwd: '/tmp/dsh-fixture-root',
+      checkExecutable: candidate => candidate === '/tmp/dsh-fixture-root/bin/fake-acp',
+    })).toBe(true)
+    expect(await isCommandResolvableAsync('bin/fake-acp', {
+      platform: 'linux',
+      cwd: '/tmp/dsh-fixture-root',
+      checkExecutable: () => false,
+    })).toBe(false)
   })
 
   it('generates Windows candidate paths including drive letters and AppData', () => {

@@ -5,9 +5,9 @@ import { AGENT_ACP_TRANSFER_CHUNK_BYTES, createEvent, encodeMessage, MAX_SECURE_
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { ACP_HISTORY_LOAD_TIMEOUT_MS } from '../src/acp/history-events.js'
@@ -3106,6 +3106,142 @@ describe('AcpRemoteGateway', () => {
         },
       },
     ])
+  })
+
+  it('revalidates a cached *_BINARY_UNAVAILABLE entry once the binary becomes resolvable', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-probe-revalidate-'))
+    try {
+      const cacheFile = join(dir, 'backend-probe-cache.json')
+      const binaryName = process.platform === 'win32' ? 'claude-agent-acp.cmd' : 'claude-agent-acp'
+      const binaryPath = join(dir, 'installed', binaryName)
+      const config = {
+        enabled: true,
+        backends: [{ id: 'claude', enabled: true, command: binaryPath, args: [] }],
+      }
+      const makeGateway = (createAcp: ConstructorParameters<typeof AcpRemoteGateway>[2]) => new AcpRemoteGateway(
+        config,
+        silentLogger(),
+        createAcp,
+        [5],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new BackendProbeCache(cacheFile),
+      )
+      const createMissing = vi.fn(() => {
+        const missing = readyAcp()
+        missing.isReady = () => false
+        missing.start = vi.fn(async () => {
+          throw new CursorAcpError('CLAUDE_BINARY_UNAVAILABLE', 'Claude ACP communication failed.')
+        })
+        return missing
+      })
+      const gw1 = makeGateway(createMissing)
+      await gw1.start()
+      expect(createMissing).toHaveBeenCalledTimes(1)
+      expect(gw1.diagnostics().claude).toMatchObject({ state: 'unavailable', errorCode: 'CLAUDE_BINARY_UNAVAILABLE' })
+      await gw1.close()
+
+      // Still missing: the cached entry is honored and spawn is not attempted.
+      const createStillMissing = vi.fn(() => readyAcp())
+      const gw2 = makeGateway(createStillMissing)
+      await gw2.start()
+      expect(createStillMissing).not.toHaveBeenCalled()
+      expect(gw2.diagnostics().claude).toMatchObject({ state: 'unavailable', errorCode: 'CLAUDE_BINARY_UNAVAILABLE' })
+      await gw2.close()
+
+      // Install the binary at the already-configured location. The probe
+      // fingerprint (command/args/cwd/PATH) is unchanged, so only the
+      // resolvability revalidation can bust the cached failure.
+      await mkdir(join(dir, 'installed'), { recursive: true })
+      await writeFile(binaryPath, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+      const createHealthy = vi.fn(() => readyAcp())
+      const gw3 = makeGateway(createHealthy)
+      await gw3.start()
+      expect(createHealthy).toHaveBeenCalledTimes(1)
+      expect(gw3.availableBackends()).toEqual(['claude'])
+      expect(gw3.diagnostics().claude).toMatchObject({ state: 'ready' })
+      await gw3.close()
+
+      const persisted = JSON.parse(await readFile(cacheFile, 'utf8')) as { entries: Record<string, unknown> }
+      expect(persisted.entries.claude).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('revalidates a cached bare-name command once it appears on PATH', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'dsh-acp-probe-revalidate-path-'))
+    const prevPath = process.env.PATH
+    try {
+      const cacheFile = join(dir, 'backend-probe-cache.json')
+      const binDir = join(dir, 'bin')
+      await mkdir(binDir, { recursive: true })
+      const binaryName = process.platform === 'win32' ? 'claude-agent-acp.cmd' : 'claude-agent-acp'
+      // Keep lookup tooling (`which`/`where`) reachable while excluding every
+      // directory that could already provide the command, so the test stays
+      // hermetic on machines where the real binary is installed.
+      const systemPath = process.platform === 'win32'
+        ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
+        : '/usr/bin:/bin'
+      process.env.PATH = [binDir, systemPath].join(delimiter)
+      const config = {
+        enabled: true,
+        backends: [{ id: 'claude', enabled: true, command: 'claude-agent-acp', args: [] }],
+      }
+      const makeGateway = (createAcp: ConstructorParameters<typeof AcpRemoteGateway>[2]) => new AcpRemoteGateway(
+        config,
+        silentLogger(),
+        createAcp,
+        [5],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        new BackendProbeCache(cacheFile),
+      )
+      const createMissing = vi.fn(() => {
+        const missing = readyAcp()
+        missing.isReady = () => false
+        missing.start = vi.fn(async () => {
+          throw new CursorAcpError('CLAUDE_BINARY_UNAVAILABLE', 'Claude ACP communication failed.')
+        })
+        return missing
+      })
+      const gw1 = makeGateway(createMissing)
+      await gw1.start()
+      expect(createMissing).toHaveBeenCalledTimes(1)
+      await gw1.close()
+
+      const createStillMissing = vi.fn(() => readyAcp())
+      const gw2 = makeGateway(createStillMissing)
+      await gw2.start()
+      expect(createStillMissing).not.toHaveBeenCalled()
+      await gw2.close()
+
+      // Install the bare-name binary into a directory that was already on
+      // PATH when the failure was cached: the fingerprint cannot change.
+      await writeFile(join(binDir, binaryName), process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+      const createHealthy = vi.fn(() => readyAcp())
+      const gw3 = makeGateway(createHealthy)
+      await gw3.start()
+      expect(createHealthy).toHaveBeenCalledTimes(1)
+      expect(gw3.availableBackends()).toEqual(['claude'])
+      await gw3.close()
+    } finally {
+      if (prevPath === undefined) delete process.env.PATH
+      else process.env.PATH = prevPath
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('attaches sanitized upstream diagnostics on ANTIGRAVITY_TURN_FAILED and honors negotiated 16 MiB frame limits', async () => {

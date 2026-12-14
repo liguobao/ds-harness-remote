@@ -16,6 +16,7 @@ import {
   computeBackendProbeFingerprint,
   isBinaryUnavailableCode,
 } from '../acp/backend-probe-cache.js'
+import { isAnyCommandResolvableAsync } from '../acp/backend-installer.js'
 import {
   CodexAppServerClient,
   type CodexAppServerInbound,
@@ -378,12 +379,23 @@ export class CodexRemoteDomain {
       const cached = await this.probeCache.getNegative('codex', fingerprint)
       if (this.closed || generation !== this.lifecycleGeneration) return
       if (cached !== undefined) {
-        this.available = false
-        this.state = 'unavailable'
-        this.unavailableCode = cached.code
-        this.lastOnDemandRecoveryAt = Date.now()
-        this.logger.debug?.('Codex startup skipped due to cached binary unavailability', { code: cached.code })
-        return
+        // The fingerprint cannot observe a binary installed into a directory
+        // that was already on PATH (or a desktop bundle installed since), so
+        // revalidate resolvability before trusting the cached failure for
+        // the rest of its TTL. The actual spawn below remains authoritative.
+        const candidates = await codexBinaryCandidatesAsync(this.config.binary)
+        const resolvable = await isAnyCommandResolvableAsync(candidates)
+        if (this.closed || generation !== this.lifecycleGeneration) return
+        if (!resolvable) {
+          this.available = false
+          this.state = 'unavailable'
+          this.unavailableCode = cached.code
+          this.lastOnDemandRecoveryAt = Date.now()
+          this.logger.debug?.('Codex startup skipped due to cached binary unavailability', { code: cached.code })
+          return
+        }
+        await this.probeCache.clear('codex')
+        if (this.closed || generation !== this.lifecycleGeneration) return
       }
     }
     this.restartAttempt = 0

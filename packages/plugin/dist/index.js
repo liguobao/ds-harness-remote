@@ -105852,8 +105852,13 @@ function isRecord13(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-// packages/plugin/src/codex/app-server.ts
-import { Buffer as Buffer3 } from "node:buffer";
+// packages/plugin/src/acp/backend-installer.ts
+import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
+import { existsSync as existsSync2, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
+import { access, stat as stat5 } from "node:fs/promises";
+import { homedir as homedir3 } from "node:os";
+import { dirname as dirname7, join as join9, posix as posix2, win32 as win323 } from "node:path";
+import { promisify as promisify4 } from "node:util";
 
 // packages/plugin/src/acp/windows-spawn.ts
 import {
@@ -106081,7 +106086,418 @@ async function defaultIsFileAsync(candidate) {
   }
 }
 
+// packages/plugin/src/acp/backend-installer.ts
+var execFileAsync2 = promisify4(execFile3);
+var BUILTIN_ACP_SPECS = Object.freeze({
+  codex: Object.freeze({
+    id: "codex",
+    name: "CodeX",
+    kind: "npm_package",
+    npmPackage: "@openai/codex",
+    downloadUrl: "https://github.com/openai/codex"
+  }),
+  cursor: Object.freeze({
+    id: "cursor",
+    name: "Cursor",
+    kind: "desktop_cli",
+    downloadUrl: "https://cursor.com"
+  }),
+  antigravity: Object.freeze({
+    id: "antigravity",
+    name: "Antigravity",
+    kind: "desktop_cli",
+    downloadUrl: "https://antigravity.google"
+  }),
+  pi: Object.freeze({
+    id: "pi",
+    name: "Pi",
+    kind: "npm_package",
+    npmPackage: "pi-acp",
+    downloadUrl: "https://www.npmjs.com/package/pi-acp"
+  }),
+  claude: Object.freeze({
+    id: "claude",
+    name: "Claude",
+    kind: "npm_package",
+    npmPackage: "@agentclientprotocol/claude-agent-acp",
+    downloadUrl: "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp"
+  }),
+  opencode: Object.freeze({
+    id: "opencode",
+    name: "OpenCode",
+    kind: "npm_package",
+    npmPackage: "opencode-ai",
+    downloadUrl: "https://opencode.ai"
+  }),
+  hermes: Object.freeze({
+    id: "hermes",
+    name: "Hermes",
+    kind: "desktop_cli",
+    downloadUrl: "https://hermes-agent.nousresearch.com"
+  }),
+  kimi: Object.freeze({
+    id: "kimi",
+    name: "Kimi",
+    kind: "npm_package",
+    npmPackage: "@moonshot-ai/kimi-code",
+    downloadUrl: "https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html"
+  })
+});
+function isBuiltinAcpBackend(id7) {
+  return Object.prototype.hasOwnProperty.call(BUILTIN_ACP_SPECS, id7);
+}
+async function defaultCheckExecutableAsync(candidate, platform3 = process.platform) {
+  try {
+    const info = await stat5(candidate);
+    if (!info.isFile()) return false;
+    if (platform3 === "win32") return isWindowsExecutablePath(candidate);
+    await access(candidate, constants2.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+var cachedNpmPrefix;
+var npmPrefixDiscovered = false;
+var npmPrefixPromise;
+function discoverSystemNpmPrefixAsync(_platform = process.platform) {
+  if (npmPrefixDiscovered) return Promise.resolve(cachedNpmPrefix);
+  if (npmPrefixPromise !== void 0) return npmPrefixPromise;
+  npmPrefixPromise = (async () => {
+    const npmCli = await findNodeNpmCliAsync();
+    if (!npmCli) {
+      npmPrefixDiscovered = true;
+      return void 0;
+    }
+    try {
+      const { stdout } = await execFileAsync2(process.execPath, [npmCli, "config", "get", "prefix"], {
+        encoding: "utf8",
+        timeout: 3e3,
+        windowsHide: true,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+      });
+      const trimmed = String(stdout ?? "").trim();
+      if (trimmed.length > 0) {
+        await access(trimmed);
+        cachedNpmPrefix = trimmed;
+        npmPrefixDiscovered = true;
+        return trimmed;
+      }
+    } catch {
+    }
+    npmPrefixDiscovered = true;
+    return void 0;
+  })().finally(() => {
+    npmPrefixPromise = void 0;
+  });
+  return npmPrefixPromise;
+}
+function usesNpm(id7) {
+  return isBuiltinAcpBackend(id7) && BUILTIN_ACP_SPECS[id7].kind === "npm_package";
+}
+async function candidateBinaryPathsAsync(id7, options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const home = options.homedir ?? homedir3();
+  const resolvedPrefix = usesNpm(id7) ? options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform3) : void 0;
+  return buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix);
+}
+function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
+  const pJoin = platform3 === "win32" ? win323.join : posix2.join;
+  const localAppData = env.LOCALAPPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Local") : "");
+  const appData = env.APPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Roaming") : "");
+  const programFiles = env.ProgramFiles ?? (platform3 === "win32" ? "C:\\Program Files" : "");
+  const programFilesX86 = env["ProgramFiles(x86)"] ?? (platform3 === "win32" ? "C:\\Program Files (x86)" : "");
+  const candidates = [];
+  const npmBinDirs = [];
+  if (usesNpm(id7)) {
+    if (resolvedPrefix) {
+      npmBinDirs.push(platform3 === "win32" ? resolvedPrefix : pJoin(resolvedPrefix, "bin"));
+    }
+    if (platform3 === "win32") {
+      if (appData) npmBinDirs.push(pJoin(appData, "npm"));
+      npmBinDirs.push("D:\\npm-global", "C:\\npm-global");
+    } else {
+      npmBinDirs.push(pJoin(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin");
+    }
+  }
+  if (platform3 === "win32") {
+    switch (id7) {
+      case "hermes":
+        candidates.push(
+          "D:\\Hermes\\bin\\hermes.exe",
+          "C:\\Hermes\\bin\\hermes.exe",
+          pJoin(localAppData, "Hermes", "bin", "hermes.exe"),
+          pJoin(home, ".hermes", "bin", "hermes.exe"),
+          pJoin(home, "hermes-agent", ".hermes", "bin", "hermes.exe")
+        );
+        break;
+      case "kimi":
+        candidates.push(
+          pJoin(home, ".kimi-code", "bin", "kimi.exe"),
+          pJoin(localAppData, "kimi-code", "bin", "kimi.exe"),
+          pJoin(localAppData, "Programs", "kimi-code", "kimi.exe"),
+          pJoin(home, ".local", "bin", "kimi.exe")
+        );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "kimi.exe"), pJoin(dir, "kimi.cmd"));
+        }
+        break;
+      case "cursor":
+        candidates.push(
+          pJoin(localAppData, "Programs", "cursor", "resources", "app", "bin", "agent.cmd"),
+          pJoin(localAppData, "Programs", "Cursor", "resources", "app", "bin", "agent.cmd"),
+          pJoin(programFiles, "Cursor", "resources", "app", "bin", "agent.cmd"),
+          pJoin(programFilesX86, "Cursor", "resources", "app", "bin", "agent.cmd"),
+          "D:\\Program Files\\Cursor\\resources\\app\\bin\\agent.cmd",
+          "D:\\Cursor\\resources\\app\\bin\\agent.cmd",
+          pJoin(home, ".local", "bin", "agent.exe"),
+          pJoin(home, ".local", "bin", "agent.cmd")
+        );
+        break;
+      case "antigravity":
+        candidates.push(
+          pJoin(localAppData, "Programs", "Antigravity", "agy.exe"),
+          pJoin(localAppData, "antigravity", "bin", "agy.exe"),
+          pJoin(programFiles, "Antigravity", "agy.exe"),
+          pJoin(home, ".local", "bin", "agy.exe")
+        );
+        break;
+      case "codex":
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "codex.exe"), pJoin(dir, "codex.cmd"));
+        }
+        break;
+      case "claude":
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "claude-agent-acp.exe"), pJoin(dir, "claude-agent-acp.cmd"));
+        }
+        break;
+      case "pi":
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "pi-acp.exe"), pJoin(dir, "pi-acp.cmd"));
+        }
+        break;
+      case "opencode":
+        candidates.push(
+          pJoin(home, ".opencode", "bin", "opencode.exe"),
+          pJoin(localAppData, "opencode", "bin", "opencode.exe")
+        );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "opencode.exe"), pJoin(dir, "opencode.cmd"));
+        }
+        break;
+    }
+  } else {
+    switch (id7) {
+      case "codex":
+        candidates.push(
+          "/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex",
+          "/Applications/ChatGPT.app/Contents/Resources/codex",
+          pJoin(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "codex"),
+          pJoin(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex")
+        );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "codex"));
+        }
+        break;
+      case "cursor":
+        candidates.push(
+          pJoin(home, ".local", "bin", "agent"),
+          "/Applications/Cursor.app/Contents/MacOS/agent",
+          "/Applications/Cursor.app/Contents/Resources/app/bin/agent",
+          pJoin(home, "Applications", "Cursor.app", "Contents", "Resources", "app", "bin", "agent")
+        );
+        break;
+      case "antigravity":
+        candidates.push(
+          pJoin(home, ".local", "bin", "agy"),
+          "/Applications/Antigravity.app/Contents/MacOS/agy",
+          "/Applications/Antigravity.app/Contents/Resources/bin/agy",
+          pJoin(home, "Applications", "Antigravity.app", "Contents", "Resources", "bin", "agy")
+        );
+        break;
+      case "pi":
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "pi-acp"));
+        }
+        break;
+      case "claude":
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "claude-agent-acp"));
+        }
+        break;
+      case "opencode":
+        candidates.push(
+          pJoin(home, ".opencode", "bin", "opencode"),
+          pJoin(home, ".local", "bin", "opencode")
+        );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "opencode"));
+        }
+        break;
+      case "hermes":
+        candidates.push(
+          pJoin(home, ".hermes", "bin", "hermes"),
+          pJoin(home, ".local", "bin", "hermes"),
+          "/usr/local/bin/hermes",
+          "/opt/homebrew/bin/hermes"
+        );
+        break;
+      case "kimi":
+        candidates.push(
+          pJoin(home, ".kimi-code", "bin", "kimi"),
+          pJoin(home, ".local", "bin", "kimi"),
+          ...npmBinDirs.map((dir) => pJoin(dir, "kimi"))
+        );
+        break;
+    }
+  }
+  return [...new Set(candidates.filter((p) => typeof p === "string" && p.trim().length > 0))];
+}
+var DEFAULT_BACKEND_COMMANDS = {
+  codex: "codex",
+  cursor: "agent",
+  antigravity: "agy",
+  pi: "pi-acp",
+  claude: "claude-agent-acp",
+  opencode: "opencode",
+  hermes: "hermes",
+  kimi: "kimi"
+};
+async function lookupSystemPathAsync(command, platform3 = process.platform, checkExecutable = (candidate) => defaultCheckExecutableAsync(candidate, platform3)) {
+  try {
+    const probe = platform3 === "win32" ? "where" : "which";
+    const { stdout } = await execFileAsync2(probe, [command], {
+      encoding: "utf8",
+      timeout: 5e3,
+      windowsHide: true
+    });
+    const lines = String(stdout ?? "").split(/\r?\n/);
+    if (platform3 === "win32") {
+      return await selectWindowsExecutableAsync(lines, checkExecutable);
+    }
+    const firstLine = lines.find((line) => line.trim().length > 0);
+    if (firstLine && await checkExecutable(firstLine.trim())) {
+      return posix2.resolve(firstLine.trim());
+    }
+    return void 0;
+  } catch {
+    return void 0;
+  }
+}
+async function findExistingBinaryAsync(id7, options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const check2 = options.checkExecutable ?? ((path) => defaultCheckExecutableAsync(path, platform3));
+  const candidates = await candidateBinaryPathsAsync(id7, options);
+  for (const candidate of candidates) {
+    if (await check2(candidate)) {
+      return platform3 === "win32" ? win323.resolve(candidate) : posix2.resolve(candidate);
+    }
+  }
+  const defaultCmd = DEFAULT_BACKEND_COMMANDS[id7] ?? id7;
+  const fromPath = await lookupSystemPathAsync(defaultCmd, platform3, check2);
+  if (fromPath && await check2(fromPath)) {
+    return fromPath;
+  }
+  return void 0;
+}
+async function isCommandResolvableAsync(command, options = {}) {
+  const platform3 = options.platform ?? process.platform;
+  const check2 = options.checkExecutable ?? ((path) => defaultCheckExecutableAsync(path, platform3));
+  const trimmed = command.trim();
+  if (trimmed.length === 0) return false;
+  if (!trimmed.includes("/") && !trimmed.includes("\\")) {
+    return await lookupSystemPathAsync(trimmed, platform3, check2) !== void 0;
+  }
+  const paths = platform3 === "win32" ? win323 : posix2;
+  const resolved = paths.isAbsolute(trimmed) ? trimmed : paths.resolve(options.cwd ?? process.cwd(), trimmed);
+  if (await check2(resolved)) return true;
+  if (platform3 === "win32" && !isWindowsExecutablePath(trimmed)) {
+    for (const extension3 of WINDOWS_EXECUTABLE_EXTENSIONS) {
+      if (await check2(`${resolved}${extension3}`)) return true;
+    }
+  }
+  return false;
+}
+async function isAnyCommandResolvableAsync(commands, options = {}) {
+  for (const command of commands) {
+    if (await isCommandResolvableAsync(command, options)) return true;
+  }
+  return false;
+}
+function nodeNpmCliCandidates(nodeExecPath) {
+  const nodeDir = dirname7(nodeExecPath);
+  return [
+    join9(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
+    join9(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    "D:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
+    "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"
+  ];
+}
+async function findNodeNpmCliAsync(nodeExecPath = process.execPath) {
+  for (const candidate of nodeNpmCliCandidates(nodeExecPath)) {
+    try {
+      await access(candidate);
+      return candidate;
+    } catch {
+    }
+  }
+  return void 0;
+}
+async function installOrConfigureBackend(backendId2, options = {}) {
+  if (!isBuiltinAcpBackend(backendId2)) {
+    throw new Error("Unsupported ACP backend.");
+  }
+  const spec = BUILTIN_ACP_SPECS[backendId2];
+  const existing = await findExistingBinaryAsync(backendId2, options);
+  if (existing) {
+    return {
+      action: "configured",
+      detectedCommand: existing,
+      downloadUrl: spec.downloadUrl
+    };
+  }
+  if (spec.kind === "desktop_cli" || !spec.npmPackage) {
+    return {
+      action: "download_required",
+      downloadUrl: spec.downloadUrl
+    };
+  }
+  const platform3 = options.platform ?? process.platform;
+  const timeoutMs = options.timeoutMs ?? 12e4;
+  const npmCli = options.npmCliPath ?? await findNodeNpmCliAsync();
+  if (!npmCli && platform3 === "win32") {
+    throw new Error("Node package manager (npm-cli.js) could not be located on this host.");
+  }
+  const fileToExec = npmCli ? process.execPath : "npm";
+  const argsToExec = npmCli ? [npmCli, "install", "-g", spec.npmPackage, "--no-fund", "--no-audit"] : ["install", "-g", spec.npmPackage, "--no-fund", "--no-audit"];
+  const runner = options.execFileImpl ?? (async (file2, cmdArgs, opts) => {
+    return execFileAsync2(file2, cmdArgs, opts);
+  });
+  try {
+    await runner(fileToExec, argsToExec, {
+      timeout: timeoutMs,
+      encoding: "utf8",
+      windowsHide: true,
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
+    });
+  } catch {
+    throw new Error(`Silent installation of ${spec.name} failed.`);
+  }
+  const newlyInstalled = await findExistingBinaryAsync(backendId2, options);
+  if (newlyInstalled) {
+    return {
+      action: "installed",
+      detectedCommand: newlyInstalled,
+      downloadUrl: spec.downloadUrl
+    };
+  }
+  throw new Error(`Installation of ${spec.name} completed but executable could not be verified.`);
+}
+
 // packages/plugin/src/codex/app-server.ts
+import { Buffer as Buffer3 } from "node:buffer";
 var APP_SERVER_REQUEST_TIMEOUT_MS = 6e4;
 var APP_SERVER_START_TIMEOUT_MS = 15e3;
 var MAX_APP_SERVER_LINE_BYTES = 288 * 1024 * 1024;
@@ -109307,11 +109723,11 @@ var CodexApprovalTurnCoordinator = class {
 };
 
 // packages/plugin/src/codex/binary-discovery.ts
-import { accessSync, constants as constants2, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync2 } from "node:fs";
-import { access, readdir as readdir3, readFile as readFile8, stat as stat5 } from "node:fs/promises";
-import { homedir as homedir3 } from "node:os";
-import { isAbsolute as isAbsolute5, join as join9 } from "node:path";
-async function codexBinaryCandidatesAsync(configured, hostPlatform = process.platform, userHome = homedir3()) {
+import { accessSync as accessSync2, constants as constants3, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync, statSync as statSync3 } from "node:fs";
+import { access as access2, readdir as readdir3, readFile as readFile8, stat as stat6 } from "node:fs/promises";
+import { homedir as homedir4 } from "node:os";
+import { isAbsolute as isAbsolute5, join as join10 } from "node:path";
+async function codexBinaryCandidatesAsync(configured, hostPlatform = process.platform, userHome = homedir4()) {
   if (configured !== "codex") return [configured];
   if (hostPlatform === "darwin") return macOSCodexBinaryCandidatesAsync(userHome);
   if (hostPlatform === "win32") {
@@ -109324,16 +109740,16 @@ async function codexBinaryCandidatesAsync(configured, hostPlatform = process.pla
 async function macOSCodexBinaryCandidatesAsync(userHome) {
   const bundledCandidates = (await Promise.all([
     "/Applications/ChatGPT.app",
-    join9(userHome, "Applications", "ChatGPT.app")
+    join10(userHome, "Applications", "ChatGPT.app")
   ].map(async (chatGptApp) => {
-    const codexCli = join9(chatGptApp, "Contents", "Resources", "codex-cli");
+    const codexCli = join10(chatGptApp, "Contents", "Resources", "codex-cli");
     try {
-      const manifest = JSON.parse(await readFile8(join9(codexCli, "codex-package.json"), "utf8"));
+      const manifest = JSON.parse(await readFile8(join10(codexCli, "codex-package.json"), "utf8"));
       if (!isRecord16(manifest) || typeof manifest.entrypoint !== "string" || manifest.entrypoint.length === 0) {
         return [];
       }
-      const candidate = join9(codexCli, manifest.entrypoint);
-      await access(candidate, constants2.X_OK);
+      const candidate = join10(codexCli, manifest.entrypoint);
+      await access2(candidate, constants3.X_OK);
       return [candidate];
     } catch {
       return [];
@@ -109342,14 +109758,14 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
   return [.../* @__PURE__ */ new Set([
     ...bundledCandidates,
     "/Applications/ChatGPT.app/Contents/Resources/codex",
-    join9(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
+    join10(userHome, "Applications", "ChatGPT.app", "Contents", "Resources", "codex"),
     "codex"
   ])];
 }
 async function windowsStoreCodexBinary() {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute5(systemRoot)) return void 0;
-  const powershell = join9(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const powershell = join10(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   try {
     const { stdout } = await execFileCommand(powershell, [
       "-NoProfile",
@@ -109359,22 +109775,22 @@ async function windowsStoreCodexBinary() {
     ], { windowsHide: true, timeout: 4e3, maxBuffer: 16384 });
     const root2 = stdout.trim();
     if (!isAbsolute5(root2)) return void 0;
-    const binary = join9(root2, "app", "resources", "codex.exe");
-    return (await stat5(binary)).isFile() ? binary : void 0;
+    const binary = join10(root2, "app", "resources", "codex.exe");
+    return (await stat6(binary)).isFile() ? binary : void 0;
   } catch {
     return void 0;
   }
 }
 async function windowsBundledCodexCandidatesAsync(userHome) {
-  const localAppData = process.env.LOCALAPPDATA ?? join9(userHome, "AppData", "Local");
-  const binRoot = join9(localAppData, "OpenAI", "Codex", "bin");
+  const localAppData = process.env.LOCALAPPDATA ?? join10(userHome, "AppData", "Local");
+  const binRoot = join10(localAppData, "OpenAI", "Codex", "bin");
   try {
     const entries = await readdir3(binRoot, { withFileTypes: true });
     const candidates = await Promise.all(
       entries.filter((entry) => entry.isDirectory()).map(async (entry) => {
-        const candidate = join9(binRoot, entry.name, "codex.exe");
+        const candidate = join10(binRoot, entry.name, "codex.exe");
         try {
-          const info = await stat5(candidate);
+          const info = await stat6(candidate);
           return info.isFile() ? { candidate, mtime: info.mtimeMs } : void 0;
         } catch {
           return void 0;
@@ -110845,14 +111261,14 @@ function safeMethod(input4) {
 
 // packages/plugin/src/workspace-turn-diff.ts
 import { createHash as createHash7, randomUUID as randomUUID18 } from "node:crypto";
-import { constants as constants4 } from "node:fs";
+import { constants as constants5 } from "node:fs";
 import { open as open5 } from "node:fs/promises";
 
 // packages/plugin/src/workspace-git.ts
 import { spawn as spawn3 } from "node:child_process";
-import { constants as constants3 } from "node:fs";
-import { access as access2, lstat as lstat5, open as open4, realpath as realpath2, stat as stat6 } from "node:fs/promises";
-import { basename as basename6, dirname as dirname7, isAbsolute as isAbsolute6, join as join10, normalize, parse as parse3, relative, resolve as resolve4, sep as sep2 } from "node:path";
+import { constants as constants4 } from "node:fs";
+import { access as access3, lstat as lstat5, open as open4, realpath as realpath2, stat as stat7 } from "node:fs/promises";
+import { basename as basename6, dirname as dirname8, isAbsolute as isAbsolute6, join as join11, normalize, parse as parse3, relative, resolve as resolve5, sep as sep2 } from "node:path";
 var EMPTY_TREE_SHA = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 var ROOT_CACHE_TTL_MS = 5e3;
 var ROOT_CACHE_MAX_ENTRIES = 64;
@@ -110932,10 +111348,10 @@ async function resolveGitExecutable(options = {}) {
       continue;
     }
     if (excludedDirs.has(normalizeDirForCompare(realDir, platform3))) continue;
-    const candidate = join10(dir, binaryName);
+    const candidate = join11(dir, binaryName);
     let info;
     try {
-      info = await stat6(candidate);
+      info = await stat7(candidate);
     } catch {
       continue;
     }
@@ -110943,13 +111359,13 @@ async function resolveGitExecutable(options = {}) {
     if (excludedDirs.size > 0) {
       try {
         const realCandidate = await realpath2(candidate);
-        if (excludedDirs.has(normalizeDirForCompare(dirname7(realCandidate), platform3))) continue;
+        if (excludedDirs.has(normalizeDirForCompare(dirname8(realCandidate), platform3))) continue;
       } catch {
         continue;
       }
     }
     try {
-      await access2(candidate, platform3 === "win32" ? constants3.F_OK : constants3.X_OK);
+      await access3(candidate, platform3 === "win32" ? constants4.F_OK : constants4.X_OK);
     } catch {
       continue;
     }
@@ -111420,7 +111836,7 @@ var WorkspaceGitHost = class {
       return resolved2;
     }
     if (this.cachedGitBin !== void 0) {
-      const binDir = dirname7(this.cachedGitBin);
+      const binDir = dirname8(this.cachedGitBin);
       if (!await isSameDirectory(binDir, cwd2, this.platform)) {
         return this.cachedGitBin;
       }
@@ -111527,23 +111943,23 @@ var WorkspaceGitHost = class {
     }
     let dotGitInfo;
     try {
-      dotGitInfo = await lstat5(join10(canonicalToplevel, ".git"));
+      dotGitInfo = await lstat5(join11(canonicalToplevel, ".git"));
     } catch {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
     if (dotGitInfo.isSymbolicLink() || !dotGitInfo.isFile()) {
       throw new RpcError("WORKSPACE_GIT_UNSAFE_REPO", "Git directory does not match the workspace repository.");
     }
-    const backlink = await readBoundedRegularText(join10(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
+    const backlink = await readBoundedRegularText(join11(canonicalGitDir, "gitdir"), MAX_GITDIR_BACKLINK_BYTES);
     if (backlink !== void 0) {
       const trimmed = backlink.trim();
       if (trimmed.length > 0) {
-        const resolvedBacklink = resolve4(canonicalGitDir, trimmed);
+        const resolvedBacklink = resolve5(canonicalGitDir, trimmed);
         const expectedName = basename6(resolvedBacklink);
         const nameMatches = this.platform === "win32" ? expectedName.toLowerCase() === ".git" : expectedName === ".git";
         if (nameMatches) {
           try {
-            const backlinkParent = await realpath2(dirname7(resolvedBacklink));
+            const backlinkParent = await realpath2(dirname8(resolvedBacklink));
             if (normalizeDirForCompare(backlinkParent, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
               return;
             }
@@ -111552,7 +111968,7 @@ var WorkspaceGitHost = class {
         }
       }
     }
-    const configPath = join10(canonicalGitDir, "config");
+    const configPath = join11(canonicalGitDir, "config");
     let configInfo;
     try {
       configInfo = await lstat5(configPath);
@@ -111571,7 +111987,7 @@ var WorkspaceGitHost = class {
         const rawWorktree = wtResult.stdout.toString("utf8").trim();
         if (rawWorktree.length > 0) {
           try {
-            const resolvedWt = await realpath2(resolve4(canonicalGitDir, rawWorktree));
+            const resolvedWt = await realpath2(resolve5(canonicalGitDir, rawWorktree));
             if (normalizeDirForCompare(resolvedWt, this.platform) === normalizeDirForCompare(canonicalToplevel, this.platform)) {
               return;
             }
@@ -111930,7 +112346,7 @@ async function verifyDirectoryNoSymlinks(canonicalRoot, relDir) {
   const segments = relDir.split("/");
   let current = canonicalRoot;
   for (const segment of segments) {
-    current = join10(current, segment);
+    current = join11(current, segment);
     if (isPathOutside(relative(canonicalRoot, current))) return void 0;
     try {
       const info = await lstat5(current);
@@ -111951,7 +112367,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
   const segments = relPath.split("/");
   let current = canonicalRoot;
   for (let index = 0; index < segments.length - 1; index += 1) {
-    current = join10(current, segments[index]);
+    current = join11(current, segments[index]);
     if (isPathOutside(relative(canonicalRoot, current))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
@@ -111960,7 +112376,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
       dirInfo = await lstat5(current);
     } catch (error62) {
       if (error62.code === "ENOENT") {
-        return { exists: false, isFile: false, absolutePath: join10(canonicalRoot, ...segments) };
+        return { exists: false, isFile: false, absolutePath: join11(canonicalRoot, ...segments) };
       }
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is unavailable.", "io");
     }
@@ -111971,7 +112387,7 @@ async function validateTargetPath(canonicalRoot, relPath) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "An ancestor path is not a directory.", "not-regular-file");
     }
   }
-  const target3 = join10(current, segments[segments.length - 1]);
+  const target3 = join11(current, segments[segments.length - 1]);
   if (isPathOutside(relative(canonicalRoot, target3))) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
@@ -112025,7 +112441,7 @@ async function readBoundedRegularText(filePath, maxBytes2) {
   if (info.isSymbolicLink() || !info.isFile()) return void 0;
   let handle;
   try {
-    handle = await open4(filePath, constants3.O_RDONLY | (constants3.O_NOFOLLOW ?? 0));
+    handle = await open4(filePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
   } catch {
     return void 0;
   }
@@ -112168,7 +112584,7 @@ async function inspectUntrackedFile(canonicalRoot, relPath) {
   if (!check2.exists || !check2.isFile) return void 0;
   let handle;
   try {
-    handle = await open4(check2.absolutePath, constants3.O_RDONLY | (constants3.O_NOFOLLOW ?? 0));
+    handle = await open4(check2.absolutePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
   } catch {
     return void 0;
   }
@@ -112195,7 +112611,7 @@ async function inspectUntrackedFile(canonicalRoot, relPath) {
 async function synthesizeUntrackedFileDiff(absolutePath, relPath, scope3) {
   let handle;
   try {
-    handle = await open4(absolutePath, constants3.O_RDONLY | (constants3.O_NOFOLLOW ?? 0));
+    handle = await open4(absolutePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
   } catch (error62) {
     const code = error62.code;
     if (code === "ELOOP") {
@@ -113486,7 +113902,7 @@ var WorkspaceTurnDiffStore = class {
     }
     let handle;
     try {
-      handle = await open5(check2.absolutePath, constants4.O_RDONLY | (constants4.O_NOFOLLOW ?? 0));
+      handle = await open5(check2.absolutePath, constants5.O_RDONLY | (constants5.O_NOFOLLOW ?? 0));
     } catch {
       return { kind: "missing" };
     }
@@ -113859,13 +114275,13 @@ function formatCandidateDiffLines(candidateLines, maxBytes2, maxLines) {
 }
 
 // packages/plugin/src/codex/workspace-authority.ts
-import { readdir as readdir4, realpath as realpath4, stat as stat7 } from "node:fs/promises";
-import { basename as basename7, isAbsolute as isAbsolute7, posix as posix3, relative as relative2, resolve as resolve5, win32 as win324 } from "node:path";
+import { readdir as readdir4, realpath as realpath4, stat as stat8 } from "node:fs/promises";
+import { basename as basename7, isAbsolute as isAbsolute7, posix as posix4, relative as relative2, resolve as resolve6, win32 as win325 } from "node:path";
 
 // packages/plugin/src/workspace-path-guard.ts
 import { realpath as realpath3 } from "node:fs/promises";
 import { homedir as osHomedir } from "node:os";
-import { posix as posix2, win32 as win323 } from "node:path";
+import { posix as posix3, win32 as win324 } from "node:path";
 var INVALID_WORKSPACE_PATH_MESSAGE = "Workspace path must be an absolute, non-root directory path.";
 var DENIED_WORKSPACE_PATH_MESSAGE = "Workspace path cannot be the user home directory, Harness or Remote storage, or a system directory.";
 function toComparisonKey(normalized, targetPlatform) {
@@ -113875,8 +114291,8 @@ function normalizeCandidate(raw, targetPlatform) {
   if (typeof raw !== "string" || raw.trim() === "" || raw.includes("\0")) return void 0;
   const isWin = targetPlatform === "win32";
   if (!isWin) {
-    if (!posix2.isAbsolute(raw)) return void 0;
-    let normalized2 = posix2.normalize(raw);
+    if (!posix3.isAbsolute(raw)) return void 0;
+    let normalized2 = posix3.normalize(raw);
     if (normalized2.length > 1) {
       normalized2 = normalized2.replace(/\/+$/u, "") || "/";
     }
@@ -113899,8 +114315,8 @@ function normalizeCandidate(raw, targetPlatform) {
   const isDriveQualified = /^[A-Za-z]:\\/u.test(cleaned);
   const isUnc = /^\\\\[^\\]+\\[^\\]+/u.test(cleaned);
   if (!isDriveQualified && !isUnc) return void 0;
-  let normalized = win323.normalize(cleaned);
-  const parsedRoot = win323.parse(normalized).root;
+  let normalized = win324.normalize(cleaned);
+  const parsedRoot = win324.parse(normalized).root;
   const isRoot = normalized === parsedRoot || parsedRoot.length > 0 && normalized.replace(/\\+$/u, "").toLowerCase() === parsedRoot.replace(/\\+$/u, "").toLowerCase();
   if (!isRoot) {
     normalized = normalized.replace(/\\+$/u, "");
@@ -113930,7 +114346,7 @@ function combineHomeDrivePath(env) {
 }
 async function resolveNearestRealpath(normalizedPath, targetPlatform, realpathFn) {
   if (realpathFn === void 0) return void 0;
-  const pathApi = targetPlatform === "win32" ? win323 : posix2;
+  const pathApi = targetPlatform === "win32" ? win324 : posix3;
   const suffix = [];
   let current = normalizedPath;
   while (true) {
@@ -113968,7 +114384,7 @@ async function addWithOptionalRealpath(target3, rawPath, targetPlatform, realpat
 async function inspectWorkspacePath(path, options) {
   const targetPlatform = options?.platform ?? process.platform;
   const isWin = targetPlatform === "win32";
-  const pathApi = isWin ? win323 : posix2;
+  const pathApi = isWin ? win324 : posix3;
   const env = options?.env ?? process.env;
   const readHomedir = options?.homedir ?? osHomedir;
   const realpathFn = options?.resolveRealpath ?? (isWin === (process.platform === "win32") ? realpath3 : void 0);
@@ -114075,13 +114491,13 @@ async function inspectWorkspacePath(path, options) {
       if (parsedHome === void 0 || parsedHome.isRoot) continue;
       await addWithOptionalRealpath(
         systemExact,
-        win323.join(parsedHome.normalized, "AppData", "Roaming"),
+        win324.join(parsedHome.normalized, "AppData", "Roaming"),
         targetPlatform,
         realpathFn
       );
       await addWithOptionalRealpath(
         systemExact,
-        win323.join(parsedHome.normalized, "AppData", "Local"),
+        win324.join(parsedHome.normalized, "AppData", "Local"),
         targetPlatform,
         realpathFn
       );
@@ -114205,7 +114621,7 @@ var CodexWorkspaceAuthorityService = class {
     }
     let lexicalCandidate;
     try {
-      lexicalCandidate = resolve5(path);
+      lexicalCandidate = resolve6(path);
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -114213,7 +114629,7 @@ var CodexWorkspaceAuthorityService = class {
     let candidate;
     try {
       candidate = await realpath4(lexicalCandidate);
-      if (!(await stat7(candidate)).isDirectory()) throw new Error("not a directory");
+      if (!(await stat8(candidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -114221,7 +114637,7 @@ var CodexWorkspaceAuthorityService = class {
     const paths = await this.listCodexWorkspacePaths();
     for (const root2 of paths.values()) {
       try {
-        if (!containsCodexPath(resolve5(root2), lexicalCandidate)) continue;
+        if (!containsCodexPath(resolve6(root2), lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, candidate)) return lexicalCandidate;
       } catch {
@@ -114234,8 +114650,8 @@ var CodexWorkspaceAuthorityService = class {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX project directory must be an existing absolute directory.");
     }
     try {
-      const canonical = await realpath4(resolve5(path));
-      if (!(await stat7(canonical)).isDirectory()) throw new Error("not a directory");
+      const canonical = await realpath4(resolve6(path));
+      if (!(await stat8(canonical)).isDirectory()) throw new Error("not a directory");
       await assertAllowedWorkspacePath(path, CODEX_PATH_GUARD_OPTIONS);
       await assertAllowedWorkspacePath(canonical, CODEX_PATH_GUARD_OPTIONS);
       return canonical;
@@ -114252,15 +114668,15 @@ var CodexWorkspaceAuthorityService = class {
     }
     const entries = [];
     for (const row of rows) {
-      const child = resolve5(target3.path, row.name);
+      const child = resolve6(target3.path, row.name);
       let directory = row.isDirectory();
       if (!directory && row.isSymbolicLink()) {
-        directory = await stat7(child).then((value) => value.isDirectory()).catch(() => false);
+        directory = await stat8(child).then((value) => value.isDirectory()).catch(() => false);
       }
       if (!directory) continue;
       try {
         const canonicalChild = await realpath4(child);
-        if (!(await stat7(canonicalChild)).isDirectory()) continue;
+        if (!(await stat8(canonicalChild)).isDirectory()) continue;
         if (!containsCodexPath(target3.canonicalRoot, canonicalChild)) continue;
         if (await isDisallowedWorkspacePath(child)) continue;
         if (canonicalChild !== child && await isDisallowedWorkspacePath(canonicalChild)) continue;
@@ -114377,7 +114793,7 @@ var CodexWorkspaceAuthorityService = class {
     }
     let lexicalCandidate;
     try {
-      lexicalCandidate = resolve5(path);
+      lexicalCandidate = resolve6(path);
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -114385,7 +114801,7 @@ var CodexWorkspaceAuthorityService = class {
     let canonicalCandidate;
     try {
       canonicalCandidate = await realpath4(lexicalCandidate);
-      if (!(await stat7(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
+      if (!(await stat8(canonicalCandidate)).isDirectory()) throw new Error("not a directory");
     } catch {
       throw new RpcError("CODEX_PATH_NOT_ALLOWED", "The CodeX working directory is not available as a Workspace.");
     }
@@ -114393,7 +114809,7 @@ var CodexWorkspaceAuthorityService = class {
     const authority = await this.readWorkspaceAuthority();
     for (const root2 of authority.roots) {
       try {
-        const lexicalRoot = resolve5(root2);
+        const lexicalRoot = resolve6(root2);
         if (!containsCodexPath(lexicalRoot, lexicalCandidate)) continue;
         const canonicalRoot = await realpath4(root2);
         if (containsCodexPath(canonicalRoot, canonicalCandidate)) {
@@ -114492,16 +114908,16 @@ function normalizeAbsoluteCodexPath(raw) {
     if (!/^[A-Za-z]:\\/u.test(cleaned) && !/^\\\\[^\\]+\\[^\\]+/u.test(cleaned)) {
       return void 0;
     }
-    let normalized2 = win324.normalize(cleaned);
-    const parsedRoot = win324.parse(normalized2).root;
+    let normalized2 = win325.normalize(cleaned);
+    const parsedRoot = win325.parse(normalized2).root;
     const isRoot = normalized2.toLowerCase() === parsedRoot.toLowerCase();
     if (!isRoot) {
       normalized2 = normalized2.replace(/\\+$/u, "");
     }
     return { kind: "win32", normalized: normalized2.toLowerCase() };
   }
-  if (!posix3.isAbsolute(raw)) return void 0;
-  let normalized = posix3.normalize(raw);
+  if (!posix4.isAbsolute(raw)) return void 0;
+  let normalized = posix4.normalize(raw);
   if (normalized.length > 1) {
     normalized = normalized.replace(/\/+$/u, "") || "/";
   }
@@ -114514,11 +114930,11 @@ function containsCodexPath(root2, candidate) {
     return false;
   }
   if (normalizedRoot.kind === "win32") {
-    const rel2 = win324.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win324.isAbsolute(rel2);
+    const rel2 = win325.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+    return rel2 === "" || rel2 !== ".." && !rel2.startsWith("..\\") && !win325.isAbsolute(rel2);
   }
-  const rel = posix3.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
-  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix3.isAbsolute(rel);
+  const rel = posix4.relative(normalizedRoot.normalized, normalizedCandidate.normalized);
+  return rel === "" || rel !== ".." && !rel.startsWith("../") && !posix4.isAbsolute(rel);
 }
 function normalizeCodexPathForCompare(path) {
   const normalized = normalizeAbsoluteCodexPath(path);
@@ -114531,7 +114947,7 @@ function codexDirectoryCrumbs(root2, path) {
   if (remainder === "") return crumbs2;
   let current = root2;
   for (const segment of remainder.split(/[\\/]+/u).filter(Boolean)) {
-    current = resolve5(current, segment);
+    current = resolve6(current, segment);
     crumbs2.push({ name: segment, path: current, hidden: false });
   }
   return crumbs2;
@@ -115410,12 +115826,19 @@ var CodexRemoteDomain = class {
       const cached2 = await this.probeCache.getNegative("codex", fingerprint3);
       if (this.closed || generation !== this.lifecycleGeneration) return;
       if (cached2 !== void 0) {
-        this.available = false;
-        this.state = "unavailable";
-        this.unavailableCode = cached2.code;
-        this.lastOnDemandRecoveryAt = Date.now();
-        this.logger.debug?.("Codex startup skipped due to cached binary unavailability", { code: cached2.code });
-        return;
+        const candidates = await codexBinaryCandidatesAsync(this.config.binary);
+        const resolvable = await isAnyCommandResolvableAsync(candidates);
+        if (this.closed || generation !== this.lifecycleGeneration) return;
+        if (!resolvable) {
+          this.available = false;
+          this.state = "unavailable";
+          this.unavailableCode = cached2.code;
+          this.lastOnDemandRecoveryAt = Date.now();
+          this.logger.debug?.("Codex startup skipped due to cached binary unavailability", { code: cached2.code });
+          return;
+        }
+        await this.probeCache.clear("codex");
+        if (this.closed || generation !== this.lifecycleGeneration) return;
       }
     }
     this.restartAttempt = 0;
@@ -117222,7 +117645,7 @@ var IsolatedAcpClient = class {
 
 // packages/plugin/src/tmp-file-root.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute8, relative as relative3, resolve as resolve6 } from "node:path";
+import { isAbsolute as isAbsolute8, relative as relative3, resolve as resolve7 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   if (process.platform === "win32" || !isAbsolute8(path) || path.split("/").includes("..")) return;
   const inside = (root3) => {
@@ -117234,23 +117657,23 @@ async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
   const root2 = await realpath5("/tmp");
   const alias = inside("/tmp") ? "/tmp" : root2;
   if (!inside(alias)) return;
-  return { root: root2, path: resolve6(root2, relative3(alias, path)) };
+  return { root: root2, path: resolve7(root2, relative3(alias, path)) };
 }
 
 // packages/plugin/src/workspace-bridge.ts
-import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat8, watch as watch2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute10, join as join12, parse as parse4, relative as relative4, resolve as resolve7, sep as sep3 } from "node:path";
+import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat9, watch as watch2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute10, join as join13, parse as parse4, relative as relative4, resolve as resolve8, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
 var import_addon_serialize = __toESM(require_addon_serialize(), 1);
 
 // packages/plugin/src/remote-terminal-provider.ts
-import { execFile as execFile3, spawn as spawn4 } from "node:child_process";
-import { access as access3 } from "node:fs/promises";
-import { constants as constants5 } from "node:fs";
+import { execFile as execFile4, spawn as spawn4 } from "node:child_process";
+import { access as access4 } from "node:fs/promises";
+import { constants as constants6 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute9, join as join11 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute9, join as join12 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -117260,10 +117683,10 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute9(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join11(dir, file2));
+  const paths = isAbsolute9(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
   for (const path of paths) for (const extension3 of extensions) {
     try {
-      await access3(path + extension3, process.platform === "win32" ? constants5.F_OK : constants5.X_OK);
+      await access4(path + extension3, process.platform === "win32" ? constants6.F_OK : constants6.X_OK);
       signal?.throwIfAborted();
       return path + extension3;
     } catch (error62) {
@@ -117345,7 +117768,7 @@ function terminatePosixTree(child, force) {
 function pipeTerminalSpawner(hooks) {
   const platform3 = hooks?.platform ?? process.platform;
   const runSpawn = hooks?.spawn ?? spawn4;
-  const runExecFile = hooks?.execFile ?? execFile3;
+  const runExecFile = hooks?.execFile ?? execFile4;
   return Object.assign(async (spec) => {
     spec.signal.throwIfAborted();
     const child = runSpawn(spec.argv[0], spec.argv.slice(1), {
@@ -118265,7 +118688,7 @@ async function listWorkspaceDirectory(target3, signal, ops) {
           if (current >= pending.length || current >= earliestErrorPending) return;
           const { index, name: name2 } = pending[current];
           try {
-            const info = await statEntry(join12(target3, name2));
+            const info = await statEntry(join13(target3, name2));
             if (signal.aborted || workersSettled) return;
             if (!info.isSymbolicLink()) {
               slots[index] = {
@@ -118513,7 +118936,7 @@ var WorkspaceBridge = class {
     if (!cwd2) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX thread has no available workspace.", { reason: "authority-unavailable" });
     try {
       const root2 = await realpath6(cwd2);
-      const info = await stat8(root2);
+      const info = await stat9(root2);
       if (!info.isDirectory()) throw this.scopeError("WORKSPACE_UNAVAILABLE", "The CodeX workspace is unavailable.", { reason: "root-invalid" });
       return root2;
     } catch (error62) {
@@ -118522,7 +118945,7 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute10(path) ? resolve7(path) : resolve7(root2, path);
+    const candidate = isAbsolute10(path) ? resolve8(path) : resolve8(root2, path);
     if (process.platform === "win32") {
       const rootDrive = parse4(root2).root.toLowerCase();
       const candDrive = parse4(candidate).root.toLowerCase();
@@ -118540,7 +118963,7 @@ var WorkspaceBridge = class {
       const parts = rel.split(sep3).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
-        currentPath = join12(currentPath, parts[i]);
+        currentPath = join13(currentPath, parts[i]);
         if (isPathOutside2(relative4(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
@@ -118754,9 +119177,9 @@ var AcpWorkspaceTools = class {
 
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
-import { readdir as readdir6, realpath as realpath9, stat as stat9 } from "node:fs/promises";
-import { homedir as homedir6 } from "node:os";
-import { basename as basename9, isAbsolute as isAbsolute12, join as join17, relative as relative6, resolve as resolve9 } from "node:path";
+import { readdir as readdir6, realpath as realpath9, stat as stat10 } from "node:fs/promises";
+import { homedir as homedir7 } from "node:os";
+import { basename as basename9, isAbsolute as isAbsolute12, join as join18, relative as relative6, resolve as resolve10 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer9 } from "node:buffer";
@@ -119482,9 +119905,9 @@ function agyReply(content, images) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/models.ts
-import { execFile as execFile4 } from "node:child_process";
-import { promisify as promisify4 } from "node:util";
-var exec2 = promisify4(execFile4);
+import { execFile as execFile5 } from "node:child_process";
+import { promisify as promisify5 } from "node:util";
+var exec2 = promisify5(execFile5);
 function cachedAgyModels(load) {
   let catalog;
   let pending;
@@ -119540,14 +119963,14 @@ function agySelectionArgs(catalog, modelId, effort) {
 }
 
 // packages/plugin/src/acp/adapters/antigravity/image-store.ts
-import { promises as fs, realpathSync as realpathSync2, constants as constants6 } from "node:fs";
+import { promises as fs, realpathSync as realpathSync2, constants as constants7 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join13, basename as basename8 } from "node:path";
+import { join as join14, basename as basename8 } from "node:path";
 import { createHash as createHash8, randomUUID as randomUUID19 } from "node:crypto";
 var EXTENSIONS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 var IMAGE_NAME = /^[0-9a-f-]{36}\.(png|jpg|webp|gif)$/;
 var TTL = 24 * 60 * 60 * 1e3;
-var AGY_IMAGE_ROOT = join13(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
+var AGY_IMAGE_ROOT = join14(realpathSync2(tmpdir()), `dsh-remote-agy-images-${process.getuid?.() ?? "user"}`);
 var stagingChain = Promise.resolve();
 var sessionFolder = (sessionId) => createHash8("sha256").update(sessionId).digest("hex");
 async function privateDirectory(path) {
@@ -119569,12 +119992,12 @@ async function stageImages(sessionId, images, root2) {
   let total = 0;
   for (const entry of await fs.readdir(root2)) {
     if (!/^[0-9a-f]{64}$/.test(entry)) continue;
-    const dir = join13(root2, entry);
+    const dir = join14(root2, entry);
     const info = await fs.lstat(dir);
     if (!info.isDirectory() || info.isSymbolicLink()) continue;
     for (const name2 of await fs.readdir(dir)) {
       if (!IMAGE_NAME.test(name2)) continue;
-      const path = join13(dir, name2);
+      const path = join14(dir, name2);
       const file2 = await fs.lstat(path);
       if (!file2.isFile() || file2.isSymbolicLink()) continue;
       if (Date.now() - file2.mtimeMs > TTL) await fs.unlink(path);
@@ -119583,12 +120006,12 @@ async function stageImages(sessionId, images, root2) {
   }
   const parsed = images.map(parseAcpImage);
   if (total + parsed.reduce((sum, image) => sum + imageByteLength(image.data), 0) > 512 * 1024 * 1024) throw new Error("AGY temporary image cache is full.");
-  const directory = join13(root2, sessionFolder(sessionId));
+  const directory = join14(root2, sessionFolder(sessionId));
   await privateDirectory(directory);
   const paths = [];
   try {
     for (const image of parsed) {
-      const path = join13(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
+      const path = join14(directory, `${randomUUID19()}.${EXTENSIONS[image.mimeType]}`);
       await fs.writeFile(path, Buffer.from(image.data, "base64"), { flag: "wx", mode: 384 });
       paths.push(path);
     }
@@ -119620,13 +120043,13 @@ function agyImageReferences(text) {
 }
 async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
   const name2 = basename8(path);
-  if (!IMAGE_NAME.test(name2) || path !== join13(root2, sessionFolder(sessionId), name2)) return void 0;
+  if (!IMAGE_NAME.test(name2) || path !== join14(root2, sessionFolder(sessionId), name2)) return void 0;
   try {
     await privateDirectory(root2);
-    await privateDirectory(join13(root2, sessionFolder(sessionId)));
+    await privateDirectory(join14(root2, sessionFolder(sessionId)));
     const info = await fs.lstat(path);
     if (!info.isFile() || info.isSymbolicLink() || info.size > 8 * 1024 * 1024 || Date.now() - info.mtimeMs > TTL) return void 0;
-    const file2 = await fs.open(path, constants6.O_RDONLY | (constants6.O_NOFOLLOW ?? 0));
+    const file2 = await fs.open(path, constants7.O_RDONLY | (constants7.O_NOFOLLOW ?? 0));
     try {
       const current = await file2.stat();
       if (current.ino !== info.ino || current.dev !== info.dev || current.size !== info.size) return void 0;
@@ -119643,25 +120066,25 @@ async function readAgyImage(sessionId, path, root2 = AGY_IMAGE_ROOT) {
 
 // packages/plugin/src/acp/adapters/antigravity-process.ts
 import { Buffer as Buffer10 } from "node:buffer";
-import { access as access4 } from "node:fs/promises";
+import { access as access5 } from "node:fs/promises";
 
 // packages/plugin/src/acp/adapters/antigravity/transcript-watcher.ts
 import { promises as fs2 } from "node:fs";
-import { join as join14 } from "node:path";
+import { join as join15 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { homedir as homedir4 } from "node:os";
+import { homedir as homedir5 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var READ_CHUNK_BYTES = 64 * 1024;
 var READ_ROUND_BYTES = 1024 * 1024;
 var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
 var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join14(homedir4(), ".gemini/antigravity-cli/brain")) {
+  constructor(conversationId, baseDir = join15(homedir5(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;
     this.baseDir = baseDir;
-    const brainDir = join14(this.baseDir, conversationId, ".system_generated/logs");
-    this.transcriptPath = join14(brainDir, "transcript.jsonl");
-    this.transcriptFullPath = join14(brainDir, "transcript_full.jsonl");
+    const brainDir = join15(this.baseDir, conversationId, ".system_generated/logs");
+    this.transcriptPath = join15(brainDir, "transcript.jsonl");
+    this.transcriptFullPath = join15(brainDir, "transcript_full.jsonl");
   }
   offset = 0;
   lineParts = [];
@@ -119942,7 +120365,7 @@ async function resolveAntigravityBinaryAsync(preferred) {
   }
   const defaultLocal = "/var/lib/dsh/.local/bin/agy";
   try {
-    await access4(defaultLocal);
+    await access5(defaultLocal);
     return defaultLocal;
   } catch {
     return "agy";
@@ -121618,9 +122041,9 @@ function isRecord25(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute11, join as join15, relative as relative5, resolve as resolve8, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute11, join as join16, relative as relative5, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
 var nodeRequire = createRequire3(import.meta.url);
 var FIRST_LINE_CHUNK_BYTES = 4096;
@@ -121903,7 +122326,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   if (options.beforeSeq !== void 0 && options.beforeSeq <= 0) {
     return { events: [], hasMore: false };
   }
-  const baseDir = options.baseDir ?? join15(homedir5(), ".gemini/antigravity-cli/brain");
+  const baseDir = options.baseDir ?? join16(homedir6(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
   const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
@@ -121956,7 +122379,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
     await handle?.close().catch(() => void 0);
   }
 }
-async function loadTranscriptEvents(conversationId, sessionId, baseDir = join15(homedir5(), ".gemini/antigravity-cli/brain"), options = {}) {
+async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain"), options = {}) {
   options.signal?.throwIfAborted();
   const maxBytes2 = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
@@ -122044,7 +122467,7 @@ async function querySqliteJson(dbPath, sql, params = []) {
     return [];
   }
 }
-async function discoverAntigravityWorkspaces(dbPath = join15(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join15(homedir5(), ".gemini/antigravity-cli/brain")) {
+async function discoverAntigravityWorkspaces(dbPath = join16(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain")) {
   try {
     await fs3.stat(dbPath);
   } catch {
@@ -122105,8 +122528,8 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join15(homedir5(), ".gemini/antigravity-cli/brain"), dbPath = join15(homedir5(), ".gemini/antigravity-cli/conversation_summaries.db")) {
-  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve8(workspacePath);
+async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+  const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
   try {
     await fs3.stat(dbPath);
     const rows = await querySqliteJson(
@@ -122179,7 +122602,7 @@ function workspaceMatches(rawUris, requestedWorkspace) {
     return Array.isArray(uris) && uris.some((uri) => {
       if (typeof uri !== "string") return false;
       try {
-        return resolve8(fileURLToPath3(uri)) === requestedWorkspace;
+        return resolve9(fileURLToPath3(uri)) === requestedWorkspace;
       } catch {
         return false;
       }
@@ -122192,7 +122615,7 @@ async function transcriptPath(baseDir, conversationId) {
   if (!/^[a-zA-Z0-9_-]{1,256}$/.test(conversationId)) return void 0;
   try {
     const root2 = await fs3.realpath(baseDir);
-    const expected = join15(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
+    const expected = join16(root2, conversationId, ".system_generated", "logs", "transcript.jsonl");
     return await fs3.realpath(expected) === expected ? expected : void 0;
   } catch {
     return void 0;
@@ -122601,7 +123024,7 @@ function safeMethod2(input4) {
 
 // packages/plugin/src/acp/workspace-store.ts
 import { mkdir as mkdir6, readFile as readFile9, rename as rename5, writeFile as writeFile5 } from "node:fs/promises";
-import { dirname as dirname8, join as join16 } from "node:path";
+import { dirname as dirname9, join as join17 } from "node:path";
 var PROTOTYPE_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
   return /* @__PURE__ */ Object.create(null);
@@ -122625,7 +123048,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   loadPromise;
   writeChain = Promise.resolve();
   static inDirectory(directory) {
-    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join16(directory, "acp-state.json")) : new _AcpWorkspaceStore();
+    return typeof directory === "string" && directory.length > 0 ? new _AcpWorkspaceStore(join17(directory, "acp-state.json")) : new _AcpWorkspaceStore();
   }
   async load() {
     if (this.loaded) return;
@@ -122668,7 +123091,7 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     const filePath = this.filePath;
     const snapshot2 = JSON.stringify(this.data, null, 2);
     const next = this.writeChain.catch(() => void 0).then(async () => {
-      await mkdir6(dirname8(filePath), { recursive: true });
+      await mkdir6(dirname9(filePath), { recursive: true });
       const temp = `${filePath}.${process.pid}.tmp`;
       await writeFile5(temp, snapshot2, "utf8");
       await rename5(temp, filePath);
@@ -124616,12 +125039,18 @@ var AcpRemoteGateway = class {
       const cached2 = await this.probeCache.getNegative(candidate.id, fingerprint3);
       if (this.closed || !this.backendCurrent(candidate)) return;
       if (cached2 !== void 0) {
-        this.backendErrors.set(candidate.id, cached2.code);
-        this.logger.debug?.("ACP backend startup skipped due to cached binary unavailability", {
-          id: candidate.id,
-          code: cached2.code
-        });
-        throw new CachedBinaryUnavailableError(cached2.code, `${candidate.id} binary unavailable (cached).`);
+        const resolvable = await isAnyCommandResolvableAsync(cursorBinaryCandidates(candidate.command), { cwd: candidate.cwd });
+        if (this.closed || !this.backendCurrent(candidate)) return;
+        if (!resolvable) {
+          this.backendErrors.set(candidate.id, cached2.code);
+          this.logger.debug?.("ACP backend startup skipped due to cached binary unavailability", {
+            id: candidate.id,
+            code: cached2.code
+          });
+          throw new CachedBinaryUnavailableError(cached2.code, `${candidate.id} binary unavailable (cached).`);
+        }
+        await this.probeCache.clear(candidate.id);
+        if (this.closed || !this.backendCurrent(candidate)) return;
       }
     }
     let lastError;
@@ -125350,7 +125779,7 @@ var AcpRemoteGateway = class {
     }
     try {
       const canonical = await realpath9(path);
-      const info = await stat9(canonical);
+      const info = await stat10(canonical);
       if (!info.isDirectory()) {
         throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an existing directory.");
       }
@@ -125373,9 +125802,9 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async listDirectory(path) {
-    const home = homedir6();
-    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join17(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute12(target3) ? target3 : resolve9(target3));
+    const home = homedir7();
+    const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join18(home, path.slice(2)) : path;
+    const canonical = await this.requireExistingDirectory(isAbsolute12(target3) ? target3 : resolve10(target3));
     const names = await readdir6(canonical);
     const entries = [];
     let truncated = false;
@@ -125384,9 +125813,9 @@ var AcpRemoteGateway = class {
         truncated = true;
         break;
       }
-      const child = join17(canonical, name2);
+      const child = join18(canonical, name2);
       try {
-        const info = await stat9(child);
+        const info = await stat10(child);
         if (!info.isDirectory()) continue;
         entries.push({ name: name2, path: child, hidden: name2.startsWith(".") });
       } catch {
@@ -125526,7 +125955,7 @@ function buildCrumbs(path, home) {
       path: current,
       hidden: false
     });
-    const parent = resolve9(current, "..");
+    const parent = resolve10(current, "..");
     if (parent === current) break;
     if (home !== "" && relative6(home, current) === "" && current !== home) break;
     current = parent;
@@ -125535,31 +125964,31 @@ function buildCrumbs(path, home) {
   return crumbs2;
 }
 function cursorBinaryCandidates(configured) {
-  const userHome = homedir6();
+  const userHome = homedir7();
   if (configured === "agy" || configured === "antigravity") {
     return [
-      join17(userHome, ".local", "bin", "agy"),
+      join18(userHome, ".local", "bin", "agy"),
       "agy"
     ];
   }
   if (configured === "agent" || configured === "cursor") {
     return [
-      join17(userHome, ".local", "bin", "agent"),
+      join18(userHome, ".local", "bin", "agent"),
       "agent"
     ];
   }
   if (configured === "opencode") {
     return [
       // Official installer location (curl -fsSL https://opencode.ai/install | bash).
-      join17(userHome, ".opencode", "bin", "opencode"),
-      join17(userHome, ".local", "bin", "opencode"),
+      join18(userHome, ".opencode", "bin", "opencode"),
+      join18(userHome, ".local", "bin", "opencode"),
       "opencode"
     ];
   }
   if (configured === "kimi") {
     return [
-      join17(userHome, ".kimi-code", "bin", "kimi"),
-      join17(userHome, ".local", "bin", "kimi"),
+      join18(userHome, ".kimi-code", "bin", "kimi"),
+      join18(userHome, ".local", "bin", "kimi"),
       "kimi"
     ];
   }
@@ -125734,398 +126163,6 @@ function raceCatalogWithAbort(promise2, signal) {
       }
     );
   });
-}
-
-// packages/plugin/src/acp/backend-installer.ts
-import { execFile as execFile5, execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, constants as constants7, accessSync as accessSync2, statSync as statSync3 } from "node:fs";
-import { access as access5, stat as stat10 } from "node:fs/promises";
-import { homedir as homedir7 } from "node:os";
-import { dirname as dirname9, join as join18, posix as posix4, win32 as win325 } from "node:path";
-import { promisify as promisify5 } from "node:util";
-var execFileAsync2 = promisify5(execFile5);
-var BUILTIN_ACP_SPECS = Object.freeze({
-  codex: Object.freeze({
-    id: "codex",
-    name: "CodeX",
-    kind: "npm_package",
-    npmPackage: "@openai/codex",
-    downloadUrl: "https://github.com/openai/codex"
-  }),
-  cursor: Object.freeze({
-    id: "cursor",
-    name: "Cursor",
-    kind: "desktop_cli",
-    downloadUrl: "https://cursor.com"
-  }),
-  antigravity: Object.freeze({
-    id: "antigravity",
-    name: "Antigravity",
-    kind: "desktop_cli",
-    downloadUrl: "https://antigravity.google"
-  }),
-  pi: Object.freeze({
-    id: "pi",
-    name: "Pi",
-    kind: "npm_package",
-    npmPackage: "pi-acp",
-    downloadUrl: "https://www.npmjs.com/package/pi-acp"
-  }),
-  claude: Object.freeze({
-    id: "claude",
-    name: "Claude",
-    kind: "npm_package",
-    npmPackage: "@agentclientprotocol/claude-agent-acp",
-    downloadUrl: "https://www.npmjs.com/package/@agentclientprotocol/claude-agent-acp"
-  }),
-  opencode: Object.freeze({
-    id: "opencode",
-    name: "OpenCode",
-    kind: "npm_package",
-    npmPackage: "opencode-ai",
-    downloadUrl: "https://opencode.ai"
-  }),
-  hermes: Object.freeze({
-    id: "hermes",
-    name: "Hermes",
-    kind: "desktop_cli",
-    downloadUrl: "https://hermes-agent.nousresearch.com"
-  }),
-  kimi: Object.freeze({
-    id: "kimi",
-    name: "Kimi",
-    kind: "npm_package",
-    npmPackage: "@moonshot-ai/kimi-code",
-    downloadUrl: "https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html"
-  })
-});
-function isBuiltinAcpBackend(id7) {
-  return Object.prototype.hasOwnProperty.call(BUILTIN_ACP_SPECS, id7);
-}
-async function defaultCheckExecutableAsync(candidate, platform3 = process.platform) {
-  try {
-    const info = await stat10(candidate);
-    if (!info.isFile()) return false;
-    if (platform3 === "win32") return isWindowsExecutablePath(candidate);
-    await access5(candidate, constants7.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-var cachedNpmPrefix;
-var npmPrefixDiscovered = false;
-var npmPrefixPromise;
-function discoverSystemNpmPrefixAsync(_platform = process.platform) {
-  if (npmPrefixDiscovered) return Promise.resolve(cachedNpmPrefix);
-  if (npmPrefixPromise !== void 0) return npmPrefixPromise;
-  npmPrefixPromise = (async () => {
-    const npmCli = await findNodeNpmCliAsync();
-    if (!npmCli) {
-      npmPrefixDiscovered = true;
-      return void 0;
-    }
-    try {
-      const { stdout } = await execFileAsync2(process.execPath, [npmCli, "config", "get", "prefix"], {
-        encoding: "utf8",
-        timeout: 3e3,
-        windowsHide: true,
-        env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
-      });
-      const trimmed = String(stdout ?? "").trim();
-      if (trimmed.length > 0) {
-        await access5(trimmed);
-        cachedNpmPrefix = trimmed;
-        npmPrefixDiscovered = true;
-        return trimmed;
-      }
-    } catch {
-    }
-    npmPrefixDiscovered = true;
-    return void 0;
-  })().finally(() => {
-    npmPrefixPromise = void 0;
-  });
-  return npmPrefixPromise;
-}
-function usesNpm(id7) {
-  return isBuiltinAcpBackend(id7) && BUILTIN_ACP_SPECS[id7].kind === "npm_package";
-}
-async function candidateBinaryPathsAsync(id7, options = {}) {
-  const platform3 = options.platform ?? process.platform;
-  const env = options.env ?? process.env;
-  const home = options.homedir ?? homedir7();
-  const resolvedPrefix = usesNpm(id7) ? options.npmPrefix ?? await discoverSystemNpmPrefixAsync(platform3) : void 0;
-  return buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix);
-}
-function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
-  const pJoin = platform3 === "win32" ? win325.join : posix4.join;
-  const localAppData = env.LOCALAPPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Local") : "");
-  const appData = env.APPDATA ?? (platform3 === "win32" ? pJoin(home, "AppData", "Roaming") : "");
-  const programFiles = env.ProgramFiles ?? (platform3 === "win32" ? "C:\\Program Files" : "");
-  const programFilesX86 = env["ProgramFiles(x86)"] ?? (platform3 === "win32" ? "C:\\Program Files (x86)" : "");
-  const candidates = [];
-  const npmBinDirs = [];
-  if (usesNpm(id7)) {
-    if (resolvedPrefix) {
-      npmBinDirs.push(platform3 === "win32" ? resolvedPrefix : pJoin(resolvedPrefix, "bin"));
-    }
-    if (platform3 === "win32") {
-      if (appData) npmBinDirs.push(pJoin(appData, "npm"));
-      npmBinDirs.push("D:\\npm-global", "C:\\npm-global");
-    } else {
-      npmBinDirs.push(pJoin(home, ".npm-global", "bin"), "/usr/local/bin", "/opt/homebrew/bin");
-    }
-  }
-  if (platform3 === "win32") {
-    switch (id7) {
-      case "hermes":
-        candidates.push(
-          "D:\\Hermes\\bin\\hermes.exe",
-          "C:\\Hermes\\bin\\hermes.exe",
-          pJoin(localAppData, "Hermes", "bin", "hermes.exe"),
-          pJoin(home, ".hermes", "bin", "hermes.exe"),
-          pJoin(home, "hermes-agent", ".hermes", "bin", "hermes.exe")
-        );
-        break;
-      case "kimi":
-        candidates.push(
-          pJoin(home, ".kimi-code", "bin", "kimi.exe"),
-          pJoin(localAppData, "kimi-code", "bin", "kimi.exe"),
-          pJoin(localAppData, "Programs", "kimi-code", "kimi.exe"),
-          pJoin(home, ".local", "bin", "kimi.exe")
-        );
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "kimi.exe"), pJoin(dir, "kimi.cmd"));
-        }
-        break;
-      case "cursor":
-        candidates.push(
-          pJoin(localAppData, "Programs", "cursor", "resources", "app", "bin", "agent.cmd"),
-          pJoin(localAppData, "Programs", "Cursor", "resources", "app", "bin", "agent.cmd"),
-          pJoin(programFiles, "Cursor", "resources", "app", "bin", "agent.cmd"),
-          pJoin(programFilesX86, "Cursor", "resources", "app", "bin", "agent.cmd"),
-          "D:\\Program Files\\Cursor\\resources\\app\\bin\\agent.cmd",
-          "D:\\Cursor\\resources\\app\\bin\\agent.cmd",
-          pJoin(home, ".local", "bin", "agent.exe"),
-          pJoin(home, ".local", "bin", "agent.cmd")
-        );
-        break;
-      case "antigravity":
-        candidates.push(
-          pJoin(localAppData, "Programs", "Antigravity", "agy.exe"),
-          pJoin(localAppData, "antigravity", "bin", "agy.exe"),
-          pJoin(programFiles, "Antigravity", "agy.exe"),
-          pJoin(home, ".local", "bin", "agy.exe")
-        );
-        break;
-      case "codex":
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "codex.exe"), pJoin(dir, "codex.cmd"));
-        }
-        break;
-      case "claude":
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "claude-agent-acp.exe"), pJoin(dir, "claude-agent-acp.cmd"));
-        }
-        break;
-      case "pi":
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "pi-acp.exe"), pJoin(dir, "pi-acp.cmd"));
-        }
-        break;
-      case "opencode":
-        candidates.push(
-          pJoin(home, ".opencode", "bin", "opencode.exe"),
-          pJoin(localAppData, "opencode", "bin", "opencode.exe")
-        );
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "opencode.exe"), pJoin(dir, "opencode.cmd"));
-        }
-        break;
-    }
-  } else {
-    switch (id7) {
-      case "codex":
-        candidates.push(
-          "/Applications/ChatGPT.app/Contents/Resources/codex-cli/codex",
-          "/Applications/ChatGPT.app/Contents/Resources/codex",
-          pJoin(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex-cli", "codex"),
-          pJoin(home, "Applications", "ChatGPT.app", "Contents", "Resources", "codex")
-        );
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "codex"));
-        }
-        break;
-      case "cursor":
-        candidates.push(
-          pJoin(home, ".local", "bin", "agent"),
-          "/Applications/Cursor.app/Contents/MacOS/agent",
-          "/Applications/Cursor.app/Contents/Resources/app/bin/agent",
-          pJoin(home, "Applications", "Cursor.app", "Contents", "Resources", "app", "bin", "agent")
-        );
-        break;
-      case "antigravity":
-        candidates.push(
-          pJoin(home, ".local", "bin", "agy"),
-          "/Applications/Antigravity.app/Contents/MacOS/agy",
-          "/Applications/Antigravity.app/Contents/Resources/bin/agy",
-          pJoin(home, "Applications", "Antigravity.app", "Contents", "Resources", "bin", "agy")
-        );
-        break;
-      case "pi":
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "pi-acp"));
-        }
-        break;
-      case "claude":
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "claude-agent-acp"));
-        }
-        break;
-      case "opencode":
-        candidates.push(
-          pJoin(home, ".opencode", "bin", "opencode"),
-          pJoin(home, ".local", "bin", "opencode")
-        );
-        for (const dir of npmBinDirs) {
-          candidates.push(pJoin(dir, "opencode"));
-        }
-        break;
-      case "hermes":
-        candidates.push(
-          pJoin(home, ".hermes", "bin", "hermes"),
-          pJoin(home, ".local", "bin", "hermes"),
-          "/usr/local/bin/hermes",
-          "/opt/homebrew/bin/hermes"
-        );
-        break;
-      case "kimi":
-        candidates.push(
-          pJoin(home, ".kimi-code", "bin", "kimi"),
-          pJoin(home, ".local", "bin", "kimi"),
-          ...npmBinDirs.map((dir) => pJoin(dir, "kimi"))
-        );
-        break;
-    }
-  }
-  return [...new Set(candidates.filter((p) => typeof p === "string" && p.trim().length > 0))];
-}
-var DEFAULT_BACKEND_COMMANDS = {
-  codex: "codex",
-  cursor: "agent",
-  antigravity: "agy",
-  pi: "pi-acp",
-  claude: "claude-agent-acp",
-  opencode: "opencode",
-  hermes: "hermes",
-  kimi: "kimi"
-};
-async function lookupSystemPathAsync(command, platform3 = process.platform, checkExecutable = (candidate) => defaultCheckExecutableAsync(candidate, platform3)) {
-  try {
-    const probe = platform3 === "win32" ? "where" : "which";
-    const { stdout } = await execFileAsync2(probe, [command], {
-      encoding: "utf8",
-      timeout: 5e3,
-      windowsHide: true
-    });
-    const lines = String(stdout ?? "").split(/\r?\n/);
-    if (platform3 === "win32") {
-      return await selectWindowsExecutableAsync(lines, checkExecutable);
-    }
-    const firstLine = lines.find((line) => line.trim().length > 0);
-    if (firstLine && await checkExecutable(firstLine.trim())) {
-      return posix4.resolve(firstLine.trim());
-    }
-    return void 0;
-  } catch {
-    return void 0;
-  }
-}
-async function findExistingBinaryAsync(id7, options = {}) {
-  const platform3 = options.platform ?? process.platform;
-  const check2 = options.checkExecutable ?? ((path) => defaultCheckExecutableAsync(path, platform3));
-  const candidates = await candidateBinaryPathsAsync(id7, options);
-  for (const candidate of candidates) {
-    if (await check2(candidate)) {
-      return platform3 === "win32" ? win325.resolve(candidate) : posix4.resolve(candidate);
-    }
-  }
-  const defaultCmd = DEFAULT_BACKEND_COMMANDS[id7] ?? id7;
-  const fromPath = await lookupSystemPathAsync(defaultCmd, platform3, check2);
-  if (fromPath && await check2(fromPath)) {
-    return fromPath;
-  }
-  return void 0;
-}
-function nodeNpmCliCandidates(nodeExecPath) {
-  const nodeDir = dirname9(nodeExecPath);
-  return [
-    join18(nodeDir, "node_modules", "npm", "bin", "npm-cli.js"),
-    join18(nodeDir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
-    "D:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js",
-    "C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js"
-  ];
-}
-async function findNodeNpmCliAsync(nodeExecPath = process.execPath) {
-  for (const candidate of nodeNpmCliCandidates(nodeExecPath)) {
-    try {
-      await access5(candidate);
-      return candidate;
-    } catch {
-    }
-  }
-  return void 0;
-}
-async function installOrConfigureBackend(backendId2, options = {}) {
-  if (!isBuiltinAcpBackend(backendId2)) {
-    throw new Error("Unsupported ACP backend.");
-  }
-  const spec = BUILTIN_ACP_SPECS[backendId2];
-  const existing = await findExistingBinaryAsync(backendId2, options);
-  if (existing) {
-    return {
-      action: "configured",
-      detectedCommand: existing,
-      downloadUrl: spec.downloadUrl
-    };
-  }
-  if (spec.kind === "desktop_cli" || !spec.npmPackage) {
-    return {
-      action: "download_required",
-      downloadUrl: spec.downloadUrl
-    };
-  }
-  const platform3 = options.platform ?? process.platform;
-  const timeoutMs = options.timeoutMs ?? 12e4;
-  const npmCli = options.npmCliPath ?? await findNodeNpmCliAsync();
-  if (!npmCli && platform3 === "win32") {
-    throw new Error("Node package manager (npm-cli.js) could not be located on this host.");
-  }
-  const fileToExec = npmCli ? process.execPath : "npm";
-  const argsToExec = npmCli ? [npmCli, "install", "-g", spec.npmPackage, "--no-fund", "--no-audit"] : ["install", "-g", spec.npmPackage, "--no-fund", "--no-audit"];
-  const runner = options.execFileImpl ?? (async (file2, cmdArgs, opts) => {
-    return execFileAsync2(file2, cmdArgs, opts);
-  });
-  try {
-    await runner(fileToExec, argsToExec, {
-      timeout: timeoutMs,
-      encoding: "utf8",
-      windowsHide: true,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" }
-    });
-  } catch {
-    throw new Error(`Silent installation of ${spec.name} failed.`);
-  }
-  const newlyInstalled = await findExistingBinaryAsync(backendId2, options);
-  if (newlyInstalled) {
-    return {
-      action: "installed",
-      detectedCommand: newlyInstalled,
-      downloadUrl: spec.downloadUrl
-    };
-  }
-  throw new Error(`Installation of ${spec.name} completed but executable could not be verified.`);
 }
 
 // packages/plugin/src/control-runtime.ts

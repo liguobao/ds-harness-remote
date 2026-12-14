@@ -4131,6 +4131,61 @@ describe('codexBinaryCandidates', () => {
         },
       },
       {
+        name: 'cached CODEX_BINARY_UNAVAILABLE revalidates once the binary becomes resolvable',
+        run: async () => {
+          const dir = await mkdtemp(join(tmpdir(), 'dsh-codex-probe-revalidate-'))
+          cleanup.push(dir)
+          const cacheFile = join(dir, 'backend-probe-cache.json')
+          const { root } = await directories()
+          const binaryName = process.platform === 'win32' ? 'codex.cmd' : 'codex'
+          const binaryPath = join(dir, 'installed', binaryName)
+          const makeDomain = (createAppServer: ConstructorParameters<typeof CodexRemoteDomain>[2]) => new CodexRemoteDomain(
+            { enabled: true, binary: binaryPath },
+            logger(),
+            createAppServer,
+            [10],
+            undefined,
+            30_000,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            new BackendProbeCache(cacheFile),
+          )
+          const missing = new FakeAppServer(root)
+          missing.start = vi.fn(async () => {
+            throw new CodexAppServerError('CODEX_BINARY_UNAVAILABLE', 'missing binary')
+          })
+          const create1 = vi.fn(() => missing)
+          const domain1 = makeDomain(create1)
+          await domain1.start()
+          expect(create1).toHaveBeenCalledTimes(1)
+          expect(domain1.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain1.close()
+
+          // Still missing: the cached entry is honored and spawn is not attempted.
+          const create2 = vi.fn(() => new FakeAppServer(root))
+          const domain2 = makeDomain(create2)
+          await domain2.start()
+          expect(create2).not.toHaveBeenCalled()
+          expect(domain2.status()).toMatchObject({ state: 'unavailable', error: 'CODEX_BINARY_UNAVAILABLE' })
+          await domain2.close()
+
+          // Install the binary at the already-configured location. The probe
+          // fingerprint (command/args/PATH) is unchanged, so only the
+          // resolvability revalidation can bust the cached failure.
+          await mkdir(join(dir, 'installed'), { recursive: true })
+          await writeFile(binaryPath, process.platform === 'win32' ? '@exit /b 0\r\n' : '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+
+          const create3 = vi.fn(() => new FakeAppServer(root))
+          const domain3 = makeDomain(create3)
+          await domain3.start()
+          expect(create3).toHaveBeenCalledTimes(1)
+          expect(domain3.isAvailable()).toBe(true)
+          await domain3.close()
+        },
+      },
+      {
         name: 'CodexAppServerClient aborts startup signal, awaits startPromise on close, and terminates late-spawned child',
         run: async () => {
           const { EventEmitter } = await import('node:events')
