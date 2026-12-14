@@ -617,7 +617,7 @@ const esES = {
   },
   tools: {
     download: "guardar en el teléfono",
-    downloading: "Ahorro…",
+    downloading: "Guardando…",
     savedToDownloads: 'Guardado en Descargas',
     confirmRedownload: "En Descargas hay un archivo del mismo nombre y tamaño. No se pudo verificar la versión. ¿Descargar otra copia?",
     redownload: "Volver a descargar",
@@ -716,7 +716,6 @@ const esES = {
     pdfPage: (page: number, total: number) => `Página ${page} de ${total}`,
     pdfLoading: "Renderizando PDF…",
     pdfPassword: "No se admiten archivos PDF cifrados o protegidos con contraseña.",
-    chooseVideoPlayer: "Elegir reproductor de vídeo",
     openExternal: "Abrir con otra aplicación",
     shareFile: 'Compartir',
     saveToFiles: 'Guardar en Archivos',

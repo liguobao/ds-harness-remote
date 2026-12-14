@@ -22,12 +22,12 @@ export function IosFileActions({ image, busy, disabled, inverse, onExport }: {
   return (
     <View style={styles.row}>
       {image && (
-        <Button label={iosFileActionLabel.photos} icon={ImagePlus} variant={variant}
+        <Button label={iosFileActionLabel.photos} loadingLabel={strings.tools.downloading} icon={ImagePlus} variant={variant}
           disabled={disabled || busy !== undefined} loading={busy === 'photos'} onPress={() => onExport('photos')} />
       )}
       <Button label={iosFileActionLabel.share} icon={Share} variant={variant}
         disabled={disabled || busy !== undefined} loading={busy === 'share'} onPress={() => onExport('share')} />
-      <Button label={iosFileActionLabel.files} icon={Download} variant={variant}
+      <Button label={iosFileActionLabel.files} loadingLabel={strings.tools.downloading} icon={Download} variant={variant}
         disabled={disabled || busy !== undefined} loading={busy === 'files'} onPress={() => onExport('files')} />
     </View>
   )

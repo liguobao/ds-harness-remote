@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
-import { orphanedVideo, playWorkspaceVideo, VideoUnavailable } from '../src/services/workspace-video'
+import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../src/services/workspace-video'
 
 const { files, platform, player } = vi.hoisted(() => ({
   files: new Map<string, Uint8Array>(),
@@ -26,12 +26,72 @@ vi.mock('expo-file-system', () => ({
 }))
 
 const mp4 = Buffer.from('000000186674797069736f6d0000020069736f6d69736f32', 'hex')
+const stat = { absolutePath: '/private/clip.mp4', version: 'v1', bytes: mp4.length }
+const ref = { scope: 'host', key: 'session/clip.mp4', epoch: 1 }
 function reset() {
   platform.OS = 'ios'
   files.clear()
   vi.clearAllMocks()
 }
 beforeEach(reset)
+
+it('keeps one complete download for save and replay until the viewer releases it', async () => {
+  const signal = new AbortController().signal
+  const retain = vi.fn<(video: StagedVideo) => void>()
+  const populate = vi.fn(async (file: { uri: string }) => {
+    files.set(file.uri, mp4)
+    return { ref, stat }
+  })
+  await playWorkspaceVideo('clip.mp4', populate, signal, { retain })
+  const video = retain.mock.calls[0]![0]
+  expect(orphanedVideo(video.file.uri.split('/').at(-1)!)).toBe(false)
+  const currentStat = vi.fn(async () => ({ ...stat }))
+  const saved = await resolveStagedVideo(video, { ...ref }, currentStat, signal)
+  expect(currentStat).toHaveBeenCalledOnce()
+  expect(files.get(saved!.file.uri)).toEqual(mp4)
+  await playWorkspaceVideo('clip.mp4', populate, signal, { previous: saved, retain })
+  expect(populate).toHaveBeenCalledOnce()
+  expect(player.playVideo).toHaveBeenCalledTimes(2)
+  expect(retain).toHaveBeenCalledOnce()
+  video.release()
+  expect(files.size).toBe(0)
+})
+
+it('never reuses a stale, unauthorized, partial or evicted playback file', async () => {
+  const controller = new AbortController()
+  const { signal } = controller
+  const retain = vi.fn<(video: StagedVideo) => void>()
+  await playWorkspaceVideo('clip.mp4', async file => {
+    files.set(file.uri, mp4)
+    return { ref, stat }
+  }, signal, { retain })
+  const video = retain.mock.calls[0]![0]
+  await runScenarios([
+    ...[{ scope: 'other' }, { key: 'different' }, { epoch: 2 }].map(change => ({
+      name: JSON.stringify(change),
+      run: async () => expect(await resolveStagedVideo(video, { ...ref, ...change }, undefined, signal)).toBeUndefined(),
+    })),
+    ...[{ version: 'v2' }, { absolutePath: '/other' }, { bytes: mp4.length + 1 }].map(change => ({
+      name: JSON.stringify(change),
+      run: async () => expect(await resolveStagedVideo(video, ref, async () => ({ ...stat, ...change }), signal)).toBeUndefined(),
+    })),
+    { name: 'access revoked', run: async () => {
+      await expect(resolveStagedVideo(video, ref, async () => { throw new Error('denied') }, signal)).rejects.toThrow('denied')
+    } },
+    { name: 'truncated', run: async () => {
+      files.set(video.file.uri, mp4.subarray(0, 4))
+      expect(await resolveStagedVideo(video, ref, undefined, signal)).toBeUndefined()
+    } },
+    { name: 'evicted', run: async () => {
+      files.delete(video.file.uri)
+      expect(await resolveStagedVideo(video, ref, undefined, signal)).toBeUndefined()
+    } },
+    { name: 'cancelled during stat', run: async () => {
+      expect(await resolveStagedVideo(video, ref, async () => { controller.abort(); return stat }, signal)).toBeUndefined()
+    } },
+  ], () => { files.set(video.file.uri, mp4) })
+  video.release()
+})
 
 it('keeps only an opaque local file for the life of playback and stops the same player on abort', async () => {
   const controller = new AbortController()
@@ -73,6 +133,14 @@ it('does not pass remote references, renamed playlists or incomplete downloads t
         files.set(file.uri, mp4)
         throw new Error('changed')
       }, new AbortController().signal)).rejects.toThrow('changed')
+    } },
+    { name: 'short write', run: async () => {
+      const retain = vi.fn()
+      await expect(playWorkspaceVideo('clip.mp4', async file => {
+        files.set(file.uri, mp4)
+        return { ref, stat: { ...stat, bytes: mp4.length + 1 } }
+      }, new AbortController().signal, { retain })).rejects.toThrow(VideoUnavailable)
+      expect(retain).not.toHaveBeenCalled()
     } },
   ].map(({ name, run }) => ({ name, run: async () => {
     await run()

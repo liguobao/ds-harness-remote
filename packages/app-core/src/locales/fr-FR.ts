@@ -617,7 +617,7 @@ const frFR = {
   },
   tools: {
     download: "Enregistrer sur le téléphone",
-    downloading: "Économie…",
+    downloading: "Enregistrement…",
     savedToDownloads: 'Enregistré dans Téléchargements',
     confirmRedownload: "Un fichier de même nom et de même taille existe dans Téléchargements. Sa version est inconnue. Télécharger une autre copie ?",
     redownload: "Télécharger à nouveau",
@@ -716,7 +716,6 @@ const frFR = {
     pdfPage: (page: number, total: number) => `Page ${page} sur ${total}`,
     pdfLoading: "Rendu PDF…",
     pdfPassword: "Les PDF cryptés ou protégés par mot de passe ne sont pas pris en charge.",
-    chooseVideoPlayer: "Choisir un lecteur vidéo",
     openExternal: "Ouvrir avec une autre application",
     shareFile: 'Partager',
     saveToFiles: 'Enregistrer dans Fichiers',

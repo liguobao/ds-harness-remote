@@ -714,7 +714,6 @@ const zhCN = {
     pdfPage: (page: number, total: number) => `第 ${page} / ${total} 页`,
     pdfLoading: '正在渲染 PDF…',
     pdfPassword: '暂不支持加密或需要密码的 PDF。',
-    chooseVideoPlayer: '选择本地播放器',
     openExternal: '用其他应用打开',
     shareFile: '分享',
     saveToFiles: '存储到“文件”',

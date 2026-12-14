@@ -21,10 +21,10 @@ import { ChevronLeft, Copy, Download, ExternalLink, MoreHorizontal, Play, Refres
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings as t } from '../locales/i18n'
 import { isMessageFilePath, formatSubmittedFileSize } from './chat/submitted-files'
-import { isOutsideWorkspaceError, sessionToolsError } from './session-tools-error'
+import { isOutsideWorkspaceError, isUnsupportedSessionTool, sessionToolsError } from './session-tools-error'
 import { chatImageErrorKey } from '../services/chat-image-error'
 import { exportIosFile, isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
-import { orphanedVideo, playWorkspaceVideo, VideoUnavailable } from '../services/workspace-video'
+import { orphanedVideo, playWorkspaceVideo, resolveStagedVideo, VideoUnavailable, type StagedVideo } from '../services/workspace-video'
 import {
   cacheDownload, downloadScope, DownloadUnavailable, currentAndroidExport, recordAndroidExport, resolveDownload, workspaceDownloadRef,
   type DownloadRef, type OfficeCopy,
@@ -38,9 +38,12 @@ import {
   loadWorkspaceTextPreview,
   PREVIEW_CHUNK_BYTES,
   safeOpenMimeType,
+  sameFileIdentity,
   sanitizeOpenFileName,
   workspaceVideoExtension,
+  WORKSPACE_PREVIEW_INVALID,
   WORKSPACE_PREVIEW_TOO_LARGE,
+  WORKSPACE_PREVIEW_UNSUPPORTED,
   type WorkspaceDownloadProgress,
   type WorkspaceReader,
 } from '../services/workspace-file-preview'
@@ -49,6 +52,7 @@ export { safeOpenMimeType, sanitizeOpenFileName }
 import { workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import { requireSessionTools, useAppStore } from '../state/store'
 import { Alert } from '../ui/alert'
+import { AnimatedEllipsisLabel } from '../ui/animated-ellipsis'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
 import { MarkdownLinkProvider, NativeMarkdown } from '../ui/markdown'
@@ -69,6 +73,38 @@ const downloads = (Platform.OS === 'android' ? NativeModules.DshRemoteDownloads 
 const NOTICE_DISMISS_MS = 2500
 const OPEN_CACHE_PREFIX = 'workspace-open-'
 const STALE_OPEN_CACHE_MS = 10 * 60_000
+const PROGRESS_TRACK_HEIGHT = 6
+
+async function copyLocalFile(
+  source: LocalFile, target: LocalFile, signal: AbortSignal,
+  onProgress?: (progress: WorkspaceDownloadProgress) => void,
+) {
+  const input = source.open(FileMode.ReadOnly)
+  try {
+    const output = target.open(FileMode.Truncate)
+    try {
+      const totalBytes = input.size ?? source.size
+      let receivedBytes = 0
+      onProgress?.({ receivedBytes, totalBytes })
+      let lastUpdate = Date.now()
+      while (receivedBytes < totalBytes && !signal.aborted) {
+        const bytes = input.readBytes(Math.min(PREVIEW_CHUNK_BYTES, totalBytes - receivedBytes))
+        if (bytes.byteLength === 0) throw new Error('Unexpected end of temporary download')
+        output.writeBytes(bytes)
+        receivedBytes += bytes.byteLength
+        if (receivedBytes === totalBytes || Date.now() - lastUpdate >= 16) {
+          onProgress?.({ receivedBytes, totalBytes })
+          await new Promise(resolve => setTimeout(resolve, 0))
+          lastUpdate = Date.now()
+        }
+      }
+    } finally {
+      output.close()
+    }
+  } finally {
+    input.close()
+  }
+}
 
 function fileBasename(path: string): string {
   const clean = path.replace(/[\\/]+$/u, '')
@@ -128,21 +164,23 @@ export function WorkspaceFileViewer({
 }) {
   const { colors, scheme } = useTheme()
   const insets = useSafeAreaInsets()
-  const { width: windowWidth } = useWindowDimensions()
+  const { width: windowWidth, fontScale } = useWindowDimensions()
   const [text, setText] = useState<string>()
   const [binary, setBinary] = useState<Awaited<ReturnType<typeof loadWorkspacePreview>>>()
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<{ message: string; retryable: boolean }>()
+  const [error, setError] = useState<{ message: string; retryable: boolean; previewUnavailable?: boolean }>()
   const [notice, setNotice] = useState<string>()
   const [revision, setRevision] = useState(0)
   const scope = useAppStore(downloadScope)
-  const [copyStatus, setCopyStatus] = useState<'localCopy' | 'remoteChanged'>()
+  const [copyStatus, setCopyStatus] = useState<'localCopy' | 'remoteChanged' | 'staged'>()
   const [originalOnly, setOriginalOnly] = useState(false)
   const officeCopy = useRef<OfficeCopy | undefined>(undefined)
   const [selectingText, setSelectingText] = useState(false)
   const [fileBytes, setFileBytes] = useState<number>()
   const [downloading, setDownloading] = useState(false)
   const [opening, setOpening] = useState<'external' | 'video'>()
+  const [videoFailed, setVideoFailed] = useState(false)
+  const stagedVideo = useRef<StagedVideo | undefined>(undefined)
   const sharing = opening !== undefined
   const [iosDestination, setIosDestination] = useState<IosFileDestination>()
   const [transferProgress, setTransferProgress] = useState<WorkspaceDownloadProgress>()
@@ -181,10 +219,9 @@ export function WorkspaceFileViewer({
   const safeName = sanitizeOpenFileName(filename)
   const openMime = safeOpenMimeType(safeName)
   const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
-  const externalLabel = choosePlayer ? t.tools.chooseVideoPlayer : t.tools.openExternal
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
   const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
-  const tooLargeToSave = copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
+  const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
   const botRef = botFile?.ref
   const forceRefresh = useRef(false)
@@ -196,11 +233,28 @@ export function WorkspaceFileViewer({
     const attachment = isMessageFilePath(file) && useAppStore.getState().messages[sessionId]?.some(item =>
       item.kind === 'message' && item.role === 'user' && item.files?.some(entry =>
         entry.source === 'attachment' && entry.path === file && entry.attachmentId?.startsWith('sha256:')))
-    const { local, changed } = refresh && remote ? {} : await resolveDownload(ref,
-      remote && !attachment ? () => remote.statFile(sessionId, file, signal) : undefined)
+    let stat: Promise<WorkspaceFileStat> | undefined
+    const remoteStat = remote && !attachment ? () => stat ??= remote.statFile(sessionId, file, signal) : undefined
+    const staged = stagedVideo.current
+    let video: StagedVideo | undefined
+    if (staged) {
+      try {
+        video = await resolveStagedVideo(staged, ref, remoteStat, signal)
+      } finally {
+        if (!video && !signal.aborted && stagedVideo.current === staged) {
+          staged.release()
+          stagedVideo.current = undefined
+          setCopyStatus(undefined)
+          setVideoFailed(false)
+        }
+      }
+    }
+    const { local: cached, changed } = refresh && remote ? {} : await resolveDownload(ref, remoteStat)
+    // After a disconnect, the last explicit save may predate the video we just played.
+    const local = video && cached && !sameFileIdentity(video.stat, cached.stat) ? undefined : cached
     if (signal.aborted || scope !== downloadScope(useAppStore.getState()) || (botRef && botRef.scope !== scope)) throw new DownloadUnavailable()
-    if (!local && !remote) throw new DownloadUnavailable()
-    return { ref, local, changed, remote }
+    if (!local && !remote && !video) throw new DownloadUnavailable()
+    return { ref, local, changed, remote, video }
   }, [scope, sessionId, file, offline, botRef])
 
   const showNotice = useCallback((message: string) => {
@@ -227,6 +281,7 @@ export function WorkspaceFileViewer({
     setRailOpen(false)
     setDownloading(false)
     setOpening(undefined)
+    setVideoFailed(false)
     setIosDestination(undefined)
     setTransferProgress(undefined)
     setNotice(undefined)
@@ -236,10 +291,12 @@ export function WorkspaceFileViewer({
       downloadController.current = undefined
       shareController.current?.abort()
       shareController.current = undefined
+      stagedVideo.current?.release()
+      stagedVideo.current = undefined
       // A confirmed save can finish caching after navigation. Ignore its UI updates.
       pendingCopy.current = undefined
     }
-  }, [sessionId, file, scope, botRef, setMenuOpen, setRailOpen])
+  }, [sessionId, file, scope, botRef, revision, setMenuOpen, setRailOpen])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -269,7 +326,12 @@ export function WorkspaceFileViewer({
     const run = async () => {
       const refresh = forceRefresh.current
       forceRefresh.current = false
-      const { local, remote, changed } = await source(signal, refresh)
+      const { local, remote, changed, video } = await source(signal, refresh)
+      if (video) {
+        setCopyStatus(local ? 'localCopy' : 'staged')
+        setFileBytes(video.stat.bytes)
+        return
+      }
       if (local) {
         setFileBytes(local.stat.bytes)
         setCopyStatus('localCopy')
@@ -303,13 +365,16 @@ export function WorkspaceFileViewer({
       .catch(e => {
         if (controller.signal.aborted) return
         const imageError = kind === 'image' ? chatImageErrorKey(e) : undefined
-        const textTooLarge = kind === 'text' && typeof e === 'object' && e !== null
-          && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
+        const code = e?.code
+        const textTooLarge = kind === 'text' && code === WORKSPACE_PREVIEW_TOO_LARGE
         setError({
           message: e instanceof DownloadUnavailable ? t.tools.noLocalCopy
             : imageError === 'imagePreviewBytesTooLarge' ? t.chat.imagePreviewBytesTooLarge
             : textTooLarge ? t.tools.textPreviewTooLarge : sessionToolsError(e),
           retryable: !isOutsideWorkspaceError(e),
+          previewUnavailable: code === WORKSPACE_PREVIEW_TOO_LARGE || code === WORKSPACE_PREVIEW_INVALID
+            || code === WORKSPACE_PREVIEW_UNSUPPORTED || (kind === 'office' && isUnsupportedSessionTool(code))
+            || (code === 'document-render/failed' && e.details?.reason !== 'source-changed'),
         })
       })
       .finally(() => {
@@ -321,18 +386,23 @@ export function WorkspaceFileViewer({
   const writeDownloadedFile = async (
     temporary: LocalFile, signal: AbortSignal, resolved?: Awaited<ReturnType<typeof source>>,
   ) => {
-    const { local, remote, ref } = resolved ?? await source(signal)
+    const { local, remote, ref, video } = resolved ?? await source(signal)
     const write = async (tools: WorkspaceReader) => {
       const handle = temporary.open(FileMode.Truncate)
       try {
         return await loadWorkspaceDownload(
-          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, tools === local?.reader ? undefined : setTransferProgress,
+          tools, sessionId, file, bytes => handle.writeBytes(bytes), signal, setTransferProgress,
         )
       } finally {
         handle.close()
       }
     }
     temporary.create()
+    if (video) {
+      await copyLocalFile(video.file, temporary, signal, setTransferProgress)
+      if (signal.aborted || temporary.size !== video.stat.bytes) throw new DownloadUnavailable()
+      return { ref, stat: video.stat, cached: !!local }
+    }
     if (local) {
       try {
         const stat = await write(local.reader)
@@ -369,11 +439,11 @@ export function WorkspaceFileViewer({
     const { signal } = controller
     shareController.current = controller
     setIosDestination(destination)
+    setTransferProgress({ receivedBytes: 0, totalBytes: fileBytes })
     try {
       let saved: SavedSource | undefined
       await exportIosFile(filename, destination, async temporary => {
         saved = await writeDownloadedFile(temporary, signal)
-        if (!signal.aborted) setTransferProgress(undefined)
       }, signal, async temporary => {
         if (signal.aborted) return
         pendingCopy.current = controller
@@ -401,8 +471,8 @@ export function WorkspaceFileViewer({
 
   const androidSource = async (signal: AbortSignal, saving: boolean) => {
     const resolved = await source(signal)
-    const { ref, local, remote } = resolved
-    let stat = local?.stat
+    const { ref, local, remote, video } = resolved
+    let stat = video?.stat ?? local?.stat
     const currentStat = async () => {
       if (stat) return stat
       if (!remote) throw new DownloadUnavailable()
@@ -413,7 +483,7 @@ export function WorkspaceFileViewer({
     if (signal.aborted) return
     // Older installs did not record the Host version. A matching name and size alone
     // cannot authorize opening a system file or silently downloading a second copy.
-    if (!exported && (saving || !local) && downloads?.supported && downloads.hasPriorExport) {
+    if (!exported && (saving || (!video && !local)) && downloads?.supported && downloads.hasPriorExport) {
       const size = (await currentStat()).bytes
       if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
         if (signal.aborted) return
@@ -429,9 +499,14 @@ export function WorkspaceFileViewer({
 
   const download = async () => {
     if (Platform.OS !== 'android' || tooLargeToSave || downloadController.current || shareController.current) return
+    if (pendingCopy.current) {
+      showNotice(t.tools.downloaded)
+      return
+    }
     const controller = new AbortController()
     downloadController.current = controller
     setDownloading(true)
+    setTransferProgress({ receivedBytes: 0, totalBytes: fileBytes })
     let uri: string | undefined
     let temporary: LocalFile | undefined
     try {
@@ -450,46 +525,33 @@ export function WorkspaceFileViewer({
       const staging = new LocalFile(Paths.cache, `workspace-download-${randomUUID()}-${safeName}`)
       temporary = staging
       const saved = await writeDownloadedFile(staging, signal, resolved)
-      const rememberExport = async (target: string) => {
-        const cached = await remember(staging, saved, signal)
-        await recordAndroidExport(saved.ref, saved.stat, target, staging.uri, signal)
-        if (cached && !signal.aborted) setCopyStatus('localCopy')
-        return cached
-      }
-      if (controller.signal.aborted) return
+      if (signal.aborted) return
+      let published: string
       if (downloads?.supported) {
-        const pending = await downloads.prepare(temporary.uri, filename)
-        await downloads.finish(pending, !controller.signal.aborted)
-        const cached = await rememberExport(pending)
-        if (!controller.signal.aborted) showNotice(cached ? t.tools.savedToDownloads : t.tools.savedWithoutCache)
-        return
+        published = await downloads.prepare(staging.uri, filename)
+        await downloads.finish(published, !signal.aborted)
+        if (signal.aborted) return
+      } else {
+        if (directory === undefined || !directory.granted) return
+        uri = await FileSystem.StorageAccessFramework.createFileAsync(directory.directoryUri, safeName, openMime)
+        if (signal.aborted) return
+        await copyLocalFile(staging, new LocalFile(uri), signal)
+        if (signal.aborted) return
+        published = uri
+        uri = undefined
       }
-      if (directory === undefined || !directory.granted) return
-      uri = await FileSystem.StorageAccessFramework.createFileAsync(directory.directoryUri, safeName, openMime)
-      if (controller.signal.aborted) return
-      const input = temporary.open(FileMode.ReadOnly)
-      try {
-        const destination = new LocalFile(uri).open(FileMode.Truncate)
-        try {
-          let remaining = input.size ?? temporary.size
-          while (remaining > 0 && !controller.signal.aborted) {
-            const bytes = input.readBytes(Math.min(PREVIEW_CHUNK_BYTES, remaining))
-            if (bytes.byteLength === 0) throw new Error('Unexpected end of temporary download')
-            destination.writeBytes(bytes)
-            remaining -= bytes.byteLength
-            await new Promise(resolve => setTimeout(resolve, 0))
-          }
-        } finally {
-          destination.close()
-        }
-      } finally {
-        input.close()
-      }
-      if (controller.signal.aborted) return
-      const published = uri
-      uri = undefined
-      const cached = await rememberExport(published)
-      if (!controller.signal.aborted) showNotice(cached ? t.tools.downloaded : t.tools.savedWithoutCache)
+      // The system file is ready. Keep only the staging file alive for the offline copy and receipt.
+      pendingCopy.current = controller
+      downloadController.current = undefined
+      setDownloading(false)
+      setTransferProgress(undefined)
+      showNotice(downloads?.supported ? t.tools.savedToDownloads : t.tools.downloaded)
+      const cached = await remember(staging, saved, signal)
+      await recordAndroidExport(saved.ref, saved.stat, published, staging.uri, signal)
+      if (pendingCopy.current !== controller) return
+      pendingCopy.current = undefined
+      if (cached) setCopyStatus('localCopy')
+      else showNotice(t.tools.savedWithoutCache)
     } catch (e) {
       if (!controller.signal.aborted) {
         Alert.alert(
@@ -523,10 +585,20 @@ export function WorkspaceFileViewer({
     let temporary: LocalFile | undefined
     try {
       if (action === 'video') {
+        const resolved = await source(controller.signal)
         await playWorkspaceVideo(file, async staging => {
-          await writeDownloadedFile(staging, controller.signal)
+          const saved = await writeDownloadedFile(staging, controller.signal, resolved)
           if (!controller.signal.aborted) setTransferProgress(undefined)
-        }, controller.signal)
+          if (!saved.cached) return saved
+        }, controller.signal, {
+          previous: resolved.video,
+          retain(video) {
+            stagedVideo.current = video
+            setCopyStatus('staged')
+            setFileBytes(video.stat.bytes)
+          },
+        })
+        if (!controller.signal.aborted) setVideoFailed(false)
         return
       }
       await sweepStaleOpenTempFiles()
@@ -544,7 +616,7 @@ export function WorkspaceFileViewer({
       setTransferProgress(undefined)
       try {
         if (choosePlayer) {
-          await choosePlayer(contentUri, openMime, externalLabel)
+          await choosePlayer(contentUri, openMime, t.tools.openExternal)
         } else {
           const IntentLauncher = await import('expo-intent-launcher')
           if (controller.signal.aborted) return
@@ -558,12 +630,13 @@ export function WorkspaceFileViewer({
         // External Android apps read `content://` asynchronously; leave cleanup to stale sweep.
         temporary = undefined
       } catch {
-        if (!controller.signal.aborted) Alert.alert(externalLabel, t.tools.openExternalUnavailable)
+        if (!controller.signal.aborted) Alert.alert(t.tools.openExternal, t.tools.openExternalUnavailable)
       }
     } catch (e) {
       if (!controller.signal.aborted) {
+        if (action === 'video' && e instanceof VideoUnavailable) setVideoFailed(true)
         Alert.alert(
-          action === 'video' ? t.tools.playVideo : externalLabel,
+          action === 'video' ? t.tools.playVideo : t.tools.openExternal,
           e instanceof VideoUnavailable ? t.tools.videoPlaybackFailed
             : typeof e === 'object' && e !== null && 'code' in e && e.code === WORKSPACE_PREVIEW_TOO_LARGE
             ? t.tools.downloadTooLarge
@@ -603,8 +676,24 @@ export function WorkspaceFileViewer({
   const formattedSize = fileBytes !== undefined ? formatSubmittedFileSize(fileBytes) : undefined
   const refreshDisabled = loading || downloading || sharing || iosDestination !== undefined || (!!botFile && !botFile.onRefresh)
   const showFileActions = !loading && error === undefined && (kind === 'unsupported' || kind === 'video' || originalOnly)
-  const progress = transferProgress !== undefined && (
-    <FileTransferProgress {...transferProgress} />
+  const externalAction = Platform.OS === 'android' && !tooLargeToSave && (
+    <Button label={t.tools.openExternal} icon={ExternalLink} variant="secondary"
+      disabled={sharing || downloading}
+      loading={opening === 'external'}
+      onPress={() => void openFile('external')} />
+  )
+  const copyNotice = copyStatus && copyStatus !== 'staged' && !loading && !error && (
+    <Text style={[styles.caption, { color: colors.muted }]}>{t.tools[copyStatus]}</Text>
+  )
+  // Keep the centered file card still when progress appears or the byte count changes width.
+  const progress = (
+    <View style={[styles.progressSlot, { minHeight: PROGRESS_TRACK_HEIGHT + spacing.xs + Math.ceil(type.small.lineHeight * fontScale) }]}>
+      {transferProgress ? (
+        <FileTransferProgress {...transferProgress}
+          label={opening === 'video' ? t.tools.playVideo : opening === 'external' ? t.tools.openExternal
+            : iosDestination === 'share' ? t.tools.shareFile : t.tools.downloading} />
+      ) : showFileActions && copyNotice}
+    </View>
   )
   const headerBar = (
     <TopBar
@@ -643,7 +732,8 @@ export function WorkspaceFileViewer({
                 <Text accessibilityRole="alert" style={[styles.errorText, { color: colors.danger }]}>
                   {error.message}
                 </Text>
-                {error.retryable && <Button label={t.tools.retry} onPress={() => setRevision(v => v + 1)} />}
+                {error.retryable && <Button label={t.tools.retry} disabled={refreshDisabled} onPress={() => setRevision(v => v + 1)} />}
+                {error.previewUnavailable && externalAction}
               </View>
             )}
 
@@ -660,35 +750,30 @@ export function WorkspaceFileViewer({
                 <Text style={[styles.unsupportedTitle, { color: colors.ink }]} numberOfLines={2}>
                   {filename}
                 </Text>
-                {canPlay && !tooLargeToSave ? <>
-                  {formattedSize && <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{formattedSize}</Text>}
+                {formattedSize && <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{formattedSize}</Text>}
+                {canPlay && !tooLargeToSave ? (
                   <Button label={t.tools.playVideo} icon={Play}
                     disabled={downloading || sharing || iosDestination !== undefined}
-                    loading={opening === 'video' && transferProgress === undefined}
+                    loading={opening === 'video'}
                     onPress={() => void openFile('video')} />
-                </> : (
+                ) : (
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
                     {tooLargeToSave ? t.tools.downloadTooLarge : t.tools.previewUnsupported}
                   </Text>
                 )}
+                {(!canPlay || videoFailed) && externalAction}
                 {Platform.OS === 'android' && (
                   <Button
                     label={t.tools.download}
+                    loadingLabel={t.tools.downloading}
                     icon={Download}
                     variant={canPlay ? 'secondary' : 'primary'}
                     disabled={tooLargeToSave || sharing || downloading}
-                    loading={downloading && transferProgress === undefined}
+                    loading={downloading}
                     onPress={() => void download()}
                   />
                 )}
                 {!ios && progress}
-                {!ios && <Button
-                  label={externalLabel}
-                  variant="secondary"
-                  disabled={tooLargeToSave || sharing || downloading}
-                  loading={opening === 'external' && transferProgress === undefined}
-                  onPress={() => void openFile('external')}
-                />}
               </ScrollView>
             )}
 
@@ -757,6 +842,7 @@ export function WorkspaceFileViewer({
                     topInset={binary.missingFonts.length > 0 ? 12 : headerHeight}
                     railOpen={railOpen}
                     onRailOpenChange={setRailOpen}
+                    errorAction={externalAction}
                   />
                 ) : (
                   <View style={[styles.imageStage, { paddingTop: headerHeight + spacing.sm, paddingBottom: Math.max(spacing.md, insets.bottom) }]}>
@@ -765,21 +851,18 @@ export function WorkspaceFileViewer({
                       source={{ uri: `data:${binary.mimeType};base64,${binary.data}` }}
                       style={styles.image}
                       resizeMode="contain"
-                      onError={() => setError({ message: t.tools.previewFailed, retryable: true })}
+                      onError={() => setError({ message: t.tools.previewFailed, retryable: true, previewUnavailable: true })}
                     />
                   </View>
                 )}
               </View>
             )}
-            {copyStatus && !loading && !error && (
-              <Text style={[styles.caption, { color: colors.muted }]}>{t.tools[copyStatus]}</Text>
-            )}
+            {!showFileActions && copyNotice}
             {(ios || (!showFileActions && transferProgress !== undefined)) && (
-              <View style={[styles.progressFooter, {
+              <View style={[styles.progressFooter, !ios && styles.progressOverlay, {
                 backgroundColor: colors.background,
                 paddingBottom: Math.max(spacing.md, insets.bottom),
               }]}>
-                {progress}
                 {ios && tooLargeToSave && !showFileActions && (
                   <Text style={[styles.unsupportedBody, { color: colors.muted }]}>{t.tools.downloadTooLarge}</Text>
                 )}
@@ -787,6 +870,12 @@ export function WorkspaceFileViewer({
                   <IosFileActions image={kind === 'image'} busy={iosDestination} disabled={tooLargeToSave || sharing}
                     onExport={destination => void exportFile(destination)} />
                 )}
+                {downloading && (
+                  <Text style={[styles.unsupportedBody, { color: colors.ink }]}>
+                    <AnimatedEllipsisLabel label={t.tools.downloading} />
+                  </Text>
+                )}
+                {progress}
               </View>
             )}
           </View>
@@ -842,9 +931,11 @@ export function WorkspaceFileViewer({
               </Pressable>
             )}
 
-            {!ios && <>
+            {!ios && (
               <Pressable
                 accessibilityRole="button"
+                accessibilityLabel={downloading ? t.tools.downloading : t.tools.download}
+                accessibilityState={{ busy: downloading, disabled: tooLargeToSave || downloading || sharing }}
                 disabled={tooLargeToSave || downloading || sharing}
                 onPress={() => {
                   setMenuOpen(false)
@@ -856,36 +947,12 @@ export function WorkspaceFileViewer({
                   (tooLargeToSave || downloading || sharing) && styles.menuRowDisabled,
                 ]}
               >
-                {downloading ? (
-                  <ActivityIndicator size="small" color={colors.muted} />
-                ) : (
-                  <Download size={18} color={colors.ink} strokeWidth={1.9} />
-                )}
+                {!downloading && <Download size={18} color={colors.ink} strokeWidth={1.9} />}
                 <Text style={[styles.menuRowText, { color: colors.ink }]}>
-                  {downloading ? t.tools.downloading : t.tools.download}
+                  {downloading ? <AnimatedEllipsisLabel label={t.tools.downloading} /> : t.tools.download}
                 </Text>
               </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={tooLargeToSave || sharing || downloading}
-                onPress={() => void openFile('external')}
-                style={({ pressed }) => [
-                  styles.menuRow,
-                  pressed && { backgroundColor: colors.surfaceStrong },
-                  (tooLargeToSave || sharing || downloading) && styles.menuRowDisabled,
-                ]}
-              >
-                {opening === 'external' ? (
-                  <ActivityIndicator size="small" color={colors.muted} />
-                ) : (
-                  <ExternalLink size={18} color={colors.ink} strokeWidth={1.9} />
-                )}
-                <Text style={[styles.menuRowText, { color: colors.ink }]}>
-                  {externalLabel}
-                </Text>
-              </Pressable>
-            </>}
+            )}
 
             {!messageAttachment && (
               <Pressable
@@ -942,7 +1009,7 @@ export function WorkspaceFileViewer({
   )
 }
 
-function FileTransferProgress({ receivedBytes, totalBytes }: WorkspaceDownloadProgress) {
+function FileTransferProgress({ receivedBytes, totalBytes, label }: WorkspaceDownloadProgress & { label: string }) {
   const { colors } = useTheme()
   const percent = totalBytes === undefined ? undefined
     : totalBytes === 0 ? 100 : Math.floor(receivedBytes / totalBytes * 100)
@@ -953,19 +1020,22 @@ function FileTransferProgress({ receivedBytes, totalBytes }: WorkspaceDownloadPr
     <View
       style={styles.progress}
       accessibilityRole="progressbar"
-      accessibilityLabel={t.tools.downloading}
+      accessibilityLabel={label}
       accessibilityValue={percent === undefined ? { text: value } : { min: 0, max: 100, now: percent }}
     >
-      <Text style={[styles.unsupportedBody, { color: colors.muted }]}>
-        {t.tools.downloading} {value}{percent === undefined ? '' : ` · ${percent}%`}
-      </Text>
-      {percent === undefined ? (
-        <ActivityIndicator size="small" color={colors.muted} />
-      ) : (
-        <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
-          <View style={{ width: `${percent}%`, height: '100%', backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary }} />
-        </View>
-      )}
+      <View style={[styles.progressTrack, { backgroundColor: colors.surfaceStrong }]}>
+        <View style={{ width: `${percent ?? 0}%`, height: '100%', backgroundColor: colors.progressDone ?? colors.primaryStrong ?? colors.primary }} />
+      </View>
+      <View style={styles.progressValues}>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted, textAlign: 'right' }]}>
+          {received}
+        </Text>
+        {total !== undefined && <>
+          <Text style={[type.small, { color: colors.muted }]}> / </Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressNumber, { color: colors.muted }]}>{total}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.progressPercent, { color: colors.muted }]}>{percent}%</Text>
+        </>}
+      </View>
     </View>
   )
 }
@@ -1064,8 +1134,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   progressFooter: { gap: spacing.sm, alignItems: 'center', padding: spacing.md },
-  progress: { width: '100%', maxWidth: 320, gap: spacing.xs },
-  progressTrack: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  progressOverlay: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  progressSlot: { width: '100%', maxWidth: 320, alignItems: 'center', justifyContent: 'center' },
+  progress: { width: '100%', gap: spacing.xs },
+  progressTrack: { height: PROGRESS_TRACK_HEIGHT, borderRadius: PROGRESS_TRACK_HEIGHT / 2, overflow: 'hidden' },
+  progressValues: { flexDirection: 'row', alignItems: 'center' },
+  progressNumber: { ...type.small, flex: 2, fontVariant: ['tabular-nums'] },
+  progressPercent: { ...type.small, flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
   textContainer: { flex: 1 },
   textActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
   textAction: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44 },

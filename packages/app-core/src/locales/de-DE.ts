@@ -617,7 +617,7 @@ const deDE = {
   },
   tools: {
     download: "Auf Telefon speichern",
-    downloading: "Sparen…",
+    downloading: "Speichern…",
     savedToDownloads: 'In Downloads gespeichert',
     confirmRedownload: "In Downloads liegt eine gleichnamige Datei gleicher Größe. Die Version ist unbekannt. Eine weitere Kopie herunterladen?",
     redownload: "Erneut herunterladen",
@@ -716,7 +716,6 @@ const deDE = {
     pdfPage: (page: number, total: number) => `Seite ${page} von ${total}`,
     pdfLoading: "PDF rendern…",
     pdfPassword: "Verschlüsselte oder passwortgeschützte PDFs werden nicht unterstützt.",
-    chooseVideoPlayer: "Videoplayer auswählen",
     openExternal: "Mit anderer App öffnen",
     shareFile: 'Teilen',
     saveToFiles: 'In „Dateien“ sichern',

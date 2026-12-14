@@ -5,6 +5,13 @@ function isWorkspacePathDenied(code: unknown): boolean {
     || code === 'CODEX_WORKSPACE_PATH_DENIED' || code === 'ACP_WORKSPACE_PATH_DENIED'
 }
 
+export function isUnsupportedSessionTool(code: unknown): boolean {
+  return code === 'FEATURE_NOT_SUPPORTED' || code === 'METHOD_NOT_ALLOWED' || code === 'METHOD_NOT_FOUND'
+    || code === 'not-found' || code === 'unknown-endpoint'
+    || code === 'gateway/service-unavailable' || code === 'gateway/method-unavailable'
+    || code === 'gateway/definition-unavailable' || code === 'gateway/invocation-unavailable'
+}
+
 export function isOutsideWorkspaceError(error: unknown): boolean {
   if (typeof error !== 'object' || error === null || !('code' in error) || !isWorkspacePathDenied(error.code)) return false
   const details = 'details' in error ? error.details : undefined
@@ -39,10 +46,7 @@ export function sessionToolsError(error: unknown, scope: 'general' | 'changes' =
     if (reason === 'source-changed') return strings.tools.previewChanged
     return strings.tools.officeFailed
   }
-  if (code === 'FEATURE_NOT_SUPPORTED' || code === 'METHOD_NOT_ALLOWED' || code === 'METHOD_NOT_FOUND'
-    || code === 'not-found' || code === 'unknown-endpoint'
-    || code === 'gateway/service-unavailable' || code === 'gateway/method-unavailable'
-    || code === 'gateway/definition-unavailable' || code === 'gateway/invocation-unavailable') return strings.tools.unsupported
+  if (isUnsupportedSessionTool(code)) return strings.tools.unsupported
   if (code === 'workspace-file/not-text') return strings.tools.notText
   if (code === 'workspace-file/too-large') return strings.tools.tooLarge
   return strings.tools.failed

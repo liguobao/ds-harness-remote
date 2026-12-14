@@ -714,7 +714,6 @@ const zhTW = {
     pdfPage: (page: number, total: number) => `第 ${page} / ${total} 頁`,
     pdfLoading: '正在渲染 PDF…',
     pdfPassword: '暫不支援加密或需要密碼的 PDF。',
-    chooseVideoPlayer: '選擇本機播放器',
     openExternal: '用其他應用開啟',
     shareFile: '分享',
     saveToFiles: '儲存到「檔案」',

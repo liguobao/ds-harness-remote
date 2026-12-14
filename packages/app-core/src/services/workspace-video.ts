@@ -2,7 +2,9 @@ import { requireOptionalNativeModule } from 'expo'
 import { randomUUID } from 'expo-crypto'
 import { File, FileMode, Paths } from 'expo-file-system'
 import { NativeModules, Platform } from 'react-native'
-import { workspaceVideoExtension } from './workspace-file-preview'
+import type { DownloadRef } from './download-cache'
+import type { WorkspaceFileStat } from './session-tools'
+import { sameFileIdentity, workspaceVideoExtension } from './workspace-file-preview'
 
 interface VideoPlayer {
   playVideo(uri: string): Promise<void>
@@ -10,6 +12,24 @@ interface VideoPlayer {
 }
 
 export class VideoUnavailable extends Error {}
+
+export interface StagedVideo {
+  file: File
+  ref: DownloadRef
+  stat: WorkspaceFileStat
+  release(): void
+}
+
+/** A viewer may reuse a complete video only for the same authorized file revision. */
+export async function resolveStagedVideo(
+  video: StagedVideo | undefined, ref: DownloadRef | undefined,
+  currentStat: (() => Promise<WorkspaceFileStat>) | undefined, signal: AbortSignal,
+) {
+  if (!video || !ref || signal.aborted || video.ref.key !== ref.key || video.ref.epoch !== ref.epoch
+    || video.ref.scope !== ref.scope) return
+  if (currentStat && !sameFileIdentity(video.stat, await currentStat())) return
+  if (!signal.aborted && video.file.exists && video.file.size === video.stat.bytes) return video
+}
 
 const prefix = 'remote-video-'
 const active = new Set<string>()
@@ -35,9 +55,22 @@ function matchesContainer(file: File, extension: string) {
   }
 }
 
-/** Stage only on an explicit play action, using the same scoped, bounded reader as Save. */
+async function play(player: VideoPlayer, file: File, signal: AbortSignal) {
+  const stop = () => { void player.stopVideo(file.uri).catch(() => {}) }
+  signal.addEventListener('abort', stop, { once: true })
+  try {
+    await player.playVideo(file.uri)
+  } catch {
+    throw new VideoUnavailable()
+  } finally {
+    signal.removeEventListener('abort', stop)
+  }
+}
+
+/** Only an explicitly opened viewer can retain a validated file beyond playback. */
 export async function playWorkspaceVideo(
-  path: string, populate: (file: File) => Promise<void>, signal: AbortSignal,
+  path: string, populate: (file: File) => Promise<void | { ref?: DownloadRef; stat: WorkspaceFileStat }>,
+  signal: AbortSignal, viewer?: { previous?: StagedVideo; retain(video: StagedVideo): void },
 ) {
   if (signal.aborted) return
   const extension = workspaceVideoExtension(path, Platform.OS)
@@ -45,27 +78,32 @@ export async function playWorkspaceVideo(
     ? NativeModules.DshRemoteDownloads
     : requireOptionalNativeModule<VideoPlayer>('RemoteFileExport') ?? undefined
   if (!extension || !player?.playVideo || !player.stopVideo) throw new VideoUnavailable()
+  if (viewer?.previous) {
+    if (!matchesContainer(viewer.previous.file, extension)) throw new VideoUnavailable()
+    return play(player, viewer.previous.file, signal)
+  }
   const name = `${prefix}${randomUUID()}.${extension}`
   const file = new File(Paths.cache, name)
   active.add(name)
-  const stop = () => { void player.stopVideo(file.uri).catch(() => {}) }
-  try {
-    await populate(file)
-    if (signal.aborted) return
-    if (!matchesContainer(file, extension)) throw new VideoUnavailable()
-    signal.addEventListener('abort', stop, { once: true })
-    try {
-      await player.playVideo(file.uri)
-    } catch {
-      throw new VideoUnavailable()
-    }
-  } finally {
-    signal.removeEventListener('abort', stop)
+  const release = () => {
     active.delete(name)
     try {
       if (file.exists) file.delete()
     } catch {
       // The next viewer will sweep abandoned files.
     }
+  }
+  let retained = false
+  try {
+    const source = await populate(file)
+    if (signal.aborted) return
+    if (!matchesContainer(file, extension) || (source && file.size !== source.stat.bytes)) throw new VideoUnavailable()
+    if (viewer && source?.ref) {
+      viewer.retain({ file, ref: source.ref, stat: source.stat, release })
+      retained = true
+    }
+    await play(player, file, signal)
+  } finally {
+    if (!retained || signal.aborted) release()
   }
 }

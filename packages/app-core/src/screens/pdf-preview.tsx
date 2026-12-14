@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, Image, Pressable, StyleSheet, Text, View, type ViewToken } from 'react-native'
 import { PanelLeft } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -48,12 +48,14 @@ export function PdfPreview({
   topInset = 0,
   railOpen: controlledRailOpen,
   onRailOpenChange,
+  errorAction,
 }: {
   data: string
   label: string
   topInset?: number
   railOpen?: boolean
   onRailOpenChange?: (open: boolean) => void
+  errorAction?: ReactNode
 }) {
   const { colors, scheme } = useTheme()
   const insets = useSafeAreaInsets()
@@ -441,6 +443,7 @@ export function PdfPreview({
               <>
                 <Text accessibilityRole="alert" style={{ color: colors.danger }}>{error}</Text>
                 <Button label={t.tools.retry} variant="secondary" onPress={retry} />
+                {errorAction}
               </>
             )}
           </View>
