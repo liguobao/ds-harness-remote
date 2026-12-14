@@ -26,6 +26,8 @@ import {
   CodexAppServerError,
 } from '../src/codex/app-server.js'
 import { CodexRemoteDomain, codexBinaryCandidates, codexBinaryCandidatesAsync } from '../src/codex/domain.js'
+import { CodexWorkspaceAuthorityService } from '../src/codex/workspace-authority.js'
+import { HostAttentionTracker } from '../src/attention-tracker.js'
 import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
 import type { SafeLogger } from '../src/logging.js'
 import { RpcError } from '../src/safe-error.js'
@@ -3563,6 +3565,126 @@ describe('CodexRemoteDomain', () => {
           releaseStreamClose?.()
           for (const entry of created) entry.failNextStart?.(new CodexAppServerError('CODEX_CLOSED', 'cleanup'))
           await domain.close()
+        }
+      },
+    })), cleanupScenario1)
+  })
+
+  it('routes V2 activity to the child and silently renames running, approval and unread items', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const digest = vi.fn()
+    const tracker = new HostAttentionTracker({ onDigest: digest, normalTurnMinMs: 0 })
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app, [], undefined, undefined, 60, tracker)
+    const threadId = 'child'
+    const activity = { type: 'subAgentActivity', agentThreadId: threadId, agentPath: '/root/review/api' }
+    const notify = (method: string, params: unknown) => app.emit({ kind: 'notification', method, params })
+    const items = () => tracker.list().items
+    await domain.start()
+    try {
+      notify('item/started', { threadId: 'parent', item: activity })
+      await flush()
+      expect(items()).toEqual([])
+      notify('turn/started', { threadId, turn: { id: 'turn' } })
+      app.emit({ kind: 'request', id: 91, method: 'item/fileChange/requestApproval', params: { threadId } })
+      await flush()
+      expect(items().map(item => item.status).sort()).toEqual(['running', 'waiting_approval'])
+      expect(items().every(item => item.sessionId === 'codex:child' && item.sessionTitle === 'api')).toBe(true)
+      expect(app.calls.some(call => call.method === 'thread/read')).toBe(false)
+      expect(digest).toHaveBeenCalledTimes(1)
+
+      notify('thread/name/updated', { threadId, threadName: 'Renamed' })
+      await flush()
+      const revision = tracker.list().revision
+      notify('item/completed', { threadId: 'parent', item: activity })
+      await flush()
+      expect(tracker.list().revision).toBe(revision)
+      expect(items().map(item => item.sessionTitle)).toEqual(['Renamed', 'Renamed'])
+      expect(digest).toHaveBeenCalledTimes(1)
+
+      notify('serverRequest/resolved', { threadId, requestId: 91 })
+      notify('turn/completed', { threadId, turn: { id: 'turn', status: 'completed' } })
+      await flush()
+      const before = digest.mock.calls.length
+      notify('thread/name/updated', { threadId, threadName: 'Final' })
+      await flush()
+      expect(items()).toMatchObject([{ status: 'completed_unread', sessionTitle: 'Final' }])
+      expect(digest).toHaveBeenCalledTimes(before)
+    } finally {
+      await domain.close()
+      await tracker.close()
+    }
+  })
+
+  it('recovers missing V2 activity without blocking approvals or trusting stale or out-of-scope reads', async () => {
+    const cases = [
+      ['missing', 'review_api'],
+      ['partial', 'review_api'],
+      ['late-activity', 'late'],
+      ['rename', 'Renamed'],
+      ['closed', undefined],
+      ['disabled', undefined],
+      ['outside', undefined],
+      ['v1', undefined],
+      ['invalid-path', undefined],
+    ] as const
+    await runScenarios(cases.map(([name, title]) => ({
+      name,
+      run: async () => {
+        const { root, outside } = await directories()
+        const app = new FakeAppServer(root)
+        const call = app.call.bind(app)
+        let release!: () => void
+        const gate = new Promise<void>(resolve => { release = resolve })
+        const read = vi.fn(async () => {
+          await gate
+          const path = name === 'v1' ? null : name === 'invalid-path' ? '/root/../private' : '/root/review_api'
+          return { thread: {
+            id: 'child', cwd: name === 'outside' ? outside : root, preview: 'preview', agentNickname: 'Nickname',
+            name: name === 'rename' ? 'Stale' : null,
+            source: { subAgent: { thread_spawn: { agent_path: path } } },
+          } }
+        })
+        const tracker = new HostAttentionTracker()
+        const updated = vi.spyOn(tracker, 'onSessionTitleChanged')
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app, [], undefined, undefined, 60, tracker)
+        const threadId = 'child'
+        const notify = (method: string, params: unknown) => app.emit({ kind: 'notification', method, params })
+        await domain.start()
+        const getGoal = () => domain.call('peer', { method: 'thread/goal/get', params: { threadId } })
+        const lookup = vi.spyOn(CodexWorkspaceAuthorityService.prototype, 'readKnownThread')
+        try {
+          if (name === 'partial') await getGoal() // only cwd is known
+          vi.spyOn(app, 'call').mockImplementation((method, params) =>
+            method === 'thread/read' ? read() : call(method, params))
+          notify('turn/started', { threadId, turn: { id: 'turn' } })
+          app.emit({ kind: 'request', id: 92, method: 'item/fileChange/requestApproval', params: { threadId } })
+          await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
+          expect(app.call).toHaveBeenCalledWith('thread/read', { threadId, includeTurns: false }, undefined)
+          expect(tracker.list().items.map(item => item.status).sort()).toEqual(['running', 'waiting_approval'])
+          if (name === 'late-activity') notify('item/completed', {
+            threadId: 'parent', item: { type: 'subAgentActivity', agentThreadId: threadId, agentPath: '/root/late' },
+          })
+          const pending = lookup.mock.results.at(-1)!.value as Promise<unknown>
+          const sharedRead = name === 'rename' ? getGoal() : undefined
+          if (name === 'rename') notify('thread/name/updated', { threadId, threadName: 'Renamed' })
+          if (name === 'closed') notify('thread/closed', { threadId })
+          if (name === 'disabled') await domain.reconfigure({ enabled: false, binary: 'codex' })
+          await flush()
+          release()
+          await Promise.allSettled([pending])
+          await sharedRead
+          expect(read).toHaveBeenCalledOnce()
+          expect(updated).toHaveBeenCalledTimes(title === undefined ? 0 : 1)
+          const expected = title ?? 'codex:child'
+          expect(tracker.list().items.map(item => item.sessionTitle)).toEqual(
+            name === 'closed' || name === 'disabled' ? [] : [expected, expected],
+          )
+        } finally {
+          release()
+          lookup.mockRestore()
+          await domain.close()
+          await tracker.close()
         }
       },
     })), cleanupScenario1)

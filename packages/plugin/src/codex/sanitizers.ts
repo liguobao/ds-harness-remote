@@ -475,31 +475,46 @@ export function codexDetachedBudgetKey(handle: string): string {
   return `codex:${handle}`
 }
 
-export function computeThreadMetaUpdate(
-  prev: { title?: string; cwd?: string } | undefined,
-  thread: Record<string, unknown> | undefined,
-  cwd?: string,
-): { title?: string; cwd?: string } | undefined {
-  const rawTitle = typeof thread?.name === 'string' && thread.name.trim().length > 0
-    ? thread.name.trim()
-    : typeof thread?.preview === 'string' && thread.preview.trim().length > 0
-      ? thread.preview.trim()
-      : undefined
-  const resolvedCwd = cwd ?? (typeof thread?.cwd === 'string' && thread.cwd.length > 0 ? thread.cwd : undefined)
-  const next = { title: rawTitle ?? prev?.title, cwd: resolvedCwd ?? prev?.cwd }
-  return next.title === undefined && next.cwd === undefined ? undefined : next
+export interface CodexThreadMeta {
+  name?: string
+  renamed?: boolean
+  sourceKnown?: boolean
+  taskName?: string
+  preview?: string
+  cwd?: string
 }
 
-export function buildAttentionSessionInfo(
-  threadId: string,
-  meta: { title?: string; cwd?: string } | undefined,
-) {
+/** V2 agent paths are logical names such as /root/review/api, never workspace paths. */
+export function codexTaskName(path: unknown): string | undefined {
+  if (typeof path !== 'string' || !/^\/root(?:\/[\p{L}\p{N}_-]+)+$/u.test(path)) return undefined
+  return path.slice(path.lastIndexOf('/') + 1)
+}
+
+function threadTaskName(thread: Record<string, unknown> | undefined): string | undefined {
+  const source = thread?.source
+  const agent = isRecord(source) ? source.subAgent : undefined
+  const spawn = isRecord(agent) ? agent.thread_spawn : undefined
+  return isRecord(spawn) ? codexTaskName(spawn.agent_path) : undefined
+}
+
+export function codexThreadMeta(thread: Record<string, unknown> | undefined, cwd?: string): CodexThreadMeta {
+  return {
+    name: typeof thread?.name === 'string' ? thread.name.trim() || undefined : undefined,
+    sourceKnown: thread?.source != null,
+    taskName: threadTaskName(thread),
+    preview: typeof thread?.preview === 'string' ? thread.preview.trim() || undefined : undefined,
+    cwd: cwd ?? (typeof thread?.cwd === 'string' && thread.cwd.length > 0 ? thread.cwd : undefined),
+  }
+}
+
+export function buildAttentionSessionInfo(threadId: string, meta: CodexThreadMeta | undefined) {
+  const title = meta?.name ?? meta?.taskName ?? meta?.preview
   const workspaceLabel = meta?.cwd === undefined ? undefined : (basename(meta.cwd) || meta.cwd)
   return {
     backend: 'codex' as const,
     mode: 'agent' as const,
     sessionId: `codex:${threadId}`,
-    ...(meta?.title === undefined ? {} : { sessionTitle: meta.title }),
+    ...(title === undefined ? {} : { sessionTitle: title }),
     ...(meta?.cwd === undefined ? {} : { workspaceId: `codex:cwd:${meta.cwd}` }),
     ...(workspaceLabel === undefined ? {} : { workspaceLabel }),
   }
