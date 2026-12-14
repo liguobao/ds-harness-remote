@@ -62,6 +62,7 @@ import { TransportUpgradeHost, wrapUpgradedTransportFrame } from './transport-up
 import type { AuthenticatedPeerChannel } from './types.js'
 import { PLUGIN_VERSION } from './version.js'
 import { isIpv6OnLink } from './ipv6-on-link.js'
+import { hasStunIceServer, warnIfNoStunIceServer } from './ice-servers.js'
 
 interface WebSocketLike {
   readonly readyState: number
@@ -901,7 +902,9 @@ export class HostServerConnection {
         return this.rtcFactory
       },
       fetchIceServers: async id => {
-        const servers = await this.api.turnCredentials(id, this.gatewayBaseUrl).catch(() => [] as RtcIceServer[])
+        // Let failures propagate: TransportUpgradeHost logs an explicit
+        // no-STUN warning and falls back to host candidates only (#965).
+        const servers = await this.api.turnCredentials(id, this.gatewayBaseUrl)
         return tunnel.preferredTransports.includes('turn') ? servers : stunOnlyIceServers(servers)
       },
       onReceiveSequencedCiphertext: (counter, ciphertext, source) => {
@@ -1081,9 +1084,11 @@ export class HostServerConnection {
       return
     }
     let iceServers: RtcIceServer[] = []
+    let iceFetchFailed = false
     try {
       iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl)
     } catch (error) {
+      iceFetchFailed = true
       this.logger.warn('TURN credentials unavailable; trying direct candidates', {
         connectionId: shortId(tunnel.connectionId),
         code: errorCode(error),
@@ -1093,7 +1098,20 @@ export class HostServerConnection {
     // or after the initiator gave up and selected the relay data plane.
     if (this.stopped || this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== undefined
       || tunnel.channel !== undefined || tunnel.transport !== 'negotiating') return
+    const fetchedIceServerCount = iceServers.length
+    const fetchedHasStun = hasStunIceServer(iceServers)
     if (!tunnel.preferredTransports.includes('turn')) iceServers = stunOnlyIceServers(iceServers)
+    // Empty / TURN-only lists must not silently fall back to a hardcoded
+    // public STUN server in the RTC backend (#965): warn explicitly and
+    // gather host candidates only (plus TURN relay candidates if present).
+    warnIfNoStunIceServer(this.logger, iceServers, {
+      connectionId: shortId(tunnel.connectionId),
+      reason: iceFetchFailed
+        ? 'fetch-failed'
+        : fetchedIceServerCount > 0 && !fetchedHasStun
+          ? 'no-stun'
+          : undefined,
+    })
     const rtc = new RtcDataChannelTransport({
       role: 'responder',
       factory: this.rtcFactory,

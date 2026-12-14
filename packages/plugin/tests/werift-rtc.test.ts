@@ -352,6 +352,38 @@ describe('werift RTC backend', () => {
     }])
   })
 
+  it('passes empty and TURN-only iceServers to werift without injecting a default STUN server (#965)', () => {
+    CapturingWeriftPeerConnection.configs = []
+    const factory = buildWeriftFactory(
+      { RTCPeerConnection: CapturingWeriftPeerConnection },
+      { interfaces: { en7: [ipv4('192.168.50.10')] } },
+    )
+
+    factory.create({ iceServers: [] })
+    factory.create({
+      iceServers: [{
+        urls: 'turn:turn.example.test:3479?transport=udp',
+        username: 'user',
+        credential: 'secret',
+      }],
+    })
+
+    const configs = CapturingWeriftPeerConnection.configs as Array<{
+      iceServers?: Array<{ urls: string | string[] }>
+    }>
+    // The plugin layer must not add any STUN server of its own: an empty
+    // list stays empty (host candidates only) and a TURN-only list stays
+    // TURN-only. werift's built-in default STUN fallback is removed by
+    // patches/werift@0.26.0.patch; see #965.
+    expect(configs[0]?.iceServers).toEqual([])
+    expect(configs[1]?.iceServers).toEqual([{
+      urls: 'turn:turn.example.test:3479?transport=udp',
+      username: 'user',
+      credential: 'secret',
+    }])
+    expect(JSON.stringify(configs)).not.toContain('stun.l.google.com')
+  })
+
   it('configures werift to let real interfaces race while blocking bad host pairs', () => {
     CapturingWeriftPeerConnection.configs = []
     CapturingWeriftPeerConnection.instances = []
