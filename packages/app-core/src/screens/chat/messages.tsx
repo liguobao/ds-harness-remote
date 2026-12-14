@@ -1815,6 +1815,7 @@ function QuestionCard({ item, busy, onRespond }: {
             )
           })}
           <TextInput
+            selectionColor={colors.primary}
             style={styles.questionCustom}
             accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
             placeholder={zhCN.chat.questionCustomPlaceholder}

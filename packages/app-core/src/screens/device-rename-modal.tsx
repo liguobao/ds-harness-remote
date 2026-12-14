@@ -60,6 +60,7 @@ export function DeviceRenameModal({ device, onClose }: { device: RemoteDevice; o
             showsVerticalScrollIndicator={false}
           >
             <TextInput
+              selectionColor={colors.primary}
               style={styles.input}
               accessibilityLabel={strings.devices.namePlaceholder}
               value={name}

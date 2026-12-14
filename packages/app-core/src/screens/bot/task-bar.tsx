@@ -216,6 +216,7 @@ export function BotTaskDetailModal({
 
         <View style={localStyles.followupRow}>
           <TextInput
+            selectionColor={colors.primary}
             value={followup}
             onChangeText={setFollowup}
             placeholder={s.bots.message}

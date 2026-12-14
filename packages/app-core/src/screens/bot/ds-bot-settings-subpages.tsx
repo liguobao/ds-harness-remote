@@ -131,6 +131,7 @@ export function DsBotConnectorsSubpage({
         <View style={styles.searchBox}>
           <Search size={16} color={colors.muted} />
           <TextInput
+            selectionColor={colors.primary}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}

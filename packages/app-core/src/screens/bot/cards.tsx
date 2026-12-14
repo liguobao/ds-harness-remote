@@ -102,6 +102,7 @@ export function BotQuestion({ question, busy, answer, dismiss }: { question: Bot
           <View style={localStyles.submitArea}>
             {needsCustomInput && (
               <TextInput
+                selectionColor={colors.primary}
                 style={styles.input}
                 value={custom}
                 onChangeText={setCustom}

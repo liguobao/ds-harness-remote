@@ -102,6 +102,7 @@ export function TextSelectionSheet({
           ]}
         >
           <TextInput
+            selectionColor={colors.primary}
             accessibilityLabel={strings.messageActions.selectText}
             value={snapshot}
             multiline

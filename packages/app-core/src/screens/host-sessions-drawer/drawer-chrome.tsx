@@ -195,6 +195,7 @@ export function DrawerWorkspacesToolbar({
         >
           <Search size={16} color={colors.muted} />
           <TextInput
+            selectionColor={colors.primary}
             value={searchQuery}
             maxLength={500}
             onChangeText={onChangeSearchQuery}

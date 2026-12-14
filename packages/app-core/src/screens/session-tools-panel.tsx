@@ -81,7 +81,7 @@ export function SessionToolsPanel({
               onPress={() => setActiveMode(tab.id)}
               style={({ pressed }) => [
                 styles.tabItem,
-                selected && [styles.tabItemSelected, { backgroundColor: colors.surface, borderColor: colors.border }],
+                selected && [styles.tabItemSelected, { backgroundColor: colors.primarySoft, borderColor: colors.primary }],
                 pressed && !selected && styles.tabPressed,
               ]}
             >
@@ -90,7 +90,7 @@ export function SessionToolsPanel({
                 numberOfLines={1}
                 style={[
                   styles.tabLabel,
-                  { color: selected ? colors.ink : colors.muted },
+                  { color: selected ? (colors.primaryStrong ?? colors.primary) : colors.muted },
                   selected && styles.tabLabelSelected,
                 ]}
               >

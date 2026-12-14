@@ -87,7 +87,7 @@ export function BotProfilePage({
   perform: (operation: BotOperation, payload?: BotObject) => Promise<{ ok: boolean; value?: unknown }>
 }) {
   const insets = useSafeAreaInsets()
-  const { colors, scheme } = useTheme()
+  const { colors } = useTheme()
   const styles = useThemedStyles(createProfileStyles)
   const appSessions = useAppStore(store => store.sessions)
 
@@ -354,7 +354,6 @@ export function BotProfilePage({
             topTab={topTab}
             onSelectTab={setTopTab}
             colors={colors}
-            scheme={scheme}
             canvasBg={canvasBg}
             cardBg={cardBg}
             styles={styles}
@@ -394,7 +393,6 @@ export function BotProfilePage({
                   botSchedules={botSchedules}
                   allPartsCount={allParts.length}
                   colors={colors}
-                  scheme={scheme}
                   cardBg={cardBg}
                   styles={styles}
                   onOpenModelPicker={() => setModelPickerOpen(true)}
@@ -594,6 +592,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       marginTop: 14,
       padding: 3,
       borderRadius: 999,
+      backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
     },
     segmentedTab: {
       flex: 1,
@@ -601,13 +600,12 @@ const createProfileStyles = (colors: ThemeColors) =>
       borderRadius: 999,
       alignItems: 'center',
       justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'transparent',
     },
     segmentedTabActive: {
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.06,
-      shadowRadius: 4,
-      shadowOffset: { width: 0, height: 1 },
-      elevation: 1,
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
     },
     segmentedTabText: {
       fontSize: 13.5,
@@ -615,7 +613,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       color: colors.muted,
     },
     segmentedTabTextActive: {
-      color: colors.ink,
+      color: colors.primaryStrong ?? colors.primary,
       fontWeight: '600',
     },
     fieldSection: {
@@ -651,6 +649,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       padding: 3,
       borderRadius: 12,
+      backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
     },
     permOption: {
       flex: 1,
@@ -659,13 +658,12 @@ const createProfileStyles = (colors: ThemeColors) =>
       borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: 'transparent',
     },
     permOptionActive: {
-      shadowColor: colors.shadow,
-      shadowOpacity: 0.06,
-      shadowRadius: 3,
-      shadowOffset: { width: 0, height: 1 },
-      elevation: 1,
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primary,
     },
     permOptionText: {
       fontSize: 12.5,
@@ -673,7 +671,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       color: colors.muted,
     },
     permOptionTextActive: {
-      color: colors.ink,
+      color: colors.primaryStrong ?? colors.primary,
       fontWeight: '600',
     },
     centeredHintBtn: {

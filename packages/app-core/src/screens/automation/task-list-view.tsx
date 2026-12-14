@@ -118,6 +118,7 @@ export function TaskListView({
       <View style={styles.searchWrapper}>
         <Search size={15} color={colors.muted} style={styles.searchIcon} />
         <TextInput
+          selectionColor={colors.primary}
           value={search}
           onChangeText={onSearchChange}
           placeholder={strings.automation.searchPlaceholder}

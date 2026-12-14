@@ -1,7 +1,7 @@
 import { strings } from '../../locales/i18n'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Modal, Platform, Pressable, StyleSheet, View } from 'react-native'
-import type { LucideIcon } from 'lucide-react-native'
+import { Check, type LucideIcon } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { MenuActionRow } from '../../ui/menu-row'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
@@ -174,12 +174,13 @@ export function BotFloatingPopover({
           >
             {displayActions.map(action => {
               const Icon = action.icon
-              const inkColor = action.danger ? colors.danger : colors.ink
+              const inkColor = action.danger ? colors.danger : action.selected ? colors.primary : colors.ink
               return (
                 <MenuActionRow
                   key={action.key}
                   label={action.label}
                   icon={Icon ? <Icon size={19} color={inkColor} strokeWidth={1.9} /> : undefined}
+                  trailing={action.selected ? <Check size={17} color={colors.primary} strokeWidth={2.3} /> : undefined}
                   danger={action.danger}
                   selected={action.selected}
                   disabled={action.disabled}
@@ -191,7 +192,7 @@ export function BotFloatingPopover({
                   selectedStyle={styles.rowSelected}
                   pressedStyle={styles.rowPressed}
                   disabledStyle={styles.rowDisabled}
-                  labelStyle={styles.label}
+                  labelStyle={[styles.label, action.selected && styles.labelSelected]}
                   dangerLabelStyle={styles.labelDanger}
                   numberOfLines={1}
                 />
@@ -242,7 +243,9 @@ const createPopoverStyles = (colors: ThemeColors) =>
       borderRadius: 16,
     },
     rowSelected: {
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.primarySoft,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.primary,
     },
     rowPressed: {
       backgroundColor: colors.grouped,
@@ -255,6 +258,10 @@ const createPopoverStyles = (colors: ThemeColors) =>
       fontSize: 16,
       fontWeight: '400',
       color: colors.ink,
+    },
+    labelSelected: {
+      color: colors.primaryStrong ?? colors.primary,
+      fontWeight: '600',
     },
     labelDanger: {
       color: colors.danger,
