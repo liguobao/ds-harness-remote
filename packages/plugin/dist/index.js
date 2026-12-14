@@ -95376,6 +95376,7 @@ async function handle(command) {
     }
     if (method === 'addIceCandidate') {
       await pc.addIceCandidate(payload.candidate)
+      emitState()
       respond(id, true, {})
       return
     }
@@ -96337,9 +96338,13 @@ function parseIceCandidate(candidate) {
     ...relatedAddressIndex < 0 || parts[relatedAddressIndex + 1] === void 0 ? {} : { relatedAddress: parts[relatedAddressIndex + 1] }
   };
 }
+var VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/;
+var HYPERV_INTERNAL_INTERFACE_PATTERN = /^vethernet \((wsl|default switch|nat)/;
 function physicalInterfaceScore(name2) {
   const value = name2.toLowerCase();
-  if (/^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|veth|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/.test(value)) {
+  if (/^veth(?!ernet)/.test(value)) return void 0;
+  if (HYPERV_INTERNAL_INTERFACE_PATTERN.test(value)) return void 0;
+  if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return void 0;
   }
   if (/^(eth|eno|ens|enp)/.test(value)) return 500;
