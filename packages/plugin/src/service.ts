@@ -24,6 +24,7 @@ import {
   readHarnessDistributionVersion,
 } from './harness-version.js'
 import type { SafeLogger } from './logging.js'
+import { safeErrorCode } from './safe-error.js'
 import type { ModelShareHost } from './model-share/host.js'
 import { RpcRouter } from './rpc-router.js'
 import {
@@ -508,10 +509,24 @@ export class HostPluginRuntime {
 
   async pairingControl(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<HostPairingView | undefined> {
     if (this.pairing === undefined || this.closed) throw new ServerApiError('SERVER_NOT_CONFIGURED', 'Configure and save the Server URL before pairing.', false)
-    if (action === 'start') return this.pairing.start()
-    if (action === 'status') return this.pairing.status()
+    const pairing = this.pairing
+    if (action === 'status') return pairing.status()
+    if (action === 'start') return await this.pairingWithLog('start', () => pairing.start())
     if (typeof input.sessionId !== 'string') throw new ServerApiError('INVALID_MESSAGE', 'A specific pairing session is required.', false)
-    return action === 'confirm' ? this.pairing.confirm(input.sessionId, input.verificationCode) : this.pairing.cancel(input.sessionId)
+    const { sessionId, verificationCode } = input
+    return await this.pairingWithLog(action, () => action === 'confirm'
+      ? pairing.confirm(sessionId, verificationCode)
+      : pairing.cancel(sessionId))
+  }
+
+  /** Keep the Server's code in the Host log; QR payloads, tickets and codes never reach it. */
+  private async pairingWithLog<T>(action: 'start' | 'confirm' | 'cancel', run: () => Promise<T>): Promise<T> {
+    try {
+      return await run()
+    } catch (error) {
+      this.logger.warn('Host pairing request failed', { action, code: safeErrorCode(error) })
+      throw error
+    }
   }
 
   async hasStoredAuthorization(): Promise<boolean> {

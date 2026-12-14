@@ -134971,10 +134971,21 @@ var HostPluginRuntime = class {
   }
   async pairingControl(action, input4) {
     if (this.pairing === void 0 || this.closed) throw new ServerApiError("SERVER_NOT_CONFIGURED", "Configure and save the Server URL before pairing.", false);
-    if (action === "start") return this.pairing.start();
-    if (action === "status") return this.pairing.status();
+    const pairing = this.pairing;
+    if (action === "status") return pairing.status();
+    if (action === "start") return await this.pairingWithLog("start", () => pairing.start());
     if (typeof input4.sessionId !== "string") throw new ServerApiError("INVALID_MESSAGE", "A specific pairing session is required.", false);
-    return action === "confirm" ? this.pairing.confirm(input4.sessionId, input4.verificationCode) : this.pairing.cancel(input4.sessionId);
+    const { sessionId, verificationCode } = input4;
+    return await this.pairingWithLog(action, () => action === "confirm" ? pairing.confirm(sessionId, verificationCode) : pairing.cancel(sessionId));
+  }
+  /** Keep the Server's code in the Host log; QR payloads, tickets and codes never reach it. */
+  async pairingWithLog(action, run2) {
+    try {
+      return await run2();
+    } catch (error62) {
+      this.logger.warn("Host pairing request failed", { action, code: safeErrorCode(error62) });
+      throw error62;
+    }
   }
   async hasStoredAuthorization() {
     return this.serverApi?.hasStoredAuthorization() ?? false;

@@ -3,6 +3,7 @@ import type { ClientReact } from './types.js'
 import type { Translate } from '../client-locale.js'
 import type { HostPairingView } from '../pairing-contract.js'
 import { messageOf } from './presentation.js'
+import { pairingFailureMessage } from './pairing-errors.js'
 
 export function createHostPairingPanel(React: ClientReact) {
   return function HostPairingPanel(props: {
@@ -132,8 +133,7 @@ export function createHostPairingPanel(React: ClientReact) {
         hydratedServer.current = props.serverUrl
         apply(next)
       } catch (reason) {
-        if (mounted.current && currentEpoch === epoch.current) { const e = reason as { code?: string; details?: { remoteCode?: string } }
-          setError(t(e.code === 'PAIRING_UNSUPPORTED' || e.details?.remoteCode === 'PAIRING_UNSUPPORTED' ? 'pairingUnsupported' : 'pairingError')) }
+        if (mounted.current && currentEpoch === epoch.current) setError(pairingFailureMessage(reason, t))
       } finally { flight.current = false; if (mounted.current) setBusy(false) }
     }
     const finish = async (): Promise<void> => {
