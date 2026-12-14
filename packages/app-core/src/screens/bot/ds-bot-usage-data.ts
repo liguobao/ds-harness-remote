@@ -1,6 +1,6 @@
 import { object, objects, text, type BotObject } from '../../services/bot-catalog'
 import { strings } from '../../locales/i18n'
-import { chartSeriesPalette, type ColorScheme } from '../../ui/theme'
+import { chartSeriesPalette, hexRelativeLuminance, type ColorScheme } from '../../ui/theme'
 
 export type UsageRangeId = '24h' | '7d' | '30d' | '12w' | '12m' | 'all'
 
@@ -496,6 +496,147 @@ export const DS_BOT_IM_PLATFORMS: ImPlatformCatalogItem[] = [
   { id: 'discord', name: 'Discord', get sub() { return strings.dsBotSettings.imDescriptions.discord }, color: '#5865F2', glyph: 'DC', fieldsHint: 'Bot Token' },
   { id: 'slack', name: 'Slack', get sub() { return strings.dsBotSettings.imDescriptions.slack }, color: '#E01E5A', glyph: 'SL', fieldsHint: 'Bot Token + App Token' },
 ]
+
+/**
+ * Brand badge ink for connector/IM catalog rows.
+ *
+ * Badges render 2-letter brand text on a `${color}18` (~9.4% alpha) tint over
+ * the card surface. Raw catalog brand colors fail WCAG AA on that tint in
+ * both schemes (bright brands wash out on the light tint; near-black brands
+ * such as Notion/Vercel/GitHub vanish on the dark tint), so the ink is
+ * adjusted per scheme: HSL lightness is stepped toward black (light scheme)
+ * or white (dark scheme) — hue and saturation preserved — until contrast
+ * against the composited badge background reaches BRAND_BADGE_MIN_CONTRAST.
+ * Colors already at or above that threshold are returned unchanged.
+ * Results are memoized per (brand color, scheme, card color).
+ */
+const BRAND_BADGE_MIN_CONTRAST = 4.6
+const BRAND_BADGE_TINT_ALPHA = 0x18 / 255
+const brandBadgeTextColorCache = new Map<string, string>()
+
+function parseBrandHexRgb(hex: string): [number, number, number] | undefined {
+  const clean = hex.trim().replace(/^#/, '')
+  const normalized = clean.length === 3
+    ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+    : clean
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) return undefined
+  return [
+    Number.parseInt(normalized.slice(0, 2), 16),
+    Number.parseInt(normalized.slice(2, 4), 16),
+    Number.parseInt(normalized.slice(4, 6), 16),
+  ]
+}
+
+function brandRgbToHex([r, g, b]: readonly [number, number, number]): string {
+  const channel = (value: number) =>
+    Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, '0').toUpperCase()
+  return `#${channel(r)}${channel(g)}${channel(b)}`
+}
+
+function brandContrastRatio(foregroundHex: string, backgroundHex: string): number {
+  const foreground = hexRelativeLuminance(foregroundHex)
+  const background = hexRelativeLuminance(backgroundHex)
+  return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05)
+}
+
+/**
+ * Opaque badge background: the catalog brand color at the historical `18`
+ * alpha (`${color}18`) composited over the card color the badge sits on.
+ */
+export function brandBadgeBackgroundColor(brandColor: string, cardColor: string): string {
+  const brand = parseBrandHexRgb(brandColor)
+  const card = parseBrandHexRgb(cardColor)
+  if (brand === undefined || card === undefined) return cardColor
+  const [brandR, brandG, brandB] = brand
+  const [cardR, cardG, cardB] = card
+  const alpha = BRAND_BADGE_TINT_ALPHA
+  return brandRgbToHex([
+    brandR * alpha + cardR * (1 - alpha),
+    brandG * alpha + cardG * (1 - alpha),
+    brandB * alpha + cardB * (1 - alpha),
+  ])
+}
+
+function brandRgbToHsl([r255, g255, b255]: readonly [number, number, number]): [number, number, number] {
+  const r = r255 / 255
+  const g = g255 / 255
+  const b = b255 / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const lightness = (max + min) / 2
+  if (max === min) return [0, 0, lightness]
+  const delta = max - min
+  const saturation = lightness < 0.5 ? delta / (max + min) : delta / (2 - max - min)
+  let hue: number
+  if (max === r) hue = ((g - b) / delta + (g < b ? 6 : 0)) * 60
+  else if (max === g) hue = ((b - r) / delta + 2) * 60
+  else hue = ((r - g) / delta + 4) * 60
+  return [hue, saturation, lightness]
+}
+
+function brandHslToRgb([hue, saturation, lightness]: readonly [number, number, number]): [number, number, number] {
+  if (saturation === 0) {
+    const gray = lightness * 255
+    return [gray, gray, gray]
+  }
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
+  const muted = chroma * (1 - Math.abs(((hue / 60) % 2) - 1))
+  const offset = lightness - chroma / 2
+  let r = 0
+  let g = 0
+  let b = 0
+  if (hue < 60) { r = chroma; g = muted }
+  else if (hue < 120) { r = muted; g = chroma }
+  else if (hue < 180) { g = chroma; b = muted }
+  else if (hue < 240) { g = muted; b = chroma }
+  else if (hue < 300) { r = muted; b = chroma }
+  else { r = chroma; b = muted }
+  return [(r + offset) * 255, (g + offset) * 255, (b + offset) * 255]
+}
+
+/**
+ * Contrast-safe badge text color for a catalog brand color under `scheme`,
+ * measured against the tinted badge background composited over `cardColor`
+ * (the `colors.card` the badge actually sits on). Deterministic: identical
+ * inputs always return the identical hex string.
+ */
+export function accessibleBrandBadgeTextColor(
+  brandColor: string,
+  scheme: ColorScheme,
+  cardColor: string,
+): string {
+  const cacheKey = `${brandColor}:${scheme}:${cardColor}`
+  const cached = brandBadgeTextColorCache.get(cacheKey)
+  if (cached !== undefined) return cached
+
+  const brand = parseBrandHexRgb(brandColor)
+  if (brand === undefined) {
+    const fallback = scheme === 'dark' ? '#FFFFFF' : '#000000'
+    brandBadgeTextColorCache.set(cacheKey, fallback)
+    return fallback
+  }
+
+  const background = brandBadgeBackgroundColor(brandColor, cardColor)
+  const original = brandRgbToHex(brand)
+  let result = original
+  if (brandContrastRatio(original, background) < BRAND_BADGE_MIN_CONTRAST) {
+    const [hue, saturation, lightness] = brandRgbToHsl(brand)
+    const endpoint = scheme === 'dark' ? 1 : 0
+    result = endpoint === 1 ? '#FFFFFF' : '#000000'
+    // Luminance is monotonic in HSL lightness for fixed hue/saturation, so the
+    // first passing 0.001 step is the closest passing ink to the brand color.
+    for (let step = 1; step <= 1000; step += 1) {
+      const candidateLightness = lightness + (endpoint - lightness) * (step / 1000)
+      const candidate = brandRgbToHex(brandHslToRgb([hue, saturation, candidateLightness]))
+      if (brandContrastRatio(candidate, background) >= BRAND_BADGE_MIN_CONTRAST) {
+        result = candidate
+        break
+      }
+    }
+  }
+  brandBadgeTextColorCache.set(cacheKey, result)
+  return result
+}
 
 export const DS_BOT_POPULAR_PROVIDERS = [
   { id: 'deepseek', name: 'DeepSeek', get desc() { return strings.dsBotSettings.providerDescriptions.deepseek } },

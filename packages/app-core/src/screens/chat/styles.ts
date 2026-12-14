@@ -726,7 +726,7 @@ export function createStyles(
     imageTray: { gap: spacing.xs, paddingTop: 4, paddingRight: 4 },
     imagePreviewWrap: { width: 64, height: 64 },
     imagePreview: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.surfaceStrong },
-    removeImageButton: { position: 'absolute', right: -3, top: -3, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+    removeImageButton: { position: 'absolute', right: -3, top: -3, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
     fileTray: { gap: spacing.xs },
     fileCard: {
       flexDirection: 'row',
