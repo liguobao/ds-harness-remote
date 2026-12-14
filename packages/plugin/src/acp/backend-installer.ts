@@ -4,7 +4,7 @@ import { access, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve, posix, win32 } from 'node:path'
 import { promisify } from 'node:util'
-import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync } from './windows-spawn.js'
+import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutableAsync, WINDOWS_EXECUTABLE_EXTENSIONS } from './windows-spawn.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -479,6 +479,57 @@ export async function findExistingBinaryAsync(id: string, options: AsyncCandidat
     return fromPath
   }
   return undefined
+}
+
+export interface CommandResolvableOptions {
+  platform?: NodeJS.Platform
+  /** Directory path-like relative commands resolve against (the backend spawn cwd). */
+  cwd?: string
+  checkExecutable?: (path: string) => Promise<boolean> | boolean
+}
+
+/**
+ * Cheap existence recheck used to revalidate a cached `*_BINARY_UNAVAILABLE`
+ * probe result: a probe fingerprint cannot observe a binary installed into a
+ * directory that was already on PATH, so a cache hit must not be trusted
+ * blindly for the rest of its TTL. Relative path-like commands resolve
+ * against `cwd` (the directory the backend would spawn in); bare names go
+ * through the system PATH lookup (`which` on POSIX, `where` on Windows),
+ * and extensionless Windows paths try the usual executable extensions,
+ * mirroring spawn-time resolution. Resolvability is only a gate for
+ * retrying the real spawn, which remains authoritative.
+ */
+export async function isCommandResolvableAsync(
+  command: string,
+  options: CommandResolvableOptions = {},
+): Promise<boolean> {
+  const platform = options.platform ?? process.platform
+  const check = options.checkExecutable ?? (path => defaultCheckExecutableAsync(path, platform))
+  const trimmed = command.trim()
+  if (trimmed.length === 0) return false
+  if (!trimmed.includes('/') && !trimmed.includes('\\')) {
+    return await lookupSystemPathAsync(trimmed, platform, check) !== undefined
+  }
+  const paths = platform === 'win32' ? win32 : posix
+  const resolved = paths.isAbsolute(trimmed) ? trimmed : paths.resolve(options.cwd ?? process.cwd(), trimmed)
+  if (await check(resolved)) return true
+  if (platform === 'win32' && !isWindowsExecutablePath(trimmed)) {
+    for (const extension of WINDOWS_EXECUTABLE_EXTENSIONS) {
+      if (await check(`${resolved}${extension}`)) return true
+    }
+  }
+  return false
+}
+
+/** Sequentially check whether any candidate command is currently resolvable. */
+export async function isAnyCommandResolvableAsync(
+  commands: readonly string[],
+  options: CommandResolvableOptions = {},
+): Promise<boolean> {
+  for (const command of commands) {
+    if (await isCommandResolvableAsync(command, options)) return true
+  }
+  return false
 }
 
 function nodeNpmCliCandidates(nodeExecPath: string): string[] {
