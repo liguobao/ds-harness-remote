@@ -28,11 +28,11 @@ export function useAccountVerification(React: ClientReact, scope: unknown) {
       if (pending === undefined) return React.createElement(React.Fragment, null, ...passwordFields)
       return React.createElement(React.Fragment, null,
         React.createElement('input', {
-          value: code, disabled: busy, autoComplete: 'one-time-code', maxLength: 64,
+          key: 'verification', value: code, disabled: busy, autoComplete: 'one-time-code', maxLength: 64,
           placeholder: t('twoFactorCode'), 'aria-label': t('twoFactorCode'),
           onChange: (event: Event) => setCode((event.target as HTMLInputElement).value),
         }),
-        React.createElement('button', { type: 'button', disabled: busy, onClick: clear }, t('twoFactorRestart')),
+        React.createElement('button', { type: 'button', className: 'dshRemoteDiscard', disabled: busy, onClick: clear }, t('twoFactorRestart')),
       )
     },
   }

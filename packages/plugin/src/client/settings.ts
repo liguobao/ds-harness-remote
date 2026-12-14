@@ -1,4 +1,5 @@
 import { useAccountVerification } from './account-verification.js'
+import { loginProgress, oauthQr } from './login-view.js'
 import { ControlRouteUnavailableError, isNonRetryableControlError } from './control-result.js'
 import { createHostPairingPanel } from './pairing.js'
 import { createServerNotice } from './server-notice.js'
@@ -1223,10 +1224,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           onClick: () => selectLoginMethod('password'),
         }, t('accountPasswordLogin'))),
       React.createElement('div', { className: 'dshRemoteLoginContent' },
-      providersLoading && loginMethod !== 'device_pairing' ? React.createElement('p', { className: 'dshRemoteSettingsState', role: 'status' }, t('loadingLoginProviders')) : null,
+      providersLoading && loginMethod !== 'device_pairing' ? loginProgress(React, t('loadingLoginProviders')) : null,
       providersFailed ? React.createElement('p', { className: 'dshRemoteSettingsState', role: 'status' },
         t('noLoginProviders'), ' ', React.createElement('button', {
-          type: 'button', disabled: busy || savingServer || serverDirty,
+          type: 'button', className: 'dshRemoteReconnect', disabled: busy || savingServer || serverDirty,
           onClick: () => setProviderReload(value => value + 1),
         }, t('retryLoginProviders'))) : null,
       loginMethod === 'device_pairing' && pairingAvailable
@@ -1246,7 +1247,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
             'aria-label': t('password'), onChange: (event: Event) => setLoginPassword((event.target as HTMLInputElement).value),
           })),
           React.createElement('button', {
-            type: 'button', disabled: busy || (verification.pending ? !verification.ready : loginEmail.trim() === '' || loginPassword === ''),
+            type: 'button', className: 'dshRemoteSave', disabled: busy || (verification.pending ? !verification.ready : loginEmail.trim() === '' || loginPassword === ''),
             onClick: () => void signInClient(),
           }, t(busy ? 'signingIn' : 'startSignIn')),
           React.createElement('p', { className: 'dshRemotePasswordHint' }, t('passwordHint')))
@@ -1257,19 +1258,16 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           },
             qrCompleted
               ? React.createElement('div', { className: 'dshRemoteInlineSignInQrState' },
-                React.createElement('div', { className: 'dshRemoteLoginProgress', role: 'status', 'aria-live': 'polite' },
-                  React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true }),
-                  t('loginLoadingSettings')),
-                React.createElement('button', {
+                failure === undefined ? loginProgress(React, t('loginLoadingSettings')) : React.createElement('button', {
                   type: 'button', className: 'dshRemoteReconnect', disabled: busy,
                   onClick: () => {
                     setError(undefined)
                     setCompletionReload(v => v + 1)
                   },
                 }, t('retryLoginProviders')))
-              : qrFailed
+              : qrFailed || qrExpired
               ? React.createElement('div', { className: 'dshRemoteInlineSignInQrState' },
-                React.createElement('p', null, t('retryLoginProviders')),
+                qrExpired ? React.createElement('p', { role: 'status' }, t('qrLoginExpired')) : null,
                 React.createElement('button', {
                   type: 'button', className: 'dshRemoteReconnect', disabled: qrBusy,
                   onClick: () => {
@@ -1278,40 +1276,12 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                     setQrSession(undefined)
                     setQrImage(undefined)
                   },
-                }, t('retryLoginProviders')))
-              : qrExpired
-                ? React.createElement('div', { className: 'dshRemoteInlineSignInQrState' },
-                  React.createElement('p', null, t('qrLoginExpired')),
-                  React.createElement('button', {
-                    type: 'button', className: 'dshRemoteReconnect', disabled: qrBusy,
-                    onClick: () => {
-                      setQrExpired(false)
-                      setQrFailed(false)
-                      setQrSession(undefined)
-                      setQrImage(undefined)
-                    },
-                  }, t('refreshQrCode')))
-                : qrImage === undefined
-                  ? React.createElement('div', { className: 'dshRemoteQrPlaceholder', 'aria-busy': qrBusy },
-                    React.createElement('span', null, t('checkingConnection')))
-                  : qrSession !== undefined
-                    ? React.createElement('a', {
-                      className: 'dshRemoteQrOpen', href: qrSession.scanUrl,
-                      target: '_blank', rel: 'noopener noreferrer',
-                      'aria-label': t('openInBrowser'),
-                    },
-                      React.createElement('img', {
-                        src: qrImage, width: 184, height: 184,
-                        alt: scanLabel,
-                      }),
-                      React.createElement('span', null, t('openInBrowser'), ' ↗'))
-                    : null,
-            React.createElement('strong', null, scanLabel),
-            React.createElement('p', null, t('scanLoginHint')),
-            !qrCompleted && !qrFailed && !qrExpired && (qrBusy || qrSession !== undefined)
-              ? React.createElement('div', { className: 'dshRemoteLoginProgress', role: 'status', 'aria-live': 'polite' },
-                React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true }),
-                t('loginWaitingAuthorization')) : null)
+                }, t(qrExpired ? 'refreshQrCode' : 'retryLoginProviders')))
+              : oauthQr(React, t, qrSession, qrImage, scanLabel),
+            qrCompleted || qrFailed || qrExpired ? null : React.createElement('strong', null, scanLabel),
+            qrCompleted || qrFailed || qrExpired ? null : React.createElement('p', null, t('scanLoginHint')),
+            !qrCompleted && !qrFailed && !qrExpired && qrSession !== undefined
+              ? loginProgress(React, t('loginWaitingAuthorization')) : null)
           : null,
       ),
               React.createElement('div', { className: 'dshRemoteServiceAddress' },
