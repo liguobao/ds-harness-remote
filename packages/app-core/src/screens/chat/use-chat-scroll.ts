@@ -31,6 +31,7 @@ const TOP_EDGE_EXPAND_PX = 480
 const SHORT_TAIL_FILL_MARGIN_PX = 160
 const SHORT_TAIL_FILL_DELAY_MS = 180
 const PROGRAMMATIC_SCROLL_GUARD_MS = 180
+const MOMENTUM_START_GRACE_MS = 120
 const MAX_BOTTOM_SETTLE_RETRIES = 3
 /**
  * Distance from the end that still counts as the real bottom for follow mode.
@@ -94,6 +95,7 @@ export function useChatScroll({
   const listRef = useRef<FlatList<DisplayChatSection>>(null)
   const lastAutoScrollAt = useRef(0)
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const dragEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const scrollFrameRef = useRef<number | null>(null)
   const tailTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const tailFrameRef = useRef<number | null>(null)
@@ -243,6 +245,13 @@ export function useChatScroll({
   }, [])
 
   const cancelPendingScroll = useCallback(() => {
+    if (dragEndTimerRef.current !== null) {
+      clearTimeout(dragEndTimerRef.current)
+      userScrollingRef.current = false
+      dragStartOffsetRef.current = null
+      dragMovedUpRef.current = false
+    }
+    dragEndTimerRef.current = null
     hasTrailingScrollRef.current = false
     pendingScrollStreakRef.current = 0
     if (scrollTimerRef.current !== null) clearTimeout(scrollTimerRef.current)
@@ -913,7 +922,7 @@ export function useChatScroll({
     contentBefore.current = { key: memoryKey, version: lastContentVersion }
   }, [lastContentVersion, memoryKey])
 
-  const finishListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>, momentum = false) => {
+  const finishListScroll = useCallback((nativeEvent: NativeScrollEvent, momentum = false) => {
     if (restoringPosition.current) {
       // A search jump / reading-position restore may briefly start momentum;
       // never reinterpret that programmatic move as follow intent.
@@ -923,7 +932,7 @@ export function useChatScroll({
       momentumStartOffsetRef.current = null
       return
     }
-    const releaseOffset = event.nativeEvent.contentOffset.y
+    const releaseOffset = nativeEvent.contentOffset.y
     const dragStart = dragStartOffsetRef.current
     const momentumStart = momentumStartOffsetRef.current
     // `movedUp` means the gesture ended at or above (smaller offset than)
@@ -939,7 +948,7 @@ export function useChatScroll({
     dragStartOffsetRef.current = null
     dragMovedUpRef.current = false
     momentumStartOffsetRef.current = null
-    const { contentSize, layoutMeasurement } = event.nativeEvent
+    const { contentSize, layoutMeasurement } = nativeEvent
     const distanceFromEnd = contentSize.height - layoutMeasurement.height - releaseOffset
     // The real bottom always wins over gesture direction. Returning to the end
     // (including the iOS rubber-band bounce settling back) must re-arm follow;
@@ -979,8 +988,22 @@ export function useChatScroll({
 
   const onListDragEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     onListScroll(event)
-    // A release at the edge can report speed without starting momentum.
-    finishListScroll(event)
+    const nativeEvent = event.nativeEvent
+    const velocity = nativeEvent.velocity?.y ?? 0
+    if (Platform.OS === 'android' || velocity !== 0) {
+      // End-drag precedes momentum-begin. Keep the gesture in control during
+      // that gap so streaming/layout updates cannot cancel the native fling
+      // with scrollToEnd. Android also emits this lifecycle at zero velocity.
+      // At an edge RN can report velocity without starting momentum, so retain
+      // a bounded fallback for that case.
+      if (dragEndTimerRef.current !== null) clearTimeout(dragEndTimerRef.current)
+      dragEndTimerRef.current = setTimeout(() => {
+        dragEndTimerRef.current = null
+        finishListScroll(nativeEvent)
+      }, MOMENTUM_START_GRACE_MS)
+      return
+    }
+    finishListScroll(nativeEvent)
   }, [onListScroll, finishListScroll])
 
   const onListMomentumEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -988,7 +1011,7 @@ export function useChatScroll({
     // Its stale offset must not finish or disarm the new history gesture.
     if (dragStartOffsetRef.current !== null) return
     onListScroll(event)
-    finishListScroll(event, true)
+    finishListScroll(event.nativeEvent, true)
     historyGesture.current = null
   }, [onListScroll, finishListScroll])
 
@@ -1147,6 +1170,8 @@ export function useChatScroll({
   const onMomentumScrollBegin = useCallback(() => {
     cancelPendingScroll()
     userScrollingRef.current = true
+    dragStartOffsetRef.current = null
+    dragMovedUpRef.current = false
     momentumStartOffsetRef.current = listOffsetRef.current
   }, [cancelPendingScroll])
   return {
