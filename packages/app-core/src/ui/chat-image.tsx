@@ -100,7 +100,15 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     <Pressable accessibilityRole="button" accessibilityLabel={current?.error ? `${label} · ${current.error} · ${strings.common.retry}` : label}
       onPress={() => current?.uri ? setExpanded(true) : current?.error !== undefined && setAttempt(value => value + 1)} style={styles.frame}>
       {current?.uri
-        ? <Image source={{ uri: current.uri }} style={styles.frame} resizeMode="contain" onError={fail} />
+        ? <Image
+            source={{ uri: current.uri }}
+            style={styles.frame}
+            resizeMode="contain"
+            // Android's AUTO resize heuristic only applies to file/content URIs.
+            // Explicit resize keeps data-URI still previews near this frame size.
+            resizeMethod="resize"
+            onError={fail}
+          />
         : <View style={styles.placeholder}>
             {current?.error !== undefined
               ? <Text numberOfLines={4} style={[styles.errorText, { color: colors.muted }]}>{current.error}</Text>

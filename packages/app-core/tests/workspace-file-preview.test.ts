@@ -196,7 +196,12 @@ describe('workspace bytes through the shared Remote Gateway', () => {
         } else {
           const previewKind = isOffice ? 'office' : kind
           const preview = await loadWorkspacePreview(tools, 'codex:thread', path, previewKind)
-          expect(preview).toEqual({ data: base64(bytes), mimeType: kind === 'image' ? 'image/png' : 'application/pdf', missingFonts: [] })
+          expect(preview).toEqual({
+            data: base64(bytes),
+            mimeType: kind === 'image' ? 'image/png' : 'application/pdf',
+            missingFonts: [],
+            ...(isOffice ? {} : { version: VERSION }),
+          })
           if (kind === 'image') expect(rpc.mock.calls.filter(([, request]) => request.endpoint === 'workspaceFiles/readBytes')).toHaveLength(2)
           if (kind === 'office') {
             expect(rpc.mock.calls.map(([, request]) => request.endpoint)).toEqual([
@@ -319,7 +324,7 @@ describe('workspace image and PDF previews', () => {
 
     const preview = await loadWorkspacePreview(tools, 's1', IMAGE_PATH, 'image', signal)
 
-    expect(preview).toEqual({ data: base64(image), mimeType: 'image/png', missingFonts: [] })
+    expect(preview).toEqual({ data: base64(image), mimeType: 'image/png', missingFonts: [], version: VERSION })
     expect(preview.data).not.toBe(base64(head) + base64(image.subarray(8)))
     expect(mocks.statFile).toHaveBeenCalledTimes(2)
     expect(mocks.readBytes.mock.calls).toEqual([
@@ -563,7 +568,7 @@ describe('workspace image and PDF previews', () => {
       absolutePath: '/workspace/docs/guide.pdf', version: VERSION, offset: 0, data: base64(PDF_BYTES), eof: true, bytes: PDF_BYTES.byteLength,
     })
     await expect(loadWorkspacePreview(tools, 's1', 'docs/guide.pdf', 'pdf')).resolves.toEqual({
-      data: base64(PDF_BYTES), mimeType: 'application/pdf', missingFonts: [],
+      data: base64(PDF_BYTES), mimeType: 'application/pdf', missingFonts: [], version: VERSION,
     })
 
     const renamed = fakeTools()
