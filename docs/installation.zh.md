@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 若已在 root Shell 中，可去掉 `sudo -H`。
 
-仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。新安装使用私有 Node.js，无需加载原用户的 nvm。若 `dsh` 用户自己安装了 nvm，可用 `DSH_COMMAND` 指向其可执行文件。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能仍要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 安装的 Node.js。若已检出本仓库，可将上面命令中的 `./install.sh` 改为 `./scripts/install.sh`。更新后的仓库脚本在新安装中使用私有 Node.js，无需加载原用户的 nvm。若 `dsh` 用户自己安装了 nvm，可用 `DSH_COMMAND` 指向其可执行文件。
 
 脚本执行：
 
@@ -80,6 +80,31 @@ Remote 凭据存于 `$DSH_HOME/ds-harness-remote`。Linux 新安装的 `DSH_HOME
 - profile 的 Web 能力和服务归属在 Token 兑换之前预检查。`headless`、SDK 和终端类 profile（含 `dsh-tui`）不自动生成 Web 服务；可设置 `DSH_REMOTE_AUTOSTART=0`，自行管理进程。TUI profile 请安装同版本独立 [ds-harness-remote-tui 组合包](../packages/tui/README.md)，只启用一个 Remote Host entry。
 - 仅启动/重启归属匹配的管理服务，不自动停止其他 DSH 进程。使用同一 home 的旧前台进程应先手动退出，避免连接抢占或端口冲突。
 - 不自动迁移或删除旧服务、runtime，不删除凭据；凭据目录按上述规则迁移。不提供自动回滚。引导安装中途失败的私有目录可能保留，便于检查。
+
+### 已有 root 服务
+
+若要继续使用原 Host 身份和 root 服务，按原服务的 launcher 和 `DSH_HOME` 更新。例如，当前服务使用 `/opt/dsh-remote/bin/dsh` 和 `/root/.dsh` 时：
+
+```sh
+sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh \
+  DSH_COMMAND=/opt/dsh-remote/bin/dsh bash ./install.sh
+```
+
+此命令需要使用包含 `DSH_SERVICE_USER` 支持的安装脚本。托管脚本尚未更新时，可在本仓库中运行 `./scripts/install.sh`。
+
+若要改用独立的 `dsh` 用户和新的 Host 身份，先停用原服务，再备份原 profile 与凭据。把旧 unit 移出 systemd 目录。然后用新注册码运行「安装」小节的命令。不要设置 `DSH_SERVICE_USER=root`。旧凭据不会复制到新用户。
+
+```sh
+sudo systemctl show ds-harness-remote-web.service -p ExecStart -p WorkingDirectory -p FragmentPath
+sudo systemctl disable --now ds-harness-remote-web.service
+sudo test ! -e /root/dsh-root-backup
+sudo test ! -e /root/ds-harness-remote-web.service.root-backup
+sudo cp -a /root/.dsh /root/dsh-root-backup
+sudo mv /etc/systemd/system/ds-harness-remote-web.service /root/ds-harness-remote-web.service.root-backup
+sudo systemctl daemon-reload
+```
+
+先核对服务的实际 `ExecStart`、`WorkingDirectory` 和 unit 路径。路径不同时，按实际值修改命令。每条命令成功后再执行下一条。新的 Host 身份需要新的注册码，或在安装后重新登录。
 
 ## macOS：复用已有 Desktop / CLI
 

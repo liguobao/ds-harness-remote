@@ -37,7 +37,7 @@ sudo -H bash -c '
 
 Omit `sudo -H` when already in a root shell.
 
-Repository changes do not update the hosted scripts automatically. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed with `nvm` or another user version manager. For a repository checkout, use `./scripts/install.sh` in the token command above. New installations use private Node.js without loading the caller's nvm. If the `dsh` user installed nvm, `DSH_COMMAND` can select its executable.
+Repository changes do not update the hosted script automatically. An older hosted script can still require Node.js in root's PATH. `sudo` can hide Node.js installed with `nvm`. For a repository checkout, replace `./install.sh` above with `./scripts/install.sh`. The updated repository script uses private Node.js for new installations. It does not load the caller's nvm. If the `dsh` user installed nvm, `DSH_COMMAND` can select its executable.
 
 The installer:
 
@@ -80,6 +80,31 @@ Older installer releases used `/opt/dsh-remote` and `dsh-remote-<profile>.servic
 - Web capability and unit ownership are preflighted before token redemption. Headless, SDK and terminal-only profiles (including `dsh-tui`) do not get Web units; use `DSH_REMOTE_AUTOSTART=0` and manage those processes separately. For TUI profiles, install the matching standalone [ds-harness-remote-tui bundle](../packages/tui/README.md); enable only one Remote Host entry.
 - Only matching managed services are started/restarted. Other DSH processes are not stopped automatically; exit old foreground processes using the same home to prevent connection replacement or port conflicts.
 - Legacy services and runtimes are not migrated or deleted. Credentials are retained and their directory migration follows the rules above. There is no automatic rollback; failed bootstrap directories may remain for inspection.
+
+### Existing root service
+
+To keep the root service and its Host identity, update with its existing launcher and `DSH_HOME`. For example, use this command if the service uses `/opt/dsh-remote/bin/dsh` and `/root/.dsh`:
+
+```sh
+sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh \
+  DSH_COMMAND=/opt/dsh-remote/bin/dsh bash ./install.sh
+```
+
+This command needs an installer version that supports `DSH_SERVICE_USER`. If the hosted script is older, run `./scripts/install.sh` from this repository.
+
+To use the dedicated `dsh` user and a new Host identity, stop the old service. Back up the original profile and credentials. Move its unit out of the systemd directory. Then run the command under **Install** with a new registration token. Do not set `DSH_SERVICE_USER=root`. The installer does not copy the old credentials.
+
+```sh
+sudo systemctl show ds-harness-remote-web.service -p ExecStart -p WorkingDirectory -p FragmentPath
+sudo systemctl disable --now ds-harness-remote-web.service
+sudo test ! -e /root/dsh-root-backup
+sudo test ! -e /root/ds-harness-remote-web.service.root-backup
+sudo cp -a /root/.dsh /root/dsh-root-backup
+sudo mv /etc/systemd/system/ds-harness-remote-web.service /root/ds-harness-remote-web.service.root-backup
+sudo systemctl daemon-reload
+```
+
+Check the service's actual `ExecStart`, `WorkingDirectory`, and unit path first. Adjust these commands when the paths differ. Confirm each command succeeds before the next. The new Host identity needs a new registration token or a later login.
 
 ## macOS: reuse Desktop / CLI
 
