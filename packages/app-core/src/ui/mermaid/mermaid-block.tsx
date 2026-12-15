@@ -28,12 +28,12 @@ function useSettled(value: string): string {
 }
 
 export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const source = (code || '').replace(/\n+$/u, '')
   const settled = useSettled(source)
   const streaming = settled !== source
   const tooLarge = source.length > MAX_MERMAID_SOURCE_CHARS
-  const theme = useMemo(() => mermaidThemeFor(colors, scheme === 'dark'), [colors, scheme])
+  const theme = useMemo(() => mermaidThemeFor(colors, scheme === 'dark', highContrast), [colors, scheme, highContrast])
   const requested = !streaming && !tooLarge && source.trim() !== ''
   const state = useMermaidDiagram(requested ? source : undefined, theme)
   const [showSource, setShowSource] = useState(false)

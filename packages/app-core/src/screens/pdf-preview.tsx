@@ -10,6 +10,7 @@ import { Button } from '../ui/components'
 import { continuousRadius } from '../ui/platform-style'
 import { floatingShadow, hexToRgba, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
+import { pdfThemeScript } from './pdf-theme'
 import { isValidThumbnailDataUrl, PDF_THUMBNAIL_MAX_CACHE, ThumbnailLruCache } from './pdf-viewer-model'
 
 const SOURCE = { html: pdfHtml, baseUrl: 'about:blank' }
@@ -57,7 +58,7 @@ export function PdfPreview({
   onRailOpenChange?: (open: boolean) => void
   errorAction?: ReactNode
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const insets = useSafeAreaInsets()
   const web = useRef<WebView>(null)
   const railList = useRef<FlatList<number>>(null)
@@ -112,7 +113,7 @@ export function PdfPreview({
       stop(t.tools.previewFailed)
       return
     }
-    send(`window.setPdfTheme(${JSON.stringify(scheme)});window.setPdfTopPadding(${JSON.stringify(Math.max(12, Math.round(topInset + 10)))})`)
+    send(`${pdfThemeScript(scheme, highContrast)}window.setPdfTopPadding(${JSON.stringify(Math.max(12, Math.round(topInset + 10)))})`)
     const id = String(revision)
     const active: Transfer = { id, sent: 0, total: Math.ceil(data.length / CHUNK_CHARS) }
     transfer.current = active
@@ -124,8 +125,8 @@ export function PdfPreview({
 
   useEffect(() => {
     if (!ready) return
-    send(`window.setPdfTheme(${JSON.stringify(scheme)})`)
-  }, [ready, scheme, send])
+    send(pdfThemeScript(scheme, highContrast))
+  }, [ready, scheme, highContrast, send])
 
   useEffect(() => {
     if (!ready) return

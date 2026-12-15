@@ -889,7 +889,7 @@ function createStyles(colors: ThemeColors) {
     settingsSidebar: { width: 300, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
     settingsNav: { paddingTop: spacing.sm, gap: spacing.xs },
     settingsNavItem: { borderRadius: radius.md, overflow: 'hidden' },
-    settingsNavSelected: { backgroundColor: colors.primarySoft },
+    settingsNavSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     settingsDetail: { flex: 1, minWidth: 0 },
     settingsDetailSubpage: { ...StyleSheet.absoluteFill, backgroundColor: colors.background },
     settingsDetailColumn: { width: '100%', maxWidth: SETTINGS_DETAIL_MAX_WIDTH, alignSelf: 'center' },

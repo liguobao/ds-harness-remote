@@ -679,12 +679,13 @@ export function DsBotUsageSubpage({
   usageView: UsageViewSummary
   activityYear: ActivityYearSummary
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [usageChartGroup, setUsageChartGroup] = useState<'owner' | 'model'>('owner')
-  const defaultSeriesColor = chartSeriesPalette(scheme)[0] ?? '#2563EB'
-  const heatmapColors = activityHeatmapScale(scheme)
+  const defaultSeriesColor = chartSeriesPalette(scheme, highContrast)[0] ?? '#2563EB'
+  const heatmapColors = activityHeatmapScale(scheme, highContrast)
+  const contrastFrame = colors.outlineWidth > 0 ? { borderWidth: colors.outlineWidth, borderColor: colors.outline } : undefined
 
   return (
     <>
@@ -814,7 +815,7 @@ export function DsBotUsageSubpage({
                     : 0
                 return (
                   <View key={b.key} style={scrollable ? [styles.chartCol, { flex: 0, width: 28 }] : styles.chartCol}>
-                    <View style={styles.chartBarTrack}>
+                    <View style={[styles.chartBarTrack, contrastFrame]}>
                       {b.tokens > 0 && (
                         entries.length > 0 ? (
                           <View style={{ width: '100%', height: `${Math.round(totalRatio * 100)}%`, justifyContent: 'flex-end' }}>
@@ -825,6 +826,7 @@ export function DsBotUsageSubpage({
                                   width: '100%',
                                   height: `${Math.max(4, Math.round((segTokens / b.tokens) * 100))}%`,
                                   backgroundColor: colorByKey.get(segKey) ?? defaultSeriesColor,
+                                  ...(contrastFrame ?? {}),
                                 }}
                               />
                             ))}
@@ -833,6 +835,7 @@ export function DsBotUsageSubpage({
                           <View
                             style={[
                               styles.chartBarFill,
+                              contrastFrame,
                               {
                                 height: `${Math.round(totalRatio * 100)}%`,
                                 backgroundColor: defaultSeriesColor,
@@ -863,7 +866,7 @@ export function DsBotUsageSubpage({
                   .slice(0, 6)
                   .map(item => (
                     <View key={item.key} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                      <View style={[styles.legendDot, { backgroundColor: item.color }, contrastFrame]} />
                       <Text style={sharedStyles.rowSub}>{item.name}</Text>
                     </View>
                   ))}
@@ -884,7 +887,7 @@ export function DsBotUsageSubpage({
                       {matchedBot ? (
                         <BotAvatar bot={matchedBot} size={28} />
                       ) : (
-                        <View style={[styles.legendDot, { width: 12, height: 12, borderRadius: 6, backgroundColor: item.color }]} />
+                        <View style={[styles.legendDot, { width: 12, height: 12, borderRadius: 6, backgroundColor: item.color }, contrastFrame]} />
                       )}
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -898,7 +901,7 @@ export function DsBotUsageSubpage({
                         </Text>
                       </View>
                     </View>
-                    <View style={styles.progressBarTrack}>
+                    <View style={[styles.progressBarTrack, contrastFrame]}>
                       <View
                         style={[
                           styles.progressBarFill,
@@ -920,7 +923,7 @@ export function DsBotUsageSubpage({
               usageView.byModel.map(item => (
                 <View key={item.key} style={{ gap: 6 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View style={[styles.legendDot, { width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }]} />
+                    <View style={[styles.legendDot, { width: 10, height: 10, borderRadius: 5, backgroundColor: item.color }, contrastFrame]} />
                     <View style={{ flex: 1 }}>
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
@@ -940,7 +943,7 @@ export function DsBotUsageSubpage({
                       </Text>
                     </View>
                   </View>
-                  <View style={styles.progressBarTrack}>
+                  <View style={[styles.progressBarTrack, contrastFrame]}>
                     <View
                       style={[
                         styles.progressBarFill,
@@ -966,9 +969,12 @@ export function DsBotUsageSubpage({
                     {week.map(cell => (
                       <View
                         key={cell.date}
+                        accessible
+                        accessibilityLabel={`${cell.date}, ${cell.level}/4, ${formatCompactTokens(cell.tokens)} Token`}
                         style={[
                           styles.heatCell,
                           { backgroundColor: heatmapColors[cell.level] },
+                          contrastFrame,
                         ]}
                       />
                     ))}
@@ -982,7 +988,7 @@ export function DsBotUsageSubpage({
               {[0, 1, 2, 3, 4].map(lvl => (
                 <View
                   key={lvl}
-                  style={[styles.heatCell, { backgroundColor: heatmapColors[lvl] }]}
+                  style={[styles.heatCell, { backgroundColor: heatmapColors[lvl] }, contrastFrame]}
                 />
               ))}
               <Text style={styles.chartAxisLabel}>{s.dsBotSettings.more}</Text>

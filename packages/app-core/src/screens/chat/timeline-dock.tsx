@@ -355,7 +355,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   pill: { backgroundColor: colors.surfaceMuted ?? colors.card, paddingHorizontal: spacing.sm,
     paddingVertical: 5, borderRadius: radius.pill, minHeight: 32, justifyContent: 'center',
     borderColor: colors.separator, borderWidth: StyleSheet.hairlineWidth },
-  card: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.sm, gap: spacing.xs },
+  card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: colors.outlineWidth, borderColor: colors.outline, padding: spacing.sm, gap: spacing.xs },
   label: { ...font.caption, color: colors.ink, fontWeight: '600' },
   pressed: { opacity: 0.65 },
   body: { flex: 1, gap: spacing.xs },

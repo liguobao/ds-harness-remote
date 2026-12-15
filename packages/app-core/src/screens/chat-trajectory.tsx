@@ -127,7 +127,7 @@ function TrajectoryMessage({ item, renderImages }: { item: ChatMessage; renderIm
 const createStyles = (colors: ThemeColors) => StyleSheet.create({
   root: { flex: 1, minHeight: 0 },
   search: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginHorizontal: spacing.lg, marginTop: spacing.sm,
-    paddingLeft: spacing.sm, paddingRight: spacing.xxs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.surfaceStrong },
+    paddingLeft: spacing.sm, paddingRight: spacing.xxs, minHeight: 48, borderRadius: radius.md, backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },
   searchInput: { ...type.small, flex: 1, minWidth: 0, minHeight: 48, paddingVertical: spacing.sm, color: colors.ink },
   filterBar: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
   filters: { paddingHorizontal: spacing.lg, gap: spacing.md },

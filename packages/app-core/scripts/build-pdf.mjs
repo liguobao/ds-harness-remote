@@ -73,6 +73,8 @@ const html = `<!doctype html>
 :root{--pdf-backdrop:#f2f3f5;--pdf-edge:rgba(15,15,15,.08);--pdf-border:rgba(15,15,15,.08);--pdf-top-pad:12px}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--pdf-backdrop:#111418;--pdf-edge:rgba(0,0,0,.48);--pdf-border:rgba(255,255,255,.08)}}
 html[data-theme="dark"]{--pdf-backdrop:#111418;--pdf-edge:rgba(0,0,0,.48);--pdf-border:rgba(255,255,255,.08)}
+html[data-contrast="high"]{--pdf-backdrop:#FFFFFF;--pdf-edge:rgba(0,0,0,.6);--pdf-border:#000000}
+html[data-contrast="high"][data-theme="dark"]{--pdf-backdrop:#000000;--pdf-edge:rgba(0,0,0,.9);--pdf-border:#FFFFFF}
 html,body{height:100%;margin:0;background:var(--pdf-backdrop);-webkit-text-size-adjust:100%;overflow:hidden}
 #pdf-root{height:100%;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-gutter:stable}
 #pdf-stack{display:flex;flex-direction:column;align-items:center;gap:${PAGE_GAP}px;padding:var(--pdf-top-pad) ${PAGE_MARGIN}px 28px;box-sizing:border-box;min-width:100%;transform-origin:0 0}

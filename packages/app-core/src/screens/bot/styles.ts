@@ -34,7 +34,7 @@ export const createBotStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   rosterHeader: { paddingTop: 8, gap: 8 },
   rosterTitle: { ...type.title, color: colors.ink },
-  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.grouped },
+  searchBox: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.md, borderRadius: radius.pill, backgroundColor: colors.grouped, borderWidth: colors.outlineWidth, borderColor: colors.outline },
   searchInput: { flex: 1, minHeight: 48, paddingVertical: 10, ...type.body, fontSize: 15, color: colors.ink },
   mainBotRow: { minHeight: 80 },
   mainBotName: { fontSize: 17, fontWeight: '600', color: colors.ink },

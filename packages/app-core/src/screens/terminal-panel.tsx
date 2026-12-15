@@ -11,7 +11,7 @@ import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
 import { continuousRadius } from '../ui/platform-style'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
-import { hexToRgba, radius, spacing, type } from '../ui/theme'
+import { hexToRgba, radius, spacing, terminalAnsiPalette, terminalSelectionTokens, type } from '../ui/theme'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { sessionToolsError } from './session-tools-error'
 
@@ -64,7 +64,7 @@ function TerminalChip({
 }
 
 export function TerminalPanel({ sessionId, onClose, headerAccessory }: { sessionId: string; onClose: () => void; headerAccessory?: ReactNode }) {
-  const { colors } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const web = useRef<WebView>(null)
   const attachment = useRef<TerminalAttachment | undefined>(undefined)
@@ -87,14 +87,28 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
   const send = (value: unknown) => web.current?.injectJavaScript(`window.receive(${JSON.stringify(value)});true;`)
   useEffect(() => {
     if (!ready) return
+    const ansi = terminalAnsiPalette(scheme, highContrast)
+    const selection = terminalSelectionTokens(colors, highContrast)
     send({
       type: 'theme',
       background: colors.background,
       foreground: colors.ink,
       cursor: colors.ink,
-      selection: colors.primarySoft,
+      selection: selection.background,
+      selectionForeground: selection.foreground,
+      ansi,
     })
-  }, [ready, colors.background, colors.ink, colors.primarySoft])
+  }, [
+    ready,
+    colors.background,
+    colors.ink,
+    colors.primarySoft,
+    colors.primary,
+    colors.onPrimary,
+    colors.white,
+    scheme,
+    highContrast,
+  ])
 
   const render = (data: string, reset: boolean) => new Promise<void>((resolve, reject) => {
     const id = ++ackId.current

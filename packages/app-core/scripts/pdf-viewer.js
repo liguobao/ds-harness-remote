@@ -674,7 +674,11 @@
     if (buffer) await finish('local')
   }
   window.setPdfTheme = theme => {
-    document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light'
+    var scheme = typeof theme === 'string' ? theme : theme && theme.scheme
+    var highContrast = Boolean(theme && typeof theme === 'object' && theme.highContrast === true)
+    document.documentElement.dataset.theme = scheme === 'dark' ? 'dark' : 'light'
+    if (highContrast) document.documentElement.dataset.contrast = 'high'
+    else delete document.documentElement.dataset.contrast
   }
   window.setPdfTopPadding = px => {
     const value = Number(px)

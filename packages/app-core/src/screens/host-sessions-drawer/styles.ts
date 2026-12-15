@@ -153,6 +153,8 @@ export const createStyles = (colors: ThemeColors) =>
       height: 42,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     searchInput: { flex: 1, ...type.body, fontSize: 15, color: colors.ink, paddingVertical: 0 },
 
@@ -290,7 +292,7 @@ export const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    sessionRowSelected: { backgroundColor: colors.primarySoft },
+    sessionRowSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     sessionRowDragging: {
       backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,

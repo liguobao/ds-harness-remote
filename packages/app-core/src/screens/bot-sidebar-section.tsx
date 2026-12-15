@@ -1116,6 +1116,8 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 13,
       borderRadius: 19,
       flexShrink: 0,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     filterPillText: {
       fontSize: 14,
@@ -1131,6 +1133,8 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 12,
       borderRadius: 19,
       minWidth: 0,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     topSearchInput: {
       flex: 1,

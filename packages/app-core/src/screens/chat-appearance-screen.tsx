@@ -160,7 +160,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
         : appearance.bubbleStyle === 'minimal'
           ? styles.previewBubbleMinimal
           : styles.previewBubbleSoft
-  const userPalettes = getUserBubblePalettes(colors)
+  const userPalettes = getUserBubblePalettes(colors, highContrast)
   const bubblePalette = isSolid ? userPalettes.solid : userPalettes.soft
 
   const bubbleOptions: { value: ChatBubbleStyle; label: string }[] = [
@@ -457,7 +457,6 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                 <GroupRow
                   icon={Contrast}
                   label={zhCN.settings.highContrast}
-                  detail={zhCN.settings.highContrastDetail}
                   chevron={false}
                   accessory={(
                     <Toggle
@@ -580,6 +579,8 @@ function createStyles(colors: ThemeColors) {
     },
     previewBubbleSoft: {
       backgroundColor: colors.userBubble ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     previewBubbleTinted: {
       backgroundColor: colors.primarySoft,

@@ -73,6 +73,16 @@ export interface ThemeColors {
   searchMatchActiveFg?: string
   border: string
   separator: string
+  /**
+   * Structural boundary for shared controls and surfaces. It is transparent in
+   * the normal themes and a strong neutral separator in the high-contrast themes.
+   */
+  outline: string
+  /**
+   * Stroke width paired with `outline`. It is 0 in the normal themes so their
+   * layout is unchanged by the transparent boundary, and 1 in high contrast.
+   */
+  outlineWidth: number
   disabled: string
   white: string
   scrim: string
@@ -669,8 +679,14 @@ export const CHART_SERIES_PALETTES: Readonly<Record<ColorScheme, readonly string
   dark: ['#60A5FA', '#4ADE80', '#FBBF24', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#94A3B8'],
 }
 
-export function chartSeriesPalette(scheme: ColorScheme): readonly string[] {
-  return CHART_SERIES_PALETTES[scheme]
+/** Stronger categorical chart series for the opt-in high-contrast themes (>= 4.5:1 on card/background). */
+export const HIGH_CONTRAST_CHART_SERIES_PALETTES: Readonly<Record<ColorScheme, readonly string[]>> = {
+  light: ['#1D4ED8', '#166534', '#854D0E', '#6D28D9', '#BE185D', '#0E7490', '#C2410C', '#334155'],
+  dark: ['#93C5FD', '#86EFAC', '#FBBF24', '#A78BFA', '#F472B6', '#2DD4BF', '#FB923C', '#94A3B8'],
+}
+
+export function chartSeriesPalette(scheme: ColorScheme, highContrast = false): readonly string[] {
+  return (highContrast ? HIGH_CONTRAST_CHART_SERIES_PALETTES : CHART_SERIES_PALETTES)[scheme]
 }
 
 /** Independent 5-step sequential green heatmap scale per scheme (0..4). */
@@ -681,10 +697,140 @@ export const ACTIVITY_HEATMAP_SCALES: Readonly<
   dark: ['#2B2E33', '#0E4429', '#006D32', '#26A641', '#39D353'],
 }
 
+/**
+ * Five-step sequential heatmap scales for high contrast. Level 0 stays neutral
+ * so "no activity" never reads as a healthy green; every step keeps >= 3:1
+ * against the high-contrast canvas and each adjacent pair differs by >= 1.5x
+ * luminance, so the steps remain ordered without relying on hue alone.
+ */
+export const HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES: Readonly<
+  Record<ColorScheme, readonly [string, string, string, string, string]>
+> = {
+  light: ['#8A8A8A', '#397D4F', '#165E32', '#004016', '#002300'],
+  dark: ['#5F5F5F', '#46895A', '#70B482', '#92D7A4', '#BCFFD0'],
+}
+
 export function activityHeatmapScale(
   scheme: ColorScheme,
+  highContrast = false,
 ): readonly [string, string, string, string, string] {
-  return ACTIVITY_HEATMAP_SCALES[scheme]
+  return (highContrast ? HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES : ACTIVITY_HEATMAP_SCALES)[scheme]
+}
+
+/** The 16 ANSI colors consumed by xterm.js (`ITheme` fields). */
+export interface TerminalAnsiPalette {
+  readonly black: string
+  readonly red: string
+  readonly green: string
+  readonly yellow: string
+  readonly blue: string
+  readonly magenta: string
+  readonly cyan: string
+  readonly white: string
+  readonly brightBlack: string
+  readonly brightRed: string
+  readonly brightGreen: string
+  readonly brightYellow: string
+  readonly brightBlue: string
+  readonly brightMagenta: string
+  readonly brightCyan: string
+  readonly brightWhite: string
+}
+
+/** ANSI colors tuned for the normal light/dark terminal canvases. */
+export const TERMINAL_ANSI_PALETTES: Readonly<Record<ColorScheme, TerminalAnsiPalette>> = {
+  light: {
+    black: '#24292F',
+    red: '#CF222E',
+    green: '#116329',
+    yellow: '#7D4E00',
+    blue: '#0969DA',
+    magenta: '#8250DF',
+    cyan: '#0E7490',
+    white: '#6B7280',
+    brightBlack: '#111827',
+    brightRed: '#A40E26',
+    brightGreen: '#1A7F37',
+    brightYellow: '#9A6700',
+    brightBlue: '#0550AE',
+    brightMagenta: '#6639BA',
+    brightCyan: '#0B6470',
+    brightWhite: '#374151',
+  },
+  dark: {
+    black: '#9CA3AF',
+    red: '#FF7B72',
+    green: '#7EE787',
+    yellow: '#F2CC60',
+    blue: '#79C0FF',
+    magenta: '#D2A8FF',
+    cyan: '#56D4DD',
+    white: '#D1D5DB',
+    brightBlack: '#8B949E',
+    brightRed: '#FFA198',
+    brightGreen: '#A5F3A0',
+    brightYellow: '#FFE08A',
+    brightBlue: '#A5D6FF',
+    brightMagenta: '#E2C5FF',
+    brightCyan: '#A5F3FC',
+    brightWhite: '#FFFFFF',
+  },
+}
+
+/** ANSI colors with WCAG AAA contrast (>= 7:1) and distinct chromatic pairs on high-contrast canvases. */
+export const HIGH_CONTRAST_TERMINAL_ANSI_PALETTES: Readonly<Record<ColorScheme, TerminalAnsiPalette>> = {
+  light: {
+    black: '#000000',
+    red: '#8B0000',
+    green: '#004C1B',
+    yellow: '#4A3800',
+    blue: '#003D99',
+    magenta: '#6B1D83',
+    cyan: '#004D58',
+    white: '#404040',
+    brightBlack: '#262626',
+    brightRed: '#A40000',
+    brightGreen: '#006329',
+    brightYellow: '#6B5200',
+    brightBlue: '#0050B3',
+    brightMagenta: '#7E2A99',
+    brightCyan: '#005F6B',
+    brightWhite: '#525252',
+  },
+  dark: {
+    black: '#A3A3A3',
+    red: '#FCA5A5',
+    green: '#86EFAC',
+    yellow: '#FACC15',
+    blue: '#93C5FD',
+    magenta: '#F0ABFC',
+    cyan: '#67E8F9',
+    white: '#E5E7EB',
+    brightBlack: '#D4D4D4',
+    brightRed: '#FECACA',
+    brightGreen: '#BBF7D0',
+    brightYellow: '#FEF08A',
+    brightBlue: '#BFDBFE',
+    brightMagenta: '#F5D0FE',
+    brightCyan: '#A5F3FC',
+    brightWhite: '#FFFFFF',
+  },
+}
+
+export function terminalAnsiPalette(scheme: ColorScheme, highContrast = false): TerminalAnsiPalette {
+  return (highContrast ? HIGH_CONTRAST_TERMINAL_ANSI_PALETTES : TERMINAL_ANSI_PALETTES)[scheme]
+}
+
+/** Selection colors handed to the terminal WebView (xterm.js `ITheme`). */
+export interface TerminalSelectionTokens {
+  readonly background: string
+  /** Omitted in normal themes so xterm keeps its existing selection ink. */
+  readonly foreground?: string
+}
+
+export function terminalSelectionTokens(colors: ThemeColors, highContrast = false): TerminalSelectionTokens {
+  if (!highContrast) return { background: colors.primarySoft }
+  return { background: colors.primary, foreground: colors.onPrimary ?? colors.white }
 }
 
 /** Accent ids that older builds persisted; each maps to the palette that replaced it. */
@@ -757,6 +903,35 @@ export function isDarkHex(hex: string): boolean {
 
 const builtThemeCache = new Map<string, ThemeColors>()
 
+/** Blends two hex colors; high-contrast bubble surfaces use the opaque result instead of translucent overlays. */
+function mixHexColors(foreground: string, background: string, foregroundWeight: number): string {
+  const fg = parseHexRgb(foreground)
+  const bg = parseHexRgb(background)
+  if (fg === undefined || bg === undefined) return foreground
+  const weight = Math.max(0, Math.min(1, Number.isFinite(foregroundWeight) ? foregroundWeight : 1))
+  return `#${fg.map((channel, index) => (
+    Math.round(channel * weight + bg[index]! * (1 - weight)).toString(16).padStart(2, '0')
+  )).join('')}`
+}
+
+/**
+ * Search tokens tuned for the surface behind the matched text. Normal bubbles keep
+ * their established polarity; high-contrast bubbles use strong opaque stops so
+ * matches remain distinguishable even against pure black/white inverse bubbles.
+ */
+function bubbleSearchTokensForBackdrop(backdrop: string, highContrast: boolean): SearchHighlightTokens {
+  if (!highContrast) {
+    return isDarkHex(backdrop) ? SEARCH_HIGHLIGHT_TOKENS.dark : SEARCH_HIGHLIGHT_TOKENS.light
+  }
+  if (isDarkHex(backdrop)) return HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.light
+  return {
+    bg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.dark.bg,
+    fg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.dark.fg,
+    activeBg: '#000000',
+    activeFg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.light.bg,
+  }
+}
+
 export const LIGHT_NEUTRAL_SURFACE = {
   background: '#FFFFFF',
   surface: '#FFFFFF',
@@ -774,6 +949,8 @@ export const LIGHT_NEUTRAL_SURFACE = {
   subtle: '#666666',
   border: '#D4D4D4',
   separator: '#E5E5E5',
+  outline: 'transparent',
+  outlineWidth: 0,
   disabled: '#8E8E8E',
   inverse: '#0D0D0D',
   onInverse: '#FFFFFF',
@@ -804,6 +981,8 @@ export const DARK_NEUTRAL_SURFACE = {
   subtle: '#9E9E9E',
   border: '#3F3F3F',
   separator: '#2E2E2E',
+  outline: 'transparent',
+  outlineWidth: 0,
   disabled: '#737373',
   inverse: '#F5F5F5',
   onInverse: '#000000',
@@ -832,6 +1011,8 @@ export const LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE = {
   subtle: '#404040',
   border: '#8C8C8C',
   separator: '#707070',
+  outline: '#707070',
+  outlineWidth: 1,
   disabled: '#595959',
   inverse: '#000000',
   onInverse: '#FFFFFF',
@@ -860,6 +1041,8 @@ export const DARK_HIGH_CONTRAST_NEUTRAL_SURFACE = {
   subtle: '#D4D4D4',
   border: '#6E6E6E',
   separator: '#8C8C8C',
+  outline: '#8C8C8C',
+  outlineWidth: 1,
   disabled: '#808080',
   inverse: '#FFFFFF',
   onInverse: '#000000',
@@ -1085,29 +1268,54 @@ export interface UserBubblePalettes {
 }
 
 const userBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
+const highContrastUserBubblePaletteCache = new WeakMap<ThemeColors, UserBubblePalettes>()
 
 /** Derives memoized markdown palettes for user speech bubbles across bubble styles. */
-export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
-  const cached = userBubblePaletteCache.get(colors)
+export function getUserBubblePalettes(colors: ThemeColors, highContrast = false): UserBubblePalettes {
+  const paletteCache = highContrast ? highContrastUserBubblePaletteCache : userBubblePaletteCache
+  const cached = paletteCache.get(colors)
   if (cached !== undefined) return cached
   const solidText = colors.onPrimary ?? colors.white
   const solidTextDark = isDarkHex(solidText)
   // Shift overlays away from `solidText` (lighten on light fills with dark ink; darken on saturated fills with white ink).
-  const solidChipBg = solidTextDark ? hexToRgba('#FFFFFF', 0.28) : hexToRgba('#000000', 0.22)
-  const solidQuoteBg = solidTextDark ? hexToRgba('#FFFFFF', 0.20) : hexToRgba('#000000', 0.16)
-  const solidBorder = hexToRgba(solidText, 0.36)
+  const solidChipBg = highContrast
+    ? mixHexColors(solidTextDark ? '#FFFFFF' : '#000000', colors.primary, solidTextDark ? 0.42 : 0.36)
+    : solidTextDark ? hexToRgba('#FFFFFF', 0.28) : hexToRgba('#000000', 0.22)
+  const solidQuoteBg = highContrast
+    ? mixHexColors(solidTextDark ? '#FFFFFF' : '#000000', colors.primary, solidTextDark ? 0.30 : 0.28)
+    : solidTextDark ? hexToRgba('#FFFFFF', 0.20) : hexToRgba('#000000', 0.16)
+  const solidBorder = highContrast ? solidText : hexToRgba(solidText, 0.36)
 
   const invText = colors.onInverse
   const invTextDark = isDarkHex(invText)
   // Inverse bubbles sit on near-black or near-white, so overlays shift inward for surface separation.
-  const invChipBg = invTextDark ? hexToRgba('#000000', 0.08) : hexToRgba('#FFFFFF', 0.14)
-  const invQuoteBg = invTextDark ? hexToRgba('#000000', 0.06) : hexToRgba('#FFFFFF', 0.10)
-  const invBorder = hexToRgba(invText, 0.32)
-  const bubbleSearch = invTextDark ? SEARCH_HIGHLIGHT_TOKENS.light : SEARCH_HIGHLIGHT_TOKENS.dark
+  const invChipBg = highContrast
+    ? mixHexColors(invTextDark ? '#000000' : '#FFFFFF', colors.inverse, invTextDark ? 0.18 : 0.24)
+    : invTextDark ? hexToRgba('#000000', 0.08) : hexToRgba('#FFFFFF', 0.14)
+  const invQuoteBg = highContrast
+    ? mixHexColors(invTextDark ? '#000000' : '#FFFFFF', colors.inverse, invTextDark ? 0.12 : 0.18)
+    : invTextDark ? hexToRgba('#000000', 0.06) : hexToRgba('#FFFFFF', 0.10)
+  const invBorder = highContrast ? invText : hexToRgba(invText, 0.32)
+  const bubbleSearch = highContrast
+    ? bubbleSearchTokensForBackdrop(colors.inverse, true)
+    : invTextDark ? SEARCH_HIGHLIGHT_TOKENS.light : SEARCH_HIGHLIGHT_TOKENS.dark
+  const solidSearch = highContrast
+    ? bubbleSearchTokensForBackdrop(colors.primary, true)
+    : {
+        bg: solidTextDark ? '#78350F' : '#FDE047',
+        fg: solidTextDark ? '#FFFFFF' : '#1C1917',
+        activeBg: solidTextDark ? '#1C1917' : '#FFFFFF',
+        activeFg: solidTextDark ? '#FFFFFF' : '#1C1917',
+      }
 
-  const softSurfaceStrong = isDarkHex(colors.background)
-    ? hexToRgba(colors.shadow, 0.28)
-    : hexToRgba(colors.ink, 0.08)
+  const softBackdrop = colors.userBubble ?? colors.background
+  const softBackgroundDark = isDarkHex(colors.background)
+  const softSurfaceStrong = highContrast
+    ? mixHexColors(softBackgroundDark ? colors.shadow : colors.ink, softBackdrop, softBackgroundDark ? 0.36 : 0.12)
+    : softBackgroundDark
+      ? hexToRgba(colors.shadow, 0.28)
+      : hexToRgba(colors.ink, 0.08)
+  const softSearch = highContrast ? bubbleSearchTokensForBackdrop(colors.background, true) : undefined
   const palettes: UserBubblePalettes = {
     bubble: {
       ...colors,
@@ -1133,6 +1341,7 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
       searchMatchFg: bubbleSearch.fg,
       searchMatchActiveBg: bubbleSearch.activeBg,
       searchMatchActiveFg: bubbleSearch.activeFg,
+      ...(highContrast ? { outline: invBorder } : {}),
     },
     solid: {
       ...colors,
@@ -1154,19 +1363,30 @@ export function getUserBubblePalettes(colors: ThemeColors): UserBubblePalettes {
       success: solidText,
       successSoft: solidQuoteBg,
       onSuccess: colors.primary,
-      searchMatchBg: solidTextDark ? '#78350F' : '#FDE047',
-      searchMatchFg: solidTextDark ? '#FFFFFF' : '#1C1917',
-      searchMatchActiveBg: solidTextDark ? '#1C1917' : '#FFFFFF',
-      searchMatchActiveFg: solidTextDark ? '#FFFFFF' : '#1C1917',
+      searchMatchBg: solidSearch.bg,
+      searchMatchFg: solidSearch.fg,
+      searchMatchActiveBg: solidSearch.activeBg,
+      searchMatchActiveFg: solidSearch.activeFg,
+      ...(highContrast ? { outline: solidText } : {}),
     },
     soft: {
       ...colors,
       primary: colors.primaryStrong ?? colors.accent,
       primarySoft: softSurfaceStrong,
       surfaceStrong: softSurfaceStrong,
+      ...(highContrast
+        ? {
+            border: colors.outline,
+            separator: colors.outline,
+            searchMatchBg: softSearch!.bg,
+            searchMatchFg: softSearch!.fg,
+            searchMatchActiveBg: softSearch!.activeBg,
+            searchMatchActiveFg: softSearch!.activeFg,
+          }
+        : {}),
     },
   }
-  userBubblePaletteCache.set(colors, palettes)
+  paletteCache.set(colors, palettes)
   return palettes
 }
 

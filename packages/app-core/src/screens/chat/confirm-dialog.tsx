@@ -229,9 +229,13 @@ const createStyles = (colors: ThemeColors) =>
     },
     buttonCancel: {
       backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     buttonDefault: {
       backgroundColor: colors.primarySoft,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     buttonDanger: {
       backgroundColor: colors.dangerSoft,
