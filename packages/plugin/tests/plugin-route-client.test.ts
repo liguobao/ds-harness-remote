@@ -16,34 +16,136 @@ const cleanup = async () => {
 afterEach(cleanup)
 
 describe('browser plugin route authority', () => {
-  it('skips LAN detection on desktop pages and shares a 404 probe on other IP pages', async () => {
+  it('skips LAN detection on desktop or non-LAN locations without throwing', async () => {
+    const fetchStub = vi.fn<typeof fetch>()
+    await runScenarios([
+      { name: 'desktop query string URL', location: 'http://127.0.0.1:3080/?dshDesktop=1' },
+      { name: 'desktop query partial Location', location: { protocol: 'http:', hostname: '127.0.0.1', origin: 'http://127.0.0.1:3080', search: '?dshDesktop=1' } },
+      { name: 'desktop shell bridge without query', location: 'http://127.0.0.1:3080/session/1', desktop: true },
+      { name: 'partial Location without href on hostname', location: { protocol: 'http:', hostname: 'localhost', origin: 'http://localhost:3000' } },
+      { name: 'HTTPS IP origin', location: 'https://127.0.0.1:3080/' },
+      { name: 'undefined location', location: undefined },
+      { name: 'malformed URL string', location: 'not-a-url' },
+      { name: 'partial Location with empty origin', location: { protocol: 'http:', hostname: '127.0.0.1', origin: '' } },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        expect(createLanWebProbe(fetchStub, row.location, row.desktop ? { desktop: true } : undefined)).toBeUndefined()
+      },
+    })))
+    expect(fetchStub).not.toHaveBeenCalled()
+
     const host = await carrier()
     host.status = { mode: 'local' }
-    let release!: (response: Response) => void
-    const pending = new Promise<Response>(resolve => { release = resolve })
-    const status = vi.fn(async () => pending)
+    const status = vi.fn(async () => new Response(null, { status: 404 }))
     const original: typeof fetch = (input, init) =>
       new URL(String(input), host.baseUrl).pathname === '/__remote/lan-status'
         ? status()
         : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init)
-    const request = (wrapped: typeof fetch) => wrapped('api/bot', { method: 'POST', body: '{}' })
-
-    const desktop = createPluginRouteFetch(original, host.baseUrl, {
+    const desktopQuery = createPluginRouteFetch(original, host.baseUrl, {
       isLanWeb: createLanWebProbe(original, `${host.baseUrl}?dshDesktop=1`),
     })
-    expect((await request(desktop)).status).toBe(200)
-    expect(status).not.toHaveBeenCalled()
-
-    const browser = createPluginRouteFetch(original, host.baseUrl, {
-      isLanWeb: createLanWebProbe(original, host.baseUrl),
+    const desktopBridge = createPluginRouteFetch(original, host.baseUrl, {
+      isLanWeb: createLanWebProbe(original, host.baseUrl, { desktop: true }),
     })
-    const concurrent = Array.from({ length: 3 }, () => request(browser))
+    expect((await desktopQuery('api/bot', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect((await desktopBridge('api/bot', { method: 'POST', body: '{}' })).status).toBe(200)
+    expect(status).not.toHaveBeenCalled()
+    expect(host.local).toHaveBeenCalledTimes(2)
+  })
+
+  it('shares and caches definitive non-LAN responses across concurrent and serial Bot calls', async () => {
+    await runScenarios([
+      { name: 'HTTP 404 from local DSH', response: () => new Response('not found', { status: 404 }) },
+      { name: 'HTTP 405 from local server', response: () => new Response(null, { status: 405 }) },
+      { name: 'HTTP 200 SPA HTML fallback', response: () => new Response('<html></html>', { status: 200 }) },
+      { name: 'HTTP 204 missing LAN header', response: () => new Response(null, { status: 204 }) },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        const host = await carrier()
+        host.status = { mode: 'local' }
+        let release!: (response: Response) => void
+        const pending = new Promise<Response>(resolve => { release = resolve })
+        const status = vi.fn(async () => pending)
+        const original: typeof fetch = (input, init) =>
+          new URL(String(input), host.baseUrl).pathname === '/__remote/lan-status'
+            ? status()
+            : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init)
+        const browser = createPluginRouteFetch(original, host.baseUrl, {
+          isLanWeb: createLanWebProbe(original, host.baseUrl),
+        })
+        const request = () => browser('api/bot', { method: 'POST', body: '{}' })
+
+        const concurrent = Array.from({ length: 3 }, () => request())
+        expect(status).toHaveBeenCalledOnce()
+        release(row.response())
+        expect((await Promise.all(concurrent)).every(response => response.ok)).toBe(true)
+        for (let index = 0; index < 3; index++) expect((await request()).status).toBe(200)
+        expect(status).toHaveBeenCalledOnce()
+        expect(host.local).toHaveBeenCalledTimes(6)
+      },
+    })), cleanup)
+  })
+
+  it('keeps transient probe failures retryable and isolates per-caller cancellation on a shared probe', async () => {
+    await runScenarios([
+      { name: 'HTTP 503 transient failure', fail: async () => new Response(null, { status: 503 }) },
+      { name: 'HTTP 401 unauthorized', fail: async () => new Response(null, { status: 401 }) },
+      { name: 'network rejection', fail: async () => { throw new TypeError('network down') } },
+    ].map(row => ({
+      name: row.name,
+      run: async () => {
+        const host = await carrier()
+        host.status = { mode: 'local' }
+        let attempt = 0
+        const status = vi.fn<() => Promise<Response>>(async () => {
+          attempt += 1
+          return attempt === 1
+            ? row.fail()
+            : new Response(null, { status: 204, headers: { 'x-dsh-web-lan': '1' } })
+        })
+        const original = vi.fn<typeof fetch>((input, init) =>
+          new URL(String(input), host.baseUrl).pathname === '/__remote/lan-status'
+            ? status()
+            : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init))
+        const wrapped = createPluginRouteFetch(original, host.baseUrl, {
+          isLanWeb: createLanWebProbe(original, host.baseUrl),
+        })
+        const request = () => wrapped('api/bot', { method: 'POST', body: '{}' })
+
+        expect((await request()).status).toBe(200)
+        expect(status).toHaveBeenCalledTimes(1)
+        expect((await request()).status).toBe(200)
+        expect(status).toHaveBeenCalledTimes(2)
+        expect((await request()).status).toBe(200)
+        expect(status).toHaveBeenCalledTimes(2)
+        expect(host.local).toHaveBeenCalledTimes(3)
+      },
+    })), cleanup)
+
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { release = resolve })
+    const status = vi.fn(async () => pending)
+    const original = vi.fn<typeof fetch>(input =>
+      new URL(String(input)).pathname === '/__remote/lan-status'
+        ? status()
+        : Promise.resolve(new Response('{}')))
+    const baseUrl = 'http://[2001:db8::1]:8080/'
+    const wrapped = createPluginRouteFetch(original, baseUrl, {
+      isLanWeb: createLanWebProbe(original, baseUrl),
+    })
+    const controller = new AbortController()
+    const aborted = wrapped('api/bot', { method: 'POST', body: '{}', signal: controller.signal })
+    const survivor = wrapped('api/bot', { method: 'POST', body: '{}' })
     expect(status).toHaveBeenCalledOnce()
-    release(new Response(null, { status: 404 }))
-    expect((await Promise.all(concurrent)).every(response => response.ok)).toBe(true)
-    for (let index = 0; index < 3; index++) expect((await request(browser)).status).toBe(200)
+    controller.abort()
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' })
+    release(new Response(null, { status: 204, headers: { 'x-dsh-web-lan': '1' } }))
+    expect((await survivor).ok).toBe(true)
+    expect((await wrapped('api/bot', { method: 'POST', body: '{}' })).ok).toBe(true)
     expect(status).toHaveBeenCalledOnce()
-    expect(host.local).toHaveBeenCalledTimes(7)
+    expect(original).toHaveBeenCalledTimes(3)
   })
 
   it('shares a successful LAN probe and sends Bot requests through the original fetch', async () => {

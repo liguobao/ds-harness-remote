@@ -63,13 +63,19 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
+  || desktopWindow.__TAURI__ !== undefined
+  || (typeof document !== 'undefined'
+    && typeof document.documentElement?.hasAttribute === 'function'
+    && document.documentElement.hasAttribute('data-windows-titlebar'))
 let readyPluginSessions: (sessions: SessionsClientServiceLike) => void
 const pluginSessions = new Promise<SessionsClientServiceLike>(resolve => { readyPluginSessions = resolve })
 // HostC already proxies the Host's own bot API and blocks loopback control.
 const pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch === 'function' && typeof document !== 'undefined'
   ? createPluginRouteFetch(originalPluginFetch.bind(window), document.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location.origin + (window.location.search ?? '')),
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location, { desktop: isDesktopShell }),
   })
   : undefined
 if (pluginRouteFetch !== undefined) window.fetch = pluginRouteFetch

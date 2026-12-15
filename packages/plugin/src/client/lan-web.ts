@@ -1,12 +1,67 @@
 type Fetch = typeof globalThis.fetch
 
-export function createLanWebProbe(original: Fetch, pageUrl: string): ((signal: AbortSignal) => Promise<boolean>) | undefined {
-  const page = new URL(pageUrl)
-  if (page.protocol !== 'http:' || !/^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page.hostname) || page.searchParams.get('dshDesktop') === '1') return undefined
+const IP_HOST = /^(?:[\d.]+|\[[0-9a-f:]+\])$/i
+
+export interface LanWebPageLocation {
+  readonly href?: string
+  readonly protocol?: string
+  readonly hostname?: string
+  readonly origin?: string
+  readonly search?: string
+}
+
+export interface LanWebProbeOptions {
+  readonly desktop?: boolean
+}
+
+function resolveLanStatusUrl(location: string | LanWebPageLocation | undefined): URL | undefined {
+  if (location === undefined) return undefined
+  let protocol: string | undefined
+  let hostname: string | undefined
+  let origin: string | undefined
+  let search: string | undefined
+
+  const rawHref = typeof location === 'string' ? location : location.href
+  if (typeof rawHref === 'string' && rawHref.length > 0) {
+    try {
+      const page = new URL(rawHref)
+      protocol = page.protocol
+      hostname = page.hostname
+      origin = page.origin
+      search = page.search
+    } catch {
+      return undefined
+    }
+  } else if (typeof location === 'object' && location !== null) {
+    protocol = location.protocol
+    hostname = location.hostname
+    origin = location.origin
+    search = location.search
+  } else {
+    return undefined
+  }
+
+  if (protocol !== 'http:' || typeof hostname !== 'string' || !IP_HOST.test(hostname)) return undefined
+  if (typeof search === 'string' && new URLSearchParams(search).get('dshDesktop') === '1') return undefined
+  if (typeof origin !== 'string' || origin.length === 0) return undefined
+  try {
+    return new URL('/__remote/lan-status', origin)
+  } catch {
+    return undefined
+  }
+}
+
+export function createLanWebProbe(
+  original: Fetch,
+  location: string | LanWebPageLocation | undefined,
+  options: LanWebProbeOptions = {},
+): ((signal: AbortSignal) => Promise<boolean>) | undefined {
+  if (options.desktop === true) return undefined
+  const statusUrl = resolveLanStatusUrl(location)
+  if (statusUrl === undefined) return undefined
 
   let verified: boolean | undefined
   let pending: Promise<boolean> | undefined
-  const statusUrl = new URL('/__remote/lan-status', page.origin)
 
   return async signal => {
     signal.throwIfAborted()
@@ -15,8 +70,12 @@ export function createLanWebProbe(original: Fetch, pageUrl: string): ((signal: A
       credentials: 'same-origin',
       signal: AbortSignal.timeout(10_000),
     }).then(response => {
-      if (response.status === 404) verified = false
-      if (response.status === 204 && response.headers.get('x-dsh-web-lan') === '1') verified = true
+      void response.body?.cancel().catch(() => undefined)
+      if (response.status === 204 && response.headers.get('x-dsh-web-lan') === '1') {
+        verified = true
+      } else if (response.status === 404 || response.status === 405 || (response.status >= 200 && response.status < 300)) {
+        verified = false
+      }
       return verified ?? false
     }).catch(() => false).finally(() => { pending = undefined })
 
