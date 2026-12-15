@@ -1,7 +1,7 @@
 import type { Translate } from './client-locale.js'
 import type { StatusFeed } from './status-stream.js'
 import { CONTROL_RPC_PREFIX } from './control-route.js'
-import { formatWorkspaceUploadBytes } from './workspace-transfer-limits.js'
+import { formatWorkspaceUploadBytes } from '@ds-harness-remote/protocol/format'
 
 type Fetch = typeof globalThis.fetch
 /** Transport safety ceiling; the Host enforces its configured attachment limits. */

@@ -1677,6 +1677,12 @@ Minimum version required to store current data is: ` + bestVersion + `.
   var CONTROL_RPC_PREFIX = "/ds-harness-remote", STATUS_STREAM_ENDPOINT = "status.events";
   var STATUS_STREAM_PATH = `${CONTROL_RPC_PREFIX}/${STATUS_STREAM_ENDPOINT}`;
 
+  // packages/protocol/dist/format.js
+  init_page_globals();
+  function formatWorkspaceUploadBytes(bytes) {
+    return !Number.isFinite(bytes) || bytes <= 0 ? "0 B" : bytes >= 1024 ** 3 ? `${(bytes / 1073741824).toFixed(2).replace(/\.?0+$/, "")} GiB` : bytes >= 1024 ** 2 ? `${(bytes / 1048576).toFixed(2).replace(/\.?0+$/, "")} MiB` : bytes >= 1024 ? `${(bytes / 1024).toFixed(1).replace(/\.?0+$/, "")} KiB` : `${Math.floor(bytes)} B`;
+  }
+
   // packages/plugin/src/remote-upload-client.ts
   var REMOTE_UPLOAD_MAX_BYTES = 192 * 1024 * 1024;
   function installRemoteUploadCarrier(service, feed, original, baseUrl, t) {
@@ -1712,7 +1718,7 @@ Minimum version required to store current data is: ` + bestVersion + `.
       if (envelope.type !== "server-response" || envelope.rpcId !== rpcId || envelope.result?.ok !== !0) {
         let details = envelope.result?.error?.details, bytes = details?.uploadLimitBytes;
         if (t && envelope.rpcId === rpcId && typeof bytes == "number" && Number.isSafeInteger(bytes) && bytes > 0) {
-          let size = bytes === 1073741824 ? "1 GiB" : `${bytes / 1048576} MiB`;
+          let size = formatWorkspaceUploadBytes(bytes);
           throw new Error2(t(details?.relay ? "relayUploadTooLarge" : "uploadTooLarge", { size }));
         }
         throw new Error2(envelope.result?.error?.message ?? "Remote upload requires an updated Host plugin.");
