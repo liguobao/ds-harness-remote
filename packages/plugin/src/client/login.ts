@@ -27,7 +27,8 @@ export function loginQr(React: ClientReact, t: Translate, props: {
     return React.createElement('div', panel,
       React.createElement('div', { className: 'dshRemoteQrInstructions' },
         React.createElement('strong', null, scanLabel),
-        React.createElement('p', { role: failed ? 'alert' : 'status' }, expired ? t('qrLoginExpired') : props.reason || t('qrLoginFailed'))),
+        React.createElement('p', { className: failed ? 'dshRemoteError' : undefined, role: failed ? 'alert' : 'status' },
+          expired ? t('qrLoginExpired') : props.reason || t('qrLoginFailed'))),
       React.createElement('button', {
         type: 'button', className: 'dshRemoteReconnect dshRemoteSave', disabled: props.disabled, onClick: props.retry,
       }, t(expired ? 'refreshQrCode' : 'retryLoginProviders')))

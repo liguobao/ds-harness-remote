@@ -4456,7 +4456,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "div",
           { className: "dshRemoteQrInstructions" },
           React.createElement("strong", null, scanLabel),
-          React.createElement("p", { role: failed ? "alert" : "status" }, expired ? t("qrLoginExpired") : props.reason || t("qrLoginFailed"))
+          React.createElement(
+            "p",
+            { className: failed ? "dshRemoteError" : void 0, role: failed ? "alert" : "status" },
+            expired ? t("qrLoginExpired") : props.reason || t("qrLoginFailed")
+          )
         ),
         React.createElement("button", {
           type: "button",
@@ -6824,7 +6828,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteOpenBar>button,.dshRemoteEnable>button{min-height:40px;flex:0 0 auto;border:0;border-radius:8px;background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-1);padding:8px 16px;cursor:pointer}.dshRemoteOpenBar>button:disabled,.dshRemoteEnable>button:disabled{opacity:.5;cursor:default}",
       `
       .dshRemoteEnable,.dshRemoteInlineSignIn {
-        box-sizing:border-box; width:min(440px,100%); min-width:0; margin:0 auto;
+        box-sizing:border-box; width:min(440px,calc(100% - 32px)); min-width:0; margin:0 auto;
         display:flex; flex-direction:column; flex:none; gap:10px; line-height:1.5; overflow-wrap:anywhere;
       }
       .dshRemoteInlineSignIn { margin-bottom:24px; }
@@ -6833,6 +6837,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteLoginHeading>a>span { color:var(--dsw-alias-label-secondary); }
       .dshRemoteLoginHeading>a:hover { text-decoration:underline; text-underline-offset:3px; }
       .dshRemoteLoginTabs,.dshRemoteLoginContent { width:min(400px,calc(100% - 32px)); margin-inline:auto; }
+      .dshRemoteEnable>.dshRemoteLoginTabs,.dshRemoteEnable>.dshRemoteLoginContent,
+      .dshRemoteInlineSignIn>.dshRemoteLoginTabs,.dshRemoteInlineSignIn>.dshRemoteLoginContent { width:100%; }
       .dshRemoteLoginTabs { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--dsw-alias-border-l2); }
       .dshRemoteLoginTabs>button {
         min-width:0; flex:1 0 auto; max-width:100%; min-height:38px; padding:6px 10px; border:0; border-radius:6px 6px 0 0;
@@ -6891,6 +6897,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteQrInstructions { display:grid; gap:4px; }
       .dshRemoteQrInstructions>strong { font-size:14px; font-weight:600; }
       .dshRemoteQrLogin p,.dshRemotePairingCodeWarning,.dshRemotePairingInstructions>span+span { color:var(--dsw-alias-label-secondary); }
+      .dshRemoteQrLogin p.dshRemoteError { color:var(--dsw-alias-state-error-primary); }
       .dshRemoteLoginContent .dshRemoteLoginProgress { font-size:13px; }
       .dshRemoteServiceAddress { display:flex; align-items:center; justify-content:center; gap:6px; min-height:36px; font-size:13px; color:var(--dsw-alias-label-secondary); }
       .dshRemoteServiceAddress>span { flex-shrink:0; max-width:65%; }
