@@ -4,7 +4,7 @@ import { ChevronDown, ChevronUp, FileDiff } from 'lucide-react-native'
 import type { ParsedDiffReviewPrompt } from '../lib/unified-diff'
 import { strings } from '../locales/i18n'
 import { triggerLightHaptic } from './haptics'
-import { continuousRadius, elevationStyle, monoFontFamily, tabularNumsStyle } from './platform-style'
+import { continuousRadius, monoFontFamily, tabularNumsStyle } from './platform-style'
 import { spacing, type ThemeColors } from './theme'
 import { useTheme } from './theme-context'
 
@@ -183,11 +183,10 @@ function createStyles(colors: ThemeColors) {
       width: '100%',
       maxWidth: 380,
       backgroundColor: colors.card,
-      borderWidth: 1,
+      borderWidth: hairline,
       borderColor: colors.separator,
       overflow: 'hidden',
       ...continuousRadius(18),
-      ...elevationStyle(colors, 1),
     },
     header: {
       flexDirection: 'row',
