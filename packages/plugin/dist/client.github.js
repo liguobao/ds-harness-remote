@@ -8997,6 +8997,28 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/lan-web.ts
+  init_page_globals();
+  function createLanWebProbe(original, pageUrl) {
+    let page2 = new URL(pageUrl);
+    if (page2.protocol !== "http:" || !/^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page2.hostname) || page2.searchParams.get("dshDesktop") === "1") return;
+    let verified, pending, statusUrl = new URL("/__remote/lan-status", page2.origin);
+    return async (signal) => {
+      if (signal.throwIfAborted(), verified !== void 0) return verified;
+      pending ??= original(statusUrl, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(1e4)
+      }).then((response) => (response.status === 404 && (verified = !1), response.status === 204 && response.headers.get("x-dsh-web-lan") === "1" && (verified = !0), verified ?? !1)).catch(() => !1).finally(() => {
+        pending = void 0;
+      });
+      let probe = pending;
+      return new Promise((resolve, reject) => {
+        let onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: !0 }), signal.aborted && onAbort(), probe.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+      });
+    };
+  }
+
   // packages/plugin/src/client-recovery.ts
   init_page_globals();
   function subscribeRemoteRecovery(feed, reconnect) {
@@ -9018,19 +9040,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, lanOrigin = page.location?.protocol === "http:" && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page.location.hostname), verifiedLanOrigin = !1, readyPluginSessions, pluginSessions = new Promise((resolve) => {
+  })(), originalPluginFetch = page.fetch, readyPluginSessions, pluginSessions = new Promise((resolve) => {
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: lanOrigin ? async (signal) => {
-      if (verifiedLanOrigin) return !0;
-      let response = await originalPluginFetch(new URL("/__remote/lan-status", page.location.origin), {
-        credentials: "same-origin",
-        signal
-      }).catch(() => {
-      });
-      return verifiedLanOrigin = response?.status === 204 && response.headers.get("x-dsh-web-lan") === "1", verifiedLanOrigin;
-    } : void 0
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location.href)
   }) : void 0;
   pluginRouteFetch !== void 0 && (page.fetch = pluginRouteFetch);
   function controlRouteUnavailableStatus() {

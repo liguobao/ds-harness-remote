@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { registerControlRoute, type HostWebServerLike } from '../src/control-route.js'
+import { createLanWebProbe } from '../src/client/lan-web.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from '../src/plugin-route-client.js'
 
 const servers: Server[] = []
@@ -15,6 +16,59 @@ const cleanup = async () => {
 afterEach(cleanup)
 
 describe('browser plugin route authority', () => {
+  it('skips LAN detection on desktop pages and shares a 404 probe on other IP pages', async () => {
+    const host = await carrier()
+    host.status = { mode: 'local' }
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { release = resolve })
+    const status = vi.fn(async () => pending)
+    const original: typeof fetch = (input, init) =>
+      new URL(String(input), host.baseUrl).pathname === '/__remote/lan-status'
+        ? status()
+        : fetch(input instanceof Request ? input : new URL(String(input), host.baseUrl), init)
+    const request = (wrapped: typeof fetch) => wrapped('api/bot', { method: 'POST', body: '{}' })
+
+    const desktop = createPluginRouteFetch(original, host.baseUrl, {
+      isLanWeb: createLanWebProbe(original, `${host.baseUrl}?dshDesktop=1`),
+    })
+    expect((await request(desktop)).status).toBe(200)
+    expect(status).not.toHaveBeenCalled()
+
+    const browser = createPluginRouteFetch(original, host.baseUrl, {
+      isLanWeb: createLanWebProbe(original, host.baseUrl),
+    })
+    const concurrent = Array.from({ length: 3 }, () => request(browser))
+    expect(status).toHaveBeenCalledOnce()
+    release(new Response(null, { status: 404 }))
+    expect((await Promise.all(concurrent)).every(response => response.ok)).toBe(true)
+    for (let index = 0; index < 3; index++) expect((await request(browser)).status).toBe(200)
+    expect(status).toHaveBeenCalledOnce()
+    expect(host.local).toHaveBeenCalledTimes(7)
+  })
+
+  it('shares a successful LAN probe and sends Bot requests through the original fetch', async () => {
+    let release!: (response: Response) => void
+    const pending = new Promise<Response>(resolve => { release = resolve })
+    const status = vi.fn(async () => pending)
+    const original = vi.fn<typeof fetch>((input) =>
+      new URL(String(input)).pathname === '/__remote/lan-status'
+        ? status()
+        : Promise.resolve(new Response('{}')))
+    const baseUrl = 'http://127.0.0.1:3080/'
+    const wrapped = createPluginRouteFetch(original, baseUrl, {
+      isLanWeb: createLanWebProbe(original, baseUrl),
+    })
+    const request = () => wrapped('api/bot', { method: 'POST', body: '{}' })
+    const first = request()
+    const second = request()
+    expect(status).toHaveBeenCalledOnce()
+    release(new Response(null, { status: 204, headers: { 'x-dsh-web-lan': '1' } }))
+    expect((await Promise.all([first, second])).every(response => response.ok)).toBe(true)
+    expect((await request()).ok).toBe(true)
+    expect(status).toHaveBeenCalledOnce()
+    expect(original).toHaveBeenCalledTimes(4)
+  })
+
   it('tunnels the first request through the real control envelope before any UI status arrives', async () => {
     await runScenarios([
       { name: 'relative route', prefix: '', kind: 'relative' },
