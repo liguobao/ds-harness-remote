@@ -69,7 +69,7 @@ const pluginSessions = new Promise<SessionsClientServiceLike>(resolve => { ready
 const pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch === 'function' && typeof document !== 'undefined'
   ? createPluginRouteFetch(originalPluginFetch.bind(window), document.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location.href),
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location.origin + (window.location.search ?? '')),
   })
   : undefined
 if (pluginRouteFetch !== undefined) window.fetch = pluginRouteFetch

@@ -9044,7 +9044,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location.href)
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location.origin + (page.location.search ?? ""))
   }) : void 0;
   pluginRouteFetch !== void 0 && (page.fetch = pluginRouteFetch);
   function controlRouteUnavailableStatus() {
