@@ -5,7 +5,9 @@ if (( EUID != 0 )); then
 fi
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+var_work=$(mktemp -d -p /var/tmp)
+run_work=$(mktemp -d -p /run)
+trap 'rm -rf "$work" "$var_work" "$run_work"' EXIT
 failures=0
 
 setup_case() {
@@ -70,7 +72,7 @@ run_runtime_yaml_and_path_isolation_case() {
     "$case_dir/opt/runtime.a/harness/node_modules/pnpm" \
     "$case_dir/opt/runtime.a/harness/node_modules/js-yaml" \
     "$case_dir/home/profiles/web/node_modules/ds-harness-remote" \
-    "$case_dir/user-nvm/bin" "$case_dir/ephemeral-fnm/bin"
+    "$var_work/user-nvm/bin" "$run_work/fnm/bin"
   cp -L "$real_node" "$case_dir/opt/runtime.a/node/bin/node"
   chmod 755 "$case_dir/opt/runtime.a/node/bin/node"
   printf '{"name":"harness","private":true}\n' > "$case_dir/opt/runtime.a/harness/package.json"
@@ -95,24 +97,26 @@ export class ServerCredentialStore {
   async load() { return null; }
 }
 JS
-  for bad_dir in "$case_dir/user-nvm/bin" "$case_dir/ephemeral-fnm/bin"; do
+  for bad_dir in "$var_work/user-nvm/bin" "$run_work/fnm/bin"; do
     printf '#!/usr/bin/env bash\necho "UNSAFE PATH DSH USED" >&2\nexit 97\n' > "$bad_dir/dsh"
     chmod 755 "$bad_dir/dsh"
   done
-  chown 65534:65534 "$case_dir/user-nvm/bin/dsh"
+  chown 65534:65534 "$var_work/user-nvm/bin/dsh"
   mkdir -p "$case_dir/mock-curl"
   printf '#!/usr/bin/env bash\nexit 44\n' > "$case_dir/mock-curl/curl"
   chmod 755 "$case_dir/mock-curl/curl"
   local -a problems=()
-  status=0
-  PATH="$case_dir/user-nvm/bin:$case_dir/ephemeral-fnm/bin:$case_dir/mock-curl:$PATH" \
-    DSH_INSTALL_ROOT="$case_dir/fresh-opt" DSH_HOME="$case_dir/home" DSH_PROFILE=web \
-    DSH_REMOTE_AUTOSTART=0 \
-    bash "$repo/scripts/install.sh" >"$case_dir/bootstrap.log" 2>&1 || status=$?
-  (( status == 44 )) || problems+=("expected private bootstrap curl exit 44 when skipping unsafe PATH dsh, got $status")
-  if grep -q 'UNSAFE PATH DSH USED' "$case_dir/bootstrap.log"; then
-    problems+=('unsafe caller PATH dsh was executed')
-  fi
+  for bad_dir in "$var_work/user-nvm/bin" "$run_work/fnm/bin"; do
+    status=0
+    PATH="$bad_dir:$case_dir/mock-curl:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+      DSH_INSTALL_ROOT="$case_dir/fresh-opt" DSH_HOME="$case_dir/home" DSH_PROFILE=web \
+      DSH_REMOTE_AUTOSTART=0 \
+      bash "$repo/scripts/install.sh" >"$case_dir/bootstrap.log" 2>&1 || status=$?
+    (( status == 44 )) || problems+=("expected private bootstrap curl exit 44 for $bad_dir, got $status")
+    if grep -q 'UNSAFE PATH DSH USED' "$case_dir/bootstrap.log"; then
+      problems+=("unsafe caller PATH dsh in $bad_dir was executed")
+    fi
+  done
   cat > "$case_dir/opt/runtime.a/harness/node_modules/.bin/dsh" <<'DSH'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -129,14 +133,14 @@ DSH
   chmod 755 "$case_dir/opt/runtime.a/harness/node_modules/.bin/dsh" "$case_dir/opt/bin/dsh"
 
   status=0
-  PATH="$case_dir/user-nvm/bin:$case_dir/ephemeral-fnm/bin:$PATH" \
+  PATH="$var_work/user-nvm/bin:$run_work/fnm/bin:$PATH" \
     DSH_INSTALL_ROOT="$case_dir/opt" DSH_HOME="$case_dir/home" DSH_PROFILE=web \
     DSH_REMOTE_AUTOSTART=0 DSH_REMOTE_REGISTRATION_TOKEN='' \
     bash "$repo/scripts/install.sh" >"$case_dir/empty-token.log" 2>&1 || status=$?
   (( status == 1 )) || problems+=("empty token should fail closed, got $status")
 
   status=0
-  PATH="$case_dir/user-nvm/bin:$case_dir/ephemeral-fnm/bin:$PATH" \
+  PATH="$var_work/user-nvm/bin:$run_work/fnm/bin:$PATH" \
     DSH_INSTALL_ROOT="$case_dir/opt" DSH_HOME="$case_dir/home" DSH_PROFILE=web \
     DSH_REMOTE_AUTOSTART=0 \
     bash "$repo/scripts/install.sh" >"$case_dir/install.log" 2>&1 || status=$?

@@ -232,9 +232,6 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   const remote = await import(pathToFileURL(path.resolve(path.dirname(pkgPath), entry)).href);
   const roots = [path.join(process.cwd(), 'package.json'), path.resolve(process.execPath, '../../../harness/package.json')];
   try { roots.push(fs.realpathSync(command)); } catch {}
-  for (const dir of (process.env.PATH || '').split(path.delimiter)) {
-    if (dir) try { roots.push(fs.realpathSync(path.join(dir, 'dsh'))); } catch {}
-  }
   let yaml;
   for (const candidate of roots) {
     if (!fs.existsSync(candidate)) continue;
