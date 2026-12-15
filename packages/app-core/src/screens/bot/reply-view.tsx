@@ -56,8 +56,8 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
 }) {
   const styles = useThemedStyles(createBotStyles)
   const localStyles = useThemedStyles(createReplyStyles)
-  const { colors } = useTheme()
-  const userBubblePalette = getUserBubblePalettes(colors).soft
+  const { colors, highContrast } = useTheme()
+  const userBubblePalette = getUserBubblePalettes(colors, highContrast).soft
   return (
     <View style={styles.section}>
       {stackBotReplies(rows).map(({ reply, texts }, i) => {
@@ -190,6 +190,7 @@ const createReplyStyles = (colors: ThemeColors) =>
     userBubble: {
       alignSelf: 'flex-end', maxWidth: '90%', padding: spacing.md,
       borderRadius: radius.lg, backgroundColor: colors.userBubble ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth, borderColor: colors.outline,
     },
     memberRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
     memberAvatar: { width: 26, height: 26, flexShrink: 0 },
@@ -200,6 +201,7 @@ const createReplyStyles = (colors: ThemeColors) =>
     memberBubble: {
       paddingHorizontal: spacing.md, paddingVertical: spacing.sm,
       borderRadius: radius.lg, backgroundColor: colors.surfaceStrong,
+      borderWidth: colors.outlineWidth, borderColor: colors.outline,
     },
     userRow: { alignItems: 'flex-end' },
     footerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.xs },

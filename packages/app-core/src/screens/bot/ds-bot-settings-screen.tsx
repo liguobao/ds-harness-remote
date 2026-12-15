@@ -166,7 +166,7 @@ export function DsBotSettingsModal({
   sectionResetKey?: number
   active?: boolean
 }) {
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
@@ -338,8 +338,8 @@ export function DsBotSettingsModal({
   )
 
   const usageView = useMemo(
-    () => buildDsBotUsageView(usageData, usageRange, scheme),
-    [usageData, usageRange, scheme, language],
+    () => buildDsBotUsageView(usageData, usageRange, scheme, highContrast),
+    [usageData, usageRange, scheme, highContrast, language],
   )
   const activityYear = useMemo(
     () => buildDsBotActivityYear(usageData, 53),

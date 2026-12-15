@@ -35,8 +35,8 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
   const selectedDevice = useAppStore(state => state.selectedDevice)
   const connection = useAppStore(state => state.connection)
   const error = useAppStore(state => state.error)
-  const { colors, paletteId } = useTheme()
-  const terminalPalette = buildThemeFromPalette(paletteId, 'dark')
+  const { colors, paletteId, highContrast } = useTheme()
+  const terminalPalette = buildThemeFromPalette(paletteId, 'dark', highContrast)
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth, landscape } = useResponsiveLayout()
   const appVersion = Application.nativeApplicationVersion ?? appPackage.version

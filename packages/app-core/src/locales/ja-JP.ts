@@ -825,7 +825,7 @@ const jaJP = {
     busySendMode: "生成中の送信方法", busySendQueue: "キュー", busySendQueueNote: "入力欄の上に一時保存し、いつでもタップで割り込み送信", busySendSteer: "割り込み", busySendSteerNote: "現在のターンにすぐ挿入", busySendModeSaveFailed: "送信方法の設定を保存できませんでした",
     statusBar: "ステータスバーを表示する",  statusBarSaveFailed: "ステータスバーの設定を保存できませんでした", statusBarSaveFailedBody: "ローカルストレージに書き込めませんでした。もう一度試してください。",
     theme: "ダークモード", themeLight: "ライト", themeDark: "ダーク", themeSystem: "システム設定に従う",
-    highContrast: "高コントラスト", highContrastDetail: "文字・枠線・状態色のコントラストを強める",
+    highContrast: "高コントラスト",
     chat: "チャット",
     defaultPermission: "新しいチャットのデフォルトの権限", defaultPermissionHost: "デフォルトの権限を使用する", defaultPermissionHostDescription: "DeepSeek Harness はコンピューターの設定に従います。Codex はワークスペースへの書き込みを許可します。", defaultPermissionNote: "新しい DSH / Codex 会話にのみ適用されます。既存の会話は変更されません。",
     defaultPermissionFullAccessTitle: "新しいチャットにフルアクセスを使用しますか?", defaultPermissionFullAccessBody: "この電話で作成された DeepSeek Harness および Codex チャットは、毎回確認することなくファイルを変更したり、コマンドを実行したりすることができます。各チャットで権限を変更することもできます。", defaultPermissionSaveFailed: "デフォルトの権限を保存できませんでした", defaultPermissionSaveFailedBody: "ローカルストレージに書き込めませんでした。もう一度試してください。", defaultPermissionNotConfirmed: "コンピュータは、新しいチャットのデフォルトの権限を確認しませんでした。再接続してもう一度お試しください。",

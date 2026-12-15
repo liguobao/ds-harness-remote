@@ -76,10 +76,14 @@ vi.mock('lucide-react-native', () => ({
 }))
 
 import {
+  ACTIVITY_HEATMAP_SCALES,
   BRAND_COLORS,
+  CHART_SERIES_PALETTES,
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
   DEFAULT_THEME_PALETTE,
+  HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES,
+  HIGH_CONTRAST_CHART_SERIES_PALETTES,
   PALETTE_STOPS,
   SEARCH_HIGHLIGHT_TOKENS,
   SEMANTIC_DANGER_TOKENS,
@@ -97,6 +101,7 @@ import {
   parseThemePaletteId,
   resolveThemeColors,
   resolveThemePaletteId,
+  terminalAnsiPalette,
   type ChatAccentPreset,
   type ColorScheme,
   type ThemeColors,
@@ -106,7 +111,14 @@ import { getDshCategoryTheme, type DshFileCategory } from '../src/ui/file-glyph'
 import { resolveAttentionBackendIdentity } from '../src/lib/attention-backend'
 import { attentionSurfacePalette } from '../src/screens/attention-inbox/theme'
 import { buildDsBotUsageView } from '../src/screens/bot/ds-bot-usage-data'
-import { highlightCode } from '../src/ui/syntax-highlight'
+import {
+  DARK_CODE_PALETTE,
+  HIGH_CONTRAST_DARK_CODE_PALETTE,
+  HIGH_CONTRAST_LIGHT_CODE_PALETTE,
+  LIGHT_CODE_PALETTE,
+  highlightCode,
+  syntaxPaletteForTheme,
+} from '../src/ui/syntax-highlight'
 
 function parseHexRgb(hex: string): [number, number, number] {
   const clean = hex.trim().replace(/^#/, '')
@@ -527,6 +539,11 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(resolveThemeColors(scheme, paletteId, true)).toBe(colors)
           expect(colors.border).not.toBe(normal.border)
           expect(colors.ink).not.toBe(normal.ink)
+          expect(normal.outline).toBe('transparent')
+          expect(colors.outline).toBe(colors.separator)
+          expect(contrastRatio(colors.outline, colors.background)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.outline, colors.card)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.outline, colors.surfaceStrong)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.ink, colors.background)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.muted, colors.card)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.subtle, colors.background)).toBeGreaterThanOrEqual(7.0)
@@ -582,6 +599,234 @@ describe('chat appearance settings and syntax highlighting', () => {
     expect(paletteHighlightTokens('blue', 'dark', true).primary).toBe(COLOR_PALETTES.blue.scale[200])
     expect(paletteHighlightTokens('blue', 'light').primary).toBe(COLOR_PALETTES.blue.scale[600])
     expect(paletteHighlightTokens('blue', 'dark').primary).toBe(COLOR_PALETTES.blue.scale[400])
+  })
+
+  it('derives opaque, AAA-readable high-contrast user bubble palettes without changing the normal cache path', async () => {
+    const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
+      (['light', 'dark'] as const).map(scheme => ({
+        name: `${paletteId}:${scheme}:bubble-high-contrast`,
+        run: () => {
+          const colors = buildThemeFromPalette(paletteId, scheme, true)
+          const bubbles = getUserBubblePalettes(colors, true)
+          expect(getUserBubblePalettes(colors, true)).toBe(bubbles)
+          expect(getUserBubblePalettes(colors)).not.toBe(bubbles)
+          expect(getUserBubblePalettes(colors)).toBe(getUserBubblePalettes(colors, false))
+
+          for (const entry of [
+            { name: 'solid', palette: bubbles.solid, backdrop: colors.primary },
+            { name: 'bubble', palette: bubbles.bubble, backdrop: colors.inverse },
+          ] as const) {
+            const { palette, backdrop } = entry
+            expect(palette.primarySoft, entry.name).toMatch(/^#[0-9a-f]{6}$/i)
+            expect(palette.surfaceStrong, entry.name).toMatch(/^#[0-9a-f]{6}$/i)
+            expect(palette.toolSurface, entry.name).toMatch(/^#[0-9a-f]{6}$/i)
+            expect(palette.border, entry.name).toBe(palette.ink)
+            expect(contrastRatio(palette.ink, backdrop), `${entry.name} ink`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.ink, palette.primarySoft!, backdrop), `${entry.name} chip`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.ink, palette.surfaceStrong!, backdrop), `${entry.name} strong surface`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.ink, palette.toolSurface!, backdrop), `${entry.name} tool surface`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.searchMatchFg!, palette.searchMatchBg!, backdrop), `${entry.name} search`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.searchMatchActiveFg!, palette.searchMatchActiveBg!, backdrop), `${entry.name} active search`).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(palette.searchMatchBg!, backdrop), `${entry.name} search fill`).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(palette.searchMatchActiveBg!, backdrop), `${entry.name} active search fill`).toBeGreaterThanOrEqual(3.0)
+            expect(oklabDistance(palette.searchMatchBg!, palette.searchMatchActiveBg!, backdrop), `${entry.name} search distinction`).toBeGreaterThanOrEqual(15.0)
+          }
+
+          const soft = bubbles.soft
+          expect(soft.primarySoft).toMatch(/^#[0-9a-f]{6}$/i)
+          expect(soft.surfaceStrong).toMatch(/^#[0-9a-f]{6}$/i)
+          expect(soft.toolSurface).toMatch(/^#[0-9a-f]{6}$/i)
+          expect(soft.border).toBe(colors.outline)
+          expect(contrastRatio(soft.ink, soft.surfaceStrong!, colors.userBubble!)).toBeGreaterThanOrEqual(7.0)
+          for (const backdrop of [colors.userBubble!, colors.primarySoft] as const) {
+            expect(contrastRatio(soft.ink, backdrop)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(soft.primary, soft.primarySoft!, backdrop)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(soft.ink, soft.surfaceStrong!, backdrop)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(soft.searchMatchFg!, soft.searchMatchBg!, backdrop)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(soft.searchMatchActiveFg!, soft.searchMatchActiveBg!, backdrop)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(soft.searchMatchBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(soft.searchMatchActiveBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(soft.border, backdrop)).toBeGreaterThanOrEqual(3.0)
+          }
+        },
+      })),
+    )
+
+    await runScenarios(scenarios)
+  })
+
+  it('applies high contrast when an explicit code theme targets the opposite scheme', () => {
+    for (const paletteId of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const appColors = buildThemeFromPalette(paletteId, scheme, true)
+        const codeScheme = scheme === 'light' ? 'dark' : 'light'
+        const expected = buildThemeFromPalette(paletteId, codeScheme, true)
+        const high = syntaxPaletteForTheme(appColors, codeScheme, paletteId, true)
+        const normal = syntaxPaletteForTheme(appColors, codeScheme, paletteId, false)
+
+        expect(high.background).toBe(expected.codeSurface)
+        expect(high.headerBackground).toBe(expected.codeHeader)
+        expect(high.border).toBe(expected.separator)
+        expect(high.headerText).toBe(expected.muted)
+        expect(high.plain).toBe(expected.ink)
+        expect(high).not.toEqual(normal)
+        expect(high.background).not.toBe(normal.background)
+
+        const direct = syntaxPaletteForTheme(appColors, scheme)
+        expect(direct.background).toBe(appColors.codeSurface)
+        expect(direct.plain).toBe(appColors.ink)
+      }
+    }
+  })
+
+  it('keeps high-contrast syntax tokens AAA readable for auto/light/dark code themes in both schemes', () => {
+    const tokenKinds = ['comment', 'string', 'keyword', 'number', 'type', 'property'] as const
+    // The normal-mode palettes are the pre-existing defaults; high contrast must not alter them.
+    expect(LIGHT_CODE_PALETTE.comment).toBe('#0F7A2E')
+    expect(LIGHT_CODE_PALETTE.keyword).toBe('#8B2FC9')
+    expect(DARK_CODE_PALETTE.comment).toBe('#4ADE80')
+    expect(DARK_CODE_PALETTE.string).toBe('#F87171')
+
+    for (const paletteId of THEME_PALETTE_IDS) {
+      for (const scheme of ['light', 'dark'] as const) {
+        for (const highContrast of [false, true]) {
+          for (const codeTheme of ['auto', 'light', 'dark'] as const) {
+            const appColors = buildThemeFromPalette(paletteId, scheme, highContrast)
+            const codeScheme = codeTheme === 'dark' || (codeTheme === 'auto' && scheme === 'dark')
+              ? 'dark' as const
+              : 'light' as const
+            // Mirrors CodeBlockView: same-scheme code reuses the app theme colors,
+            // a cross-scheme code theme rebuilds the target theme at that scheme.
+            const palette = syntaxPaletteForTheme(
+              appColors,
+              codeScheme,
+              codeScheme === scheme ? undefined : paletteId,
+              highContrast,
+            )
+            const codeColors = codeScheme === scheme
+              ? appColors
+              : buildThemeFromPalette(paletteId, codeScheme, highContrast)
+            const base = highContrast
+              ? (codeScheme === 'dark' ? HIGH_CONTRAST_DARK_CODE_PALETTE : HIGH_CONTRAST_LIGHT_CODE_PALETTE)
+              : (codeScheme === 'dark' ? DARK_CODE_PALETTE : LIGHT_CODE_PALETTE)
+
+            expect(palette.background).toBe(codeColors.codeSurface)
+            expect(palette.headerBackground).toBe(codeColors.codeHeader)
+            expect(palette.border).toBe(codeColors.separator)
+            expect(palette.headerText).toBe(codeColors.muted)
+            expect(palette.plain).toBe(codeColors.ink)
+            for (const kind of tokenKinds) {
+              expect(palette[kind], `${paletteId}:${scheme}:${codeTheme}:${highContrast ? 'hc' : 'normal'} ${kind}`).toBe(base[kind])
+              if (highContrast) {
+                expect(
+                  contrastRatio(palette[kind], palette.background),
+                  `${paletteId}:${scheme}:${codeTheme}:${kind} on ${palette.background}`,
+                ).toBeGreaterThanOrEqual(7.0)
+              }
+            }
+          }
+        }
+      }
+    }
+  })
+
+  it('keeps normal and high-contrast syntax palettes isolated in the shared ThemeColors cache', () => {
+    const colors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, 'light', true)
+    const normal = syntaxPaletteForTheme(colors, 'light', undefined, false)
+    const high = syntaxPaletteForTheme(colors, 'light', undefined, true)
+    expect(normal.comment).toBe(LIGHT_CODE_PALETTE.comment)
+    expect(high.comment).toBe(HIGH_CONTRAST_LIGHT_CODE_PALETTE.comment)
+    expect(syntaxPaletteForTheme(colors, 'light', undefined, false).comment).toBe(LIGHT_CODE_PALETTE.comment)
+    expect(syntaxPaletteForTheme(colors, 'light', undefined, true).comment).toBe(HIGH_CONTRAST_LIGHT_CODE_PALETTE.comment)
+  })
+
+  it('provides distinct high-contrast chart and heatmap palettes while keeping default outputs unchanged', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      const colors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme, true)
+      expect(chartSeriesPalette(scheme)).toBe(CHART_SERIES_PALETTES[scheme])
+      expect(chartSeriesPalette(scheme, false)).toBe(CHART_SERIES_PALETTES[scheme])
+
+      const chart = chartSeriesPalette(scheme, true)
+      expect(chart).toBe(HIGH_CONTRAST_CHART_SERIES_PALETTES[scheme])
+      expect(chart).not.toEqual(CHART_SERIES_PALETTES[scheme])
+      expect(chart).toHaveLength(8)
+      expect(new Set(chart).size).toBe(chart.length)
+      for (const seriesColor of chart) {
+        expect(contrastRatio(seriesColor, colors.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(seriesColor, colors.background)).toBeGreaterThanOrEqual(4.5)
+      }
+      for (let i = 0; i < chart.length; i += 1) {
+        for (let j = i + 1; j < chart.length; j += 1) {
+          expect(oklabDistance(chart[i]!, chart[j]!)).toBeGreaterThanOrEqual(9.0)
+        }
+      }
+
+      expect(activityHeatmapScale(scheme)).toBe(ACTIVITY_HEATMAP_SCALES[scheme])
+      expect(activityHeatmapScale(scheme, false)).toBe(ACTIVITY_HEATMAP_SCALES[scheme])
+      const heat = activityHeatmapScale(scheme, true)
+      expect(heat).toBe(HIGH_CONTRAST_ACTIVITY_HEATMAP_SCALES[scheme])
+      expect(heat).not.toEqual(ACTIVITY_HEATMAP_SCALES[scheme])
+      expect(new Set(heat).size).toBe(5)
+      const heatLuminances = heat.map(hex => relativeLuminance(parseHexRgb(hex)))
+      // Level 0 stays neutral grey even in high contrast; green must mean activity.
+      const [neutralR, neutralG, neutralB] = parseHexRgb(heat[0]!)
+      expect(neutralR).toBe(neutralG)
+      expect(neutralG).toBe(neutralB)
+      for (let i = 0; i < heat.length; i += 1) {
+        expect(contrastRatio(heat[i]!, colors.card)).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(heat[i]!, colors.background)).toBeGreaterThanOrEqual(3.0)
+        expect(contrastRatio(heat[i]!, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+        if (i > 0) {
+          if (scheme === 'light') expect(heatLuminances[i]!).toBeLessThan(heatLuminances[i - 1]!)
+          else expect(heatLuminances[i]!).toBeGreaterThan(heatLuminances[i - 1]!)
+          expect(oklabDistance(heat[i]!, heat[i - 1]!)).toBeGreaterThanOrEqual(5.0)
+          const adjacentLuminanceRatio = scheme === 'light'
+            ? heatLuminances[i - 1]! / heatLuminances[i]!
+            : heatLuminances[i]! / heatLuminances[i - 1]!
+          expect(adjacentLuminanceRatio, `${scheme} heat step ${i - 1} -> ${i}`).toBeGreaterThanOrEqual(1.5)
+        }
+      }
+    }
+  })
+
+  it('derives 16 distinct, readable ANSI colors for normal and high-contrast terminals', () => {
+    const keys = [
+      'black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white',
+      'brightBlack', 'brightRed', 'brightGreen', 'brightYellow', 'brightBlue', 'brightMagenta', 'brightCyan', 'brightWhite',
+    ] as const
+    const hueFamilies: Array<{ keys: readonly string[]; matches: (channels: [number, number, number]) => boolean }> = [
+      { keys: ['red', 'brightRed'], matches: ([r, g, b]) => r > g && r > b },
+      { keys: ['green', 'brightGreen'], matches: ([r, g, b]) => g > r && g > b },
+      { keys: ['yellow', 'brightYellow'], matches: ([r, g, b]) => r > b && g > b },
+      { keys: ['blue', 'brightBlue'], matches: ([r, g, b]) => b > r && b > g },
+      { keys: ['magenta', 'brightMagenta'], matches: ([r, g, b]) => r > g && b > g },
+      { keys: ['cyan', 'brightCyan'], matches: ([r, g, b]) => g > r && b > r },
+    ]
+
+    for (const scheme of ['light', 'dark'] as const) {
+      const normal = terminalAnsiPalette(scheme)
+      const high = terminalAnsiPalette(scheme, true)
+      expect(high).not.toEqual(normal)
+      for (const [highContrast, ansi] of [[false, normal], [true, high]] as const) {
+        const colors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme, highContrast)
+        expect(Object.keys(ansi).sort()).toEqual([...keys].sort())
+        expect(new Set(Object.values(ansi)).size).toBe(keys.length)
+        const minimum = highContrast ? 7.0 : 4.5
+        for (const key of keys) {
+          expect(contrastRatio(ansi[key], colors.background), `${scheme}:${key}`).toBeGreaterThanOrEqual(minimum)
+        }
+        for (let i = 0; i < keys.length; i += 1) {
+          for (let j = i + 1; j < keys.length; j += 1) {
+            expect(oklabDistance(ansi[keys[i]!], ansi[keys[j]!])).toBeGreaterThanOrEqual(5.0)
+          }
+        }
+        for (const family of hueFamilies) {
+          for (const key of family.keys) {
+            expect(family.matches(parseHexRgb(ansi[key as keyof typeof ansi])), `${scheme}:${key}`).toBe(true)
+          }
+        }
+      }
+    }
   })
 
   it('keeps built theme semantic tokens and attention states invariant when Crimson, Amber, Sky, or Sage scales are modified', async () => {
@@ -707,6 +952,16 @@ describe('chat appearance settings and syntax highlighting', () => {
       const view = buildDsBotUsageView(rawUsage, '24h', scheme)
       expect(view.byOwner.map(row => row.color)).toEqual([expected[0], expected[1]])
       expect(view.byModel.map(row => row.color)).toEqual([expected[0], expected[1]])
+
+      const highContrastExpected = chartSeriesPalette(scheme, true)
+      const highContrastView = buildDsBotUsageView(rawUsage, '24h', scheme, true)
+      expect(highContrastView.byOwner.map(row => row.color)).toEqual([highContrastExpected[0], highContrastExpected[1]])
+      expect(highContrastView.byModel.map(row => row.color)).toEqual([highContrastExpected[0], highContrastExpected[1]])
+      const highContrastColors = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme, true)
+      for (const seriesColor of highContrastExpected) {
+        expect(contrastRatio(seriesColor, highContrastColors.card)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(seriesColor, highContrastColors.background)).toBeGreaterThanOrEqual(4.5)
+      }
 
       const surface = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme)
       const backendSamples = [

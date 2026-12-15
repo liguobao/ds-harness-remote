@@ -1,5 +1,7 @@
 import {
+  DARK_HIGH_CONTRAST_NEUTRAL_SURFACE,
   DARK_NEUTRAL_SURFACE,
+  LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE,
   LIGHT_NEUTRAL_SURFACE,
   buildThemeFromPalette,
   type ColorScheme,
@@ -71,20 +73,77 @@ export const DARK_CODE_PALETTE: SyntaxPalette = {
   operator: DARK_NEUTRAL_SURFACE.ink,
 }
 
-const themeSyntaxCache = new WeakMap<ThemeColors, { light: SyntaxPalette; dark: SyntaxPalette }>()
+/**
+ * Explicit AAA token palettes for the opt-in high-contrast themes. Each token
+ * reaches >= 7:1 against the #F5F5F5 (light) / #0D0D0D (dark) code surface.
+ * The normal palettes above are intentionally left untouched.
+ */
+export const HIGH_CONTRAST_LIGHT_CODE_PALETTE: SyntaxPalette = {
+  background: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
+  border: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
+  headerText: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
+  plain: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  comment: '#0A5D2A',
+  string: '#8B0000',
+  keyword: '#5B21B6',
+  number: '#1E3A8A',
+  type: '#0C5259',
+  function: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  property: '#1E3A8A',
+  operator: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+}
 
-/** Derives a code-block syntax palette anchored to the active theme palette and target scheme. */
+export const HIGH_CONTRAST_DARK_CODE_PALETTE: SyntaxPalette = {
+  background: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
+  headerBackground: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
+  border: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
+  headerText: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
+  plain: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  comment: '#4ADE80',
+  string: '#FCA5A5',
+  keyword: '#D8B4FE',
+  number: '#93C5FD',
+  type: '#5EEAD4',
+  function: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+  property: '#BFDBFE',
+  operator: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
+}
+
+interface ThemeSyntaxPalettes {
+  light: SyntaxPalette
+  dark: SyntaxPalette
+}
+
+const themeSyntaxCache = new WeakMap<ThemeColors, ThemeSyntaxPalettes>()
+// Kept separate so a high-contrast call never leaks a stronger palette into
+// the cached normal palette for the same ThemeColors instance (and vice versa).
+const highContrastThemeSyntaxCache = new WeakMap<ThemeColors, ThemeSyntaxPalettes>()
+
+/**
+ * Derives a code-block syntax palette anchored to the active theme palette and
+ * target scheme. When `highContrast` is true and `paletteId` is omitted, the
+ * caller is expected to pass `colors` from the high-contrast theme (as
+ * `CodeBlockView` does for a code theme matching the app scheme); only the
+ * token ink comes from the high-contrast palette.
+ */
 export function syntaxPaletteForTheme(
   colors: ThemeColors,
   codeScheme: ColorScheme,
   paletteId?: ThemePaletteId,
+  highContrast = false,
 ): SyntaxPalette {
-  const effectiveColors = paletteId !== undefined ? buildThemeFromPalette(paletteId, codeScheme) : colors
-  let cached = themeSyntaxCache.get(effectiveColors)
+  const effectiveColors = paletteId !== undefined
+    ? buildThemeFromPalette(paletteId, codeScheme, highContrast)
+    : colors
+  const cache = highContrast ? highContrastThemeSyntaxCache : themeSyntaxCache
+  let cached = cache.get(effectiveColors)
   if (cached === undefined) {
+    const lightBase = highContrast ? HIGH_CONTRAST_LIGHT_CODE_PALETTE : LIGHT_CODE_PALETTE
+    const darkBase = highContrast ? HIGH_CONTRAST_DARK_CODE_PALETTE : DARK_CODE_PALETTE
     cached = {
       light: {
-        ...LIGHT_CODE_PALETTE,
+        ...lightBase,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surfaceMuted ?? effectiveColors.surfaceStrong,
         border: effectiveColors.separator,
@@ -94,7 +153,7 @@ export function syntaxPaletteForTheme(
         operator: effectiveColors.ink,
       },
       dark: {
-        ...DARK_CODE_PALETTE,
+        ...darkBase,
         background: effectiveColors.codeSurface ?? effectiveColors.background,
         headerBackground: effectiveColors.codeHeader ?? effectiveColors.surface,
         border: effectiveColors.separator,
@@ -104,7 +163,7 @@ export function syntaxPaletteForTheme(
         operator: effectiveColors.ink,
       },
     }
-    themeSyntaxCache.set(effectiveColors, cached)
+    cache.set(effectiveColors, cached)
   }
   return codeScheme === 'dark' ? cached.dark : cached.light
 }

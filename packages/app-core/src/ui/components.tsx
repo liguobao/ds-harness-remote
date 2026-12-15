@@ -461,7 +461,7 @@ export function Button({ label, onPress, icon: Icon, variant = 'primary', loadin
         styles.button,
         variantStyle,
         pressed && !isDisabled && styles.buttonPressed,
-        isDisabled && !showLoadingLabel && styles.disabled,
+        disabled && !loading && styles.disabled,
       ]}
     >
       {loading && !showLoadingLabel
@@ -746,8 +746,8 @@ function createStyles(colors: ThemeColors) {
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
     button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
     buttonPrimary: { backgroundColor: colors.primary },
-    buttonTinted: { backgroundColor: colors.primarySoft },
-    buttonSecondary: { backgroundColor: colors.surfaceStrong },
+    buttonTinted: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
+    buttonSecondary: { backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     buttonDanger: { backgroundColor: colors.dangerSoft, borderWidth: 1, borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65) },
     buttonQuiet: { backgroundColor: 'transparent' },
     buttonInverse: { backgroundColor: colors.inverse },

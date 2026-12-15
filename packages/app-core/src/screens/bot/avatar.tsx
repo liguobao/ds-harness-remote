@@ -13,7 +13,7 @@ export function BotAvatar({ bot, size = 40 }: {
   bot: Pick<BotEntry, 'id'> & Partial<Pick<BotEntry, 'avatar' | 'color' | 'engine' | 'model' | 'appliedModel'>>
   size?: number
 }) {
-  const { scheme } = useTheme()
+  const { scheme, colors, highContrast } = useTheme()
   const uid = useId().replace(/:/g, '')
   const [brokenImage, setBrokenImage] = useState('')
   const rawImage = bot.avatar?.image && bot.avatar.image !== brokenImage ? bot.avatar.image : undefined
@@ -25,7 +25,13 @@ export function BotAvatar({ bot, size = 40 }: {
     return (
       <Image
         source={{ uri: rawImage }}
-        style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: Math.round(size * 0.28),
+          borderWidth: highContrast ? Math.max(1, Math.round(size * 0.04)) : 0,
+          borderColor: colors.outline,
+        }}
         onError={() => setBrokenImage(rawImage)}
       />
     )
@@ -48,6 +54,7 @@ export function BotAvatar({ bot, size = 40 }: {
       {Boolean(character.shade) && <Path d={character.shade!} fill="#000" opacity={.14} />}
       {Boolean(character.light) && <Path d={character.light!} fill="#fff" opacity={.16} />}
     </G>
+    {highContrast && <Rect x={2} y={2} width={96} height={96} rx={24} fill="none" stroke={colors.outline} strokeWidth={4} />}
   </Svg>
 }
 
@@ -136,8 +143,18 @@ export function RoomAvatar({
   avatar?: { image?: string }
   size?: number
 }) {
+  const { colors, highContrast } = useTheme()
   if (typeof avatar?.image === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(avatar.image)) {
-    return <Image source={{ uri: avatar.image }} style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }} />
+    return <Image
+      source={{ uri: avatar.image }}
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.28),
+        borderWidth: highContrast ? Math.max(1, Math.round(size * 0.04)) : 0,
+        borderColor: colors.outline,
+      }}
+    />
   }
   const shown = members.slice(0, 3)
   if (shown.length === 0) return null

@@ -1209,7 +1209,9 @@ function HandoffContextCard({
     : colors.surface
   const cardBorder = nestedContrastSurface
     ? palette.border
-    : palette.surfaceStrong
+    : colors.outlineWidth > 0
+      ? colors.separator
+      : palette.surfaceStrong
   const chipBg = nestedContrastSurface
     ? palette.surfaceStrong
     : colors.surfaceStrong
@@ -1335,7 +1337,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
   onSendPrompt?: (text: string) => Promise<boolean>
   searchHighlight?: SearchHighlightState
 }) {
-  const { colors, appearance } = useTheme()
+  const { colors, appearance, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const fallbackFilePress = useWorkspaceFilePress()
   const turnDiffCtx = useContext(TurnDiffContext)
@@ -1412,7 +1414,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
     const showBubbleContent = hasBubbleText || showImages
     const solidText = colors.onPrimary ?? colors.white
     const isSolid = !userBubble && appearance.bubbleStyle === 'solid'
-    const userPalettes = getUserBubblePalettes(colors)
+    const userPalettes = getUserBubblePalettes(colors, highContrast)
     const activePalette = userBubble ? userPalettes.bubble : isSolid ? userPalettes.solid : userPalettes.soft
     const pagedBody = displayBody.length > USER_MESSAGE_INLINE_LIMIT
       ? <PagedUserText key={item.id} text={displayBody} tint={activePalette.ink} palette={activePalette} searchHighlight={searchHighlight} />
@@ -1736,11 +1738,11 @@ export function ChatImages({ images, alignEnd = false, tool = false }: { images:
 }
 
 function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayDetail }) {
-  const { colors, scheme, paletteId, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme = useDarkCode ? 'dark' : 'light'
-  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId, highContrast)
   const trimmed = detail.text.trimStart()
   const likelyJson = detail.format !== 'markdown' && (trimmed.startsWith('{') || trimmed.startsWith('['))
   const tokens = useMemo(

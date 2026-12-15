@@ -20,6 +20,7 @@ export function createStyles(
   const t = compactType
   const m = resolveChatMetrics(appearance)
   const dark = isDarkHex(colors.background)
+  const highContrastOutline = colors.outlineWidth > 0
   const toolSurface = colors.toolSurface ?? colors.grouped
   const rowPressFill = hexToRgba(colors.ink, dark ? 0.06 : 0.04)
   return StyleSheet.create({
@@ -137,7 +138,7 @@ export function createStyles(
     userBlock: { alignSelf: 'flex-end', alignItems: 'flex-end', gap: 6, maxWidth: '86%', marginTop: m.turnTopGap, marginBottom: m.turnBottomGap },
     userContent: { paddingHorizontal: m.bubblePaddingH, paddingVertical: m.bubblePaddingV },
     userMediaOnly: { paddingHorizontal: 0, paddingVertical: 0 },
-    userSoftBubble: { backgroundColor: colors.userBubble ?? colors.surfaceStrong, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
+    userSoftBubble: { backgroundColor: colors.userBubble ?? colors.surfaceStrong, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: colors.outlineWidth, borderColor: colors.outline, maxWidth: '100%' },
     userTintedBubble: { backgroundColor: colors.primarySoft, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, maxWidth: '100%' },
     userSolidBubble: { backgroundColor: colors.primary, borderRadius: m.bubbleRadius, borderTopRightRadius: 6, maxWidth: '100%' },
     userMinimalBubble: { backgroundColor: 'transparent', borderRadius: m.bubbleRadius, borderTopRightRadius: 6, borderWidth: 1, borderColor: colors.border, maxWidth: '100%' },
@@ -305,7 +306,9 @@ export function createStyles(
     },
     activityGroupPending: {
       backgroundColor: toolSurface,
-      borderColor: hexToRgba(colors.warning, dark ? 0.42 : 0.34),
+      borderColor: highContrastOutline
+        ? colors.warningBorder ?? colors.warning
+        : hexToRgba(colors.warning, dark ? 0.42 : 0.34),
     },
     activityGroupExpanded: {
       backgroundColor: toolSurface,
@@ -395,7 +398,9 @@ export function createStyles(
     },
     toolCardFailed: {
       backgroundColor: hexToRgba(colors.danger, dark ? 0.1 : 0.05),
-      borderColor: hexToRgba(colors.danger, dark ? 0.34 : 0.24),
+      borderColor: highContrastOutline
+        ? colors.dangerBorder ?? colors.danger
+        : hexToRgba(colors.danger, dark ? 0.34 : 0.24),
     },
     toolRow: {
       minHeight: 32,
@@ -559,7 +564,7 @@ export function createStyles(
     toolDetailLabel: { ...t.caption, color: colors.muted },
     toolDetailRetry: { alignSelf: 'flex-start', paddingVertical: 2 },
     toolDetailRetryAction: { color: colors.ink, fontWeight: '500' },
-    toolDetailCode: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, backgroundColor: colors.codeSurface ?? colors.surfaceStrong, borderRadius: radius.sm, padding: 9 },
+    toolDetailCode: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, backgroundColor: colors.codeSurface ?? colors.surfaceStrong, borderRadius: radius.sm, borderWidth: colors.outlineWidth, borderColor: colors.outline, padding: 9 },
     toolDetailTruncated: { ...t.caption, color: colors.warning },
     permissionCard: {
       ...continuousRadius(radius.xl),
@@ -605,6 +610,8 @@ export function createStyles(
     queueDock: {
       ...continuousRadius(radius.md),
       backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
       paddingHorizontal: spacing.sm,
       paddingVertical: 6,
       marginBottom: spacing.xs,
@@ -710,6 +717,8 @@ export function createStyles(
     replyDot: { ...t.caption, fontSize: 16, lineHeight: 16, fontWeight: '700' },
     composerTray: {
       backgroundColor: colors.surfaceMuted ?? colors.surfaceStrong,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
       ...continuousRadius(radius.md),
       paddingHorizontal: spacing.xs,
       paddingVertical: spacing.xs,
@@ -791,6 +800,8 @@ export function createStyles(
     expandedComposerCard: {
       flex: 1,
       backgroundColor: colors.elevated,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
       borderTopLeftRadius: 28,
       borderTopRightRadius: 28,
       paddingHorizontal: spacing.md,

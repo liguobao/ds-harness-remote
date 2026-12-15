@@ -19,7 +19,7 @@ window.receive = message => {
  if(message.type==='write'){if(message.reset)term.reset();term.write(message.data,()=>send({type:'ack',id:message.id}));}
  if(message.type==='enabled')term.options.disableStdin=!message.value;
  if(message.type==='focus')term.focus();
- if(message.type==='theme'){document.body.style.background=message.background;term.options.theme={background:message.background,foreground:message.foreground,cursor:message.cursor,selectionBackground:message.selection};}
+ if(message.type==='theme'){document.body.style.background=message.background;term.options.theme={...term.options.theme,background:message.background,foreground:message.foreground,cursor:message.cursor,selectionBackground:message.selection,selectionForeground:message.selectionForeground,...(message.ansi||{})};}
 };
 new ResizeObserver(()=>fit.fit()).observe(document.getElementById('terminal'));
 fit.fit();send({type:'ready',cols:term.cols,rows:term.rows});

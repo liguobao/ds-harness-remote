@@ -823,7 +823,7 @@ const zhTW = {
     busySendMode: '執行中傳送方式', busySendQueue: '排隊傳送', busySendQueueNote: '先在輸入框上方暫存，可點擊插隊', busySendSteer: '插話傳送', busySendSteerNote: '直接插入目前對話，不進入佇列', busySendModeSaveFailed: '無法儲存執行中傳送方式設定',
     statusBar: '顯示狀態列',  statusBarSaveFailed: '無法儲存狀態列設定', statusBarSaveFailedBody: '本地儲存寫入失敗，請重試。',
     theme: '深色模式', themeLight: '淺色', themeDark: '深色', themeSystem: '跟隨系統',
-    highContrast: '高對比度', highContrastDetail: '增強文字、邊框和狀態色的對比度',
+    highContrast: '高對比度',
     chat: '對話',
     defaultPermission: '新對話預設許可權', defaultPermissionHost: '使用預設許可權', defaultPermissionHostDescription: 'DSH 沿用電腦端設定，Codex 使用工作區內修改。', defaultPermissionNote: '僅影響新建的 DSH / Codex 對話，已有對話不變。',
     defaultPermissionFullAccessTitle: '新對話預設開啟完全許可權？', defaultPermissionFullAccessBody: '此後在手機上新建的 DeepSeek Harness 和 Codex 對話都可直接修改檔案和執行命令，不再逐次確認。你仍可在單個對話中更改許可權。', defaultPermissionSaveFailed: '無法儲存預設許可權', defaultPermissionSaveFailedBody: '本地儲存寫入失敗，請重試。', defaultPermissionNotConfirmed: '電腦端未確認新對話的預設許可權，請重新連線後重試。',

@@ -13,7 +13,13 @@ import {
 import * as Clipboard from 'expo-clipboard'
 import { SelectableText } from './selectable-text'
 import { useTheme } from './theme-context'
-import { SEARCH_HIGHLIGHT_TOKENS, SEMANTIC_SUCCESS_TOKENS, resolveChatMetrics } from './theme'
+import {
+  HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS,
+  SEARCH_HIGHLIGHT_TOKENS,
+  buildThemeFromPalette,
+  resolveChatMetrics,
+  type SearchHighlightTokens,
+} from './theme'
 import { monoFontFamily } from './platform-style'
 import { formatCodeLanguageLabel, highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken, type SyntaxTokenKind } from './syntax-highlight'
 import { IconCopyOutline, IconCheckOutline } from './dsh-icons'
@@ -111,7 +117,7 @@ function renderHighlightedLineTokens(
   baseIndex: number,
   activeLocalIndex: number | null,
   palette: SyntaxPalette,
-  scheme: 'light' | 'dark',
+  searchTokens: SearchHighlightTokens,
 ): React.ReactNode[] {
   const tokenStyles = getPaletteTokenStyles(palette)
   if (ranges.length === 0) {
@@ -119,7 +125,6 @@ function renderHighlightedLineTokens(
       token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
     )
   }
-  const searchTokens = SEARCH_HIGHLIGHT_TOKENS[scheme]
   const activeBg = searchTokens.activeBg
   const activeFg = searchTokens.activeFg
   const inactiveBg = searchTokens.bg
@@ -183,8 +188,8 @@ function renderHighlightedLineTokens(
 function splitHighlightedLines(
   tokens: readonly SyntaxToken[],
   palette: SyntaxPalette,
+  searchTokens: SearchHighlightTokens,
   searchHighlight?: CodeBlockSearchHighlight,
-  scheme: 'light' | 'dark' = 'light',
 ): React.ReactNode[][] {
   const tokenStyles = getPaletteTokenStyles(palette)
   const tokenChunks = partitionHighlightedCodeTokens(tokens)
@@ -200,7 +205,7 @@ function splitHighlightedLines(
         lineBase,
         searchHighlight.activeLocalIndex,
         palette,
-        scheme,
+        searchTokens,
       )
       lineBase += ranges.length
       return nodes
@@ -227,11 +232,23 @@ const ANDROID_SPLIT_LINE_TOKEN_THRESHOLD = 24
 export { formatCodeLanguageLabel }
 
 export const CodeBlockView = memo(function CodeBlockView({ code, language, style, searchHighlight }: CodeBlockProps) {
-  const { colors, scheme, paletteId, appearance } = useTheme()
+  const { colors, scheme, paletteId, appearance, highContrast } = useTheme()
   const metrics = resolveChatMetrics(appearance)
   const useDarkCode = appearance.codeTheme === 'dark' || (appearance.codeTheme === 'auto' && scheme === 'dark')
   const codeScheme: 'light' | 'dark' = useDarkCode ? 'dark' : 'light'
-  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId)
+  const palette = syntaxPaletteForTheme(colors, codeScheme, codeScheme === scheme ? undefined : paletteId, highContrast)
+  const codeColors = codeScheme === scheme || paletteId === undefined
+    ? colors
+    : buildThemeFromPalette(paletteId, codeScheme, highContrast)
+  const searchTokens = React.useMemo<SearchHighlightTokens>(() => {
+    const fallback = (highContrast ? HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS : SEARCH_HIGHLIGHT_TOKENS)[codeScheme]
+    return {
+      bg: codeColors.searchMatchBg ?? fallback.bg,
+      fg: codeColors.searchMatchFg ?? fallback.fg,
+      activeBg: codeColors.searchMatchActiveBg ?? fallback.activeBg,
+      activeFg: codeColors.searchMatchActiveFg ?? fallback.activeFg,
+    }
+  }, [codeColors, codeScheme, highContrast])
   const [copied, setCopied] = useState<boolean>(false)
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -249,12 +266,12 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
       searchHighlight.baseIndex,
       searchHighlight.activeLocalIndex,
       palette,
-      codeScheme,
+      searchTokens,
     )
-  }, [splitByLine, tokens, palette, searchHighlight, cleanCode, codeScheme])
+  }, [splitByLine, tokens, palette, searchHighlight, cleanCode, searchTokens])
   const highlightedLines = React.useMemo(
-    () => (splitByLine ? splitHighlightedLines(tokens, palette, searchHighlight, codeScheme) : null),
-    [splitByLine, tokens, palette, searchHighlight, codeScheme],
+    () => (splitByLine ? splitHighlightedLines(tokens, palette, searchTokens, searchHighlight) : null),
+    [splitByLine, tokens, palette, searchHighlight, searchTokens],
   )
 
   useEffect(() => {
@@ -327,7 +344,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
           ]}
         >
           {copied ? (
-            <IconCheckOutline size={16} color={SEMANTIC_SUCCESS_TOKENS[codeScheme].success} />
+            <IconCheckOutline size={16} color={codeColors.success} />
           ) : (
             <IconCopyOutline size={16} color={palette.headerText} />
           )}
