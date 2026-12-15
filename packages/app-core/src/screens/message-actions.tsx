@@ -216,10 +216,8 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
 
   const branch = async () => {
     if (!supportsBranch) return
-    Alert.alert(strings.messageActions.branch, undefined, [
-      { text: strings.common.cancel, style: 'cancel' },
-      { text: strings.messageActions.branch, onPress: () => { void useAppStore.getState().forkChatMessage(item).then(ok => { if (!ok) report() }) } },
-    ])
+    const ok = await useAppStore.getState().forkChatMessage(item)
+    if (!ok) report()
   }
 
   const copyButton = (
