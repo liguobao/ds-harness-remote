@@ -12,6 +12,7 @@ import {
   type ToolLifecycleState,
 } from '../src/ui/motion'
 import ukUA from '../src/locales/uk-UA'
+import { applyLanguagePreference, getActiveLanguage, strings } from '../src/locales/i18n'
 import {
   computeToolGroupProgress,
   extractEditDiffStats,
@@ -352,6 +353,22 @@ describe('semantic tool extraction and group progress', () => {
       failed: 0,
       running: 0,
     })
+  })
+
+  it('refreshes a cached semantic view after the active language changes', () => {
+    const previous = getActiveLanguage()
+    try {
+      const tool = makeTool({ toolKey: 'read', toolName: 'read' })
+      applyLanguagePreference('en-US')
+      const english = extractToolSemanticView(tool).actionLabel
+      expect(english).toBe(strings.chatProcess.processActivity.read.done)
+      applyLanguagePreference('zh-CN')
+      const chinese = extractToolSemanticView(tool).actionLabel
+      expect(chinese).toBe(strings.chatProcess.processActivity.read.done)
+      expect(chinese).not.toBe(english)
+    } finally {
+      applyLanguagePreference(previous)
+    }
   })
 })
 

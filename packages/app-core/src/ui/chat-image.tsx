@@ -13,9 +13,18 @@ import { useTheme } from './theme-context'
 import { PinchZoomView } from './pinch-zoom-view'
 import { IosFileActions, iosFileActionLabel } from './ios-file-actions'
 import { isPhotosPermissionDenied, type IosFileDestination } from '../services/ios-file-export'
+import { Image as ImageIcon } from 'lucide-react-native'
 
 const imageLoaderContext = createContext<ChatImageLoader | undefined>(undefined)
 export const ChatImageProvider = imageLoaderContext.Provider
+
+/**
+ * Fresco's animated GIF decoder ignores RN resize options and decodes every
+ * frame at full size. Keep large GIFs (data URI over ~1M chars, roughly
+ * 0.75 MB of GIF bytes) out of the message flow; a tap opens the existing
+ * full-screen viewer, which unmounts the animation on close.
+ */
+const INLINE_GIF_MAX_DATA_URI_CHARS = 1_000_000
 
 /** Host-backed images are memory-only. A new scope immediately hides old pixels and aborts reads. */
 export function ChatImageView({ image, remoteSource = false }: { image: ChatImage; remoteSource?: boolean }) {
@@ -96,11 +105,21 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     }
   }, [source, load, attempt, remoteSource])
   const fail = () => setResult({ source, load, error: chatImageError(new Error('Image decode failed')) })
+  const gif = image.mediaType?.toLowerCase() === 'image/gif'
+    || current?.uri?.startsWith('data:image/gif') === true
+    || /\.gif(?:$|[?#])/iu.test(image.uri ?? image.name ?? '')
+  const deferGif = gif && current?.uri !== undefined && current.uri.length > INLINE_GIF_MAX_DATA_URI_CHARS
   return <View style={[styles.frame, { backgroundColor: colors.surface }]}>
-    <Pressable accessibilityRole="button" accessibilityLabel={current?.error ? `${label} · ${current.error} · ${strings.common.retry}` : label}
+    <Pressable accessibilityRole="button" accessibilityLabel={current?.error ? `${label} · ${current.error} · ${strings.common.retry}` : deferGif ? `${label} · GIF` : label}
       onPress={() => current?.uri ? setExpanded(true) : current?.error !== undefined && setAttempt(value => value + 1)} style={styles.frame}>
       {current?.uri
-        ? <Image
+        ? deferGif
+          ? <View style={styles.placeholder} pointerEvents="none">
+              <ImageIcon size={22} color={colors.muted} strokeWidth={1.8} />
+              <Text style={{ color: colors.muted }}>GIF</Text>
+              <Text numberOfLines={2} style={{ color: colors.muted }}>{label}</Text>
+            </View>
+          : <Image
             source={{ uri: current.uri }}
             style={styles.frame}
             resizeMode="contain"
@@ -108,7 +127,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
             // Explicit resize keeps data-URI still previews near this frame size.
             resizeMethod="resize"
             onError={fail}
-          />
+            />
         : <View style={styles.placeholder}>
             {current?.error !== undefined
               ? <Text numberOfLines={4} style={[styles.errorText, { color: colors.muted }]}>{current.error}</Text>
