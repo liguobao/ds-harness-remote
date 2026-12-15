@@ -301,8 +301,14 @@ DSH
       mount --bind "$case_dir/etc-copy" /etc
     fi
     mount --bind "$case_dir/var-lib" /var/lib
-    if getent passwd dsh >/dev/null; then userdel -rf dsh 2>/dev/null || userdel dsh; fi
-    if getent group dsh >/dev/null; then groupdel dsh 2>/dev/null || true; fi
+    # Scrub any inherited dsh entry in the isolated /etc mount without userdel,
+    # avoiding host PID checks or touching unmounted home paths.
+    for db in passwd shadow group gshadow subuid subgid; do
+      [[ -f "/etc/$db" ]] || continue
+      cp -a "/etc/$db" "$case_dir/$db.clean"
+      awk -F: '\''$1 != "dsh"'\'' "/etc/$db" > "$case_dir/$db.clean"
+      mv -f "$case_dir/$db.clean" "/etc/$db"
+    done
 
     cd "$case_dir/root-cwd"
     env \
