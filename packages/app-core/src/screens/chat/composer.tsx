@@ -183,7 +183,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               placeholderTextColor={colors.muted}
               multiline
               editable={editable}
-              selectionColor={colors.accent}
+              selectionColor={colors.selectionBg}
               cursorColor={colors.accent}
               children={inputChildren}
             />

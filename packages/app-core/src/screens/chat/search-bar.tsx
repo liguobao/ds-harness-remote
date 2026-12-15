@@ -62,7 +62,7 @@ export function ChatSearchBar({
           onChangeText={onChangeQuery}
           placeholder={strings.chat.searchInChat}
           placeholderTextColor={colors.muted}
-          selectionColor={colors.primary}
+          selectionColor={colors.selectionBg}
           returnKeyType="search"
           autoCapitalize="none"
           autoCorrect={false}

@@ -66,7 +66,7 @@ export function ConnectionHero({ secured, ready, failed }: {
   }, [done, ready])
 
   const line = failed ? colors.danger : colors.ink
-  const whale = failed ? colors.subtle : (colors.brand ?? '#3B5AFE')
+  const whale = failed ? colors.subtle : (colors.brand ?? colors.primary)
 
   return (
     <View style={styles.stage} accessible={false} importantForAccessibility="no-hide-descendants">

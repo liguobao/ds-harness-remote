@@ -29,10 +29,14 @@ export function continuousRadius(borderRadius: number): ViewStyle {
     : { borderRadius }
 }
 
-export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3): ViewStyle {
+export function elevationStyle(colors: { shadow: string; outline?: string; outlineWidth?: number }, level: 0 | 1 | 2 | 3): ViewStyle {
+  // In high contrast the flat canvas swallows shadows; draw the outline instead.
+  const outline = (colors.outlineWidth ?? 0) > 0 && colors.outline !== undefined
+    ? { borderWidth: colors.outlineWidth, borderColor: colors.outline }
+    : {}
   switch (level) {
     case 0:
-      return { elevation: 0, shadowOpacity: 0 }
+      return { elevation: 0, shadowOpacity: 0, ...outline }
     case 1:
       return {
         shadowColor: colors.shadow,
@@ -40,6 +44,7 @@ export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3)
         shadowOpacity: 0.06,
         shadowRadius: 4,
         elevation: 1,
+        ...outline,
       }
     case 2:
       return {
@@ -48,6 +53,7 @@ export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3)
         shadowOpacity: 0.09,
         shadowRadius: 10,
         elevation: 3,
+        ...outline,
       }
     case 3:
       return {
@@ -56,6 +62,7 @@ export function elevationStyle(colors: { shadow: string }, level: 0 | 1 | 2 | 3)
         shadowOpacity: 0.14,
         shadowRadius: 20,
         elevation: 8,
+        ...outline,
       }
   }
 }

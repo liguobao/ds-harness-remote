@@ -9,7 +9,6 @@ import { NativeMarkdown } from '../ui/markdown'
 import { continuousRadius, tabularNumsStyle } from '../ui/platform-style'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
-import { Toggle } from '../ui/toggle'
 import {
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
@@ -26,6 +25,7 @@ import {
   type ChatBubbleStyle,
   type ChatCodeTheme,
   type ChatFontScale,
+  type HighContrastPreference,
   type ThemePaletteId,
   type ThemePreference,
 } from '../ui/theme'
@@ -33,7 +33,7 @@ import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography'
+type AppearancePickerKey = 'accent' | 'bubble' | 'codeTheme' | 'typography' | 'contrast'
 
 const TYPOGRAPHY_SPECIMEN_FONT_SIZE: Readonly<Record<ChatFontScale, number>> = {
   sm: 14,
@@ -110,7 +110,8 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
   const { colors, scheme, appearance, highContrast } = useTheme()
   const themePreference = useAppStore(state => state.themePreference)
   const setThemePreference = useAppStore(state => state.setThemePreference)
-  const setHighContrast = useAppStore(state => state.setHighContrast)
+  const highContrastPreference = useAppStore(state => state.highContrastPreference)
+  const setHighContrastPreference = useAppStore(state => state.setHighContrastPreference)
   const setChatAppearance = useAppStore(state => state.setChatAppearance)
   const resetChatAppearance = useAppStore(state => state.resetChatAppearance)
   const styles = useThemedStyles(createStyles)
@@ -144,7 +145,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
 
   const isDefault =
     themePreference === 'system'
-    && !highContrast
+    && highContrastPreference === 'system'
     && appearance.fontScale === DEFAULT_CHAT_APPEARANCE.fontScale
     && appearance.accent === DEFAULT_CHAT_APPEARANCE.accent
     && appearance.bubbleStyle === DEFAULT_CHAT_APPEARANCE.bubbleStyle
@@ -186,6 +187,12 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
   const activeBubbleLabel = bubbleOptions.find(o => o.value === appearance.bubbleStyle)?.label ?? zhCN.settings.bubbleSoft
   const activeCodeThemeLabel = codeThemeOptions.find(o => o.value === appearance.codeTheme)?.label ?? zhCN.settings.codeThemeAuto
   const activeTypographyLabel = typographyOptions.find(o => o.value === appearance.fontScale)?.label ?? zhCN.settings.fontSizeMd
+  const contrastOptions: { value: HighContrastPreference; label: string }[] = [
+    { value: 'system', label: zhCN.settings.highContrastFollowSystem },
+    { value: 'on', label: zhCN.settings.highContrastOn },
+    { value: 'off', label: zhCN.settings.highContrastOff },
+  ]
+  const activeContrastLabel = contrastOptions.find(o => o.value === highContrastPreference)?.label ?? zhCN.settings.highContrastFollowSystem
   const activeTypographySummary = `${activeTypographyLabel} · ${metrics.bodyFontSize} pt`
 
   const update = (patch: Partial<ChatAppearance>) => {
@@ -199,11 +206,22 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
     activePicker === 'accent' ? zhCN.settings.accentColor
       : activePicker === 'bubble' ? zhCN.settings.bubbleStyle
         : activePicker === 'codeTheme' ? zhCN.settings.codeTheme
-          : activePicker === 'typography' ? zhCN.settings.typographyPreset
+          : activePicker === 'contrast' ? zhCN.settings.highContrast
+            : activePicker === 'typography' ? zhCN.settings.typographyPreset
             : ''
 
   const pickerListOptions: readonly { value: string; label: string; chosen: boolean; onSelect: () => void }[] =
-    activePicker === 'bubble'
+    activePicker === 'contrast'
+      ? contrastOptions.map(o => ({
+          value: o.value,
+          label: o.label,
+          chosen: o.value === highContrastPreference,
+          onSelect: () => {
+            closePicker()
+            void setHighContrastPreference(o.value)
+          },
+        }))
+      : activePicker === 'bubble'
       ? bubbleOptions.map(o => ({
           value: o.value,
           label: o.label,
@@ -390,7 +408,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                   dense
                   disabled={isDefault}
                   onPress={() => {
-                    void Promise.all([setThemePreference('system'), setHighContrast(false), resetChatAppearance()])
+                    void Promise.all([setThemePreference('system'), setHighContrastPreference('system'), resetChatAppearance()])
                   }}
                 />
               )}
@@ -457,14 +475,11 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                 <GroupRow
                   icon={Contrast}
                   label={zhCN.settings.highContrast}
-                  chevron={false}
-                  accessory={(
-                    <Toggle
-                      accessibilityLabel={zhCN.settings.highContrast}
-                      value={highContrast}
-                      onValueChange={value => void setHighContrast(value)}
-                    />
-                  )}
+                  detail={zhCN.settings.highContrastDescription}
+                  value={activeContrastLabel}
+                  accessibilityLabel={`${zhCN.settings.highContrast}: ${activeContrastLabel}`}
+                  chevron
+                  onPress={() => setActivePicker('contrast')}
                 />
                 <GroupRow
                   icon={Palette}

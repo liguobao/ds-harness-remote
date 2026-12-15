@@ -20,6 +20,34 @@ export function resolveColorScheme(
   return systemScheme === 'dark' ? 'dark' : 'light'
 }
 
+/** User choice for high contrast; `system` follows the OS accessibility setting. */
+export type HighContrastPreference = 'system' | 'on' | 'off'
+
+export function isHighContrastPreference(value: unknown): value is HighContrastPreference {
+  return value === 'system' || value === 'on' || value === 'off'
+}
+
+/**
+ * Parses the persisted preference. Legacy builds stored a bare boolean under
+ * the same key (`true` meant on, `false` meant off); both stay valid so an
+ * upgrade never silently flips a user's explicit choice. A missing or
+ * unrecognized value defaults to following the system.
+ */
+export function parseHighContrastPreference(value: unknown): HighContrastPreference {
+  if (value === true) return 'on'
+  if (value === false) return 'off'
+  return isHighContrastPreference(value) ? value : 'system'
+}
+
+export function resolveHighContrast(
+  preference: HighContrastPreference,
+  systemHighContrast: boolean | null | undefined,
+): boolean {
+  if (preference === 'on') return true
+  if (preference === 'off') return false
+  return systemHighContrast === true
+}
+
 export interface ThemeColors {
   /** Page canvas behind cards and grouped lists. */
   background: string
@@ -71,6 +99,15 @@ export interface ThemeColors {
   searchMatchFg?: string
   searchMatchActiveBg?: string
   searchMatchActiveFg?: string
+  /**
+   * Text-selection highlight fill. RN cannot recolor selected text, so the
+   * background is a mid-tone amber tuned to keep >= 4.5:1 against the theme
+   * ink on every palette (the accent `primary` fill failed this: ink on
+   * primary measured only 1.09-2.72:1 in the high-contrast themes).
+   */
+  selectionBg: string
+  /** Focus indicator color for shared controls; stronger than `primary` in high contrast. */
+  focusRing?: string
   border: string
   separator: string
   /**
@@ -904,7 +941,7 @@ export function isDarkHex(hex: string): boolean {
 const builtThemeCache = new Map<string, ThemeColors>()
 
 /** Blends two hex colors; high-contrast bubble surfaces use the opaque result instead of translucent overlays. */
-function mixHexColors(foreground: string, background: string, foregroundWeight: number): string {
+export function mixHexColors(foreground: string, background: string, foregroundWeight: number): string {
   const fg = parseHexRgb(foreground)
   const bg = parseHexRgb(background)
   if (fg === undefined || bg === undefined) return foreground
@@ -947,6 +984,7 @@ export const LIGHT_NEUTRAL_SURFACE = {
   ink: '#0D0D0D',
   muted: '#525252',
   subtle: '#666666',
+  selectionBg: '#BD7F04',
   border: '#D4D4D4',
   separator: '#E5E5E5',
   outline: 'transparent',
@@ -979,6 +1017,7 @@ export const DARK_NEUTRAL_SURFACE = {
   ink: '#F5F5F5',
   muted: '#B4B4B4',
   subtle: '#9E9E9E',
+  selectionBg: '#A16207',
   border: '#3F3F3F',
   separator: '#2E2E2E',
   outline: 'transparent',
@@ -1001,7 +1040,9 @@ export const LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE = {
   cardOpaque: '#FFFFFF',
   elevated: '#FFFFFF',
   grouped: '#F2F2F2',
-  surfaceStrong: '#E8E8E8',
+  // #F4F4F4 (not #E8E8E8) keeps the #8C8C8C border at >= 3:1 on this fill;
+  // darkening the border instead would break progressActive-vs-border.
+  surfaceStrong: '#F4F4F4',
   surfaceMuted: '#F2F2F2',
   toolSurface: '#F2F2F2',
   codeSurface: '#F5F5F5',
@@ -1009,11 +1050,12 @@ export const LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE = {
   ink: '#000000',
   muted: '#333333',
   subtle: '#404040',
+  selectionBg: '#BD7F04',
   border: '#8C8C8C',
   separator: '#707070',
   outline: '#707070',
   outlineWidth: 1,
-  disabled: '#595959',
+  disabled: '#525252',
   inverse: '#000000',
   onInverse: '#FFFFFF',
   white: '#FFFFFF',
@@ -1039,11 +1081,15 @@ export const DARK_HIGH_CONTRAST_NEUTRAL_SURFACE = {
   ink: '#FFFFFF',
   muted: '#E6E6E6',
   subtle: '#D4D4D4',
-  border: '#6E6E6E',
+  selectionBg: '#A16207',
+  // #707070 keeps >= 3:1 on elevated (#262626 = 3.06) while staying >= 2.25:1
+  // away from every palette's progressActive stop (#808080 fell to 1.87).
+  border: '#707070',
   separator: '#8C8C8C',
   outline: '#8C8C8C',
   outlineWidth: 1,
-  disabled: '#808080',
+  // #999999 keeps >= 4.5:1 on surfaceStrong/elevated (5.79/5.31) where #808080 fell to 4.17/3.83.
+  disabled: '#999999',
   inverse: '#FFFFFF',
   onInverse: '#000000',
   white: '#FFFFFF',
@@ -1241,6 +1287,7 @@ export function buildThemeFromPalette(
     searchMatchFg: searchTokens.fg,
     searchMatchActiveBg: searchTokens.activeBg,
     searchMatchActiveFg: searchTokens.activeFg,
+    focusRing: highContrast ? highlight.primaryStrong : highlight.primary,
   }
 
   const built: ThemeColors = {
@@ -1341,6 +1388,8 @@ export function getUserBubblePalettes(colors: ThemeColors, highContrast = false)
       searchMatchFg: bubbleSearch.fg,
       searchMatchActiveBg: bubbleSearch.activeBg,
       searchMatchActiveFg: bubbleSearch.activeFg,
+      // Selected text keeps the bubble ink, so the highlight must contrast with it.
+      selectionBg: invTextDark ? '#BD7F04' : '#A16207',
       ...(highContrast ? { outline: invBorder } : {}),
     },
     solid: {
@@ -1367,6 +1416,7 @@ export function getUserBubblePalettes(colors: ThemeColors, highContrast = false)
       searchMatchFg: solidSearch.fg,
       searchMatchActiveBg: solidSearch.activeBg,
       searchMatchActiveFg: solidSearch.activeFg,
+      selectionBg: solidTextDark ? '#BD7F04' : '#A16207',
       ...(highContrast ? { outline: solidText } : {}),
     },
     soft: {
@@ -1662,10 +1712,16 @@ export const radius = {
 } as const
 
 /** Soft lift for floating controls (header chips, cards, composer). */
-export function floatingShadow(colors: { shadow: string }, strength: 'low' | 'high' = 'low') {
-  return strength === 'high'
+export function floatingShadow(colors: { shadow: string; outline?: string; outlineWidth?: number }, strength: 'low' | 'high' = 'low') {
+  const base = strength === 'high'
     ? { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.14, shadowRadius: 20, elevation: 8 }
     : { shadowColor: colors.shadow, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.06, shadowRadius: 4, elevation: 1 }
+  // High-contrast canvases are flat black/white, where a shadow disappears;
+  // the structural outline carries the boundary instead.
+  if ((colors.outlineWidth ?? 0) > 0 && colors.outline !== undefined) {
+    return { ...base, borderWidth: colors.outlineWidth, borderColor: colors.outline }
+  }
+  return base
 }
 
 export const standardType = {

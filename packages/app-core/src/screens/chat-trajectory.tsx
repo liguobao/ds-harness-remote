@@ -49,7 +49,7 @@ export function ChatTrajectory({ items, renderItem, renderImages, hasMore, loadi
     <View style={styles.search}>
       <Search size={18} color={colors.muted} />
       <TextInput accessibilityLabel={strings.trajectory.search} placeholder={strings.trajectory.search}
-        placeholderTextColor={colors.muted} selectionColor={colors.primary} value={query} onChangeText={setQuery}
+        placeholderTextColor={colors.muted} selectionColor={colors.selectionBg} value={query} onChangeText={setQuery}
         autoCorrect={false} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()} style={styles.searchInput} />
       {query.length > 0 && <IconButton label={strings.trajectory.clearSearch} icon={X} dense onPress={() => setQuery('')} />}
     </View>

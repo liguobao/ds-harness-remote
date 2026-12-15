@@ -131,7 +131,7 @@ function FolderTypeStep({
   return (
     <View style={{ gap: 12 }}>
       <TextInput
-        selectionColor={colors.primary}
+        selectionColor={colors.selectionBg}
         value={draftPath}
         onChangeText={onChangeDraft}
         placeholder="/path/to/workspace"

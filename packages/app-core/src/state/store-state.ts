@@ -34,7 +34,7 @@ import type {
   WorkspaceShortcut,
   WorkspaceView,
 } from '../types'
-import type { ActivityDockMode, ChatAppearance, ThemePreference } from '../ui/theme'
+import type { ActivityDockMode, ChatAppearance, HighContrastPreference, ThemePreference } from '../ui/theme'
 import type { BusySendMode, QuickPromptActionMode } from '../services/storage'
 
 type BootPhase = 'loading' | 'ready' | 'error'
@@ -147,7 +147,7 @@ export interface AppState {
   membershipLinkHiddenUntil: number
   statusBarVisible: boolean
   themePreference: ThemePreference
-  highContrast: boolean
+  highContrastPreference: HighContrastPreference
   chatAppearance: ChatAppearance
   activityDockMode: ActivityDockMode
   quickPromptActionMode: QuickPromptActionMode
@@ -251,7 +251,7 @@ export interface AppState {
   hideMembershipLink(): Promise<void>
   setStatusBarVisible(visible: boolean): Promise<void>
   setThemePreference(preference: ThemePreference): Promise<void>
-  setHighContrast(value: boolean): Promise<void>
+  setHighContrastPreference(value: HighContrastPreference): Promise<void>
   setChatAppearance(appearance: Partial<ChatAppearance>): Promise<void>
   resetChatAppearance(): Promise<void>
   setActivityDockMode(mode: ActivityDockMode): Promise<void>

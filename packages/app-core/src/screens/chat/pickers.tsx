@@ -317,7 +317,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
         <ScrollView style={{ flexShrink: 1, maxHeight: listMaxHeight }} keyboardShouldPersistTaps="handled">
           <Text style={styles.promptInputLabel}>{zhCN.chat.toolPromptTitlePlaceholder}</Text>
           <TextInput
-            selectionColor={colors.primary}
+            selectionColor={colors.selectionBg}
             accessibilityLabel={zhCN.chat.toolPromptTitlePlaceholder}
             placeholder={zhCN.chat.toolPromptTitlePlaceholder}
             placeholderTextColor={colors.muted}
@@ -327,7 +327,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
           />
           <Text style={[styles.promptInputLabel, { marginTop: 12 }]}>{zhCN.chat.toolPromptTextPlaceholder}</Text>
           <TextInput
-            selectionColor={colors.primary}
+            selectionColor={colors.selectionBg}
             accessibilityLabel={zhCN.chat.toolPromptTextPlaceholder}
             placeholder={zhCN.chat.toolPromptTextPlaceholder}
             placeholderTextColor={colors.muted}

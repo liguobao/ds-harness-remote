@@ -326,6 +326,7 @@ export interface DshFileTypeIconProps {
   category?: DshFileCategory
   size?: number
   scheme?: 'light' | 'dark'
+  highContrast?: boolean
 }
 
 /**
@@ -337,9 +338,10 @@ export const DshFileTypeIcon = memo(function DshFileTypeIcon({
   category: explicitCategory,
   size = 24,
   scheme = 'light',
+  highContrast = false,
 }: DshFileTypeIconProps) {
   const category = explicitCategory ?? (path ? classifyDshFileType(path) : 'other')
-  const theme = getDshCategoryTheme(category, scheme)
+  const theme = getDshCategoryTheme(category, scheme, highContrast)
 
   return (
     <Svg width={size} height={size} viewBox="0 0 28 28" fill="none">

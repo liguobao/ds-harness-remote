@@ -359,7 +359,7 @@ export function BotSidebarSection({
           <View style={[styles.topSearchCapsule, { backgroundColor: filterPillBg }]}>
             <Search size={15} color={colors.muted} strokeWidth={2} />
             <TextInput
-              selectionColor={colors.primary}
+              selectionColor={colors.selectionBg}
               value={searchQuery}
               onChangeText={onSearchChange}
               placeholder={s.bots.search}

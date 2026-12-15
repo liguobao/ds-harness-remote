@@ -128,6 +128,34 @@ const FORBIDDEN_CHILD_PROCESS_EXPORTS = new Set(['exec', 'execSync', 'fork']);
 const WILDCARD_LISTEN_HOSTS = new Set(['', '0.0.0.0', '::', '::0', '0:0:0:0:0:0:0:0']);
 const SOURCE_SCAN_DIRECTORIES = ['packages/plugin/src', 'apps/server/src', 'packages/app-core/src'];
 
+// App-core screens/ui must take colors from ThemeColors tokens so every surface
+// follows the palettes and the high-contrast variants. Files that DEFINE colors
+// (token tables, data palettes computed elsewhere, brand/icon artwork) are
+// exempt wholesale (data definitions only — logic in those files must not add
+// new surface colors); everything else needs an explicit per-literal exemption.
+// Scope limits (intentional): only whole-string color literals in screens/ui are
+// scanned — definition files outside those trees, CSS named colors (which collide
+// with data identifiers like avatar color names), and colors assembled from
+// non-literal fragments beyond the static-skeleton checks below are out of scope.
+const APP_CORE_COLOR_LITERAL_FILES = new Set([
+  'packages/app-core/src/ui/theme.ts', // token definitions
+  'packages/app-core/src/ui/syntax-highlight.ts', // code palettes
+  'packages/app-core/src/ui/file-glyph.ts', // file-category palette (high-contrast aware)
+  'packages/app-core/src/ui/mermaid/mermaid-theme.ts', // normal series data; HC series come from chartSeriesPalette
+  'packages/app-core/src/ui/dsh-icons.tsx', // official icon artwork defaults; callers pass theme colors
+  'packages/app-core/src/ui/brand-icons.tsx', // brand artwork
+  'packages/app-core/src/screens/bot/ds-bot-usage-data.ts', // brand data palette, text ink computed for contrast
+  'packages/app-core/src/screens/bot/agent-badge.tsx', // brand logo data
+  'packages/app-core/src/screens/bot/avatar.tsx', // character artwork incl. high-contrast gradient stops
+]);
+// `${path}|${normalized literal}` pairs that are not theme surfaces.
+const APP_CORE_COLOR_LITERAL_ALLOWLIST = new Set([
+  'packages/app-core/src/screens/setup-screens.tsx|#1772f6', // Zhihu brand mark
+  'packages/app-core/src/screens/pdf-preview.tsx|rgba(15,15,15,0.62)', // badge over document thumbnails
+  'packages/app-core/src/screens/pdf-preview.tsx|rgba(15,15,15,0.14)', // thumbnail chrome over page content
+  'packages/app-core/src/screens/bot/avatar-look.ts|#4d6bfe', // DeepSeek fallback ink when the ink table misses
+]);
+
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const owns = (value, key) => isObject(value) && Object.hasOwn(value, key);
 const under = (path, directory) => path === directory || path.startsWith(`${directory}/`);
@@ -358,6 +386,97 @@ function scriptKindFromPath(path) {
   if (path.endsWith('.jsx')) return ts.ScriptKind.JSX;
   if (path.endsWith('.ts')) return ts.ScriptKind.TS;
   return ts.ScriptKind.JS;
+}
+
+const COLOR_LITERAL_RE = /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|rgba|hsl|hsla)\([^)]*\))$/i;
+
+function normalizeColorLiteral(value) {
+  // Collapse formatting differences (comma spacing, space-separated syntax)
+  // without destroying the separators the channel parser relies on.
+  return value.toLowerCase()
+    .replace(/\s*,\s*/g, ',')
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Pure black/white (any alpha) are monochrome constants, not theme surfaces:
+// QR canvases, image lightboxes, and mix targets legitimately use them.
+function isMonochromeColorLiteral(value) {
+  const normalized = normalizeColorLiteral(value);
+  if (/^#(?:000|000[0-9a-f]|000000(?:[0-9a-f]{2})?|fff|fff[0-9a-f]|ffffff(?:[0-9a-f]{2})?)$/.test(normalized)) return true;
+  const fn = /^rgba?\(([^)]*)\)$/.exec(normalized);
+  if (!fn) return false;
+  const channels = fn[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(part => (
+    part.endsWith('%') ? Math.round((Number.parseFloat(part) / 100) * 255) : Number.parseInt(part, 10)
+  ));
+  if (channels.length !== 3 || channels.some(Number.isNaN)) return false;
+  const [r, g, b] = channels;
+  return (r === 0 && g === 0 && b === 0) || (r === 255 && g === 255 && b === 255);
+}
+
+// Fully static string value of a literal/concatenation node, or null when any
+// part is dynamic. Used to catch `'#FF' + '0000'` assembly.
+function staticStringOf(node) {
+  const expr = unwrapExpr(node);
+  if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
+  if (ts.isTemplateExpression(expr)) {
+    let text = expr.head.text;
+    for (const span of expr.templateSpans) {
+      const part = staticStringOf(span.expression);
+      if (part === null) return null;
+      text += part + span.literal.text;
+    }
+    return text;
+  }
+  if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    const left = staticStringOf(expr.left);
+    const right = expr.operatorToken.kind === ts.SyntaxKind.PlusToken ? staticStringOf(expr.right) : null;
+    return left !== null && right !== null ? left + right : null;
+  }
+  return null;
+}
+
+// Skeleton of a template with dynamic holes replaced by `0`, e.g.
+// `rgba(255, ${x}, 0, 0.5)` -> `rgba(255, 0, 0, 0.5)`, so assembled functional
+// colors still match COLOR_LITERAL_RE.
+function templateSkeleton(node) {
+  let text = node.head.text;
+  for (const span of node.templateSpans) {
+    text += (staticStringOf(span.expression) ?? '0') + span.literal.text;
+  }
+  return text;
+}
+
+function hardcodedColorLiterals(path, source) {
+  const sourceFile = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, scriptKindFromPath(path));
+  const found = [];
+  const visit = (node) => {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+      const joined = staticStringOf(node);
+      if (joined !== null) {
+        if (COLOR_LITERAL_RE.test(joined)) found.push({ text: joined, fullyStatic: true });
+        return;
+      }
+    } else if (ts.isTemplateExpression(node)) {
+      const skeleton = templateSkeleton(node);
+      // Mono/allowlist exemptions only apply to fully static literals: a
+      // dynamic hole could substitute any channel (e.g. `rgb(${r},${g},${b})`
+      // whose `rgb(0,0,0)` skeleton would otherwise pass as monochrome).
+      const fullyStatic = node.templateSpans.every(span => staticStringOf(span.expression) !== null);
+      if (COLOR_LITERAL_RE.test(skeleton)) found.push({ text: skeleton, fullyStatic });
+      // Span expressions may themselves contain literals worth visiting.
+      for (const span of node.templateSpans) visit(span.expression);
+      return;
+    } else if ((ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && COLOR_LITERAL_RE.test(node.text)) {
+      found.push({ text: node.text, fullyStatic: true });
+    }
+    node.forEachChild(visit);
+  };
+  visit(sourceFile);
+  return found;
 }
 
 function unwrapExpr(node) {
@@ -657,6 +776,18 @@ export function validateStaticArchitecture(sourceFiles) {
         if (isBuiltin(entry.specifier) || entry.specifier === 'ws') {
           errors.push(`isolation: ${path} must not import Node runtime module ${entry.specifier}`);
         }
+      }
+    }
+
+    // 1b. App-core screens/ui take colors from ThemeColors tokens, never literals.
+    if (
+      (under(path, 'packages/app-core/src/screens') || under(path, 'packages/app-core/src/ui'))
+      && !APP_CORE_COLOR_LITERAL_FILES.has(path)
+    ) {
+      for (const { text: literal, fullyStatic } of hardcodedColorLiterals(path, source)) {
+        if (fullyStatic && isMonochromeColorLiteral(literal)) continue;
+        if (fullyStatic && APP_CORE_COLOR_LITERAL_ALLOWLIST.has(`${path}|${normalizeColorLiteral(literal)}`)) continue;
+        errors.push(`theme-color: ${path} hardcodes color literal ${JSON.stringify(literal)}; use ThemeColors tokens from packages/app-core/src/ui/theme.ts`);
       }
     }
 

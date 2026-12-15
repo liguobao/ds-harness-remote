@@ -168,7 +168,7 @@ function ViewNode(props: NodeProps) {
           <View style={styles.field} key={i}>
             <Text style={styles.body}>{text(field.label)}</Text>
             <TextInput
-              selectionColor={colors.primary}
+              selectionColor={colors.selectionBg}
               accessibilityLabel={text(field.label)}
               placeholder={text(field.placeholder)}
               placeholderTextColor={colors.muted}
@@ -209,7 +209,7 @@ function NumberInput({ node, value, change }: { node: BotObject; value: unknown;
   return <View style={styles.field}>
     <Text style={styles.body}>{label}{node.unit ? ` (${text(node.unit)})` : ''}</Text>
     <View style={styles.row}><IconButton label={`${s.bots.decrease}: ${label}`} icon={Minus} disabled={min !== undefined && number <= min} onPress={() => increment(-1)} />
-      <TextInput selectionColor={colors.primary} accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
+      <TextInput selectionColor={colors.selectionBg} accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
       <IconButton label={`${s.bots.increase}: ${label}`} icon={Plus} disabled={max !== undefined && number >= max} onPress={() => increment(1)} />
     </View>
     {node.type === 'slider' && min !== undefined && max !== undefined && max > min && <LocalSlider label={label} min={min} max={max} step={step} value={Number.isFinite(number) ? number : min} change={update} />}

@@ -129,7 +129,7 @@ export function ChangesDrawers({
             </View>
 
             <TextInput
-              selectionColor={colors.primary}
+              selectionColor={colors.selectionBg}
               style={[
                 styles.commentInput,
                 {
