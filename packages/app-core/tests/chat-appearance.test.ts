@@ -259,7 +259,7 @@ describe('chat appearance settings and syntax highlighting', () => {
   it('preserves current accents and migrates retired ids without changing other preferences', () => {
     expect(THEME_PALETTE_IDS).toEqual([
       'paper', 'crimson', 'orange', 'amber', 'olive', 'sage',
-      'teal', 'sky', 'blue', 'indigo', 'violetPurple', 'pink',
+      'teal', 'sky', 'blue', 'indigo', 'violetPurple', 'plum', 'pink',
     ])
     for (const accent of THEME_PALETTE_IDS) {
       expect(normalizeChatAppearance({ accent }).accent).toBe(accent)
@@ -513,6 +513,75 @@ describe('chat appearance settings and syntax highlighting', () => {
     )
 
     await runScenarios(scenarios)
+  })
+
+  it('provides an optional AAA high-contrast variant across all palettes and both schemes', async () => {
+    const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
+      (['light', 'dark'] as const).map((scheme: ColorScheme) => ({
+        name: `${paletteId}:${scheme}:high-contrast`,
+        run: () => {
+          const normal = buildThemeFromPalette(paletteId, scheme)
+          const colors = buildThemeFromPalette(paletteId, scheme, true)
+          expect(colors).not.toBe(normal)
+          expect(buildThemeFromPalette(paletteId, scheme, true)).toBe(colors)
+          expect(resolveThemeColors(scheme, paletteId, true)).toBe(colors)
+          expect(colors.border).not.toBe(normal.border)
+          expect(colors.ink).not.toBe(normal.ink)
+          expect(contrastRatio(colors.ink, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.muted, colors.card)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.subtle, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.primary, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.primary, colors.card)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.primary, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primary, colors.elevated)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primary, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primaryStrong!, colors.primarySoft)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.primaryStrong!, colors.primaryMuted!)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.onPrimary!, colors.primary, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.onPrimary!, colors.primaryPressed, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.ink, colors.primarySoft)).toBeGreaterThanOrEqual(7.0)
+
+          for (const semanticPair of [
+            { fg: colors.danger, soft: colors.dangerSoft, border: colors.dangerBorder!, onSolid: colors.onDanger! },
+            { fg: colors.success, soft: colors.successSoft, border: colors.successBorder!, onSolid: colors.onSuccess! },
+            { fg: colors.warning, soft: colors.warningSoft, border: colors.warningBorder!, onSolid: colors.onWarning! },
+          ] as const) {
+            expect(contrastRatio(semanticPair.fg, colors.background)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(semanticPair.fg, colors.card)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(semanticPair.fg, semanticPair.soft)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(semanticPair.fg, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+            expect(contrastRatio(semanticPair.onSolid, semanticPair.fg)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(semanticPair.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(semanticPair.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(semanticPair.border, semanticPair.soft)).toBeGreaterThanOrEqual(3.0)
+          }
+
+          expect(contrastRatio(colors.brand!, colors.background)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.brand!, colors.card)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.brand!, colors.brandSoft!)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.searchMatchFg!, colors.searchMatchBg!)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.searchMatchActiveFg!, colors.searchMatchActiveBg!)).toBeGreaterThanOrEqual(7.0)
+          expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.progressDone!, colors.progressActive!)).toBeGreaterThanOrEqual(1.75)
+          expect(contrastRatio(colors.progressActive!, colors.border)).toBeGreaterThanOrEqual(2.25)
+
+          const attention = attentionSurfacePalette(colors, scheme, true)
+          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+            expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(7.0)
+            expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+          }
+        },
+      })),
+    )
+
+    await runScenarios(scenarios)
+
+    expect(paletteHighlightTokens('blue', 'light', true).primary).toBe(COLOR_PALETTES.blue.scale[700])
+    expect(paletteHighlightTokens('blue', 'dark', true).primary).toBe(COLOR_PALETTES.blue.scale[200])
+    expect(paletteHighlightTokens('blue', 'light').primary).toBe(COLOR_PALETTES.blue.scale[600])
+    expect(paletteHighlightTokens('blue', 'dark').primary).toBe(COLOR_PALETTES.blue.scale[400])
   })
 
   it('keeps built theme semantic tokens and attention states invariant when Crimson, Amber, Sky, or Sage scales are modified', async () => {

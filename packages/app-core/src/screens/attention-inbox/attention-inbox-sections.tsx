@@ -5,6 +5,7 @@ import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { resolveAttentionBackendIdentity } from '../../lib/attention-backend'
 import { strings } from '../../locales/i18n'
 import type { ColorScheme, ThemeColors } from '../../ui/theme'
+import { useTheme } from '../../ui/theme-context'
 import { computeNextCountdownDelayMs, formatDetachedCountdown } from './model'
 import type { AttentionInboxStyles } from './styles'
 import {
@@ -118,7 +119,8 @@ export function AttentionInboxItemRow({
   palette: AttentionSurfacePalette
   styles: AttentionInboxStyles
 }) {
-  const visual = attentionStatusVisual(item.status, colors, scheme)
+  const { highContrast } = useTheme()
+  const visual = attentionStatusVisual(item.status, colors, scheme, highContrast)
   const StatusIcon = visual.Icon
   const backendMeta = resolveAttentionBackendIdentity(item)
   const backendAccent = scheme === 'dark' ? backendMeta.accentDark : backendMeta.accentLight

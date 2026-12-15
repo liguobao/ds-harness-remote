@@ -823,6 +823,7 @@ const zhCN = {
     busySendMode: '运行中发送方式', busySendQueue: '排队发送', busySendQueueNote: '暂存于输入框上方，点按可插队', busySendSteer: '插话发送', busySendSteerNote: '直接插入当前对话', busySendModeSaveFailed: '无法保存运行中发送方式设置',
     statusBar: '显示状态栏',  statusBarSaveFailed: '无法保存状态栏设置', statusBarSaveFailedBody: '本地存储写入失败，请重试。',
     theme: '深色模式', themeLight: '浅色', themeDark: '深色', themeSystem: '跟随系统',
+    highContrast: '高对比度', highContrastDetail: '增强文字、边框和状态色的对比度',
     chat: '对话',
     defaultPermission: '新对话默认权限', defaultPermissionHost: '使用默认权限', defaultPermissionHostDescription: 'DSH 沿用电脑端设置，Codex 使用工作区内修改。', defaultPermissionNote: '仅用于新建的 DSH / Codex 对话',
     defaultPermissionFullAccessTitle: '新对话默认开启完全权限？', defaultPermissionFullAccessBody: '此后在手机上新建的 DeepSeek Harness 和 Codex 对话都可直接修改文件和运行命令，不再逐次确认。你仍可在单个对话中更改权限。', defaultPermissionSaveFailed: '无法保存默认权限', defaultPermissionSaveFailedBody: '本地存储写入失败，请重试。', defaultPermissionNotConfirmed: '电脑端未确认新对话的默认权限，请重新连接后重试。',

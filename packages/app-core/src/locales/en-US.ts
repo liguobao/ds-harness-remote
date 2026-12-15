@@ -825,6 +825,7 @@ const enUS = {
     busySendMode: 'Send while generating', busySendQueue: 'Queue', busySendQueueNote: 'Stage above input; tap to steer anytime', busySendSteer: 'Steer', busySendSteerNote: 'Insert into the active turn immediately', busySendModeSaveFailed: 'Could not save send mode setting',
     statusBar: 'Show status bar',  statusBarSaveFailed: 'Could not save status bar setting', statusBarSaveFailedBody: 'Could not write to local storage. Please try again.',
     theme: 'Dark mode', themeLight: 'Light', themeDark: 'Dark', themeSystem: 'System',
+    highContrast: 'High contrast', highContrastDetail: 'Strengthen text, border, and status contrast',
     chat: 'Chat',
     defaultPermission: 'Default permissions for new chats', defaultPermissionHost: 'Use default permissions', defaultPermissionHostDescription: 'DeepSeek Harness follows the computer settings; Codex uses workspace write.', defaultPermissionNote: 'Applies only to new DSH / Codex conversations. Existing conversations stay unchanged.',
     defaultPermissionFullAccessTitle: 'Use full access for new chats?', defaultPermissionFullAccessBody: 'DeepSeek Harness and Codex chats created on this phone will be able to modify files and run commands without asking each time. You can still change permissions in each chat.', defaultPermissionSaveFailed: 'Could not save default permissions', defaultPermissionSaveFailedBody: 'Could not write to local storage. Please try again.', defaultPermissionNotConfirmed: 'The computer did not confirm the default permissions for the new chat. Reconnect and try again.',

@@ -51,8 +51,11 @@ export function AttentionInboxSheet({
   onSwitchHost,
   onOpenRemoteHosts,
 }: AttentionInboxSheetProps) {
-  const { colors, scheme } = useTheme()
-  const palette = useMemo(() => attentionSurfacePalette(colors, scheme), [colors, scheme])
+  const { colors, scheme, highContrast } = useTheme()
+  const palette = useMemo(
+    () => attentionSurfacePalette(colors, scheme, highContrast),
+    [colors, scheme, highContrast],
+  )
   const styles = useThemedStyles(createStyles)
   const { width, sheetMaxHeight, sheetAsDialog } = useResponsiveLayout()
   const insets = useSafeAreaInsets()

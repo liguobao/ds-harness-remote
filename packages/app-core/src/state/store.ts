@@ -104,6 +104,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   language: getActiveLanguage(),
   compactHistory: false,
   themePreference: 'system',
+  highContrast: false,
   chatAppearance: { ...DEFAULT_CHAT_APPEARANCE },
   activityDockMode: 'compact',
   quickPromptActionMode: 'fill',

@@ -301,7 +301,8 @@ const mocks = vi.hoisted(() => {
   const storage = Object.fromEntries([
     'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity',
-    'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance',
+    'saveLanguagePreference', 'saveCompactHistory', 'saveThemePreference', 'saveHighContrast', 'saveChatAppearance', 'loadChatAppearance',
+    'loadHighContrast',
     'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode',
     'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset',
     'saveFavoriteWorkspaces', 'saveRecentWorkspaces', 'loadCodexPermissionPresets', 'clearLastConnectedDeviceId',

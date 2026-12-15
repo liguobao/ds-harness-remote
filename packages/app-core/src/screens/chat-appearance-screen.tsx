@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { Check, Code2, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
+import { Check, Code2, Contrast, MessageSquare, Palette, RotateCcw, Type as TypeIcon, X } from 'lucide-react-native'
 import Svg, { Polygon } from 'react-native-svg'
 import { strings as zhCN } from '../locales/i18n'
 import { useAppStore } from '../state/store'
@@ -9,6 +9,7 @@ import { NativeMarkdown } from '../ui/markdown'
 import { continuousRadius, tabularNumsStyle } from '../ui/platform-style'
 import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive'
 import { SheetModal } from '../ui/sheet'
+import { Toggle } from '../ui/toggle'
 import {
   COLOR_PALETTES,
   DEFAULT_CHAT_APPEARANCE,
@@ -56,16 +57,17 @@ function themeOptions(): Array<{ value: ThemePreference; name: string }> {
   ]
 }
 
-function ThemeTile({ value, paletteId, label, selected, onPress }: {
+function ThemeTile({ value, paletteId, highContrast, label, selected, onPress }: {
   value: ThemePreference
   paletteId: ThemePaletteId
+  highContrast: boolean
   label: string
   selected: boolean
   onPress: () => void
 }) {
   const styles = useThemedStyles(createStyles)
-  const light = resolveThemeColors('light', paletteId)
-  const dark = resolveThemeColors('dark', paletteId)
+  const light = resolveThemeColors('light', paletteId, highContrast)
+  const dark = resolveThemeColors('dark', paletteId, highContrast)
   const page = (palette: ThemeColors) => (
     <View style={[StyleSheet.absoluteFill, styles.themeTilePage]}>
       <View style={[styles.themeTileLine, { width: '58%', backgroundColor: palette.subtle }]} />
@@ -105,9 +107,10 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
   sectionResetKey?: number
   children?: ReactNode
 }) {
-  const { colors, scheme, appearance } = useTheme()
+  const { colors, scheme, appearance, highContrast } = useTheme()
   const themePreference = useAppStore(state => state.themePreference)
   const setThemePreference = useAppStore(state => state.setThemePreference)
+  const setHighContrast = useAppStore(state => state.setHighContrast)
   const setChatAppearance = useAppStore(state => state.setChatAppearance)
   const resetChatAppearance = useAppStore(state => state.resetChatAppearance)
   const styles = useThemedStyles(createStyles)
@@ -141,6 +144,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
 
   const isDefault =
     themePreference === 'system'
+    && !highContrast
     && appearance.fontScale === DEFAULT_CHAT_APPEARANCE.fontScale
     && appearance.accent === DEFAULT_CHAT_APPEARANCE.accent
     && appearance.bubbleStyle === DEFAULT_CHAT_APPEARANCE.bubbleStyle
@@ -232,9 +236,12 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
               const def = COLOR_PALETTES[id]
               const chosen = id === resolveThemePaletteId(appearance.accent)
               const { scale } = def
-              const swatches = scheme === 'dark'
-                ? [scale[900], scale[700], scale[400]]
-                : [scale[50], scale[300], scale[600]]
+              const resolved = resolveThemeColors(scheme, id, highContrast)
+              const swatches = highContrast
+                ? [resolved.primarySoft, resolved.primary, resolved.primaryStrong ?? resolved.primary]
+                : scheme === 'dark'
+                  ? [scale[900], scale[700], scale[400]]
+                  : [scale[50], scale[300], scale[600]]
               return (
                 <Pressable
                   key={id}
@@ -383,7 +390,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                   dense
                   disabled={isDefault}
                   onPress={() => {
-                    void Promise.all([setThemePreference('system'), resetChatAppearance()])
+                    void Promise.all([setThemePreference('system'), setHighContrast(false), resetChatAppearance()])
                   }}
                 />
               )}
@@ -439,6 +446,7 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                         key={option.value}
                         value={option.value}
                         paletteId={appearance.accent}
+                        highContrast={highContrast}
                         label={option.name}
                         selected={option.value === themePreference}
                         onPress={() => void setThemePreference(option.value)}
@@ -446,6 +454,19 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                     ))}
                   </View>
                 </View>
+                <GroupRow
+                  icon={Contrast}
+                  label={zhCN.settings.highContrast}
+                  detail={zhCN.settings.highContrastDetail}
+                  chevron={false}
+                  accessory={(
+                    <Toggle
+                      accessibilityLabel={zhCN.settings.highContrast}
+                      value={highContrast}
+                      onValueChange={value => void setHighContrast(value)}
+                    />
+                  )}
+                />
                 <GroupRow
                   icon={Palette}
                   label={zhCN.settings.accentColor}
