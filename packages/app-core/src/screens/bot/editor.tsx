@@ -287,7 +287,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
 }) {
   const styles = useThemedStyles(createBotStyles)
   const localStyles = useThemedStyles(createEditorStyles)
-  const { colors, scheme } = useTheme()
+  const { colors, scheme, highContrast } = useTheme()
   const { compactHeight, sheetAsDialog } = useResponsiveLayout()
   const insets = useSafeAreaInsets()
   const editing = bot !== undefined || room !== undefined
@@ -353,7 +353,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   const groupedModels = useMemo(() => groupBotModels(state.models), [state.models])
   const selectedModelEntry = state.models.find(entry => text(entry.ref) === model)
   const selectedModelEngine = engineOfModel(model)
-  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><TextInput selectionColor={colors.primary} accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
+  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><TextInput selectionColor={colors.selectionBg} accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
   const inRooms = useMemo(
     () => (bot ? state.rooms.filter(r => r.members.includes(bot.id)) : []),
     [bot, state.rooms],
@@ -532,7 +532,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={localStyles.avatarStrip}>
                   {[...(bot?.main ? ['deepseek'] : []), ...CHARACTER_COLORS].map(colorId => {
                     const selected = avatarColor === colorId
-                    const swatchFill = resolveAvatarFill(colorId, scheme)
+                    const swatchFill = resolveAvatarFill(colorId, scheme, highContrast)
                     return (
                       <Pressable
                         key={colorId}

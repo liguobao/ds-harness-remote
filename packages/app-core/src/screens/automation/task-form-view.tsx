@@ -75,7 +75,7 @@ export function TaskFormView({
               placeholderTextColor={colors.muted}
               maxLength={120}
               style={styles.titleInput}
-              selectionColor={colors.primary}
+              selectionColor={colors.selectionBg}
             />
           </View>
           <View style={styles.cardDivider} />
@@ -87,7 +87,7 @@ export function TaskFormView({
               placeholderTextColor={colors.muted}
               multiline
               style={styles.promptInput}
-              selectionColor={colors.primary}
+              selectionColor={colors.selectionBg}
             />
           </View>
           <View style={styles.cardDivider} />
@@ -261,7 +261,7 @@ export function TaskFormView({
                       placeholder={CRON_PLACEHOLDER}
                       placeholderTextColor={colors.muted}
                       style={styles.rowValueInput}
-                      selectionColor={colors.primary}
+                      selectionColor={colors.selectionBg}
                     />
                   </View>
                 </>

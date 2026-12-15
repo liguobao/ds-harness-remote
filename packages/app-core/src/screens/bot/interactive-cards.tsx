@@ -172,7 +172,7 @@ export function BotSecretRequestCard({
       {needsFill && (
         <>
           <TextInput
-            selectionColor={colors.primary}
+            selectionColor={colors.selectionBg}
             value={value}
             onChangeText={setValue}
             editable={!disabled}

@@ -176,7 +176,7 @@ export function ReferenceChatModal({
         <View style={styles.searchBar}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.primary}
+            selectionColor={colors.selectionBg}
             value={query}
             onChangeText={setQuery}
             placeholder={strings.bots.search}

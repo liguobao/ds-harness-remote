@@ -24,6 +24,9 @@ interface ToggleProps {
 export function Toggle({ value, onValueChange, disabled = false, accessibilityLabel }: ToggleProps) {
   const { colors } = useTheme()
   const needsDarkThumb = colors.onPrimary !== undefined && isDarkHex(colors.onPrimary)
+  // Dark high contrast: the lifted disabled token (#999999) would drop the
+  // white off-thumb below 3:1, so the off-track uses the border token there.
+  const trackOffColor = colors.outlineWidth > 0 && isDarkHex(colors.background) ? colors.border : colors.disabled
   if (Platform.OS === 'ios') {
     return (
       <Switch
@@ -31,9 +34,9 @@ export function Toggle({ value, onValueChange, disabled = false, accessibilityLa
         onValueChange={onValueChange}
         disabled={disabled}
         accessibilityLabel={accessibilityLabel}
-        trackColor={{ false: colors.disabled, true: colors.primary }}
+        trackColor={{ false: trackOffColor, true: colors.primary }}
         thumbColor={needsDarkThumb ? (value ? colors.onPrimary : colors.white) : undefined}
-        ios_backgroundColor={colors.disabled}
+        ios_backgroundColor={trackOffColor}
       />
     )
   }
@@ -107,7 +110,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: TRACK_HEIGHT / 2,
       padding: INSET,
       justifyContent: 'center',
-      backgroundColor: colors.disabled,
+      backgroundColor: colors.outlineWidth > 0 && isDarkHex(colors.background) ? colors.border : colors.disabled,
       overflow: 'hidden',
     },
     trackActive: {
@@ -129,6 +132,8 @@ function createStyles(colors: ThemeColors) {
       borderRadius: THUMB_SIZE / 2,
       backgroundColor: colors.onPrimary ?? colors.white,
     },
-    disabled: { opacity: 0.5 },
+    // High contrast keeps touches of the wash only: the track/thumb token
+    // colors carry the state, full-strength opacity would undo them.
+    disabled: { opacity: colors.outlineWidth > 0 ? 0.75 : 0.5 },
   })
 }

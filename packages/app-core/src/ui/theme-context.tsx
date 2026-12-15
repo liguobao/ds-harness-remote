@@ -5,6 +5,7 @@ import { useAppStore } from '../state/store'
 import {
   DEFAULT_CHAT_APPEARANCE,
   resolveColorScheme,
+  resolveHighContrast,
   resolveThemeColors,
   resolveThemePaletteId,
   type ChatAppearance,
@@ -12,6 +13,7 @@ import {
   type ThemeColors,
   type ThemePaletteId,
 } from './theme'
+import { useSystemHighContrast } from './use-system-high-contrast'
 
 export interface Theme {
   colors: ThemeColors
@@ -32,7 +34,9 @@ const ThemeContext = createContext<Theme>({
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const themePreference = useAppStore(state => state.themePreference)
   const appearance = useAppStore(state => state.chatAppearance)
-  const highContrast = useAppStore(state => state.highContrast)
+  const highContrastPreference = useAppStore(state => state.highContrastPreference)
+  const systemHighContrast = useSystemHighContrast()
+  const highContrast = resolveHighContrast(highContrastPreference, systemHighContrast)
   const systemScheme = useColorScheme()
   const scheme = resolveColorScheme(themePreference, systemScheme === 'dark' ? 'dark' : systemScheme === 'light' ? 'light' : undefined)
   const value = useMemo<Theme>(() => {

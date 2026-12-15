@@ -458,7 +458,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     <View style={styles.emailForm}>
       {challenge === undefined ? <>
         <TextInput
-          selectionColor={colors.primary}
+          selectionColor={colors.selectionBg}
           style={styles.loginInput}
           value={email}
           onChangeText={setEmail}
@@ -471,7 +471,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           accessibilityLabel={zhCN.setup.email}
         />
         <TextInput
-          selectionColor={colors.primary}
+          selectionColor={colors.selectionBg}
           style={styles.loginInput}
           value={password}
           onChangeText={setPassword}
@@ -484,7 +484,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           accessibilityLabel={zhCN.setup.password}
         />
       </> : <TextInput
-        selectionColor={colors.primary}
+        selectionColor={colors.selectionBg}
         style={styles.loginInput}
         value={code}
         onChangeText={setCode}

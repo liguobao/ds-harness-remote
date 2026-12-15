@@ -131,7 +131,7 @@ export function DsBotConnectorsSubpage({
         <View style={styles.searchBox}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.primary}
+            selectionColor={colors.selectionBg}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}
@@ -683,7 +683,7 @@ export function DsBotUsageSubpage({
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [usageChartGroup, setUsageChartGroup] = useState<'owner' | 'model'>('owner')
-  const defaultSeriesColor = chartSeriesPalette(scheme, highContrast)[0] ?? '#2563EB'
+  const defaultSeriesColor = chartSeriesPalette(scheme, highContrast)[0] ?? colors.primary
   const heatmapColors = activityHeatmapScale(scheme, highContrast)
   const contrastFrame = colors.outlineWidth > 0 ? { borderWidth: colors.outlineWidth, borderColor: colors.outline } : undefined
 

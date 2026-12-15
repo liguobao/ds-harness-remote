@@ -8,7 +8,7 @@ import { Platform } from 'react-native'
 import { isLanguagePreference, messageCatalogs, strings, type LanguagePreference } from '../locales/i18n'
 import type { Messages } from '../locales/types'
 import zhCN from '../locales/zh-CN'
-import { isActivityDockMode, isThemePreference, normalizeChatAppearance, type ActivityDockMode, type ChatAppearance, type ThemePreference } from '../ui/theme'
+import { isActivityDockMode, isThemePreference, normalizeChatAppearance, parseHighContrastPreference, type ActivityDockMode, type ChatAppearance, type HighContrastPreference, type ThemePreference } from '../ui/theme'
 import { isBusySendMode, isQuickPromptActionMode, type BusySendMode, type QuickPromptActionMode } from '../screens/chat/composer-gate'
 import type { AgentBackend, CodexPermissionPreset, DefaultPermissionPreset, DeviceCredentials, DeviceIdentity, RemoteDevice, ServerConfig, WorkspaceShortcut } from '../types'
 
@@ -273,12 +273,12 @@ export async function saveThemePreference(value: ThemePreference): Promise<void>
   await writeJson(KEYS.themePreference, { value })
 }
 
-export async function loadHighContrast(): Promise<boolean> {
+export async function loadHighContrast(): Promise<HighContrastPreference> {
   const stored = await readJson<{ value: unknown }>(KEYS.highContrast)
-  return stored?.value === true
+  return parseHighContrastPreference(stored?.value)
 }
 
-export async function saveHighContrast(value: boolean): Promise<void> {
+export async function saveHighContrast(value: HighContrastPreference): Promise<void> {
   await writeJson(KEYS.highContrast, { value })
 }
 

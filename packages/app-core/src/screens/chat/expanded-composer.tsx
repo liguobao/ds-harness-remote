@@ -195,7 +195,7 @@ function ExpandedComposerContent({
             placeholderTextColor={colors.muted}
             multiline
             autoFocus
-            selectionColor={colors.accent}
+            selectionColor={colors.selectionBg}
             cursorColor={colors.accent}
           >
             {showTokenHighlight ? (

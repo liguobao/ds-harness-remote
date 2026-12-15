@@ -98,7 +98,9 @@ import {
   isThemePaletteId,
   normalizeChatAppearance,
   paletteHighlightTokens,
+  parseHighContrastPreference,
   parseThemePaletteId,
+  resolveHighContrast,
   resolveThemeColors,
   resolveThemePaletteId,
   terminalAnsiPalette,
@@ -581,6 +583,21 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.border, colors.surfaceStrong)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.border, colors.surfaceMuted!)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.border, colors.elevated)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.disabled, colors.background)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.disabled, colors.surfaceMuted!)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.disabled, colors.surfaceStrong)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.disabled, colors.elevated)).toBeGreaterThanOrEqual(4.5)
+          // Selected text keeps the ink color in RN, so the selection fill must
+          // contrast with the ink itself (accent fills measured only 1.09-2.72).
+          expect(contrastRatio(colors.ink, colors.selectionBg)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(colors.selectionBg, colors.surface)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.selectionBg, colors.background)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(colors.focusRing!, colors.surface)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(normal.ink, normal.selectionBg)).toBeGreaterThanOrEqual(4.5)
+          expect(contrastRatio(normal.selectionBg, normal.surface)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.progressDone!, colors.progressActive!)).toBeGreaterThanOrEqual(1.75)
           expect(contrastRatio(colors.progressActive!, colors.border)).toBeGreaterThanOrEqual(2.25)
 
@@ -630,6 +647,7 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(palette.searchMatchBg!, backdrop), `${entry.name} search fill`).toBeGreaterThanOrEqual(3.0)
             expect(contrastRatio(palette.searchMatchActiveBg!, backdrop), `${entry.name} active search fill`).toBeGreaterThanOrEqual(3.0)
             expect(oklabDistance(palette.searchMatchBg!, palette.searchMatchActiveBg!, backdrop), `${entry.name} search distinction`).toBeGreaterThanOrEqual(15.0)
+            expect(contrastRatio(palette.ink, palette.selectionBg), `${entry.name} selected text`).toBeGreaterThanOrEqual(4.5)
           }
 
           const soft = bubbles.soft
@@ -647,6 +665,13 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(soft.searchMatchBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
             expect(contrastRatio(soft.searchMatchActiveBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
             expect(contrastRatio(soft.border, backdrop)).toBeGreaterThanOrEqual(3.0)
+          }
+          expect(contrastRatio(soft.ink, soft.selectionBg)).toBeGreaterThanOrEqual(4.5)
+
+          // Normal-mode bubbles share the same selection fill derivation.
+          const normalBubbles = getUserBubblePalettes(buildThemeFromPalette(paletteId, scheme))
+          for (const palette of [normalBubbles.solid, normalBubbles.bubble, normalBubbles.soft]) {
+            expect(contrastRatio(palette.ink, palette.selectionBg)).toBeGreaterThanOrEqual(4.5)
           }
         },
       })),
@@ -723,6 +748,10 @@ describe('chat appearance settings and syntax highlighting', () => {
                   `${paletteId}:${scheme}:${codeTheme}:${kind} on ${palette.background}`,
                 ).toBeGreaterThanOrEqual(7.0)
               }
+            }
+            if (highContrast) {
+              expect(contrastRatio(palette.plain, palette.background)).toBeGreaterThanOrEqual(7.0)
+              expect(contrastRatio(palette.headerText, palette.headerBackground)).toBeGreaterThanOrEqual(7.0)
             }
           }
         }
@@ -984,11 +1013,11 @@ describe('chat appearance settings and syntax highlighting', () => {
   it('maintains WCAG >= 3:1 Toggle thumb/track contrast on iOS and Android across all themes and schemes', async () => {
     const scenarios = THEME_PALETTE_IDS.flatMap(paletteId =>
       (['light', 'dark'] as const).flatMap(scheme =>
-        ([false, true] as const).flatMap(value =>
+        ([false, true] as const).flatMap(highContrast => ([false, true] as const).flatMap(value =>
           (['ios', 'android'] as const).map(platformOS => ({
-            name: `${paletteId}:${scheme}:${value ? 'on' : 'off'}:${platformOS}`,
+            name: `${paletteId}:${scheme}:${highContrast ? 'hc' : 'normal'}:${value ? 'on' : 'off'}:${platformOS}`,
             run: () => {
-              const colors = buildThemeFromPalette(paletteId, scheme)
+              const colors = buildThemeFromPalette(paletteId, scheme, highContrast)
               toggleHarness.colors = colors
               toggleHarness.scheme = scheme
               toggleHarness.platformOS = platformOS
@@ -1029,7 +1058,7 @@ describe('chat appearance settings and syntax highlighting', () => {
               }
             },
           })),
-        ),
+        )),
       ),
     )
 
@@ -1038,18 +1067,39 @@ describe('chat appearance settings and syntax highlighting', () => {
 
   it('maintains WCAG >= 3:1 DshFileTypeIcon glyph and tile contrast across all categories and schemes', () => {
     const categories: readonly DshFileCategory[] = ['image', 'code', 'markdown', 'excel', 'pdf', 'ppt', 'word', 'other']
-    for (const scheme of ['light', 'dark'] as const) {
-      const surface = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme)
-      for (const category of categories) {
-        const theme = getDshCategoryTheme(category, scheme)
-        expect(contrastRatio('#FFFFFF', theme.color)).toBeGreaterThanOrEqual(3.0)
-        expect(contrastRatio(theme.color, surface.card)).toBeGreaterThanOrEqual(3.0)
-        expect(contrastRatio(theme.color, theme.bgTint, surface.card)).toBeGreaterThanOrEqual(3.0)
-        if (scheme === 'dark') {
-          expect(contrastRatio(theme.color, surface.surfaceMuted!)).toBeGreaterThanOrEqual(3.0)
+    for (const highContrast of [false, true] as const) {
+      for (const scheme of ['light', 'dark'] as const) {
+        const surface = buildThemeFromPalette(DEFAULT_THEME_PALETTE, scheme, highContrast)
+        for (const category of categories) {
+          const theme = getDshCategoryTheme(category, scheme, highContrast)
+          expect(contrastRatio('#FFFFFF', theme.color), `${category}:${scheme}:${highContrast}`).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(theme.color, surface.card)).toBeGreaterThanOrEqual(3.0)
+          expect(contrastRatio(theme.color, theme.bgTint, surface.card)).toBeGreaterThanOrEqual(3.0)
+          if (scheme === 'dark') {
+            expect(contrastRatio(theme.color, surface.surfaceMuted!)).toBeGreaterThanOrEqual(3.0)
+          }
         }
       }
     }
+  })
+
+  it('parses legacy boolean high-contrast storage and resolves the system preference', () => {
+    // Legacy builds persisted a bare boolean under the same key.
+    expect(parseHighContrastPreference(true)).toBe('on')
+    expect(parseHighContrastPreference(false)).toBe('off')
+    expect(parseHighContrastPreference('on')).toBe('on')
+    expect(parseHighContrastPreference('off')).toBe('off')
+    expect(parseHighContrastPreference('system')).toBe('system')
+    expect(parseHighContrastPreference(undefined)).toBe('system')
+    expect(parseHighContrastPreference('banana')).toBe('system')
+    expect(parseHighContrastPreference(null)).toBe('system')
+
+    expect(resolveHighContrast('on', false)).toBe(true)
+    expect(resolveHighContrast('on', undefined)).toBe(true)
+    expect(resolveHighContrast('off', true)).toBe(false)
+    expect(resolveHighContrast('system', true)).toBe(true)
+    expect(resolveHighContrast('system', false)).toBe(false)
+    expect(resolveHighContrast('system', undefined)).toBe(false)
   })
 
   it('tokenizes code and falls back to plain text for oversized input', () => {

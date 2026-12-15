@@ -265,38 +265,47 @@ export function classifyDshWebBrand(rawUrl: string): DshLinkIconKind | undefined
 export function getDshCategoryTheme(
   category: DshFileCategory,
   scheme: 'light' | 'dark' = 'light',
+  highContrast = false,
 ): DshCategoryTheme {
   const dark = scheme === 'dark'
-  const tintAlpha = dark ? 0.18 : 0.12
+  const tintAlpha = highContrast ? (dark ? 0.3 : 0.22) : dark ? 0.18 : 0.12
+  // High contrast on light deepens category hues toward black so the glyph
+  // body stays >= 3:1 on the white canvas (and keeps the white inner mark
+  // readable). Dark hues already clear both bars; only the tint deepens.
+  const shift = (rgb: string): string => {
+    if (!highContrast || dark) return rgb
+    const channels = rgb.split(', ').map(v => Number(v))
+    return channels.map(c => Math.round(c * 0.72)).join(', ')
+  }
   switch (category) {
     case 'image': {
-      const rgb = dark ? '139, 118, 246' : '124, 92, 237'
+      const rgb = shift(dark ? '139, 118, 246' : '124, 92, 237')
       return { category: 'image', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Image' }
     }
     case 'code': {
-      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      const rgb = shift(dark ? '59, 130, 246' : '24, 96, 236')
       return { category: 'code', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Code' }
     }
     case 'markdown': {
-      const rgb = dark ? '59, 130, 246' : '24, 96, 236'
+      const rgb = shift(dark ? '59, 130, 246' : '24, 96, 236')
       return { category: 'markdown', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Markdown' }
     }
     case 'excel':
-      return { category: 'excel', color: 'rgb(5, 150, 105)', bgTint: `rgba(5, 150, 105, ${tintAlpha})`, label: 'Spreadsheet' }
+      return { category: 'excel', color: `rgb(${shift('5, 150, 105')})`, bgTint: `rgba(${shift('5, 150, 105')}, ${tintAlpha})`, label: 'Spreadsheet' }
     case 'pdf': {
-      const rgb = dark ? '239, 68, 68' : '220, 38, 38'
+      const rgb = shift(dark ? '239, 68, 68' : '220, 38, 38')
       return { category: 'pdf', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'PDF' }
     }
     case 'ppt': {
-      const rgb = dark ? '217, 119, 6' : '180, 83, 9'
+      const rgb = shift(dark ? '217, 119, 6' : '180, 83, 9')
       return { category: 'ppt', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Presentation' }
     }
     case 'word': {
-      const rgb = dark ? '59, 130, 246' : '37, 99, 235'
+      const rgb = shift(dark ? '59, 130, 246' : '37, 99, 235')
       return { category: 'word', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'Document' }
     }
     default: {
-      const rgb = dark ? '115, 130, 152' : '100, 116, 139'
+      const rgb = shift(dark ? '115, 130, 152' : '100, 116, 139')
       return { category: 'other', color: `rgb(${rgb})`, bgTint: `rgba(${rgb}, ${tintAlpha})`, label: 'File' }
     }
   }

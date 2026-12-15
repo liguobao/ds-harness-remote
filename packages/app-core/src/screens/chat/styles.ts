@@ -5,6 +5,7 @@ import {
   floatingShadow,
   hexToRgba,
   isDarkHex,
+  mixHexColors,
   radius,
   resolveChatMetrics,
   spacing,
@@ -22,7 +23,11 @@ export function createStyles(
   const dark = isDarkHex(colors.background)
   const highContrastOutline = colors.outlineWidth > 0
   const toolSurface = colors.toolSurface ?? colors.grouped
-  const rowPressFill = hexToRgba(colors.ink, dark ? 0.06 : 0.04)
+  // Low-alpha fills vanish on the flat high-contrast canvas; bake them opaque.
+  const hcFill = (color: string, weight: number) => mixHexColors(color, colors.background, weight)
+  const rowPressFill = highContrastOutline
+    ? hcFill(colors.ink, dark ? 0.18 : 0.12)
+    : hexToRgba(colors.ink, dark ? 0.06 : 0.04)
   return StyleSheet.create({
     flex: { flex: 1, backgroundColor: colors.background },
     // Opaque on purpose: the drawer's BlurTargetView records this view, and a
@@ -34,7 +39,7 @@ export function createStyles(
     splitSidebarWide: { width: 320 },
     splitMain: { flex: 1, minWidth: 0 },
     permissionChip: { minWidth: 0, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, height: 32, borderRadius: radius.pill, backgroundColor: colors.surfaceStrong, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
-    permissionChipDisabled: { opacity: 0.52 },
+    permissionChipDisabled: { opacity: highContrastOutline ? 0.8 : 0.52 },
     olderButton: { alignSelf: 'center', paddingVertical: 4, paddingHorizontal: spacing.md, marginBottom: 4 },
     olderText: { ...t.smallStrong, color: colors.ink },
     // Floats over the newest row so jumping back never moves the composer.
@@ -295,9 +300,11 @@ export function createStyles(
     activityGroup: {
       alignSelf: 'stretch',
       ...continuousRadius(13),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
-      backgroundColor: hexToRgba(colors.ink, dark ? 0.035 : 0.024),
+      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: highContrastOutline ? colors.outline : colors.separator,
+      backgroundColor: highContrastOutline
+        ? hcFill(colors.ink, dark ? 0.2 : 0.12)
+        : hexToRgba(colors.ink, dark ? 0.035 : 0.024),
       overflow: 'hidden',
     },
     activityGroupActive: {
@@ -327,7 +334,9 @@ export function createStyles(
       paddingVertical: 5,
     },
     processHeaderPending: {
-      backgroundColor: hexToRgba(colors.warning, dark ? 0.08 : 0.05),
+      backgroundColor: highContrastOutline
+        ? colors.warningSoft
+        : hexToRgba(colors.warning, dark ? 0.08 : 0.05),
     },
     processCurrent: {
       flexDirection: 'row',
@@ -352,7 +361,9 @@ export function createStyles(
       paddingHorizontal: 6,
       paddingVertical: 1.5,
       borderRadius: radius.pill,
-      backgroundColor: hexToRgba(colors.ink, dark ? 0.09 : 0.06),
+      backgroundColor: highContrastOutline
+        ? hcFill(colors.ink, dark ? 0.24 : 0.15)
+        : hexToRgba(colors.ink, dark ? 0.09 : 0.06),
     },
     processCountPillFailed: {
       backgroundColor: colors.dangerSoft,
@@ -393,11 +404,16 @@ export function createStyles(
       borderColor: 'transparent',
     },
     toolCardRunning: {
-      backgroundColor: hexToRgba(colors.ink, dark ? 0.05 : 0.032),
-      borderColor: colors.separator,
+      backgroundColor: highContrastOutline
+        ? hcFill(colors.ink, dark ? 0.16 : 0.1)
+        : hexToRgba(colors.ink, dark ? 0.05 : 0.032),
+      borderWidth: highContrastOutline ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: highContrastOutline ? colors.outline : colors.separator,
     },
     toolCardFailed: {
-      backgroundColor: hexToRgba(colors.danger, dark ? 0.1 : 0.05),
+      backgroundColor: highContrastOutline
+        ? colors.dangerSoft
+        : hexToRgba(colors.danger, dark ? 0.1 : 0.05),
       borderColor: highContrastOutline
         ? colors.dangerBorder ?? colors.danger
         : hexToRgba(colors.danger, dark ? 0.34 : 0.24),
@@ -506,7 +522,9 @@ export function createStyles(
       width: 30,
       height: 4,
       borderRadius: 2,
-      backgroundColor: hexToRgba(colors.ink, dark ? 0.14 : 0.1),
+      backgroundColor: highContrastOutline
+        ? hcFill(colors.ink, dark ? 0.3 : 0.2)
+        : hexToRgba(colors.ink, dark ? 0.14 : 0.1),
       overflow: 'hidden',
       flexShrink: 0,
     },
@@ -632,7 +650,7 @@ export function createStyles(
       backgroundColor: colors.surfaceStrong,
     },
     queueDockSteerPressed: { opacity: 0.72 },
-    queueDockSteerDisabled: { opacity: 0.45 },
+    queueDockSteerDisabled: { opacity: highContrastOutline ? 0.75 : 0.45 },
     queueDockSteerText: { ...t.caption, fontWeight: '600', color: colors.ink },
     resendRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 44, paddingHorizontal: spacing.xs },
     resendRowPressed: { opacity: 0.6 },
@@ -650,7 +668,7 @@ export function createStyles(
     subagentProvisioning: { ...t.smallStrong, color: colors.warning },
     subagentIdle: { ...t.small, color: colors.muted },
     stopButtonSmall: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
-    resendRowDisabled: { opacity: 0.5 },
+    resendRowDisabled: { opacity: highContrastOutline ? 0.75 : 0.5 },
     resendTextMuted: { color: colors.muted },
     resendTextFailed: { color: colors.danger },
     questionCustom: {
@@ -890,13 +908,13 @@ export function createStyles(
       justifyContent: 'center',
     },
     plusPressed: { opacity: 0.65, transform: [{ scale: 0.94 }] },
-    plusDisabled: { opacity: 0.45 },
+    plusDisabled: { opacity: highContrastOutline ? 0.75 : 0.45 },
     plusMenuOption: { flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.md, minHeight: 58 },
     plusMenuOptionIcon: { width: 24, marginRight: spacing.sm, alignItems: 'center', justifyContent: 'center' },
     plusMenuOptionBody: { flex: 1, minWidth: 0, minHeight: 58, paddingRight: spacing.md, paddingVertical: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     plusMenuOptionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
     plusMenuOptionPressed: { backgroundColor: colors.surfaceStrong },
-    plusMenuOptionDisabled: { opacity: 0.5 },
+    plusMenuOptionDisabled: { opacity: highContrastOutline ? 0.75 : 0.5 },
     plusMenuOptionText: { ...t.body, color: colors.ink, flex: 1 },
     plusCardRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
     plusCard: {
