@@ -626,6 +626,10 @@ function buildEnglish(): Map<string, string> {
   map.set('链路日志（已落盘，重启 App 也保留）', 'Link log (persisted; survives app restart)');
   map.set('鲸娘在干活', 'Mochi is working');
   map.set('鲸娘在待命（设置里可关掉）', 'Mochi is idle (can be turned off in settings)');
+  map.set('询问智能体', 'Ask Agent');
+  map.set('展开引用', 'Expand quote');
+  map.set('收起引用', 'Collapse quote');
+  map.set('移除引用', 'Remove quote');
 
   return map;
 }
