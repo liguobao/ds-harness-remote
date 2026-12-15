@@ -21,7 +21,7 @@ import {
 } from '@ds-harness-remote/protocol'
 import { ApiError, Store } from './store.js'
 import { Logger, type LogLevel } from './logger.js'
-import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
+import { normalizeGatewayOptions, normalizeMaxFramesPerSec, parseMaxUploadBytes, parseWebrtcFallbackTimeoutMs, type GatewayTimingOptions } from './config.js'
 
 export interface GatewayOptions extends GatewayTimingOptions {
   p2p?: P2pSignaling
@@ -31,6 +31,8 @@ export interface GatewayOptions extends GatewayTimingOptions {
   /** Advertise `transport.turn` (and accept TURN credential requests). */
   turnEnabled?: boolean
   webrtcFallbackTimeoutMs?: number
+  /** Optional TURN/Relay file-transfer limit handed to the Host per connection. */
+  maxUploadBytes?: number
   /** Called when an online Host updates its accepted `AttentionDigest`. */
   onAttentionSignal?: (hostId: string, hostName: string, digest: AttentionDigest) => void
   /** Called when a Host disconnects, is replaced, or is invalidated. */
@@ -140,6 +142,7 @@ export class Gateway {
   private readonly onAttentionClear?: (hostId: string) => void
   readonly turnEnabled: boolean
   private readonly webrtcFallbackTimeoutMs?: number
+  private readonly maxUploadBytes?: number
   readonly helloTimeoutMs: number
   readonly heartbeatIntervalMs: number
   readonly heartbeatDisconnectMs: number
@@ -160,6 +163,7 @@ export class Gateway {
     this.logger = options.logger ?? new Logger('gateway', options.logLevel ?? 'info')
     this.turnEnabled = options.turnEnabled === true
     this.webrtcFallbackTimeoutMs = parseWebrtcFallbackTimeoutMs(options.webrtcFallbackTimeoutMs)
+    this.maxUploadBytes = parseMaxUploadBytes(options.maxUploadBytes)
     this.onAttentionSignal = options.onAttentionSignal
     this.onAttentionClear = options.onAttentionClear
     const publicUrl = new URL(origin)
@@ -709,6 +713,7 @@ export class Gateway {
         clientIdentityKey: this.store.get(peer.id).descriptor.identityKey,
         authorization: 'account',
         preferredTransports: link.preferredTransports,
+        ...(this.maxUploadBytes === undefined ? {} : { maxUploadBytes: this.maxUploadBytes }),
       }))
       return
     }

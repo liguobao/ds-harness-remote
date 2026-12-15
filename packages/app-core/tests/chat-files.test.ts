@@ -352,6 +352,8 @@ describe('chat-files utilities', () => {
       expect(workspaceUploadMaxBytes('TURN')).toBe(MAX_RELAY_UPLOAD_BYTES)
       expect(workspaceUploadMaxBytes('Relay')).toBe(MAX_RELAY_UPLOAD_BYTES)
       expect(workspaceUploadMaxBytes(undefined)).toBe(MAX_RELAY_UPLOAD_BYTES)
+      expect(workspaceUploadMaxBytes('Relay', false, 100 * 1024 ** 2)).toBe(100 * 1024 ** 2)
+      expect(workspaceUploadMaxBytes('LAN', false, 25 * 1024 ** 2)).toBe(MAX_DIRECT_UPLOAD_BYTES)
     })
 
     it('generates RFC 4122 UUID v4 uploadIds accepted by Host schema', () => {

@@ -8,6 +8,7 @@ import {
   REMOTE_SESSION_EVENTS_CAPABILITY,
   REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY,
   parseRemoteWorkspaceTypes,
+  parseWorkspaceUploadRelayMaxBytes,
   type SessionListArchivedFilter,
   type EventPayload,
   type HarnessRemoteFrameData,
@@ -86,6 +87,8 @@ export interface RemoteHostFeatures {
   sessionListArchiveFilter: boolean
   pluginRoute: boolean
   capabilities: readonly string[]
+  /** Server-provided TURN/Relay file-transfer limit advertised by the Host. */
+  maxUploadBytes?: number
   workspaceTypes?: readonly RemoteWorkspaceTypeDescription[]
   sameLinkIpv6Endpoints?: readonly string[]
   sameLinkIpv6PairProbe?: true
@@ -176,6 +179,7 @@ export async function probeRemoteHostFeatures(
   }
   const description = value as unknown as HarnessTransportDescription
   const capabilities = new Set(description.capabilities)
+  const maxUploadBytes = parseWorkspaceUploadRelayMaxBytes(description.capabilities)
   if (capabilities.has(LARGE_SECURE_MESSAGES_CAPABILITY)) await client.negotiateSecureMessageLimit()
   const apiProxy = capabilities.has('harness.api.v1')
   const remoteV1 = capabilities.has('harness.remote.v1')
@@ -209,6 +213,7 @@ export async function probeRemoteHostFeatures(
     sessionListArchiveFilter: capabilities.has(REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY),
     pluginRoute: capabilities.has('plugin.route.v1'),
     capabilities: description.capabilities,
+    ...(maxUploadBytes === undefined ? {} : { maxUploadBytes }),
     ...(sameLinkIpv6Endpoints?.length ? { sameLinkIpv6Endpoints } : {}),
     ...(description.sameLinkIpv6PairProbe === true ? { sameLinkIpv6PairProbe: true } : {}),
     ...(workspaceTypes === undefined ? {} : { workspaceTypes }),

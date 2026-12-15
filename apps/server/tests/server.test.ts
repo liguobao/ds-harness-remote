@@ -26,6 +26,7 @@ import {
   parseHeartbeatInterval,
   parseHeartbeatDisconnect,
   parseMaxFramesPerSec,
+  parseMaxUploadBytes,
   type Config,
 } from '../src/server.js'
 import {
@@ -1555,6 +1556,29 @@ describe('gateway handshake state machine', () => {
     live.send('ping', { nonce: 'still-authenticated' })
     expect(await live.next('pong')).toEqual({ nonce: 'still-authenticated' })
   }, 15000)
+})
+
+describe('configured upload limit', () => {
+  it('advertises maxUploadBytes to the Host when configured', async () => {
+    await app.close()
+    await start(password, [], { maxUploadBytes: 100 * 1024 * 1024 })
+    accountToken = (await request('/auth/login', 'POST', { email: account, password })).data.token
+    const ctx = await connection()
+    expect(ctx.incoming.maxUploadBytes).toBe(100 * 1024 * 1024)
+  })
+
+  it('keeps the field absent when not configured', async () => {
+    const ctx = await connection()
+    expect(ctx.incoming).not.toHaveProperty('maxUploadBytes')
+  })
+
+  it('validates the environment parser range', () => {
+    expect(parseMaxUploadBytes(undefined)).toBeUndefined()
+    expect(parseMaxUploadBytes('')).toBeUndefined()
+    expect(parseMaxUploadBytes('104857600')).toBe(100 * 1024 * 1024)
+    expect(() => parseMaxUploadBytes('0')).toThrow()
+    expect(() => parseMaxUploadBytes(String(1024 ** 3 + 1))).toThrow()
+  })
 })
 
 describe('gateway timing configuration normalization', () => {

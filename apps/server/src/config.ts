@@ -1,3 +1,5 @@
+import { MAX_WORKSPACE_UPLOAD_BYTES } from '@ds-harness-remote/protocol'
+
 /**
  * Gateway timing configuration: one normalization path for every entry point.
  *
@@ -59,6 +61,21 @@ export function parseWebrtcFallbackTimeoutMs(value: number | string | undefined)
     throw new Error('Invalid DSH_SERVER_WEBRTC_FALLBACK_TIMEOUT_MS: expected an integer between 1 and 2147483647.')
   }
   return timeoutMs
+}
+
+/**
+ * Optional Server-wide TURN/Relay file-transfer limit. Leaving it unset keeps
+ * the plugin's existing tier defaults (20 MiB, or 100 MiB for members).
+ * LAN/P2P remains governed by the plugin's 1 GiB cap because that traffic does
+ * not pass through the Server.
+ */
+export function parseMaxUploadBytes(value: number | string | undefined): number | undefined {
+  if (value === undefined || (typeof value === 'string' && value.trim() === '')) return undefined
+  const bytes = Number(value)
+  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_WORKSPACE_UPLOAD_BYTES) {
+    throw new Error(`Invalid DSH_SERVER_MAX_UPLOAD_BYTES: expected an integer between 1 and ${MAX_WORKSPACE_UPLOAD_BYTES}.`)
+  }
+  return bytes
 }
 
 export function normalizeHelloTimeoutMs(value: unknown): number {

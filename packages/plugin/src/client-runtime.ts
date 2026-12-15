@@ -1305,7 +1305,7 @@ export class ClientModeRuntime {
       const session = parseCodexSessionId(payload.sessionId)
       const data = typeof payload.data === 'string' ? payload.data : undefined
       const mode = remote.client.getStats().mode
-      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload)
+      const limit = workspaceUploadMaxBytes(mode, remote.features.memberRelayUpload, remote.features.maxUploadBytes)
       if (session === undefined || data === undefined
         || (request.endpoint !== 'file' && request.endpoint !== 'image')) {
         throw new ClientModeError('INVALID_MESSAGE', 'The CodeX upload is invalid.')
@@ -1313,8 +1313,9 @@ export class ClientModeRuntime {
       const checkSize = (oversized: boolean) => {
         if (!oversized) return
         const size = limit === 1024 ** 3 ? '1 GiB' : `${limit / 1024 ** 2} MiB`
-        const tiers = mode === 'Relay' || mode === 'TURN'
-          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.' : ''
+        const tiers = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
+          ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.'
+          : ''
         throw new UploadSizeError(limit, mode === 'Relay' || mode === 'TURN', `The file exceeds the current upload limit of ${size}.${tiers}`)
       }
       checkSize(data.length > Math.ceil(limit / 3) * 4)

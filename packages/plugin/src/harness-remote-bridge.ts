@@ -404,7 +404,7 @@ export class HarnessRemoteBridge {
   private readonly lifetime = new AbortController()
   readonly workspaceDownloads = new WorkspaceDownloadPeer(
     (endpoint, args) => this.call({ endpoint: `workspaceFiles/${endpoint}`, payload: { args } }, true),
-    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.()),
+    () => workspaceUploadMaxBytes(this.workspaceReadTransport?.mode?.(), this.workspaceReadTransport?.member?.(), this.workspaceReadTransport?.maxUploadBytes?.()),
     (office, args) => this.call({ endpoint: office + '/render', payload: { args: { ...args, priority: 'foreground' } } }, true),
   )
   private readonly streams = new Map<string, ActiveRemoteStream>()
@@ -435,7 +435,7 @@ export class HarnessRemoteBridge {
     private readonly forwardedEventsObserver?: HarnessForwardedEventsObserver,
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
-    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
+    private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean; maxUploadBytes?: () => number | undefined },
     private readonly fullAccessPresetEnabled?: () => boolean,
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
   ) {
@@ -846,7 +846,7 @@ export class HarnessRemoteBridge {
   private assertCompleteWorkspaceReadSize(bytes: number, office = false): void {
     const mode = this.workspaceReadTransport?.mode?.()
     const member = this.workspaceReadTransport?.member?.()
-    const networkLimit = workspaceUploadMaxBytes(mode, member)
+    const networkLimit = workspaceUploadMaxBytes(mode, member, this.workspaceReadTransport?.maxUploadBytes?.())
     const limit = office ? networkLimit : Math.min(MAX_COMPLETE_WORKSPACE_READ_BYTES, networkLimit)
     if (bytes > limit) {
       throw workspaceFileFailure('WORKSPACE_TOO_LARGE', 'The requested workspace file is too large.', 'too-large')

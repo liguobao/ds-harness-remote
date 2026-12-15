@@ -35,6 +35,23 @@ describe('Remote upload tool transfer and receipts', () => {
       } finally { await rm(root, { recursive: true, force: true }) }
     } })))
   })
+  it('honors a Server-provided relay upload limit before opening', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'remote-upload-server-limit-'))
+    const local = join(root, 'large.bin')
+    await writeFile(local, '')
+    await truncate(local, 21 * 1024 * 1024)
+    const rpc = vi.fn(async (method: string, params: { uploadId: string }) => {
+      if (method === 'workspace.upload.open') return { uploadId: params.uploadId, chunkBytes: 65536 }
+      return { aborted: true }
+    })
+    try {
+      const result = await uploadRemoteFile({ rpc, getStats: () => ({ mode: 'Relay' }) } as unknown as RemoteClientCore,
+        'session', local, 'large.bin', new AbortController().signal, () => {}, { maxUploadBytes: 100 * 1024 * 1024 })
+      expect(rpc.mock.calls.some(([method]) => method === 'workspace.upload.open')).toBe(true)
+      expect(result.status).toBe('rejected')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
   it('uses the real uploader without overwrites and cleans partial data on cancellation or source change', async () => {
     await runScenarios(['success', 'cancel', 'changed', 'unknown'].map(kind => ({ name: kind, run: async () => {
       const root = await mkdtemp(join(tmpdir(), 'remote-upload-tool-'))

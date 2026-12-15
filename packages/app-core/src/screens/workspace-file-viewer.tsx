@@ -220,7 +220,7 @@ export function WorkspaceFileViewer({
   const openMime = safeOpenMimeType(safeName)
   const choosePlayer = openMime.startsWith('video/') && downloads?.chooseVideoPlayer
   const markdown = /\.(?:md|markdown|mdown)$/i.test(file)
-  const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload))
+  const downloadLimit = useAppStore(({ connection: { stats } }) => workspaceUploadMaxBytes(stats.mode, stats.memberRelayUpload, stats.maxUploadBytes))
   const tooLargeToSave = copyStatus !== 'staged' && copyStatus !== 'localCopy' && fileBytes !== undefined && fileBytes > downloadLimit
   const messageAttachment = !!botFile || isMessageFilePath(file)
   const botRef = botFile?.ref

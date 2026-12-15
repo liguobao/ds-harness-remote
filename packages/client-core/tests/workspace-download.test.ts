@@ -11,6 +11,23 @@ const mib = 1024 ** 2
 const request = { sessionId: 's', path: 'report.xlsx', maxBytes: 1024 * mib }
 
 describe('workspace download client', () => {
+  it('uses the Server-provided relay limit from the Host capability', () => {
+    const client = (mode: string) => ({
+      rpc: vi.fn(),
+      getStats: () => ({ mode }),
+    }) as unknown as RemoteClientCore
+    const relay = new WorkspaceDownloads(client('Relay'), [
+      WORKSPACE_DOWNLOAD_CAPABILITY,
+      'workspace.upload.relay.max.104857600.v1',
+    ])
+    expect(relay.maxBytes()).toBe(100 * mib)
+    const lan = new WorkspaceDownloads(client('LAN'), [
+      WORKSPACE_DOWNLOAD_CAPABILITY,
+      'workspace.upload.relay.max.104857600.v1',
+    ])
+    expect(lan.maxBytes()).toBe(1024 * mib)
+  })
+
   it('checks negotiated sizes, path changes, aborts and malformed chunks before passing bytes to the sink', async () => {
     await runScenarios([
       { name: 'direct above 100 MiB', mode: 'LAN', totalBytes: 101 * mib, error: 'RPC_ABORTED', writes: 1 },
