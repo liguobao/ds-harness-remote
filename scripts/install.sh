@@ -34,11 +34,21 @@ autostart=0
 if [[ "$os" = Linux ]]; then
   autostart=${DSH_REMOTE_AUTOSTART:-1}
   [[ "$autostart" = 0 || "$autostart" = 1 ]] || fail 'DSH_REMOTE_AUTOSTART must be 0 or 1.'
-  [[ "${DSH_SERVICE_USER:-root}" = root ]] || fail 'Only DSH_SERVICE_USER=root is supported; nonroot ownership must be configured manually.'
+  DSH_SERVICE_USER=${DSH_SERVICE_USER:-dsh}
+  [[ "$DSH_SERVICE_USER" = dsh || "$DSH_SERVICE_USER" = root ]] || fail 'DSH_SERVICE_USER must be dsh or root.'
+  if [[ "$DSH_SERVICE_USER" = dsh ]]; then
+    command -v useradd >/dev/null || fail 'useradd is required for the dedicated dsh user.'
+    command -v runuser >/dev/null || fail 'runuser is required for the dedicated dsh user.'
+    command -v getent >/dev/null || fail 'getent is required for the dedicated dsh user.'
+  fi
   if [[ "$autostart" = 1 ]]; then
     command -v systemctl >/dev/null || fail 'systemctl is required; containers may set DSH_REMOTE_AUTOSTART=0.'
     systemctl show-environment >/dev/null 2>&1 || fail 'A running systemd system manager is required; containers may set DSH_REMOTE_AUTOSTART=0.'
-    say 'WARNING: the managed service runs as root. Remote Host tools and terminals have root privileges. Web binds only to 127.0.0.1.'
+    if [[ "$DSH_SERVICE_USER" = root ]]; then
+      say 'WARNING: the managed service runs as root. Remote tools and terminals have root privileges.'
+    else
+      say 'The managed service runs as the dedicated dsh user. Web binds only to 127.0.0.1.'
+    fi
   fi
 fi
 DSH_COMMAND=${DSH_COMMAND:-}
@@ -54,7 +64,9 @@ if [[ -n "$DSH_COMMAND" ]]; then
   DSH_COMMAND=$(command -v "$DSH_COMMAND") || fail 'DSH_COMMAND was not found.'
 elif [[ -n "$desktop_command" ]]; then
   DSH_COMMAND=$desktop_command
-elif command -v dsh >/dev/null 2>&1; then
+elif [[ "$os" = Darwin ]] && command -v dsh >/dev/null 2>&1; then
+  DSH_COMMAND=$(command -v dsh)
+elif [[ "$os" = Linux && "$DSH_SERVICE_USER" = root ]] && command -v dsh >/dev/null 2>&1; then
   DSH_COMMAND=$(command -v dsh)
 elif [[ "$os" = Linux && -x "$DSH_INSTALL_ROOT/bin/dsh" ]]; then
   DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh
@@ -116,6 +128,10 @@ case "$wrapper" in
     fi
     ;;
 esac
+if [[ -n "$managed_runtime" && "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
+  # The service user reads the private runtime. Profile and credentials stay private.
+  chmod -R a+rX "$managed_runtime"
+fi
 if [[ -z "$DSH_PROFILE" ]]; then
   case "$DSH_COMMAND" in
     */runtime/cli/bin/dsh) DSH_PROFILE=desktop ;;
@@ -123,6 +139,47 @@ if [[ -z "$DSH_PROFILE" ]]; then
   esac
 fi
 [[ "$DSH_PROFILE" =~ ^[A-Za-z0-9_-]+$ ]] || fail 'Invalid DSH_PROFILE.'
+if [[ "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
+  service_home=/var/lib/ds-harness-remote
+  service_dsh_home=$service_home/.dsh
+  [[ -z "${DSH_HOME:-}" || "$DSH_HOME" = "$service_dsh_home" ]] || fail 'The dedicated dsh service uses /var/lib/ds-harness-remote/.dsh. Migrate an existing home manually.'
+  unit_path=$DSH_SYSTEMD_DIR/ds-harness-remote-${DSH_PROFILE}.service
+  if [[ "$autostart" = 1 && ( -e "$unit_path" || -L "$unit_path" ) ]]; then
+    [[ -f "$unit_path" && ! -L "$unit_path" ]] || fail 'Refusing a nonregular or linked service unit.'
+    if ! grep -Fxq "# ds-harness-remote managed home=\"$service_dsh_home\"" "$unit_path" || ! grep -Fxq 'User=dsh' "$unit_path"; then
+      fail 'The existing service uses another user or home. Stop it and migrate its profile and credentials manually before installing.'
+    fi
+  fi
+  if ! getent passwd dsh >/dev/null; then
+    useradd --system --home-dir "$service_home" --create-home --shell /usr/sbin/nologin dsh
+  fi
+  IFS=: read -r _ _ service_uid _ _ account_home _ < <(getent passwd dsh)
+  [[ "$service_uid" =~ ^[0-9]+$ && "$service_uid" != 0 && "$account_home" = "$service_home" ]] || fail 'The dsh account has an unexpected UID or home.'
+  [[ -d "$service_home" && ! -L "$service_home" && "$(stat -c %u "$service_home")" = "$service_uid" ]] || fail 'The dsh home must be a directory owned by dsh.'
+  chmod 700 "$service_home"
+  if [[ -e "$service_dsh_home" || -L "$service_dsh_home" ]]; then
+    [[ -d "$service_dsh_home" && ! -L "$service_dsh_home" && "$(stat -c %u "$service_dsh_home")" = "$service_uid" ]] || fail 'The DSH home must be owned by dsh.'
+  fi
+  install -d -m 700 -o dsh -g "$(id -gn dsh)" "$service_dsh_home"
+  export HOME=$service_home DSH_HOME=$service_dsh_home
+  service_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+  if [[ -n "$managed_runtime" ]]; then service_path=$managed_runtime/node/bin:$managed_runtime/harness/node_modules/.bin:$service_path; fi
+  if [[ -n "${DSH_COMMAND:-}" ]]; then service_path=$(dirname "$DSH_COMMAND"):$service_path; fi
+  run_dsh() { runuser -u dsh -- env HOME="$service_home" DSH_HOME="$service_dsh_home" PATH="$service_path" "$DSH_COMMAND" "$@"; }
+  run_dsh --version >/dev/null || fail 'The selected dsh command cannot run as dsh. Use the managed private runtime or a dsh-owned Node installation.'
+else
+  if [[ "$os" = Linux ]]; then
+    service_path=$PATH
+    unit_path=$DSH_SYSTEMD_DIR/ds-harness-remote-${DSH_PROFILE}.service
+    if [[ "$autostart" = 1 && ( -e "$unit_path" || -L "$unit_path" ) ]]; then
+      [[ -f "$unit_path" && ! -L "$unit_path" ]] || fail 'Refusing a nonregular or linked service unit.'
+      if ! grep -Fxq "# ds-harness-remote managed home=\"${DSH_HOME:-$HOME/.dsh}\"" "$unit_path" || ! grep -Fxq 'User=root' "$unit_path"; then
+        fail 'The existing service uses another user or home. Select that user and home before installing.'
+      fi
+    fi
+  fi
+  run_dsh() { "$DSH_COMMAND" "$@"; }
+fi
 # A profile's node_modules records the pnpm that created it. pnpm 12 rejects a
 # modules directory left by pnpm 9 (v3 store or different hoist settings), so
 # rebuild such a profile once with the private runtime before the add below.
@@ -179,7 +236,7 @@ const { pathToFileURL } = require('node:url');
 const { execFileSync, spawnSync } = require('node:child_process');
 function abort(message) { const error = new Error(message); error.installerSafe = true; throw error; }
 (async () => {
-  const [command, profile, mode, autostart, systemdDir] = process.argv.slice(1);
+  const [command, profile, mode, autostart, systemdDir, serviceUser] = process.argv.slice(1);
   const req = createRequire(path.join(process.cwd(), 'package.json'));
   const home = fs.realpathSync(path.resolve(process.cwd(), '../..'));
   if (path.basename(process.cwd()) !== profile || path.basename(path.dirname(process.cwd())) !== 'profiles') abort('Unexpected profile working directory');
@@ -284,7 +341,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
     if(typeof value !== 'string' || /[\x00-\x1f\x7f]/.test(value)) abort('Unsafe service value');
     return '"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/%/g,'%%').replace(/\$/g, exec ? '$$$$' : '$')+'"';
   }
-  const env = {HOME:process.env.HOME, DSH_HOME:home, PATH:process.env.PATH, DSH_REMOTE_SERVER:config.serverUrl, DSH_REMOTE_DEVICE_NAME:config.deviceName};
+  const env = {HOME:process.env.HOME, DSH_HOME:home, PATH:process.env.DSH_SERVICE_PATH || process.env.PATH, DSH_REMOTE_SERVER:config.serverUrl, DSH_REMOTE_DEVICE_NAME:config.deviceName};
   for (const key of ['DSH_REMOTE_TERMINAL_ENABLED', 'DSH_REMOTE_CURSOR_BINARY', 'DSH_REMOTE_ACP_BINARY']) {
     if (process.env[key] !== undefined) env[key] = process.env[key];
   }
@@ -292,7 +349,7 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   // Reject paths the unit parser would trim or treat as line continuation.
   if(home.trim() !== home || /[\\\x00-\x1f\x7f]/.test(home)) abort('Unsupported service working directory');
   const workingDirectory = home.replace(/%/g, '%%');
-  const contents = [marker,'[Unit]','Description=DeepSeek Harness Remote Host','After=network-online.target','Wants=network-online.target','[Service]','Type=simple','User=root',`WorkingDirectory=${workingDirectory}`,...Object.entries(env).map(([key,value])=>`Environment=${quote(key+'='+value)}`),`ExecStart=${[command,'--profile',profile,'--no-open','--host','127.0.0.1'].map(x=>quote(x,true)).join(' ')}`,'Restart=on-failure','RestartSec=5','StandardOutput=null','StandardError=null','[Install]','WantedBy=multi-user.target',''].join('\n');
+  const contents = [marker,'[Unit]','Description=DeepSeek Harness Remote Host','After=network-online.target','Wants=network-online.target','[Service]','Type=simple',`User=${serviceUser}`,`WorkingDirectory=${workingDirectory}`,...Object.entries(env).map(([key,value])=>`Environment=${quote(key+'='+value)}`),`ExecStart=${[command,'--profile',profile,'--no-open','--host','127.0.0.1'].map(x=>quote(x,true)).join(' ')}`,'Restart=on-failure','RestartSec=5','StandardOutput=null','StandardError=null','[Install]','WantedBy=multi-user.target',''].join('\n');
   fs.mkdirSync(systemdDir, {recursive:true});
   // Refuse a link swap or concurrent fresh creation; never truncate before verifying.
   let previous;
@@ -317,15 +374,21 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   process.stderr.write('[dsh-plugin] ' + message + '\n'); process.exitCode=1;
 });
 NODE
-run_helper() { "$DSH_COMMAND" plugin --profile "$DSH_PROFILE" exec node -e "$helper" "$DSH_COMMAND" "$DSH_PROFILE" "$1" "$autostart" "$DSH_SYSTEMD_DIR"; }
+run_helper() {
+  if [[ "$os" = Linux && "$1" = service ]]; then
+    DSH_SERVICE_PATH=$service_path "$DSH_COMMAND" plugin --profile "$DSH_PROFILE" exec node -e "$helper" "$DSH_COMMAND" "$DSH_PROFILE" "$1" "$autostart" "$DSH_SYSTEMD_DIR" "$DSH_SERVICE_USER"
+  else
+    run_dsh plugin --profile "$DSH_PROFILE" exec node -e "$helper" "$DSH_COMMAND" "$DSH_PROFILE" "$1" "$autostart" "$DSH_SYSTEMD_DIR" "${DSH_SERVICE_USER:-root}"
+  fi
+}
 # Check service ownership before changing packages, then capabilities before redemption.
 if [[ "$autostart" = 1 ]]; then run_helper owner; fi
 say "Installing ds-harness-remote@${REMOTE_VERSION} into profile ${DSH_PROFILE} using ${DSH_COMMAND}"
-"$DSH_COMMAND" plugin --profile "$DSH_PROFILE" add -w "ds-harness-remote@${REMOTE_VERSION}"
+run_dsh plugin --profile "$DSH_PROFILE" add -w "ds-harness-remote@${REMOTE_VERSION}"
 if [[ "$INTELLIGENT_UI" = 1 ]]; then
   # Same profile as Remote, before any service restart picks up the new bundles.
   say "Installing deepseek-harness-intelligent-ui@${INTELLIGENT_UI_VERSION} into profile ${DSH_PROFILE}"
-  "$DSH_COMMAND" plugin --profile "$DSH_PROFILE" add -w "deepseek-harness-intelligent-ui@${INTELLIGENT_UI_VERSION}"
+  run_dsh plugin --profile "$DSH_PROFILE" add -w "deepseek-harness-intelligent-ui@${INTELLIGENT_UI_VERSION}"
 fi
 if [[ -n "$explicit_token" || "$autostart" = 1 ]]; then
   run_helper preflight

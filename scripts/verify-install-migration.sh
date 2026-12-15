@@ -41,7 +41,7 @@ run_case() {
   setup_case "$case_root" "$case_home"
   cp -a "$case_home/profiles/web/node_modules" "$work/$name-original"
   DSH_INSTALL_ROOT=$case_root DSH_HOME=$case_home DSH_COMMAND=$case_root/bin/dsh \
-    DSH_PROFILE=web DSH_REMOTE_AUTOSTART=0 DSH_TEST_PNPM_MODE=$mode DSH_TEST_PROFILE=$case_home/profiles/web \
+    DSH_PROFILE=web DSH_SERVICE_USER=root DSH_REMOTE_AUTOSTART=0 DSH_TEST_PNPM_MODE=$mode DSH_TEST_PROFILE=$case_home/profiles/web \
     bash "$repo/scripts/install.sh" >"$work/$name.log" 2>&1 || status=$?
   local -a problems=()
   (( status == expected )) || problems+=("install.sh exited $status, expected $expected")

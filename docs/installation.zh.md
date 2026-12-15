@@ -20,7 +20,7 @@ Web Host 改用实际启动它的 `dsh`、`DSH_HOME` 和 profile（通常为 `we
 
 ## Linux：DSH + 一次性注册 + 开机自启
 
-**Linux 必须以 root 运行。系统服务以 root 运行，Remote Host、Agent 工具和远程终端也具有 root 权限。请仅向可信账号开放此服务器。** 当前不支持通过此安装器配置非 root 服务用户。
+Linux 安装器仍需 root 权限。新安装默认创建独立的 `dsh` 系统用户。服务和 Remote 工具以 `dsh` 身份运行。
 
 ### 安装
 
@@ -37,15 +37,15 @@ sudo -H bash -c '
 
 若已在 root Shell 中，可去掉 `sudo -H`。
 
-仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。仓库脚本在缺少 DSH 时安装私有 Node.js。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。新安装使用私有 Node.js，无需加载原用户的 nvm。若 `dsh` 用户自己安装了 nvm，可用 `DSH_COMMAND` 指向其可执行文件。
 
 脚本执行：
 
-1. 检查已有 `DSH_COMMAND` 或 PATH 中的 DSH；存在则复用，不自动升级它。
+1. Linux 新安装检查 `DSH_COMMAND` 或已管理的 launcher。显式 launcher 必须能以 `dsh` 身份运行。macOS 和显式 root 兼容模式仍可使用 PATH 中的 DSH。
 2. 找不到 DSH 时，在 `/opt/ds-harness-remote/runtime.*` 中安装官方 Node.js 24.22.3、DSH 与插件管理所需的私有 pnpm 12.25.1。Node.js 归档按[官方校验清单](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt)中的固定 SHA-256 校验。稳定 launcher 为 `/opt/ds-harness-remote/bin/dsh`，重复运行会复用。
 3. 使用官方 `dsh plugin` 安装或更新所选 profile 的 Remote，默认 `web` profile 和 npm `latest`。
 4. 传入 Token 时，通过既有 Host 注册码接口兑换并保存设备凭据。Token 不写入日志、服务配置或持久设备凭据字段；不是模型 API Key。
-5. 检查 profile 确认启用了官方 Web Host 入口，配置 systemd **系统服务**，启用开机自启并启动/重启本安装器管理的匹配实例。无需登录或开启 linger。
+5. 创建 `dsh` 系统用户及其私有 home。检查 profile 的官方 Web Host 入口。配置 systemd **系统服务**并启动匹配实例。无需登录或开启 linger。
 
 脚本不修改系统 Node.js、全局 PATH 或 npm 配置，不通过 apt/yum 等安装系统依赖。首次引导要求 Linux x64/arm64、兼容官方 Node.js 二进制的运行库，以及已有的 `curl`、`tar`、`sha256sum`。自动服务需要 systemd 系统管理器可用；非 systemd 容器可用 `DSH_REMOTE_AUTOSTART=0` 跳过服务配置。
 
@@ -64,7 +64,7 @@ sudo systemctl is-enabled ds-harness-remote-web.service
 
 ### 重复安装和安全边界
 
-Remote 凭据存于 `$DSH_HOME/ds-harness-remote`（默认 `~/.dsh/ds-harness-remote`）。安装器处理凭据时，以及升级后首次启动时，都会在读取或创建凭据前自动迁移旧 `remote` 目录，无需手动迁移命令或重新配对。
+Remote 凭据存于 `$DSH_HOME/ds-harness-remote`。Linux 新安装的 `DSH_HOME` 是 `/var/lib/ds-harness-remote/.dsh`。安装器处理凭据时，以及升级后首次启动时，都会在读取或创建凭据前自动迁移旧 `remote` 目录，无需手动迁移命令或重新配对。
 
 迁移前校验 Remote 已知目录结构、设备公私钥配对、信任指纹、凭据设备 ID 和 Server scope 哈希，不能只凭目录名认定归属；未知文件或记录不一致时停止迁移。整体移动保留身份、Server 隔离、Token 和信任记录。
 
@@ -76,6 +76,7 @@ Remote 凭据存于 `$DSH_HOME/ds-harness-remote`（默认 `~/.dsh/ds-harness-re
 - 已有 Host 凭据时拒绝静默覆盖。换绑账号前，应停止原 Host 并通过官方入口退出登录，再使用新 Token。
 - 若已注册成功、随后服务启动失败，凭据仍保留；修复环境后不带 Token 重跑。
 - 服务带有规范化 `DSH_HOME` 归属标记。只允许更新匹配 home 的安装器管理服务；不同 home、无标记的旧服务和符号链接均不接管。
+- 已有 root 服务不会自动迁移到 `dsh`。先停止服务并备份完整 profile 与凭据。核对身份和文件所有权后再手动迁移。原服务继续更新时，显式设置 `DSH_SERVICE_USER=root`，并保持原 `DSH_HOME`。
 - profile 的 Web 能力和服务归属在 Token 兑换之前预检查。`headless`、SDK 和终端类 profile（含 `dsh-tui`）不自动生成 Web 服务；可设置 `DSH_REMOTE_AUTOSTART=0`，自行管理进程。TUI profile 请安装同版本独立 [ds-harness-remote-tui 组合包](../packages/tui/README.md)，只启用一个 Remote Host entry。
 - 仅启动/重启归属匹配的管理服务，不自动停止其他 DSH 进程。使用同一 home 的旧前台进程应先手动退出，避免连接抢占或端口冲突。
 - 不自动迁移或删除旧服务、runtime，不删除凭据；凭据目录按上述规则迁移。不提供自动回滚。引导安装中途失败的私有目录可能保留，便于检查。
@@ -106,7 +107,8 @@ ds-harness-remote@latest
 | --- | --- |
 | `DSH_COMMAND` | 已有 launcher 路径；显式指定却找不到时失败，不静默换实例 |
 | `DSH_PROFILE` | 所选 profile；独立默认 `web`，Desktop 默认 `desktop` |
-| `DSH_HOME` | 保留已有值，注册凭据与运行实例使用同一 home；Linux 通常为 root 的 home 下 `.dsh` |
+| `DSH_HOME` | Linux 新安装固定为 `/var/lib/ds-harness-remote/.dsh`；root 兼容模式和 macOS 保留已有值 |
+| `DSH_SERVICE_USER` | Linux 默认为 `dsh`；已有 root 服务可显式设为 `root` |
 | `REMOTE_VERSION` | Remote 版本，默认 npm `latest` |
 | `INTELLIGENT_UI` | 为 `1` 时同时把 Intelligent UI 安装到同一 profile；默认 `0` |
 | `INTELLIGENT_UI_VERSION` | `INTELLIGENT_UI=1` 时的 Intelligent UI 版本，默认 npm `latest` |
@@ -129,7 +131,7 @@ sudo systemctl disable --now ds-harness-remote-web.service
 然后使用同一 launcher、profile 和 `DSH_HOME` 执行官方插件移除命令，例如新引导安装的默认路径：
 
 ```sh
-sudo -H /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote
+sudo runuser -u dsh -- env HOME=/var/lib/ds-harness-remote DSH_HOME=/var/lib/ds-harness-remote/.dsh /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote
 ```
 
 Desktop 使用官方插件管理移除。不会自动删除 runtime、profile、设备凭据或服务 unit。Windows 用户仍可使用官方插件管理或已有 Harness 官方命令，但本仓库不再提供 Windows 安装脚本。
