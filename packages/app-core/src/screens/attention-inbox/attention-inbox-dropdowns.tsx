@@ -276,7 +276,7 @@ export function AttentionInboxDropdownOverlay({
                 ]}
               >
                 <View style={styles.platformAllGlyphMd}>
-                  <Bot size={13.5} color={colors.ink} strokeWidth={2} />
+                  <Bot size={13.5} color={backendFilter === 'all' ? colors.primary : colors.ink} strokeWidth={2} />
                 </View>
                 <View style={styles.dropdownOptionTextCol}>
                   <Text

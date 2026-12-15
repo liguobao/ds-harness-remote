@@ -1,5 +1,6 @@
-import { Component, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Component, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Animated, Easing, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { ChevronDown, ChevronLeft, ChevronRight, ListTree, X } from 'lucide-react-native'
 import {
   percent, readDiscussion, readHistory, readReports, readTree, visibleTasks,
@@ -9,6 +10,7 @@ import { getActiveLanguage, strings } from '../../locales/i18n'
 import { SheetModal } from '../../ui/sheet'
 import { radius, spacing, type as font, type ThemeColors } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
+import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 
 type Props = { view: TimelineView; compact: boolean }
@@ -33,17 +35,64 @@ function phase(status: TimelineTask['status']) {
   return strings.sessionActivity[status === 'done' ? 'complete' : status]
 }
 
-function Meter({ measure }: { measure: Measure }) {
+function Meter({ measure, flow = false }: { measure: Measure; flow?: boolean }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
+  const reduceMotion = useReduceMotion()
+  const progress = useRef(new Animated.Value(0)).current
+  const gradientId = 'meter-flow-' + useId().replace(/:/g, '')
+  const [trackSize, setTrackSize] = useState({ width: 0, height: 0 })
   // Progress stays in the selected accent's scale: done takes the strong stop and
   // active the mid 500 stop, solid colors two stops apart in one hue. Only blocked
   // keeps its warning semantics.
   const palette = { done: colors.progressDone ?? colors.primaryStrong ?? colors.primary, active: colors.progressActive ?? colors.primary, blocked: colors.warning, pending: colors.border }
+  // Shimmer (upstream `.timeline-progress-highlight[data-flow]`): only the dock
+  // card and tree overview opt in via `flow`, only while active with begun work,
+  // and never under reduced motion. The sweep covers just the done+active prefix.
+  const work = measure.done + measure.active
+  const total = work + measure.blocked + measure.pending
+  const prefixWidth = trackSize.width * (total > 0 ? Math.min(1, work / total) : 0)
+  const playing = flow && measure.status === 'active' && work > 0 && !reduceMotion && prefixWidth > 0
+  useEffect(() => {
+    progress.setValue(0)
+    if (!playing) return
+    const anim = Animated.loop(Animated.timing(progress, {
+      toValue: 1, duration: 3000, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
+    }))
+    anim.start()
+    return () => anim.stop()
+  }, [playing, progress])
+  const sweep = progress.interpolate({ inputRange: [0, 1], outputRange: [-prefixWidth, prefixWidth] })
+  // CSS `linear-gradient(100deg, ...)` axis in user space: 0deg points up and
+  // angles run clockwise, so the direction is (sin θ, -cos θ) with y down.
+  const dirX = Math.sin(100 * Math.PI / 180)
+  const dirY = -Math.cos(100 * Math.PI / 180)
+  const axis = Math.abs(prefixWidth * dirX) + Math.abs(trackSize.height * dirY)
   return <View style={styles.track} accessible accessibilityRole="progressbar"
+    onLayout={event => {
+      const { width, height } = event.nativeEvent.layout
+      if (width !== trackSize.width || height !== trackSize.height) setTrackSize({ width, height })
+    }}
     accessibilityLabel={strings.timeline.progress} accessibilityValue={{ text: percent(measure.done) }}>
     {(['done', 'active', 'blocked', 'pending'] as const).map(key => measure[key] > 0
       ? <View key={key} style={{ flex: measure[key] * 100, backgroundColor: palette[key] }} /> : null)}
+    {playing && <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+      style={[styles.flow, { width: prefixWidth }]}>
+      <Animated.View style={{ width: prefixWidth, height: trackSize.height, transform: [{ translateX: sweep }] }}>
+        <Svg width={prefixWidth} height={trackSize.height}>
+          <Defs>
+            <LinearGradient id={gradientId} gradientUnits="userSpaceOnUse"
+              x1={prefixWidth / 2 - dirX * axis / 2} y1={trackSize.height / 2 - dirY * axis / 2}
+              x2={prefixWidth / 2 + dirX * axis / 2} y2={trackSize.height / 2 + dirY * axis / 2}>
+              <Stop offset="0.15" stopColor={colors.background} stopOpacity={0} />
+              <Stop offset="0.5" stopColor={colors.background} stopOpacity={0.35} />
+              <Stop offset="0.85" stopColor={colors.background} stopOpacity={0} />
+            </LinearGradient>
+          </Defs>
+          <Rect x={0} y={0} width={prefixWidth} height={trackSize.height} fill={`url(#${gradientId})`} />
+        </Svg>
+      </Animated.View>
+    </View>}
   </View>
 }
 
@@ -66,7 +115,7 @@ function Dock({ view, compact }: Props) {
         {!!summary && <Text style={[styles.caption, plan?.blocked && styles.warning]}>{summary}</Text>}
         {!compact && !unavailable && <ChevronRight size={16} color={colors.muted} />}
       </View>
-      {!compact && plan?.measure && <Meter measure={plan.measure} />}
+      {!compact && plan?.measure && <Meter flow measure={plan.measure} />}
     </Pressable>
     <SheetModal visible={open} onClose={() => setOpen(false)} sheetStyle={styles.sheet}>
       {open && <Panel view={view} activePlan={plan} close={() => setOpen(false)} />}
@@ -175,7 +224,7 @@ function Tasks({ tree, plan, view, select, choose }: Selection & {
         <Text selectable style={styles.name}>{tree.title}</Text>
         {plan?.measure && <Text style={styles.bold}>{percent(plan.measure.done)}</Text>}
       </View>
-      {plan?.measure && <Meter measure={plan.measure} />}
+      {plan?.measure && <Meter flow measure={plan.measure} />}
       {!!tree.description && <Text selectable style={styles.small}>{tree.description}</Text>}
     </View>}
     ListEmptyComponent={<Text style={styles.hint}>{plan ? strings.timeline.noTasks : strings.timeline.unavailable}</Text>}
@@ -319,6 +368,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   hint: { ...font.small, color: colors.muted, textAlign: 'center', paddingVertical: spacing.md },
   caption: { ...font.caption, color: colors.muted, fontVariant: ['tabular-nums'] },
   track: { height: 6, borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.border, flexDirection: 'row' },
+  flow: { position: 'absolute', left: 0, top: 0, bottom: 0, overflow: 'hidden' },
   icon: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
   action: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs },

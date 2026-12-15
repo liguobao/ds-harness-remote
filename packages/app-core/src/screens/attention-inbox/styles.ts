@@ -177,7 +177,7 @@ export function createStyles(colors: ThemeColors) {
       borderTopColor: colors.separator,
     },
     dropdownOptionSelected: {
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.primarySoft,
     },
     dropdownMenuDot: {
       width: 7,
@@ -204,6 +204,7 @@ export function createStyles(colors: ThemeColors) {
       flexShrink: 1,
     },
     dropdownOptionTitleSelected: {
+      color: colors.primaryStrong ?? colors.primary,
       fontWeight: '700',
     },
     dropdownOptionDetail: {

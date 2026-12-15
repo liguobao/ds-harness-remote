@@ -71,6 +71,7 @@ function MemoryAskBar({
   return (
     <View style={styles.memoryAskBar}>
       <TextInput
+        selectionColor={colors.primary}
         value={askDraft}
         onChangeText={onChangeDraft}
         placeholder={s.bots.memoryAskPlaceholder}

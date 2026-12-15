@@ -54,7 +54,6 @@ export function BotProfileHero({
   topTab,
   onSelectTab,
   colors,
-  scheme,
   canvasBg,
   cardBg,
   styles,
@@ -65,7 +64,6 @@ export function BotProfileHero({
   topTab: ProfileTopTab
   onSelectTab: (tab: ProfileTopTab) => void
   colors: ThemeColors
-  scheme: 'light' | 'dark'
   canvasBg: string
   cardBg: string
   styles: ProfileStyles
@@ -117,12 +115,7 @@ export function BotProfileHero({
 
       {/* Figure 1 Segmented Tabs: `详情 | 浏览器` */}
       {bot && (
-        <View
-          style={[
-            styles.segmentedWrap,
-            { backgroundColor: scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : (colors.surfaceMuted ?? colors.grouped) },
-          ]}
-        >
+        <View style={styles.segmentedWrap}>
           {([
             ['details', s.bots.details],
             ['browser', s.bots.browser],
@@ -136,10 +129,7 @@ export function BotProfileHero({
                 onPress={() => onSelectTab(key)}
                 style={[
                   styles.segmentedTab,
-                  active && [
-                    styles.segmentedTabActive,
-                    { backgroundColor: scheme === 'light' ? colors.surface : colors.surfaceStrong },
-                  ],
+                  active && styles.segmentedTabActive,
                 ]}
               >
                 <Text style={[styles.segmentedTabText, active && styles.segmentedTabTextActive]}>
@@ -166,7 +156,6 @@ export function BotDetailSections({
   botSchedules,
   allPartsCount,
   colors,
-  scheme,
   cardBg,
   styles,
   onOpenModelPicker,
@@ -188,7 +177,6 @@ export function BotDetailSections({
   botSchedules: BotObject[]
   allPartsCount: number
   colors: ThemeColors
-  scheme: 'light' | 'dark'
   cardBg: string
   styles: ProfileStyles
   onOpenModelPicker: () => void
@@ -244,12 +232,7 @@ export function BotDetailSections({
       {/* 2. 权限 (3-Segment Pill: 仅可查看 | 工作区内修改 | 完全权限, matching Figure 1) */}
       <View style={styles.fieldSection}>
         <Text style={styles.fieldSectionTitle}>{s.bots.permissions}</Text>
-        <View
-          style={[
-            styles.permSegmented,
-            { backgroundColor: scheme === 'light' ? (colors.surfaceMuted ?? colors.surfaceStrong) : (colors.surfaceMuted ?? colors.grouped) },
-          ]}
-        >
+        <View style={styles.permSegmented}>
           {(
             [
               ['read-only', s.bots.permReadOnly, false],
@@ -276,10 +259,7 @@ export function BotDetailSections({
                 }}
                 style={[
                   styles.permOption,
-                  active && [
-                    styles.permOptionActive,
-                    { backgroundColor: scheme === 'light' ? colors.surface : colors.surfaceStrong },
-                  ],
+                  active && styles.permOptionActive,
                 ]}
               >
                 <Text

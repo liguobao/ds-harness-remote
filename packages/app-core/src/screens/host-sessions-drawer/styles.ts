@@ -290,7 +290,7 @@ export const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    sessionRowSelected: { backgroundColor: colors.surfaceStrong },
+    sessionRowSelected: { backgroundColor: colors.primarySoft },
     sessionRowDragging: {
       backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,

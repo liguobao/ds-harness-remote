@@ -75,7 +75,7 @@ export function createStyles(
     modelGroupBlock: { marginBottom: spacing.md },
     modelGroupTitle: { ...t.caption, color: colors.muted, textTransform: 'uppercase', marginBottom: spacing.xs },
     modelOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, borderWidth: 1, borderColor: 'transparent', backgroundColor: colors.grouped, marginBottom: spacing.xs },
-    modelOptionCurrent: { borderColor: colors.border, backgroundColor: colors.surfaceStrong },
+    modelOptionCurrent: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
     modelOptionCopy: { minWidth: 0, flex: 1 },
     modelOptionName: { ...t.small, color: colors.ink },
     permissionOption: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 52, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.lg, backgroundColor: colors.grouped, marginBottom: spacing.xs },
@@ -726,7 +726,7 @@ export function createStyles(
     imageTray: { gap: spacing.xs, paddingTop: 4, paddingRight: 4 },
     imagePreviewWrap: { width: 64, height: 64 },
     imagePreview: { width: 64, height: 64, borderRadius: radius.sm, backgroundColor: colors.surfaceStrong },
-    removeImageButton: { position: 'absolute', right: -3, top: -3, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+    removeImageButton: { position: 'absolute', right: -3, top: -3, width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.inverse, alignItems: 'center', justifyContent: 'center' },
     fileTray: { gap: spacing.xs },
     fileCard: {
       flexDirection: 'row',

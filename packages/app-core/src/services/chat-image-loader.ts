@@ -26,13 +26,61 @@ export function chatImageAttachmentReference(image: ChatImage): Record<string, u
   }
 }
 
+/**
+ * A loaded image is reused for the lifetime of one session-scoped loader, so
+ * FlatList remounts do not repeat the Host read and full-payload validation.
+ * Only already-validated data URIs are kept, bounded by their string length.
+ */
+export const CHAT_IMAGE_CACHE_MAX_CHARS = 32 * 1024 * 1024
+
+export interface ChatImageCacheOptions {
+  /** Override the string budget; tests use a small value. */
+  maxChars?: number
+}
+
+interface CachedChatImage {
+  uri: string
+  chars: number
+  /** Workspace file version at the time the URI was validated. */
+  version?: string
+}
+
 /** All Host reads stay on the captured authenticated connection. No URL fetching or disk cache. */
 export function createChatImageLoader(sources: {
   sessionId: string
   assertCurrent: () => void
   attachment: (sessionId: string, attachment: ChatImage, signal: AbortSignal) => Promise<unknown>
-  workspace: (path: string, signal: AbortSignal) => Promise<{ data: string; mimeType: string; originalUri?: () => string }>
-}): ChatImageLoader {
+  workspace: (path: string, signal: AbortSignal) => Promise<{ data: string; mimeType: string; originalUri?: () => string; version?: string }>
+  /** Current file version for a cached workspace path. Without it workspace images are not cached. */
+  statWorkspace?: (path: string, signal: AbortSignal) => Promise<{ version: string }>
+}, options: ChatImageCacheOptions = {}): ChatImageLoader {
+  const maxChars = Math.max(0, options.maxChars ?? CHAT_IMAGE_CACHE_MAX_CHARS)
+  const cached = new Map<string, CachedChatImage>()
+  let cachedChars = 0
+  const drop = (key: string) => {
+    const entry = cached.get(key)
+    if (entry === undefined) return
+    cached.delete(key)
+    cachedChars -= entry.chars
+  }
+  const take = (key: string): CachedChatImage | undefined => {
+    const entry = cached.get(key)
+    if (entry === undefined) return undefined
+    // Map insertion order doubles as the LRU order.
+    cached.delete(key)
+    cached.set(key, entry)
+    return entry
+  }
+  const remember = (key: string, entry: CachedChatImage): void => {
+    drop(key)
+    if (entry.chars > maxChars) return
+    cached.set(key, entry)
+    cachedChars += entry.chars
+    for (const oldest of cached.keys()) {
+      if (cachedChars <= maxChars) break
+      drop(oldest)
+    }
+  }
   return async (image, signal) => {
     const active = () => {
       if (signal.aborted) throw Object.assign(new Error('Image loading cancelled'), { code: 'RPC_ABORTED' })
@@ -43,6 +91,9 @@ export function createChatImageLoader(sources: {
     if (image.uri?.startsWith('data:')) {
       uri = await validatedImageDataUri(image.uri)
     } else if (image.attachmentId !== undefined) {
+      const key = `attachment:${image.sessionId ?? sources.sessionId}:${image.attachmentId}`
+      const hit = take(key)
+      if (hit !== undefined) return hit.uri
       const result = await sources.attachment(image.sessionId ?? sources.sessionId, image, signal)
       active()
       if (!record(result) || typeof result.data !== 'string') throw invalidImage('invalid')
@@ -59,13 +110,27 @@ export function createChatImageLoader(sources: {
           : typeof result.mediaType === 'string' ? result.mediaType : undefined
       if (mediaType === undefined) throw invalidImage('invalid')
       uri = await validatedImageDataUri(`data:${mediaType};base64,${result.data}`)
+      if (typeof uri === 'string') remember(key, { uri, chars: uri.length })
     } else {
       const path = chatImageWorkspacePath(image.uri ?? '')
       if (path === undefined) throw invalidImage('invalid-path')
+      const key = `workspace:${path}`
+      const hit = take(key)
+      if (hit !== undefined) {
+        const current = hit.version === undefined || sources.statWorkspace === undefined
+          ? undefined
+          : await sources.statWorkspace(path, signal)
+        active()
+        if (current?.version !== undefined && current.version === hit.version) return hit.uri
+        drop(key)
+      }
       const result = await sources.workspace(path, signal)
       active()
       uri = await validatedImageDataUri(`data:${result.mimeType};base64,${result.data}`, MAX_IMAGE_PIXELS)
       if (result.originalUri && typeof uri === 'string') uri = { uri, originalUri: result.originalUri }
+      if (typeof uri === 'string' && typeof result.version === 'string' && sources.statWorkspace !== undefined) {
+        remember(key, { uri, chars: uri.length, version: result.version })
+      }
     }
     active()
     return uri

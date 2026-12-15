@@ -56,6 +56,8 @@ import {
   DS_BOT_CONNECTOR_CATEGORIES,
   DS_BOT_IM_PLATFORMS,
   DS_BOT_RECOMMENDED_CONNECTOR_IDS,
+  accessibleBrandBadgeTextColor,
+  brandBadgeBackgroundColor,
   type ActivityYearSummary,
   type ConnectorCatalogItem,
   type ImPlatformCatalogItem,
@@ -75,7 +77,7 @@ export function DsBotConnectorsSubpage({
   busy?: boolean
   perform?: BotPerformFn
 }) {
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [connectorQuery, setConnectorQuery] = useState('')
@@ -92,8 +94,8 @@ export function DsBotConnectorsSubpage({
     const toolCount = Number(live?.toolCount ?? live?.tools ?? 0)
     return (
       <View key={conn.id} style={[styles.connectorRow, !first && sharedStyles.topHairline]}>
-        <View style={[styles.brandBadge, { backgroundColor: `${conn.color}18` }]}>
-          <Text style={[styles.brandBadgeText, { color: conn.color }]}>
+        <View style={[styles.brandBadge, { backgroundColor: brandBadgeBackgroundColor(conn.color, colors.card) }]}>
+          <Text style={[styles.brandBadgeText, { color: accessibleBrandBadgeTextColor(conn.color, scheme, colors.card) }]}>
             {conn.name.slice(0, 2).toUpperCase()}
           </Text>
         </View>
@@ -129,6 +131,7 @@ export function DsBotConnectorsSubpage({
         <View style={styles.searchBox}>
           <Search size={16} color={colors.muted} />
           <TextInput
+            selectionColor={colors.primary}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}
@@ -344,7 +347,7 @@ export function DsBotImSubpage({
   effectiveState: BotState
   mainBotName: string
 }) {
-  const { colors } = useTheme()
+  const { colors, scheme } = useTheme()
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [selectedImPlatform, setSelectedImPlatform] = useState<ImPlatformCatalogItem | null>(null)
@@ -387,8 +390,8 @@ export function DsBotImSubpage({
           const configuredCount = connectedImList.filter(b => text(b.platform) === plat.id).length
           return (
             <View key={plat.id} style={[styles.connectorRow, idx > 0 && sharedStyles.topHairline]}>
-              <View style={[styles.brandBadge, { backgroundColor: `${plat.color}18` }]}>
-                <Text style={[styles.brandBadgeText, { color: plat.color }]}>{plat.glyph}</Text>
+              <View style={[styles.brandBadge, { backgroundColor: brandBadgeBackgroundColor(plat.color, colors.card) }]}>
+                <Text style={[styles.brandBadgeText, { color: accessibleBrandBadgeTextColor(plat.color, scheme, colors.card) }]}>{plat.glyph}</Text>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={sharedStyles.rowTitle}>{plat.name}</Text>

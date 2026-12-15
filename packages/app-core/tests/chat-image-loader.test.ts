@@ -149,3 +149,103 @@ describe('chat image attachment reference and echo tolerance', () => {
     expect(attachment).toHaveBeenCalledWith('s1', reference, controller.signal)
   })
 })
+
+describe('chat image cache', () => {
+  it('reuses a validated attachment across remounts and still checks the connection', async () => {
+    const { load, attachment, workspace, assertCurrent, controller } = setup()
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(1)
+    expect(workspace).not.toHaveBeenCalled()
+
+    assertCurrent.mockImplementation(() => { throw new Error('Image connection expired') })
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).rejects.toThrow('Image connection expired')
+  })
+
+  it('does not cache a failed load or share the cache with a replacement loader', async () => {
+    const { load, attachment, controller } = setup()
+    attachment.mockRejectedValueOnce(new Error('temporary'))
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).rejects.toThrow('temporary')
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(2)
+
+    const replacement = createChatImageLoader({
+      sessionId: 's1', assertCurrent: () => {}, attachment, workspace: vi.fn(),
+    })
+    await expect(replacement({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(3)
+  })
+
+  it('reuses a workspace image only while its file version is unchanged', async () => {
+    let version = 'v1'
+    const other = minimalPngDataUri(2, 2)
+    const workspace = vi.fn(async () => ({
+      data: version === 'v1' ? data : other.slice(other.indexOf(',') + 1),
+      mimeType: 'image/png',
+      version,
+    }))
+    const statWorkspace = vi.fn(async () => ({ version }))
+    const load = createChatImageLoader({
+      sessionId: 's1', assertCurrent: () => {}, attachment: vi.fn(), workspace, statWorkspace,
+    })
+    const controller = new AbortController()
+
+    await expect(load({ uri: '/workspace/a.png' }, controller.signal)).resolves.toBe(uri)
+    await expect(load({ uri: '/workspace/a.png' }, controller.signal)).resolves.toBe(uri)
+    expect(workspace).toHaveBeenCalledTimes(1)
+    expect(statWorkspace).toHaveBeenCalledTimes(1)
+
+    version = 'v2'
+    await expect(load({ uri: '/workspace/a.png' }, controller.signal)).resolves.toBe(other)
+    expect(workspace).toHaveBeenCalledTimes(2)
+    expect(statWorkspace).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not reuse a workspace image when no file version can be checked', async () => {
+    const { load, workspace, controller } = setup()
+    await load({ uri: '/workspace/a.png' }, controller.signal)
+    await load({ uri: '/workspace/a.png' }, controller.signal)
+    expect(workspace).toHaveBeenCalledTimes(2)
+  })
+
+  it('evicts the least recently used entry to stay within its character budget', async () => {
+    const attachment = vi.fn(async (_sessionId: string, image: { attachmentId?: string }) => ({
+      attachment: { attachmentId: image.attachmentId, mediaType: 'image/png' },
+      data,
+    }))
+    const load = createChatImageLoader({
+      sessionId: 's1', assertCurrent: () => {}, attachment, workspace: vi.fn(),
+    }, { maxChars: uri.length })
+    const controller = new AbortController()
+
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    await expect(load({ attachmentId: 'a2' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(2)
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(3)
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(3)
+  })
+
+  it('refreshes recency on a cache hit so the next eviction skips it', async () => {
+    const attachment = vi.fn(async (_sessionId: string, image: { attachmentId?: string }) => ({
+      attachment: { attachmentId: image.attachmentId, mediaType: 'image/png' },
+      data,
+    }))
+    const load = createChatImageLoader({
+      sessionId: 's1', assertCurrent: () => {}, attachment, workspace: vi.fn(),
+    }, { maxChars: uri.length * 2 })
+    const controller = new AbortController()
+
+    await load({ attachmentId: 'a1' }, controller.signal)
+    await load({ attachmentId: 'a2' }, controller.signal)
+    await load({ attachmentId: 'a1' }, controller.signal)
+    await load({ attachmentId: 'a3' }, controller.signal)
+    expect(attachment).toHaveBeenCalledTimes(3)
+
+    await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(3)
+    await expect(load({ attachmentId: 'a2' }, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(4)
+  })
+})

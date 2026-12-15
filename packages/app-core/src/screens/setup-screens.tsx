@@ -13,7 +13,7 @@ import type { LoginMethod } from '../types'
 import { QrCode } from '../ui/qr-code'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../ui/fish-logo'
 import { GithubIcon, GoogleIcon, ZhihuIcon } from '../ui/brand-icons'
-import { floatingShadow, radius, spacing, type } from '../ui/theme'
+import { radius, spacing, type } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
 import { useResponsiveLayout } from '../ui/responsive'
 import { useThemedStyles } from '../ui/use-themed-styles'
@@ -458,6 +458,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
     <View style={styles.emailForm}>
       {challenge === undefined ? <>
         <TextInput
+          selectionColor={colors.primary}
           style={styles.loginInput}
           value={email}
           onChangeText={setEmail}
@@ -470,6 +471,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           accessibilityLabel={zhCN.setup.email}
         />
         <TextInput
+          selectionColor={colors.primary}
           style={styles.loginInput}
           value={password}
           onChangeText={setPassword}
@@ -482,6 +484,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           accessibilityLabel={zhCN.setup.password}
         />
       </> : <TextInput
+        selectionColor={colors.primary}
         style={styles.loginInput}
         value={code}
         onChangeText={setCode}
@@ -707,8 +710,8 @@ function createStyles(colors: ThemeColors) {
     qrMessage: { ...type.small, color: colors.muted, textAlign: 'center', maxWidth: 420 },
     preferenceError: { ...type.caption, color: colors.danger },
     segmentRow: { flexDirection: 'row', padding: 3, borderRadius: radius.pill, backgroundColor: colors.surfaceStrong },
-    segmentButtonActive: { backgroundColor: colors.surface, ...floatingShadow(colors) },
+    segmentButtonActive: { backgroundColor: colors.primarySoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.primary },
     segmentButtonText: { ...type.small, fontSize: 15, color: colors.muted, textAlign: 'center' },
-    segmentButtonTextActive: { color: colors.ink, fontWeight: '600' },
+    segmentButtonTextActive: { color: colors.primaryStrong ?? colors.primary, fontWeight: '600' },
   })
 }

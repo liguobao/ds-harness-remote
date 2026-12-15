@@ -367,6 +367,7 @@ function ScheduleCreateForm({
     <View style={[styles.groupCard, { padding: 14, gap: 12 }]}>
       <Text style={styles.sectionSubHeader}>{s.bots.newScheduledTask}</Text>
       <TextInput
+        selectionColor={colors.primary}
         value={title}
         onChangeText={onChangeTitle}
         placeholder={s.bots.name}
@@ -386,6 +387,7 @@ function ScheduleCreateForm({
       <View style={{ gap: 6 }}>
         <Text style={styles.fieldLabel}>{s.bots.scheduleWhatToDo}</Text>
         <TextInput
+          selectionColor={colors.primary}
           value={prompt}
           onChangeText={onChangePrompt}
           placeholder={s.bots.scheduleWhatToDo}
@@ -424,6 +426,7 @@ function ScheduleCreateForm({
 
         {kind === 'every' ? (
           <TextInput
+            selectionColor={colors.primary}
             value={everyMinutes}
             onChangeText={onChangeEveryMinutes}
             keyboardType="number-pad"
@@ -433,6 +436,7 @@ function ScheduleCreateForm({
           />
         ) : (
           <TextInput
+            selectionColor={colors.primary}
             value={timeText}
             onChangeText={onChangeTimeText}
             placeholder="09:00"

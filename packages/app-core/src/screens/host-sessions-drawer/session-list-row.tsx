@@ -107,7 +107,7 @@ export const SessionListRow = memo(function SessionListRow({
       ]}
     >
       <View style={styles.statusIndicatorSlot}>
-        {status && <status.Icon size={13} color={titleStyle.color} strokeWidth={2.2} />}
+        {status && <status.Icon size={13} color={status.fg} strokeWidth={2.2} />}
       </View>
       <Text style={titleStyle} numberOfLines={1}>
         {displayTitle}

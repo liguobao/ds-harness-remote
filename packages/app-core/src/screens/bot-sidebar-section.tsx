@@ -359,6 +359,7 @@ export function BotSidebarSection({
           <View style={[styles.topSearchCapsule, { backgroundColor: filterPillBg }]}>
             <Search size={15} color={colors.muted} strokeWidth={2} />
             <TextInput
+              selectionColor={colors.primary}
               value={searchQuery}
               onChangeText={onSearchChange}
               placeholder={s.bots.search}
@@ -1172,7 +1173,7 @@ function createStyles(colors: ThemeColors) {
       borderRadius: 18,
     },
     rowSelected: {
-      backgroundColor: colors.surfaceStrong,
+      backgroundColor: colors.primarySoft,
     },
     rowPressed: {
       backgroundColor: colors.grouped,
@@ -1211,6 +1212,7 @@ function createStyles(colors: ThemeColors) {
     },
     rowNameSelected: {
       color: colors.primary,
+      fontWeight: '700',
     },
     inboxDate: {
       fontSize: 13,
