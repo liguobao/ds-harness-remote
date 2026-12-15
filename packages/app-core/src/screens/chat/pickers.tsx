@@ -9,6 +9,7 @@ import type {
   ModelProviderGroup,
   PermissionSelect,
 } from '../../types'
+import { UndoRow } from '../../ui/undo-row'
 import { Button, IconButton } from '../../ui/components'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -233,7 +234,8 @@ export function PromptsPicker({ visible, prompts, actionMode = 'fill', onToggleA
   )
 }
 
-export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClose, onAdd, onEdit, onDelete }: {
+export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClose, onAdd, onEdit, onDelete, undoPrompt }: {
+  undoPrompt?: { title: string; restore: () => void }
   visible: boolean
   prompts: readonly CustomPrompt[]
   promptsLoading?: boolean
@@ -280,6 +282,8 @@ export function PromptsManager({ visible, prompts, promptsLoading, onBack, onClo
             </View>
           ))}
         </ScrollView>
+        {undoPrompt && <UndoRow message={`${zhCN.chat.promptDeleted} · ${undoPrompt.title}`}
+          disabled={promptsLoading} onUndo={undoPrompt.restore} />}
     </SheetModal>
   )
 }

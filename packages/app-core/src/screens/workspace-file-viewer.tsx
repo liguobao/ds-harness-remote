@@ -482,9 +482,8 @@ export function WorkspaceFileViewer({
     }
     const exported = await currentAndroidExport(ref, currentStat, signal)
     if (signal.aborted) return
-    // Older installs did not record the Host version. A matching name and size alone
-    // cannot authorize opening a system file or silently downloading a second copy.
-    if (!exported && (saving || (!video && !local)) && downloads?.supported && downloads.hasPriorExport) {
+    // External previews create no public copy. Only warn before saving a possible duplicate.
+    if (saving && !exported && downloads?.supported && downloads.hasPriorExport) {
       const size = (await currentStat()).bytes
       if (size !== undefined && await downloads.hasPriorExport(filename, size)) {
         if (signal.aborted) return

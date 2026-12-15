@@ -68,6 +68,8 @@ import type {
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
 import { BlurTargetView } from 'expo-blur'
 import { ChatImageProvider } from '../ui/chat-image'
+import { UndoRow } from '../ui/undo-row'
+import { useTransientValue } from '../ui/use-transient-value'
 import { BlurHeaderFrame, GlassBackdrop, HeaderBlurSuppressor, IconButton, TopBar } from '../ui/components'
 import { KeyboardInset } from '../ui/keyboard-inset'
 import { decodeSessionMentionUri, markdownFilePath, MarkdownLinkProvider, openSafeExternalUrl, parseMarkdownBlocks } from '../ui/markdown'
@@ -1173,7 +1175,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [turnDiffsBySession, setTurnDiffsBySession] = useState<Record<string, WorkspaceGitTurnSummary[]>>({})
   const [previewFilePath, setPreviewFilePath] = useState<string>()
   const { promptsPickerOpen, setPromptsPickerOpen, customPrompts, promptEditing,
-    setPromptEditing, promptsManagerOpen, setPromptsManagerOpen, promptsLoading, savePromptEdit, deletePrompt } = useChatPrompts(connection.phase)
+    setPromptEditing, promptsManagerOpen, setPromptsManagerOpen, promptsLoading, savePromptEdit, deletePrompt, undoPrompt } = useChatPrompts(connection.phase)
   const [permissionOptions, setPermissionOptions] = useState<PermissionSelect['options']>()
   const [permissionError, setPermissionError] = useState<string>()
   const [permissionRevision, setPermissionRevision] = useState(0)
@@ -1644,6 +1646,25 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }, [suppressAutoSelect, session, connected, busy, sessions, archivedSessionIds, openSession, botTeamState, memoryScope])
 
+  const [recentArchive, setRecentArchive] = useTransientValue<{ scope: string; id: string; title: string }>()
+  const undoArchive = recentArchive && active && connected && recentArchive.scope === memoryScope
+    && archivedSessionIds.includes(recentArchive.id) ? (
+    <UndoRow
+      message={`${strings.chat.conversationArchived} · ${recentArchive.title}`}
+      disabled={busy !== undefined}
+      onUndo={() => {
+        const state = useAppStore.getState()
+        if (state.busyAction !== undefined || browseScope(state) !== recentArchive.scope
+          || !state.archivedSessionIds.includes(recentArchive.id)) return
+        setRecentArchive(undefined)
+        void unarchiveSession(recentArchive.id, 'harness').then(ok => {
+          if (!ok && useAppStore.getState().error === undefined) {
+            Alert.alert(strings.sessions.unarchiveSession, strings.sessions.unarchiveFailed)
+          }
+        })
+      }}
+    />
+  ) : null
   const storeErrorBanner = active && !splitNav && !sessionsOpen && storeError !== undefined ? (
     <Pressable
       style={styles.errorBanner}
@@ -1833,6 +1854,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             </>
           }
         />
+        {undoArchive}
         {storeErrorBanner}
       </>
     )
@@ -2300,20 +2322,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
       Alert.alert(strings.chat.moveFailedTitle, strings.chat.offlineNotice)
       return
     }
-    if (workspace.sessionIds.includes(session.sessionId)) return
-    if (sessionBlank) {
-      void moveSessionToWorkspace(workspace)
-      return
-    }
-    const workspaceLabel = workspace.title?.trim() || workspace.path
-    Alert.alert(
-      strings.chat.moveStartedTitle,
-      strings.chat.moveStartedBody(workspaceLabel),
-      [
-        { text: strings.common.cancel, style: 'cancel' },
-        { text: strings.chat.moveStartedConfirm, onPress: () => void moveSessionToWorkspace(workspace) },
-      ],
-    )
+    const state = useAppStore.getState()
+    if (state.busyAction !== undefined || browseScope(state) !== memoryScope
+      || state.selectedSession?.sessionId !== session.sessionId || workspace.sessionIds.includes(session.sessionId)) return
+    void moveSessionToWorkspace(workspace)
   }
 
   const pickPermission = (preset: string) => {
@@ -2381,29 +2393,26 @@ const ChatConversationPane = memo(function ChatConversationPane({
       })
       return
     }
-    Alert.alert(
-      strings.sessions.archiveTitle,
-      strings.sessions.archiveBody,
-      [
-        { text: strings.common.cancel, style: 'cancel' },
-        {
-          text: strings.sessions.archive,
-          style: 'destructive',
-          onPress: () => {
-            const state = useAppStore.getState()
-            if (state.busyAction !== undefined) return
-            void archiveSession(targetId).then(ok => {
-              if (ok) {
-                const selectedId = useAppStore.getState().selectedSession?.sessionId
-                if (selectedId === undefined || selectedId === targetId) setTrajectory(false)
-              } else if (useAppStore.getState().error === undefined) {
-                Alert.alert(strings.sessions.archiveSession, strings.sessions.archiveFailed)
-              }
-            })
-          },
-        },
-      ],
-    )
+    const archive = async () => {
+      const state = useAppStore.getState()
+      if (state.busyAction !== undefined || browseScope(state) !== memoryScope) return
+      const ok = await archiveSession(targetId)
+      const current = useAppStore.getState()
+      if (browseScope(current) !== memoryScope) return
+      if (ok) {
+        const selectedId = current.selectedSession?.sessionId
+        if (selectedId === undefined || selectedId === targetId) setTrajectory(false)
+        if (sessionBackend === 'harness') setRecentArchive({ scope: memoryScope, id: targetId, title: chatSessionTitle })
+      } else if (current.error === undefined) {
+        Alert.alert(strings.sessions.archiveSession, strings.sessions.archiveFailed)
+      }
+    }
+    // Only Harness supports unarchive in this client.
+    if (sessionBackend === 'harness') void archive()
+    else Alert.alert(strings.sessions.archiveTitle, strings.sessions.archiveBody, [
+      { text: strings.common.cancel, style: 'cancel' },
+      { text: strings.sessions.archive, style: 'destructive', onPress: () => void archive() },
+    ])
   }
 
   const canHandoffCurrentSession = connected && !isSubagentSession(session) && (messages.length > 0 || !session.blank)
@@ -2606,6 +2615,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           <Text style={styles.errorBannerText}>{strings.errors.CURSOR_SESSION_OWNED}</Text>
         </View>
       )}
+      {undoArchive}
       {storeErrorBanner}
       {memoryError !== undefined && (
         <View style={styles.errorBanner} accessibilityRole="alert">
@@ -2912,6 +2922,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         onHandoff={() => onOpenHandoff(session, currentWorkspace)}
         onOpenSessionInfo={() => setSessionInfoOpen(true)}
         onToggleArchive={toggleArchiveCurrentSession}
+        sessionBlank={sessionBlank}
         onPickWorkspace={pickWorkspace}
         onManageWorkspaces={() => {
           if (onOpenWorkspaces !== undefined) onOpenWorkspaces(currentWorkspace === undefined ? undefined : workspaceStableKey(currentWorkspace, hostPlatform))
@@ -2972,12 +2983,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
             onClose={() => setPromptsManagerOpen(false)}
             onAdd={() => { setPromptsManagerOpen(false); setPromptEditing('new') }}
             onEdit={prompt => { setPromptsManagerOpen(false); setPromptEditing(prompt) }}
-            onDelete={prompt => {
-              Alert.alert(strings.chat.toolPromptDeleteTitle(prompt.title), strings.chat.toolPromptDeleteBody, [
-                { text: strings.common.cancel, style: 'cancel' },
-                { text: strings.common.delete, style: 'destructive', onPress: () => void deletePrompt(prompt) },
-              ])
-            }}
+            onDelete={deletePrompt}
+            undoPrompt={undoPrompt}
           />
         )}
       />

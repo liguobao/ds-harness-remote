@@ -256,6 +256,12 @@ vi.mock('../src/screens/bot/avatar', () => ({
   BotAvatar: 'BotAvatar',
 }))
 
+vi.mock('../src/services/storage', () => ({
+  BUILT_IN_PROMPTS: [{ id: 'built-in', title: 'Review', text: 'Review changes' }],
+  loadCustomPrompts: vi.fn(),
+  saveCustomPrompts: vi.fn(async () => {}),
+}))
+
 vi.mock('../src/ui/alert', () => ({
   Alert: { alert: vi.fn() },
 }))
@@ -361,6 +367,29 @@ afterEach(() => {
   browseMemoryState.reset()
   vi.useRealTimers()
   vi.clearAllMocks()
+})
+
+it('persists prompt deletion and undo including built-in suppression and original order', async () => {
+  vi.useFakeTimers()
+  const { useChatPrompts } = await import('../src/screens/chat/use-chat-prompts')
+  const storage = await import('../src/services/storage')
+  const edited = { id: 'built-in', title: 'Custom review', text: 'Review this' }
+  const other = { id: 'custom', title: 'Custom', text: 'Summary' }
+  vi.mocked(storage.loadCustomPrompts).mockResolvedValueOnce([edited, other])
+  const hook = reactHarness.mount(useChatPrompts, 'connected')
+  await vi.advanceTimersByTimeAsync(0)
+  hook.current.setPromptsManagerOpen(true)
+  await hook.current.deletePrompt(edited)
+  expect(storage.saveCustomPrompts).toHaveBeenLastCalledWith([other], [edited.id])
+  await hook.current.undoPrompt!.restore()
+  expect(storage.saveCustomPrompts).toHaveBeenLastCalledWith([edited, other], [])
+  expect(hook.current.customPrompts).toEqual([edited, other])
+  expect(hook.current.undoPrompt).toBeUndefined()
+  await hook.current.deletePrompt(other)
+  expect(hook.current.undoPrompt).toBeDefined()
+  await vi.advanceTimersByTimeAsync(6000)
+  expect(hook.current.undoPrompt).toBeUndefined()
+  expect(hook.current.customPrompts).toEqual([edited])
 })
 
 describe('useBotConversationComposer', () => {
