@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
-import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
+import { formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
@@ -1312,7 +1312,7 @@ export class ClientModeRuntime {
       }
       const checkSize = (oversized: boolean) => {
         if (!oversized) return
-        const size = limit === 1024 ** 3 ? '1 GiB' : `${limit / 1024 ** 2} MiB`
+        const size = formatWorkspaceUploadBytes(limit)
         const tiers = (mode === 'Relay' || mode === 'TURN') && remote.features.maxUploadBytes === undefined
           ? ' Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support.'
           : ''

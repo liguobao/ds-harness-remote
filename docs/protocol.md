@@ -1343,8 +1343,9 @@ RPC 时仍收到原有格式。显式字节窗口继续使用原有 RPC。
 - `workspace.read.binary.open` 接收 `{payload:{args}}`，通过相同的已认证
   `workspaceFiles/readBytes` 入口验证会话和路径。桌面整文件读取沿用当前连接的上传额度，
   同时受 Harness 整文件能力约束。普通 Relay/TURN 与未知路径默认最多 20 MiB，会员 Relay/TURN
-  与 LAN/P2P 直连最多 32 MiB；Server 下发 `maxUploadBytes` 时，Relay/TURN 与未知路径以该值为准
-  （仍不超过 1 GiB）。原有 Base64 整文件读取同样校验额度。成功返回
+  与 LAN/P2P 直连最多 32 MiB；Server 下发 `maxUploadBytes` 时，Relay/TURN 与未知路径的读取额度
+  以该值为准，但 `workspace.read.binary.open` 的整文件读取仍不超过
+  `MAX_COMPLETE_WORKSPACE_READ_BYTES`（32 MiB）。原有 Base64 整文件读取同样校验额度。成功返回
   `{kind:"chunked",transferId,totalBytes,totalChunks,metadata}`，元数据保留原响应值的其他字段。
   空文件和 Gateway 业务错误返回 `{kind:"inline",response}`。
 - `workspace.read.binary.chunk` 接收 `{transferId,index}`，索引从 0 开始。响应携带

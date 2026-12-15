@@ -65748,6 +65748,23 @@ function workspaceUploadMaxBytes(mode2, member = false, maxUploadBytes) {
   }
   return (member && (mode2 === "TURN" || mode2 === "Relay") ? 100 : 20) * 1024 ** 2;
 }
+function formatWorkspaceUploadBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0)
+    return "0 B";
+  if (bytes >= 1024 ** 3) {
+    const gib = bytes / 1024 ** 3;
+    return `${gib.toFixed(2).replace(/\.?0+$/, "")} GiB`;
+  }
+  if (bytes >= 1024 ** 2) {
+    const mib = bytes / 1024 ** 2;
+    return `${mib.toFixed(2).replace(/\.?0+$/, "")} MiB`;
+  }
+  if (bytes >= 1024) {
+    const kib = bytes / 1024;
+    return `${kib.toFixed(1).replace(/\.?0+$/, "")} KiB`;
+  }
+  return `${Math.floor(bytes)} B`;
+}
 var REMOTE_COMPACTION_CAPABILITY = "remote.compaction.async.v1";
 var REMOTE_SESSION_EVENTS_CAPABILITY = "remote.session.events.v1";
 var REMOTE_SESSION_LIST_ARCHIVE_FILTER_CAPABILITY = "remote.session.list.archive-filter.v1";
@@ -104649,7 +104666,7 @@ var ClientModeRuntime = class {
       }
       const checkSize = (oversized) => {
         if (!oversized) return;
-        const size2 = limit === 1024 ** 3 ? "1 GiB" : `${limit / 1024 ** 2} MiB`;
+        const size2 = formatWorkspaceUploadBytes(limit);
         const tiers = (mode2 === "Relay" || mode2 === "TURN") && remote.features.maxUploadBytes === void 0 ? " Relay and TURN allow 20 MiB per file, or 100 MiB on connections with member upload support." : "";
         throw new UploadSizeError(limit, mode2 === "Relay" || mode2 === "TURN", `The file exceeds the current upload limit of ${size2}.${tiers}`);
       };

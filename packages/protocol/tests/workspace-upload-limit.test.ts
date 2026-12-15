@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   connectIncomingPayloadSchema,
+  formatWorkspaceUploadBytes,
   MAX_WORKSPACE_UPLOAD_BYTES,
   parseWorkspaceUploadRelayMaxBytes,
   workspaceUploadMaxBytes,
@@ -45,6 +46,15 @@ describe('workspace upload limits', () => {
       'workspace.upload.relay.max.0.v1',
       'workspace.upload.relay.max.999999999999999999999.v1',
     ])).toBeUndefined()
+  })
+
+  it('formats arbitrary Server-provided limits without long decimals', () => {
+    expect(formatWorkspaceUploadBytes(20 * MiB)).toBe('20 MiB')
+    expect(formatWorkspaceUploadBytes(100 * MiB)).toBe('100 MiB')
+    expect(formatWorkspaceUploadBytes(MAX_WORKSPACE_UPLOAD_BYTES)).toBe('1 GiB')
+    expect(formatWorkspaceUploadBytes(Math.floor(47.6837158203125 * MiB))).toBe('47.68 MiB')
+    expect(formatWorkspaceUploadBytes(1536)).toBe('1.5 KiB')
+    expect(formatWorkspaceUploadBytes(512)).toBe('512 B')
   })
 
   it('validates the optional connect.incoming field', () => {
