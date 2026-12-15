@@ -162,7 +162,11 @@ if [[ "$os" = Darwin ]]; then
     if [[ -x "$candidate" ]]; then desktop_command=$candidate; break; fi
   done
 fi
-if [[ -n "$DSH_COMMAND" ]]; then
+if [[ "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
+  [[ -z "$DSH_COMMAND" || "$DSH_COMMAND" = "$DSH_INSTALL_ROOT/bin/dsh" ]] \
+    || fail 'The dedicated dsh service uses the managed private runtime; omit DSH_COMMAND or set DSH_SERVICE_USER=root.'
+  if [[ -x "$DSH_INSTALL_ROOT/bin/dsh" ]]; then DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh; else DSH_COMMAND=''; fi
+elif [[ -n "$DSH_COMMAND" ]]; then
   DSH_COMMAND=$(command -v "$DSH_COMMAND") || fail 'DSH_COMMAND was not found.'
 elif [[ -n "$desktop_command" ]]; then
   DSH_COMMAND=$desktop_command
@@ -254,11 +258,10 @@ case "$wrapper" in
     fi
     ;;
 esac
-if [[ -n "$managed_runtime" && "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
+if [[ "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
+  [[ -n "$managed_runtime" ]] || fail 'The dedicated dsh service requires the managed private runtime.'
   # The service user reads the private runtime. Profile and credentials stay private.
   chmod -R a+rX "$managed_runtime"
-fi
-if [[ "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
   if ! getent passwd dsh >/dev/null; then
     if getent group dsh >/dev/null; then
       useradd --system --gid dsh --home-dir "$service_home" --create-home --shell /usr/sbin/nologin dsh
@@ -270,13 +273,7 @@ if [[ "$os" = Linux && "$DSH_SERVICE_USER" = dsh ]]; then
   [[ "$service_uid" =~ ^[0-9]+$ && "$service_uid" != 0 && "$account_home" = "$service_home" ]] || fail 'The dsh account has an unexpected UID or home.'
   [[ -d "$service_home" && ! -L "$service_home" && "$(stat -c %u "$service_home")" = "$service_uid" ]] || fail 'The dsh home must be a directory owned by dsh.'
   chmod 700 "$service_home"
-  service_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-  if [[ -n "$managed_runtime" ]]; then service_path=$managed_runtime/node/bin:$managed_runtime/harness/node_modules/.bin:$service_path; fi
-  resolved_command=$(readlink -f -- "$DSH_COMMAND" 2>/dev/null || printf '%s\n' "$DSH_COMMAND")
-  if [[ "$(dirname -- "$resolved_command")" != "$(dirname -- "$DSH_COMMAND")" ]]; then
-    service_path=$(dirname -- "$resolved_command"):$service_path
-  fi
-  service_path=$(dirname -- "$DSH_COMMAND"):$service_path
+  service_path=$DSH_INSTALL_ROOT/bin:$managed_runtime/node/bin:$managed_runtime/harness/node_modules/.bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
   run_as_service_user() {
     local -a clean_env=(
       "HOME=$service_home"

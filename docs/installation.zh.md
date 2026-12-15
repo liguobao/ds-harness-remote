@@ -37,11 +37,11 @@ sudo -H bash -c '
 
 若已在 root Shell 中，可去掉 `sudo -H`。
 
-仓库更新不会自动部署到托管入口。旧的线上脚本可能仍要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 安装的 Node.js。若已检出本仓库，可将上面命令中的 `./install.sh` 改为 `./scripts/install.sh`。更新后的仓库脚本在新安装中使用私有 Node.js，无需加载原用户的 nvm。若 `dsh` 用户自己安装了 nvm，可用 `DSH_COMMAND` 指向其可执行文件。
+仓库更新不会自动部署到托管入口。旧的线上脚本可能要求 root 的 PATH 中有 Node.js。`sudo` 可能看不到通过 `nvm` 等用户级版本管理工具安装的 Node.js。若已检出本仓库，把上方带 Token 命令中的 `./install.sh` 换成 `./scripts/install.sh`。仓库脚本为默认 `dsh` 服务使用私有 Node.js，不依赖调用方的版本管理器。
 
 脚本执行：
 
-1. Linux 新安装检查 `DSH_COMMAND` 或已管理的 launcher。显式 launcher 必须能以 `dsh` 身份运行。macOS 和显式 root 兼容模式仍可使用 PATH 中的 DSH。
+1. Linux 默认 `dsh` 服务固定复用或引导安装 `/opt/ds-harness-remote/bin/dsh` 私有运行时；macOS 和 `DSH_SERVICE_USER=root` 兼容模式检查已有 `DSH_COMMAND` 或 PATH 中的 DSH，存在则复用，不自动升级。
 2. 找不到 DSH 时，在 `/opt/ds-harness-remote/runtime.*` 中安装官方 Node.js 24.22.3、DSH 与插件管理所需的私有 pnpm 12.25.1。Node.js 归档按[官方校验清单](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt)中的固定 SHA-256 校验。稳定 launcher 为 `/opt/ds-harness-remote/bin/dsh`，重复运行会复用。
 3. 使用官方 `dsh plugin` 安装或更新所选 profile 的 Remote，默认 `web` profile 和 npm `latest`。
 4. 传入 Token 时，通过既有 Host 注册码接口兑换并保存设备凭据。Token 不写入日志、服务配置或持久设备凭据字段；不是模型 API Key。
@@ -83,28 +83,13 @@ Remote 凭据存于 `$DSH_HOME/ds-harness-remote`。Linux 新安装的 `DSH_HOME
 
 ### 已有 root 服务
 
-若要继续使用原 Host 身份和 root 服务，按原服务的 launcher 和 `DSH_HOME` 更新。例如，当前服务使用 `/opt/dsh-remote/bin/dsh` 和 `/root/.dsh` 时：
+继续沿用原 root 服务和 Host 身份更新时，显式传入 `DSH_SERVICE_USER=root` 并保持原 `DSH_HOME`（及必要的 `DSH_COMMAND`）：
 
 ```sh
-sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh \
-  DSH_COMMAND=/opt/dsh-remote/bin/dsh bash ./install.sh
+sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh bash ./scripts/install.sh
 ```
 
-此命令需要使用包含 `DSH_SERVICE_USER` 支持的安装脚本。托管脚本尚未更新时，可在本仓库中运行 `./scripts/install.sh`。
-
-若要改用独立的 `dsh` 用户和新的 Host 身份，先停用原服务，再备份原 profile 与凭据。把旧 unit 移出 systemd 目录。然后用新注册码运行「安装」小节的命令。不要设置 `DSH_SERVICE_USER=root`。旧凭据不会复制到新用户。
-
-```sh
-sudo systemctl show ds-harness-remote-web.service -p ExecStart -p WorkingDirectory -p FragmentPath
-sudo systemctl disable --now ds-harness-remote-web.service
-sudo test ! -e /root/dsh-root-backup
-sudo test ! -e /root/ds-harness-remote-web.service.root-backup
-sudo cp -a /root/.dsh /root/dsh-root-backup
-sudo mv /etc/systemd/system/ds-harness-remote-web.service /root/ds-harness-remote-web.service.root-backup
-sudo systemctl daemon-reload
-```
-
-先核对服务的实际 `ExecStart`、`WorkingDirectory` 和 unit 路径。路径不同时，按实际值修改命令。每条命令成功后再执行下一条。新的 Host 身份需要新的注册码，或在安装后重新登录。
+若要改用默认 `dsh` 用户与新 Host 身份，先停用原服务（`sudo systemctl disable --now ds-harness-remote-web.service`）、备份原 `DSH_HOME`，将旧 unit 移出 `/etc/systemd/system` 并执行 `sudo systemctl daemon-reload`，再按「安装」小节使用新注册码或后续登录完成安装（旧凭据不会自动复制到 `dsh`）。
 
 ## macOS：复用已有 Desktop / CLI
 
@@ -130,7 +115,7 @@ ds-harness-remote@latest
 
 | 配置 | 含义 |
 | --- | --- |
-| `DSH_COMMAND` | 已有 launcher 路径；显式指定却找不到时失败，不静默换实例 |
+| `DSH_COMMAND` | macOS 或 `DSH_SERVICE_USER=root` 下的已有 launcher 路径；默认 `dsh` 服务固定使用私有运行时 |
 | `DSH_PROFILE` | 所选 profile；独立默认 `web`，Desktop 默认 `desktop` |
 | `DSH_HOME` | Linux 新安装固定为 `/var/lib/ds-harness-remote/.dsh`；root 兼容模式和 macOS 保留已有值 |
 | `DSH_SERVICE_USER` | Linux 默认为 `dsh`；已有 root 服务可显式设为 `root` |

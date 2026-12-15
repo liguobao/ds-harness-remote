@@ -98,6 +98,11 @@ EOF
   grep -q 'The existing service uses another user or home' "$case_dir/run.log" || problems+=('missing existing-service rejection message')
   [[ ! -e "$case_dir/trapped" ]] || problems+=("unexpectedly ran $(tr '\n' ',' < "$case_dir/trapped") before unit check")
   [[ ! -e "$case_dir/empty-opt" ]] || problems+=('bootstrap directory was created before unit check')
+  local cmd_status=0
+  PATH="$case_dir/fake-bin:$PATH" DSH_INSTALL_ROOT="$case_dir/empty-opt" DSH_COMMAND=/usr/bin/true \
+    DSH_REMOTE_AUTOSTART=0 bash "$repo/scripts/install.sh" >"$case_dir/cmd.log" 2>&1 || cmd_status=$?
+  (( cmd_status == 1 )) || problems+=("custom DSH_COMMAND exited $cmd_status, expected 1")
+  grep -q 'The dedicated dsh service uses the managed private runtime' "$case_dir/cmd.log" || problems+=('missing custom DSH_COMMAND rejection')
   record_result "$name" "$case_dir/run.log" "${problems[@]}"
 }
 

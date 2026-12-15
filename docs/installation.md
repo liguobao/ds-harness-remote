@@ -37,11 +37,11 @@ sudo -H bash -c '
 
 Omit `sudo -H` when already in a root shell.
 
-Repository changes do not update the hosted script automatically. An older hosted script can still require Node.js in root's PATH. `sudo` can hide Node.js installed with `nvm`. For a repository checkout, replace `./install.sh` above with `./scripts/install.sh`. The updated repository script uses private Node.js for new installations. It does not load the caller's nvm. If the `dsh` user installed nvm, `DSH_COMMAND` can select its executable.
+Repository changes do not update the hosted scripts automatically. An older hosted script can require Node.js in root's PATH. `sudo` may hide Node.js installed with `nvm` or another user version manager. For a repository checkout, replace `./install.sh` with `./scripts/install.sh` in the token command above. The repository script uses private Node.js for the default `dsh` service without relying on the caller's version manager.
 
 The installer:
 
-1. New Linux installations check `DSH_COMMAND` or the managed launcher. An explicit launcher must run as `dsh`. macOS and root compatibility mode can use DSH on PATH.
+1. On Linux, the default `dsh` service reuses or bootstraps the managed `/opt/ds-harness-remote/bin/dsh` runtime; macOS and `DSH_SERVICE_USER=root` compatibility mode reuse `DSH_COMMAND` or an existing DSH on PATH without upgrading it.
 2. If absent, installs official Node.js 24.22.3, DSH and private pnpm 12.25.1 under `/opt/ds-harness-remote/runtime.*`. The Node.js archive is pinned to the [official SHA-256 checksums](https://nodejs.org/dist/v24.22.3/SHASUMS256.txt). The stable launcher is `/opt/ds-harness-remote/bin/dsh`, reused on subsequent runs.
 3. Installs/updates Remote using official `dsh plugin` management, defaulting to the `web` profile and npm `latest`.
 4. If a token is supplied, exchanges it through the existing Host registration-code API and persists device credentials. The token is not written to logs, service configuration or persistent device-credential fields. It is not a model API key.
@@ -83,28 +83,13 @@ Older installer releases used `/opt/dsh-remote` and `dsh-remote-<profile>.servic
 
 ### Existing root service
 
-To keep the root service and its Host identity, update with its existing launcher and `DSH_HOME`. For example, use this command if the service uses `/opt/dsh-remote/bin/dsh` and `/root/.dsh`:
+To keep updating an existing root service and its Host identity, set `DSH_SERVICE_USER=root` and retain its original `DSH_HOME` (and `DSH_COMMAND` if needed):
 
 ```sh
-sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh \
-  DSH_COMMAND=/opt/dsh-remote/bin/dsh bash ./install.sh
+sudo -H env DSH_SERVICE_USER=root DSH_HOME=/root/.dsh bash ./scripts/install.sh
 ```
 
-This command needs an installer version that supports `DSH_SERVICE_USER`. If the hosted script is older, run `./scripts/install.sh` from this repository.
-
-To use the dedicated `dsh` user and a new Host identity, stop the old service. Back up the original profile and credentials. Move its unit out of the systemd directory. Then run the command under **Install** with a new registration token. Do not set `DSH_SERVICE_USER=root`. The installer does not copy the old credentials.
-
-```sh
-sudo systemctl show ds-harness-remote-web.service -p ExecStart -p WorkingDirectory -p FragmentPath
-sudo systemctl disable --now ds-harness-remote-web.service
-sudo test ! -e /root/dsh-root-backup
-sudo test ! -e /root/ds-harness-remote-web.service.root-backup
-sudo cp -a /root/.dsh /root/dsh-root-backup
-sudo mv /etc/systemd/system/ds-harness-remote-web.service /root/ds-harness-remote-web.service.root-backup
-sudo systemctl daemon-reload
-```
-
-Check the service's actual `ExecStart`, `WorkingDirectory`, and unit path first. Adjust these commands when the paths differ. Confirm each command succeeds before the next. The new Host identity needs a new registration token or a later login.
+To switch to the dedicated `dsh` user with a new Host identity, stop and disable the old service (`sudo systemctl disable --now ds-harness-remote-web.service`), back up its `DSH_HOME`, move the old unit file out of `/etc/systemd/system` (`sudo systemctl daemon-reload`), and run **Install** above with a new registration token or later login (old credentials are not copied automatically).
 
 ## macOS: reuse Desktop / CLI
 
@@ -130,7 +115,7 @@ An ordinary standalone CLI cannot manage the reserved `desktop` profile; use Des
 
 | Setting | Meaning |
 | --- | --- |
-| `DSH_COMMAND` | Existing launcher; an invalid explicit selection fails rather than switching instances |
+| `DSH_COMMAND` | Existing launcher for macOS or `DSH_SERVICE_USER=root`; the default `dsh` service uses the managed runtime |
 | `DSH_PROFILE` | Selected profile; standalone defaults to `web`, Desktop to `desktop` |
 | `DSH_HOME` | New Linux installations use `/var/lib/ds-harness-remote/.dsh`; root compatibility mode and macOS retain the existing value |
 | `DSH_SERVICE_USER` | Defaults to `dsh` on Linux; set `root` for an existing root service |
