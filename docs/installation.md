@@ -156,7 +156,7 @@ sudo systemctl disable --now ds-harness-remote-web.service
 Then use the same launcher, profile and `DSH_HOME` with official plugin removal. For the default newly bootstrapped launcher:
 
 ```sh
-sudo runuser -u dsh -- env HOME=/var/lib/ds-harness-remote DSH_HOME=/var/lib/ds-harness-remote/.dsh /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote
+sudo sh -c 'cd /var/lib/ds-harness-remote && exec runuser -u dsh -- env -i HOME=/var/lib/ds-harness-remote DSH_HOME=/var/lib/ds-harness-remote/.dsh PATH=/opt/ds-harness-remote/bin:/usr/local/bin:/usr/bin:/bin /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote'
 ```
 
 Use Desktop Plugin management on Desktop. Runtime directories, profiles, device credentials and unit files are not automatically deleted. Windows users can still use official Plugin management or an existing Harness CLI, but no Windows installer is maintained here.

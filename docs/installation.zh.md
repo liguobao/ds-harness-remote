@@ -156,7 +156,7 @@ sudo systemctl disable --now ds-harness-remote-web.service
 然后使用同一 launcher、profile 和 `DSH_HOME` 执行官方插件移除命令，例如新引导安装的默认路径：
 
 ```sh
-sudo runuser -u dsh -- env HOME=/var/lib/ds-harness-remote DSH_HOME=/var/lib/ds-harness-remote/.dsh /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote
+sudo sh -c 'cd /var/lib/ds-harness-remote && exec runuser -u dsh -- env -i HOME=/var/lib/ds-harness-remote DSH_HOME=/var/lib/ds-harness-remote/.dsh PATH=/opt/ds-harness-remote/bin:/usr/local/bin:/usr/bin:/bin /opt/ds-harness-remote/bin/dsh plugin --profile web remove -w ds-harness-remote'
 ```
 
 Desktop 使用官方插件管理移除。不会自动删除 runtime、profile、设备凭据或服务 unit。Windows 用户仍可使用官方插件管理或已有 Harness 官方命令，但本仓库不再提供 Windows 安装脚本。
