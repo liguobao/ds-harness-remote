@@ -1,4 +1,4 @@
-import { LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@ds-harness-remote/protocol'
+import { LARGE_SECURE_MESSAGES_CAPABILITY, ACP_SESSION_TOOLS_CAPABILITY, DSH_WEB_CAPABILITY, DSH_WEB_SERVICE_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, MODEL_SHARE_CAPABILITY, WORKSPACE_DOWNLOAD_CAPABILITY, WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY } from '@ds-harness-remote/protocol'
 import { RemoteClientCore, remoteWorkspaceTypeAvailable } from '@ds-harness-remote/client-core'
 import { MAX_REMOTE_CAPABILITY_ENTRIES, parseRemoteWorkspaceTypes } from '@ds-harness-remote/protocol'
 import type { RemoteHostFeatures } from './client-runtime-contract.js'
@@ -62,6 +62,7 @@ export async function probeRemoteHostFeatures(
     throw new ClientModeError('FEATURE_NOT_SUPPORTED', 'The remote Host exposes no supported Harness transport.')
   }
   return {
+    ...(capabilities.has(DSH_WEB_CAPABILITY) ? { dshWeb: true } : {}),
     ...(capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {}),
     ...(capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {}),
     ...(capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {}),

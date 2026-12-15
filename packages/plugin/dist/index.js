@@ -6406,7 +6406,7 @@ __export(lib_exports, {
   wrapRtx: () => wrapRtx,
   writeH265PayloadHeader: () => writeH265PayloadHeader
 });
-import { randomUUID as randomUUID6 } from "crypto";
+import { randomUUID as randomUUID7 } from "crypto";
 import { EventEmitter } from "node:events";
 import { randomBytes as randomBytes8 } from "crypto";
 import { createSocket } from "dgram";
@@ -6474,7 +6474,7 @@ import { createSocket as createSocket3 } from "dgram";
 import { performance as performance2 } from "perf_hooks";
 import { randomUUID as randomUUID42 } from "crypto";
 import { randomUUID as randomUUID52 } from "crypto";
-import { randomBytes as randomBytes9, randomUUID as randomUUID7 } from "crypto";
+import { randomBytes as randomBytes9, randomUUID as randomUUID72 } from "crypto";
 import { isIPv4 as isIPv45, isIPv6 as isIPv62 } from "net";
 import { randomUUID as randomUUID8 } from "crypto";
 import { randomUUID as randomUUID9 } from "crypto";
@@ -11264,7 +11264,7 @@ var init_lib = __esm({
       sctp;
       parameters;
       sendOpen;
-      statsId = randomUUID6().toString();
+      statsId = randomUUID7().toString();
       stateChange = new Event2();
       stateChanged = new Event2();
       onMessage = new Event2();
@@ -25280,7 +25280,7 @@ var init_lib = __esm({
         });
       }
       iceGather;
-      id = randomUUID7().toString();
+      id = randomUUID72().toString();
       connection;
       state = "new";
       component = "rtp";
@@ -80438,6 +80438,103 @@ var DesktopWorkspaceDownload = class {
   }
 };
 
+// packages/plugin/src/desktop-window.ts
+import { randomUUID as randomUUID4 } from "node:crypto";
+var openRequest = external_exports.object({ targetDeviceId: external_exports.string().min(1).max(512).regex(/^\S+$/u) }).strict();
+var leaseRequest = external_exports.object({ leaseId: external_exports.uuid() }).strict();
+var CONFIRM_MS = 45e3;
+var MAX_WINDOW_MS = 120 * 6e4;
+function readLeaseId(input4) {
+  const request2 = leaseRequest.safeParse(input4);
+  if (!request2.success) throw new ClientModeError("INVALID_MESSAGE", "A window lease ID is required.");
+  return request2.data.leaseId;
+}
+var DesktopWindows = class {
+  constructor(acquire, release, checkAuthorization) {
+    this.acquire = acquire;
+    this.release = release;
+    this.checkAuthorization = checkAuthorization;
+  }
+  leases = /* @__PURE__ */ new Map();
+  async open(input4, signal) {
+    const request2 = openRequest.safeParse(input4);
+    if (!request2.success) throw new ClientModeError("INVALID_MESSAGE", "A target Host is required.");
+    const { targetDeviceId } = request2.data;
+    this.checkAuthorization(targetDeviceId);
+    const remote = await this.acquire(targetDeviceId, signal);
+    const leaseId = randomUUID4();
+    try {
+      signal.throwIfAborted();
+      this.checkAuthorization(targetDeviceId);
+      if (remote.target.deviceId !== targetDeviceId || !remote.client.getStats().connected) {
+        throw new ClientModeError("REMOTE_NOT_CONNECTED", "The requested Host is no longer connected.");
+      }
+      if (!remote.features.dshWeb) throw new ClientModeError("FEATURE_NOT_SUPPORTED", "This Host does not provide DSH Web.");
+      if ([...this.leases.values()].some((lease) => lease.remote === remote)) {
+        throw new ClientModeError("WINDOW_ALREADY_OPEN", "A separate window is already using this Host.");
+      }
+      const unsubscribe = remote.client.onClose(() => this.detach(leaseId));
+      this.leases.set(leaseId, { remote, unsubscribe });
+    } catch (error62) {
+      this.release(remote);
+      throw error62;
+    }
+    try {
+      const grant = dshWebGrantSchema.safeParse(await remote.client.rpc("dsh.web.open", {}, signal, { timeoutMs: 25e3 }));
+      signal.throwIfAborted();
+      this.checkAuthorization(targetDeviceId);
+      const lease = this.leases.get(leaseId);
+      if (!lease || lease.closing || !remote.client.getStats().connected) {
+        throw new ClientModeError("REMOTE_NOT_CONNECTED", "The window connection closed during authorization.");
+      }
+      if (!grant.success || grant.data.expiresAt <= Date.now()) {
+        throw new ClientModeError("INVALID_MESSAGE", "The Host returned an invalid or expired browser grant.");
+      }
+      lease.confirmBy = Date.now() + CONFIRM_MS;
+      this.armExpiry(leaseId, lease, CONFIRM_MS);
+      return { version: 1, leaseId, targetDeviceId, ...grant.data };
+    } catch (error62) {
+      await this.close({ leaseId });
+      throw error62;
+    }
+  }
+  armExpiry(leaseId, lease, ms) {
+    clearTimeout(lease.expiry);
+    lease.expiry = setTimeout(() => {
+      void this.close({ leaseId });
+    }, ms).unref();
+  }
+  confirm(input4) {
+    const leaseId = readLeaseId(input4);
+    const lease = this.leases.get(leaseId);
+    if (!lease?.expiry || lease.closing || !lease.remote.client.getStats().connected || lease.confirmBy !== void 0 && Date.now() >= lease.confirmBy) {
+      throw new ClientModeError("REMOTE_NOT_CONNECTED", "The window lease is unavailable.");
+    }
+    this.checkAuthorization(lease.remote.target.deviceId);
+    if (lease.confirmBy !== void 0) {
+      lease.confirmBy = void 0;
+      this.armExpiry(leaseId, lease, MAX_WINDOW_MS);
+    }
+    return { confirmed: true };
+  }
+  async close(input4) {
+    const leaseId = readLeaseId(input4);
+    const lease = this.leases.get(leaseId);
+    if (!lease) return { closed: false };
+    lease.closing ??= lease.remote.client.rpc("dsh.web.close", {}, void 0, { timeoutMs: 5e3 }).then(() => void 0, () => void 0).finally(() => this.detach(leaseId));
+    await lease.closing;
+    return { closed: true };
+  }
+  detach(leaseId) {
+    const lease = this.leases.get(leaseId);
+    if (!lease) return;
+    this.leases.delete(leaseId);
+    clearTimeout(lease.expiry);
+    lease.unsubscribe();
+    this.release(lease.remote);
+  }
+};
+
 // packages/plugin/src/codex/session-id.ts
 function parseCodexSessionId(value) {
   if (typeof value !== "string") return void 0;
@@ -80448,7 +80545,7 @@ function parseCodexSessionId(value) {
 // packages/plugin/src/remote-file-upload.ts
 import { constants } from "node:fs";
 import { open as open2 } from "node:fs/promises";
-import { randomUUID as randomUUID4 } from "node:crypto";
+import { randomUUID as randomUUID5 } from "node:crypto";
 var CHUNK = 64 * 1024;
 async function uploadRemoteFile(client, sessionId, localPath, name2, signal, assertCurrent, features = {}) {
   let file2;
@@ -80488,7 +80585,7 @@ async function uploadRemoteBuffer(client, sessionId, name2, data2, signal, asser
   throw new Error(result.status === "unknown" ? "The upload result is uncertain. Check the remote workspace before retrying." : "The file could not be uploaded to the selected CodeX workspace.");
 }
 async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signal, assertCurrent, features, read, beforeCommit) {
-  const uploadId = randomUUID4();
+  const uploadId = randomUUID5();
   const scope3 = { sessionId, uploadId };
   let remoteOpened = false;
   const pending = [];
@@ -87159,6 +87256,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
   return {
+    ...capabilities.has(DSH_WEB_CAPABILITY) ? { dshWeb: true } : {},
     ...capabilities.has(DSH_WEB_SERVICE_CAPABILITY) ? { dshWebService: true } : {},
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {},
@@ -88074,7 +88172,7 @@ function isSessionMutation(method) {
 }
 
 // packages/plugin/src/loopback-preview.ts
-import { randomBytes as randomBytes7, randomUUID as randomUUID5 } from "node:crypto";
+import { randomBytes as randomBytes7, randomUUID as randomUUID6 } from "node:crypto";
 import { createServer } from "node:http";
 
 // packages/plugin/src/loopback-host.ts
@@ -88431,7 +88529,7 @@ var LoopbackPreview = class {
         socket.destroy();
         return;
       }
-      const id7 = randomUUID5();
+      const id7 = randomUUID6();
       let attached = false;
       let released = false;
       const releaseIfUnattached = () => {
@@ -88487,7 +88585,7 @@ var LoopbackPreview = class {
     return cleanHeaders(headerPairs(req.headers)).filter(([name2]) => !["origin", "referer"].includes(name2.toLowerCase())).concat(req.headers.origin === void 0 ? [] : [["origin", `http://127.0.0.1:${port}`]]);
   }
   async http(port, authority, req, res) {
-    const id7 = randomUUID5();
+    const id7 = randomUUID6();
     const controller = new AbortController();
     const abort = () => {
       controller.abort();
@@ -92344,7 +92442,8 @@ async function handleControlRequest(connection, handler, req, res, statusStream,
     return;
   }
   try {
-    const result = await handler(endpoint, message.payload, requestSignal(req));
+    const result = await handler(endpoint, message.payload, requestSignal(req, endpoint === "desktop.window.open" ? res : void 0));
+    if (endpoint === "desktop.window.open") res.setHeader("cache-control", "no-store");
     writeJson(res, 200, fullResponse(message.rpcId, result));
   } catch (error62) {
     writeText(res, 500, `handler failure: ${String(error62)}`);
@@ -92368,8 +92467,12 @@ async function readJsonBody(req) {
   for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
-function requestSignal(req) {
+function requestSignal(req, response) {
   const abort = new AbortController();
+  if (response?.destroyed) abort.abort();
+  response?.once("close", () => {
+    if (!response.writableFinished) abort.abort();
+  });
   req.on("close", () => {
     if (!req.complete) abort.abort();
   });
@@ -103630,12 +103733,23 @@ var ClientModeRuntime = class {
     return this.acquirePeerRemote(targetDeviceId, connectionSignal, { foreground: true, leaseKind: "tool" });
   }
   async handleControl(endpoint, payload, signal) {
-    if (endpoint === "workspace.download.ticket") {
-      try {
-        return { ok: true, value: this.workspaceDownload.issue(payload) };
-      } catch (error62) {
-        return fail(error62);
+    try {
+      if (endpoint === "desktop.window.open") {
+        const timeout = AbortSignal.timeout(6e4);
+        const active2 = AbortSignal.any([signal, this.sessionLifetime.signal, timeout]);
+        try {
+          return { ok: true, value: await this.desktopWindows.open(payload, active2) };
+        } catch (error62) {
+          if (timeout.aborted) throw new ClientModeError("RPC_TIMEOUT", "Opening the Remote window timed out.");
+          if (active2.aborted) throw new ClientModeError("CANCELLED", "Opening the Remote window was cancelled.");
+          throw error62;
+        }
       }
+      if (endpoint === "desktop.window.confirm") return { ok: true, value: this.desktopWindows.confirm(payload) };
+      if (endpoint === "desktop.window.close") return { ok: true, value: await this.desktopWindows.close(payload) };
+      if (endpoint === "workspace.download.ticket") return { ok: true, value: this.workspaceDownload.issue(payload) };
+    } catch (error62) {
+      return fail(error62);
     }
     return this.control.handleControl(endpoint, payload, signal);
   }
@@ -103643,6 +103757,14 @@ var ClientModeRuntime = class {
     return this.workspaceDownload.serve(ticket, response);
   }
   workspaceDownload = new DesktopWorkspaceDownload(() => this.activeRemote());
+  desktopWindows = new DesktopWindows(
+    (hostId, signal) => this.acquirePeerRemote(hostId, signal, { foreground: false, leaseKind: "tool" }),
+    (remote) => this.releaseToolLease(remote, true),
+    (hostId) => {
+      this.assertHostAuthorizationForDeviceDiscovery();
+      if (hostId === this.host?.hostStatus().deviceId) throw new ClientModeError("INVALID_MESSAGE", "Select a different Host.");
+    }
+  );
   connection;
   control;
   codexStreamBridge;

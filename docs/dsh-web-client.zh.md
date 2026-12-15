@@ -2,6 +2,22 @@
 
 适用于 DSH Go、Android、iOS 和复用 Remote Noise RPC 的其他 Client。这里的 DSH Web 指当前远程 Host 提供的 Harness 网页界面。线协议见 [DSH Web browser handoff](protocol.md#dsh-web-browser-handoff)，返回值以 [共享 schema](../packages/protocol/src/dsh-web.ts) 为准。
 
+## Desktop 独立窗口（本地控制 v1）
+
+原窗口继续使用原来的 Harness 和会话。新窗口由桌面原生端管理，复用同一档案的已授权 **本机** 控制连接。先复核当前账号、设备列表和目标，再向 `/ds-harness-remote/<method>` 发送 JSON POST：`{type:"client-request",rpcId,method,payload}`。核对响应 `type:"server-response"`、`rpcId` 和 `result.ok`；成功值在 `result.value`，失败读 `result.error.details.remoteCode`。此流程不调用 `mode.set`，不向远端页面提供本机控制权限。
+
+| method | payload | 成功值 |
+| --- | --- | --- |
+| `desktop.window.open` | `{targetDeviceId}` | `{version:1,leaseId,targetDeviceId,url,browserGrant,expiresAt}` |
+| `desktop.window.confirm` | `{leaseId}` | `{confirmed:true}` |
+| `desktop.window.close` | `{leaseId}` | `{closed:boolean}`，已回收或未知的 UUID 返回 `false` |
+
+1. 等新窗口就绪再申请。`open` 只走 `dsh.web.v1` 和 hostc，复用后台连接池，不改变前台目标。拨号和申请共 60 秒预算，其中 Host 开票 RPC 最多 25 秒，失败清理另计最多 5 秒；建议桌面请求超时 70 秒。不要自动重放申请。
+2. 核对 `version`、账号、`targetDeviceId` 和窗口仍有效。原生端将随机 UUID `leaseId` 只绑定到本次窗口实例，不能用设备 ID、窗口标签或当前选中项代替。立即 `confirm`，再按下文 hostc 步骤 3、4 在新窗口换票。`expiresAt` 是毫秒时间戳，兑换期限短于确认超时。票据、租约均只放内存，不进 URL、日志、持久存储或状态广播。
+3. 窗口关闭、取消、换票失败、确认结果不明或收到过期操作的迟到响应时，按原 `leaseId` 调用 `close`。申请响应丢失时，未确认租约自开票返回起 45 秒自动释放。重复确认不续期。已确认租约最迟 120 分钟回收，实际可用时间受 Host 和 Server 限制；父连接断开或退出账号也会回收。`close` 最多等 5 秒尽力通知原 Host，释放本地引用，不关闭仍被前台或其他使用方持有的连接。
+
+旧插件 `METHOD_NOT_FOUND`、Host 不支持 `FEATURE_NOT_SUPPORTED`、网关不支持并行 `PARALLEL_CONNECTIONS_UNSUPPORTED`、同一连接已有独立窗口 `WINDOW_ALREADY_OPEN` 均只在新窗口报错。其他错误包括 `INVALID_MESSAGE`、`REMOTE_NOT_CONNECTED`、`CANCELLED`、`RPC_TIMEOUT` 及已有连接、账号和隧道错误。原窗口可与同一 Host 的独立窗口共存，但一个 Noise 连接只有一个 Web 会话槽。不要用切换前台目标或抢占连接作为降级路径。
+
 ## DSH Go 接入
 
 在 DSH Go 的 DSHarness Remote 连接模式中，复用 Dart 客户端已建立的认证 Noise 连接，在当前 Host 的操作入口接入「打开 DSH Web」。DSH Go 上游 README 仍将 App 内打开远程网页版列为限制，以下是开发接入流程。[DSH Go 项目说明](https://github.com/ccch1mneyyy/dsh-Go#可以做什么)

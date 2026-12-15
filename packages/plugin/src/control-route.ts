@@ -153,7 +153,8 @@ async function handleControlRequest(
   }
 
   try {
-    const result = await handler(endpoint, message.payload, requestSignal(req))
+    const result = await handler(endpoint, message.payload, requestSignal(req, endpoint === 'desktop.window.open' ? res : undefined))
+    if (endpoint === 'desktop.window.open') res.setHeader('cache-control', 'no-store')
     writeJson(res, 200, fullResponse(message.rpcId, result))
   } catch (error) {
     writeText(res, 500, `handler failure: ${String(error)}`)
@@ -181,8 +182,13 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
 }
 
-function requestSignal(req: IncomingMessage): AbortSignal {
+function requestSignal(req: IncomingMessage, response?: ServerResponse): AbortSignal {
   const abort = new AbortController()
+  // The POST body may already be complete when the opening window goes away.
+  if (response?.destroyed) abort.abort()
+  response?.once('close', () => {
+    if (!response.writableFinished) abort.abort()
+  })
   req.on('close', () => {
     if (!req.complete) abort.abort()
   })

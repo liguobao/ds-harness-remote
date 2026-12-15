@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { createNoisePrologue, fromBase64Url, generateKeyPair, NoiseIkSession, toBase64Url } from '@ds-harness-remote/crypto'
 import { createControlFrame } from '@ds-harness-remote/protocol'
 import { RemoteClientCore } from '@ds-harness-remote/client-core'
@@ -88,6 +89,109 @@ function makeFakeRemote(deviceId: string, gatewayBaseUrl = 'https://gateway-a.ex
   } as unknown as ConnectedRemote
   return { remote, close, client }
 }
+
+function webGrant() {
+  return { url: 'https://window.example.com/', browserGrant: 'a'.repeat(43), expiresAt: Date.now() + 30_000 }
+}
+
+async function openWindow(runtime: ClientModeRuntime, targetDeviceId: string) {
+  const result = await runtime.handleControl('desktop.window.open', { targetDeviceId }, new AbortController().signal)
+  if (!result.ok) throw new Error(result.error.message)
+  expect(result.value).toMatchObject({ version: 1, targetDeviceId, leaseId: expect.any(String), url: webGrant().url })
+  return { leaseId: (result.value as { leaseId: string }).leaseId }
+}
+
+describe('Desktop window handoff', () => {
+  it('pins only the requested background Host and keeps confirmed windows independent of UI and stale closes', async () => {
+    vi.useFakeTimers()
+    const { runtime, state } = await createRuntime()
+    const a = makeFakeRemote('a')
+    const b = makeFakeRemote('b')
+    a.remote.features.dshWeb = b.remote.features.dshWeb = true
+    a.client.rpc.mockImplementation(async () => webGrant())
+    b.client.rpc.mockImplementation(async () => webGrant())
+    const dial = vi.spyOn(state.connection, 'connect').mockResolvedValueOnce(a.remote).mockResolvedValueOnce(b.remote)
+    const signal = new AbortController().signal
+    await runtime.setMode('remote', 'a')
+    const before = runtime.status()
+    const other = await openWindow(runtime, 'b')
+    expect(dial).toHaveBeenLastCalledWith('b', expect.any(AbortSignal), { background: true })
+    expect(await runtime.handleControl('desktop.window.confirm', other, signal)).toEqual({ ok: true, value: { confirmed: true } })
+    const first = await openWindow(runtime, 'a')
+    expect(dial).toHaveBeenCalledTimes(2)
+    expect(await runtime.handleControl('desktop.window.open', { targetDeviceId: 'a' }, signal))
+      .toMatchObject({ ok: false, error: { details: { remoteCode: 'WINDOW_ALREADY_OPEN' } } })
+    expect(a.client.rpc).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(a.client.rpc).toHaveBeenLastCalledWith('dsh.web.close', {}, undefined, expect.any(Object))
+    const second = await openWindow(runtime, 'a')
+    expect(second).not.toEqual(first)
+    expect(await runtime.handleControl('desktop.window.close', first, signal)).toEqual({ ok: true, value: { closed: false } })
+    expect(a.client.rpc).toHaveBeenCalledTimes(3)
+    await runtime.handleControl('desktop.window.close', second, signal)
+    expect(runtime.status()).toEqual(before)
+    expect(a.close).not.toHaveBeenCalled()
+    await runtime.setMode('local')
+    expect(a.close).toHaveBeenCalledOnce()
+    expect(b.close).not.toHaveBeenCalled()
+    await Promise.all([1, 2].map(() => runtime.handleControl('desktop.window.close', other, signal)))
+    expect(b.client.rpc).toHaveBeenCalledTimes(2)
+    expect(b.close).toHaveBeenCalledOnce()
+  })
+
+  it('fails closed without returning bad grants or losing a shared UI connection', async () => {
+    const { runtime, state } = await createRuntime()
+    const host = makeFakeRemote('a')
+    vi.spyOn(state.connection, 'connect').mockResolvedValue(host.remote)
+    await runtime.setMode('remote', 'a')
+    const signal = new AbortController().signal
+    expect(await runtime.handleControl('desktop.window.open', { targetDeviceId: 'a', port: 3000 }, signal))
+      .toMatchObject({ ok: false, error: { details: { remoteCode: 'INVALID_MESSAGE' } } })
+    expect(await runtime.handleControl('desktop.window.open', { targetDeviceId: 'a' }, signal))
+      .toMatchObject({ ok: false, error: { details: { remoteCode: 'FEATURE_NOT_SUPPORTED' } } })
+    expect(host.client.rpc).not.toHaveBeenCalled()
+    host.remote.features.dshWeb = true
+    await runScenarios([
+      { name: 'expired', expiresAt: Date.now() - 1 },
+      { name: 'insecure', url: 'http://window.example.com/' },
+      { name: 'not a root', url: 'https://window.example.com/?token=bad' },
+      { name: 'malformed', browserGrant: 'invalid' },
+    ].map(({ name, ...fields }) => ({ name, run: async () => {
+      host.client.rpc.mockResolvedValueOnce({ ...webGrant(), ...fields })
+      const result = await runtime.handleControl('desktop.window.open', { targetDeviceId: 'a' }, signal)
+      expect(result).toMatchObject({ ok: false, error: { details: { remoteCode: 'INVALID_MESSAGE' } } })
+      expect(JSON.stringify(result)).not.toContain(webGrant().browserGrant)
+      expect(host.client.rpc).toHaveBeenLastCalledWith('dsh.web.close', {}, undefined, expect.any(Object))
+    } })))
+    expect(state.connected).toBe(host.remote)
+    expect(host.close).not.toHaveBeenCalled()
+  })
+
+  it('discards late authorization on cancellation, transport loss and logout', async () => {
+    await runScenarios(['abort', 'disconnect', 'logout'].map(name => ({ name, run: async () => {
+      const { runtime, state } = await createRuntime()
+      const host = makeFakeRemote('a')
+      host.remote.features.dshWeb = true
+      vi.spyOn(state.connection, 'connect').mockResolvedValue(host.remote)
+      let resolveGrant!: (value: ReturnType<typeof webGrant>) => void
+      const grant = new Promise<ReturnType<typeof webGrant>>(resolve => { resolveGrant = resolve })
+      const started = new Promise<void>(resolve => {
+        host.client.rpc.mockImplementationOnce(() => { resolve(); return grant })
+      })
+      const controller = new AbortController()
+      const pending = runtime.handleControl('desktop.window.open', { targetDeviceId: 'a' }, controller.signal)
+      await started
+      if (name === 'abort') controller.abort()
+      else if (name === 'logout') await runtime.clearClientAuthorization()
+      else await host.close()
+      resolveGrant(webGrant())
+      expect(await pending).toMatchObject({ ok: false })
+      expect(host.close).toHaveBeenCalledOnce()
+      if (name === 'abort') expect(host.client.rpc).toHaveBeenLastCalledWith('dsh.web.close', {}, undefined, expect.any(Object))
+      expect(runtime.status()).toMatchObject({ mode: 'local', connected: false })
+    } })))
+  })
+})
 
 describe('ClientModeRuntime per-Host connection pool', () => {
   it('deduplicates concurrent tool calls with single-flight dialing, promotes warm entry to UI, survives setMode(local), and closes after idle timeout', async () => {
@@ -518,6 +622,29 @@ describe('Per-gateway parallelConnections detection, legacy fail-safe, and multi
       stats: () => ({ activeSocketCount, maxConcurrentSockets, evictedCount }),
     }
   }
+
+  it('opens a second Host only with gateway parallelism, without replacing the first socket', async () => {
+    await runScenarios([false, true].map(parallelConnections => ({ name: `parallel=${parallelConnections}`, run: async () => {
+      const { runtime, stats } = setupMockGateway({ parallelConnections })
+      await runtime.start()
+      cleanups.push(() => runtime.close())
+      await runtime.setMode('remote', 'host-a')
+      const signal = new AbortController().signal
+      if (parallelConnections) {
+        vi.mocked(RemoteClientCore.prototype.rpc).mockResolvedValueOnce({ capabilities: ['harness.remote.v1', 'dsh.web.v1'] })
+          .mockResolvedValueOnce(webGrant())
+        const handle = await openWindow(runtime, 'host-b')
+        expect(stats().activeSocketCount).toBe(2)
+        await runtime.handleControl('desktop.window.close', handle, signal)
+      } else {
+        expect(await runtime.handleControl('desktop.window.open', { targetDeviceId: 'host-b' }, signal))
+          .toMatchObject({ ok: false, error: { details: { remoteCode: 'PARALLEL_CONNECTIONS_UNSUPPORTED' } } })
+      }
+      expect(stats()).toMatchObject({ activeSocketCount: 1, evictedCount: 0 })
+      expect(runtime.status()).toMatchObject({ mode: 'remote', connected: true, connectedTargetDeviceId: 'host-a' })
+      await runtime.close()
+    } })))
+  })
 
   it('serializes cold-start multi-host tools on a legacy Server without 4003 and fails fast for other Hosts while UI pins Host A', async () => {
     const { runtime, stats } = setupMockGateway({ parallelConnections: false })

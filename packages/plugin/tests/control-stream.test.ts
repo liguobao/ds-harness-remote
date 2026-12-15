@@ -239,6 +239,39 @@ describe('loopback status event stream', () => {
     await expect(fetch(`${base}${STATUS_STREAM_PATH}`)).resolves.toMatchObject({ status: 404 })
   })
 
+  it('protects the window grant response and cancels an opening after the complete POST is abandoned', async () => {
+    const route = captureRoute()
+    const method = 'desktop.window.open'
+    const options = {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'open', method, payload: { targetDeviceId: 'host-a' } }),
+    }
+    const base = await listen((req, res) => { route.handle(req, res) })
+    const url = `${base}${CONTROL_RPC_PREFIX}/${method}`
+    const signals: AbortSignal[] = []
+    const handler: ControlRouteHandler = async (_, __, signal) => {
+      signals.push(signal)
+      if (signals.length === 2) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      return { ok: true, value: {} }
+    }
+    const deny = registerControlRoute(connectionHandle(403), handler, route.webServer)
+    expect((await fetch(url, options)).status).toBe(403)
+    expect(signals).toHaveLength(0)
+    await deny()
+    const dispose = registerControlRoute(connectionHandle(), handler, route.webServer)
+    const response = await fetch(url, options)
+    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(await response.json()).toMatchObject({ rpcId: 'open', result: { ok: true } })
+    const controller = new AbortController()
+    const pending = fetch(url, { ...options, signal: controller.signal })
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.waitFor(() => expect(signals[1]?.aborted).toBe(true))
+    expect(signals[0]?.aborted).toBe(false)
+    await dispose()
+  })
+
   it('streams the control runtime status and ends it with the control route', async () => {
     const runtime = new PluginControlRuntime(
       resolveConfig(),

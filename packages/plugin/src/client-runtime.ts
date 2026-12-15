@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http'
 import { DesktopWorkspaceDownload } from './desktop-workspace-download.js'
+import { DesktopWindows } from './desktop-window.js'
 import { parseCodexSessionId } from './codex/session-id.js'
 import { uploadRemoteBuffer } from './remote-file-upload.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
@@ -145,12 +146,23 @@ export class ClientModeRuntime {
   }
 
   async handleControl(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
-    if (endpoint === 'workspace.download.ticket') {
-      try {
-        return { ok: true, value: this.workspaceDownload.issue(payload) }
-      } catch (error) {
-        return fail(error)
+    try {
+      if (endpoint === 'desktop.window.open') {
+        const timeout = AbortSignal.timeout(60_000)
+        const active = AbortSignal.any([signal, this.sessionLifetime.signal, timeout])
+        try {
+          return { ok: true, value: await this.desktopWindows.open(payload, active) }
+        } catch (error) {
+          if (timeout.aborted) throw new ClientModeError('RPC_TIMEOUT', 'Opening the Remote window timed out.')
+          if (active.aborted) throw new ClientModeError('CANCELLED', 'Opening the Remote window was cancelled.')
+          throw error
+        }
       }
+      if (endpoint === 'desktop.window.confirm') return { ok: true, value: this.desktopWindows.confirm(payload) }
+      if (endpoint === 'desktop.window.close') return { ok: true, value: await this.desktopWindows.close(payload) }
+      if (endpoint === 'workspace.download.ticket') return { ok: true, value: this.workspaceDownload.issue(payload) }
+    } catch (error) {
+      return fail(error)
     }
     return this.control.handleControl(endpoint, payload, signal)
   }
@@ -160,6 +172,14 @@ export class ClientModeRuntime {
   }
 
   private readonly workspaceDownload = new DesktopWorkspaceDownload(() => this.activeRemote())
+  private readonly desktopWindows = new DesktopWindows(
+    (hostId, signal) => this.acquirePeerRemote(hostId, signal, { foreground: false, leaseKind: 'tool' }),
+    remote => this.releaseToolLease(remote, true),
+    hostId => {
+      this.assertHostAuthorizationForDeviceDiscovery()
+      if (hostId === this.host?.hostStatus().deviceId) throw new ClientModeError('INVALID_MESSAGE', 'Select a different Host.')
+    },
+  )
   private readonly connection: ClientConnection
   private readonly control: ClientControl
   private readonly codexStreamBridge: ClientCodexStreams
