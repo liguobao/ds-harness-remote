@@ -25,6 +25,7 @@ import {
   createDeviceIdentity,
   forgetHost,
   loadChatAppearance,
+  loadHighContrast,
   loadDefaultPermissionPreset,
   loadFavoriteWorkspaces,
   loadCompactHistory,
@@ -46,6 +47,7 @@ import {
   saveDefaultPermissionPreset,
   saveFavoriteWorkspaces,
   saveCompactHistory,
+  saveHighContrast,
   saveLanguagePreference,
   saveRecentWorkspaces,
   saveServerConfig,
@@ -134,12 +136,13 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     async bootstrap() {
       set({ bootPhase: 'loading', error: undefined, pendingAutoConnectDeviceId: undefined, reauthRequired: false })
       try {
-        const [config, identity, transportPreference, languagePreference, themePreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId, defaultPermissionPreset, compactHistory] = await Promise.all([
+        const [config, identity, transportPreference, languagePreference, themePreference, highContrast, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, favoriteWorkspaces, recentWorkspaces, lastConnectedDeviceId, defaultPermissionPreset, compactHistory] = await Promise.all([
           loadServerConfig(),
           loadOrCreateIdentity(),
           loadTransportPreference(),
           loadLanguagePreference(),
           loadThemePreference(),
+          loadHighContrast(),
           loadChatAppearance(),
           loadActivityDockMode(),
           loadQuickPromptActionMode(),
@@ -162,6 +165,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
           languagePreference,
           language,
           themePreference,
+          highContrast,
           chatAppearance,
           activityDockMode,
           quickPromptActionMode,
@@ -604,6 +608,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
         languagePreference: 'system',
         language,
         themePreference: 'system',
+        highContrast: false,
         chatAppearance: { ...DEFAULT_CHAT_APPEARANCE },
         activityDockMode: 'compact',
         quickPromptActionMode: 'fill',
@@ -621,7 +626,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
     },
 
     async signOut() {
-      const { config, identity, languagePreference, themePreference, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory } = get()
+      const { config, identity, languagePreference, themePreference, highContrast, chatAppearance, activityDockMode, quickPromptActionMode, busySendMode, memberShortcutScopes, membershipLinkHiddenUntil, statusBarVisible, defaultPermissionPreset, compactHistory } = get()
       await get().disconnect()
       useAttentionStore.getState().reset()
       await clearDownloads().catch(() => {})
@@ -637,6 +642,7 @@ export function createAccountActions({ set, get }: StoreAccess): AccountActions 
       await serverSession.clearCredentials(clearLocalData)
       await saveLanguagePreference(languagePreference)
       await saveThemePreference(themePreference)
+      await saveHighContrast(highContrast)
       await saveChatAppearance(chatAppearance)
       await saveActivityDockMode(activityDockMode)
       await saveQuickPromptActionMode(quickPromptActionMode)

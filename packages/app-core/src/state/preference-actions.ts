@@ -9,6 +9,7 @@ import {
   saveQuickPromptActionMode,
   saveCompactHistory,
   saveLanguagePreference,
+  saveHighContrast,
   saveThemePreference,
   MEMBERSHIP_LINK_HIDE_MS,
   saveMemberShortcutScopes,
@@ -20,7 +21,7 @@ import type { AppState } from './store-state'
 import type { SessionAccess } from './session-runtime'
 
 export function createPreferenceActions({ set, get, runtime }: SessionAccess): Pick<AppState,
-  'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
+  'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setHighContrast' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
   return {
     async setCompactHistory(compactHistory) {
       await saveCompactHistory(compactHistory)
@@ -94,6 +95,11 @@ export function createPreferenceActions({ set, get, runtime }: SessionAccess): P
     async setThemePreference(themePreference) {
       await saveThemePreference(themePreference)
       set({ themePreference })
+    },
+
+    async setHighContrast(highContrast) {
+      await saveHighContrast(highContrast)
+      set({ highContrast })
     },
 
     async setChatAppearance(partial) {

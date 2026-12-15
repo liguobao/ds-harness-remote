@@ -18,6 +18,7 @@ export interface Theme {
   scheme: ColorScheme
   paletteId: ThemePaletteId
   appearance: ChatAppearance
+  highContrast: boolean
 }
 
 const ThemeContext = createContext<Theme>({
@@ -25,22 +26,25 @@ const ThemeContext = createContext<Theme>({
   scheme: 'light',
   paletteId: DEFAULT_CHAT_APPEARANCE.accent,
   appearance: DEFAULT_CHAT_APPEARANCE,
+  highContrast: false,
 })
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const themePreference = useAppStore(state => state.themePreference)
   const appearance = useAppStore(state => state.chatAppearance)
+  const highContrast = useAppStore(state => state.highContrast)
   const systemScheme = useColorScheme()
   const scheme = resolveColorScheme(themePreference, systemScheme === 'dark' ? 'dark' : systemScheme === 'light' ? 'light' : undefined)
   const value = useMemo<Theme>(() => {
     const paletteId = resolveThemePaletteId(appearance.accent)
     return {
-      colors: resolveThemeColors(scheme, paletteId),
+      colors: resolveThemeColors(scheme, paletteId, highContrast),
       scheme,
       paletteId,
       appearance,
+      highContrast,
     }
-  }, [scheme, appearance])
+  }, [scheme, appearance, highContrast])
 
   useEffect(() => {
     if (typeof SystemUI?.setBackgroundColorAsync === 'function') {

@@ -31,6 +31,7 @@ const KEYS = {
   transportPreference: 'dshremote.transport-preference.v1',
   languagePreference: 'dshremote.language-preference.v1',
   themePreference: 'dshremote.theme-preference.v1',
+  highContrast: 'dshremote.high-contrast.v1',
   chatAppearance: 'dshremote.chat-appearance.v1',
   activityDockMode: 'dshremote.activity-dock-mode.v1',
   quickPromptActionMode: 'dshremote.quick-prompt-action-mode.v1',
@@ -270,6 +271,15 @@ export async function loadThemePreference(): Promise<ThemePreference> {
 
 export async function saveThemePreference(value: ThemePreference): Promise<void> {
   await writeJson(KEYS.themePreference, { value })
+}
+
+export async function loadHighContrast(): Promise<boolean> {
+  const stored = await readJson<{ value: unknown }>(KEYS.highContrast)
+  return stored?.value === true
+}
+
+export async function saveHighContrast(value: boolean): Promise<void> {
+  await writeJson(KEYS.highContrast, { value })
 }
 
 export async function loadDefaultPermissionPreset(): Promise<DefaultPermissionPreset> {

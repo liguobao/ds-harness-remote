@@ -106,6 +106,7 @@ export function SettingsScreen({
   const [languagePickerOpen, setLanguagePickerOpen] = useState(false)
   const currentLanguageLabel = languageOptions().find(o => o.value === languagePreference)?.name ?? zhCN.settings.languageSystem
   const themePreference = useAppStore(state => state.themePreference)
+  const highContrast = useAppStore(state => state.highContrast)
   const { phase: updatePhase, progress: updateProgress, latestVersion, checkForUpdates } = useUpdateCheck()
   const appVersion = Application.nativeApplicationVersion ?? zhCN.common.unavailable
   const buildVersion = Application.nativeBuildVersion
@@ -331,7 +332,12 @@ export function SettingsScreen({
     : themePreference === 'dark'
       ? zhCN.settings.themeDark
       : zhCN.settings.themeSystem
-  const appearanceSummary = `${themeLabel} · ${COLOR_PALETTES[resolveThemePaletteId(chatAppearance.accent)].name} · ${fontLabel}`
+  const appearanceSummary = [
+    themeLabel,
+    COLOR_PALETTES[resolveThemePaletteId(chatAppearance.accent)].name,
+    fontLabel,
+    highContrast ? zhCN.settings.highContrast : undefined,
+  ].filter(Boolean).join(' · ')
 
   function settingsPicker<Value extends string>(
     title: string,

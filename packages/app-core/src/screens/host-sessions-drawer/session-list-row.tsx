@@ -4,7 +4,7 @@ import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import type { RemoteSession } from '../../types'
 import { strings } from '../../locales/i18n'
 import { spacing } from '../../ui/theme'
-import type { ThemeColors } from '../../ui/theme-context'
+import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { OfficialMenuIcons } from '../../ui/official-menu-icons'
 import { attentionStatusVisual } from '../attention-inbox-sheet'
 import { HandoffOriginBadge } from '../chat/handoff-badge'
@@ -71,7 +71,8 @@ export const SessionListRow = memo(function SessionListRow({
   onTouchCancel,
   onMorePress,
 }: SessionListRowProps) {
-  const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme)
+  const { highContrast } = useTheme()
+  const status = attentionStatus && attentionStatusVisual(attentionStatus, colors, scheme, highContrast)
   const titleStyle = StyleSheet.flatten([
     styles.sessionText,
     isSelected && styles.sessionTextSelected,

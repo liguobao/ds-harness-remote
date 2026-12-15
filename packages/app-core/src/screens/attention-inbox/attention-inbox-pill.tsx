@@ -51,8 +51,11 @@ export function AttentionInboxPill({
   const selectedDeviceId = useAppStore(state => state.selectedDevice?.deviceId)
   const connectionPhase = useAppStore(state => state.connection.phase)
   const items = useAttentionStore(state => state.items)
-  const { colors, scheme } = useTheme()
-  const palette = useMemo(() => attentionSurfacePalette(colors, scheme), [colors, scheme])
+  const { colors, scheme, highContrast } = useTheme()
+  const palette = useMemo(
+    () => attentionSurfacePalette(colors, scheme, highContrast),
+    [colors, scheme, highContrast],
+  )
   const styles = useThemedStyles(createPillStyles)
 
   const connectedHostId = connectionPhase === 'connected' ? selectedDeviceId : undefined
