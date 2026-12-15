@@ -306,4 +306,44 @@ describe('chat process turn footer & usage aggregation', () => {
     expect(enUS.chatProcess.activityCounts.edit(1)).toBe('1 file edit')
     expect(enUS.chatProcess.activityCounts.edit(3)).toBe('3 file edits')
   })
+
+  it('reuses projected response and reasoning views until their source item changes', () => {
+    const response = assistant('a1', { text: 'streamed reply' })
+    const first = processSegments([response])[0]
+    const repeated = processSegments([response])[0]
+    expect(first?.kind).toBe('response')
+    if (first?.kind !== 'response' || repeated?.kind !== 'response') return
+    expect(repeated.item).toBe(first.item)
+
+    const updated = assistant('a1', { text: 'streamed reply with more' })
+    const next = processSegments([updated])[0]
+    expect(next?.kind).toBe('response')
+    if (next?.kind !== 'response') return
+    expect(next.item).not.toBe(first.item)
+
+    const reasoning = assistant('a2', { reasoning: 'thinking', text: '' })
+    const firstActivity = processSegments([reasoning])[0]
+    const repeatedActivity = processSegments([reasoning])[0]
+    expect(firstActivity?.kind).toBe('activity')
+    if (firstActivity?.kind !== 'activity' || repeatedActivity?.kind !== 'activity') return
+    expect(repeatedActivity.items[0]).toBe(firstActivity.items[0])
+  })
+
+  it('does not retain stale Codex tool images in a reused response view', () => {
+    const response = assistant('a1', { text: 'final answer', sessionId: 'codex:t1' })
+    const baseTool: ToolActivity = { ...tool('t1', 'finished'), sessionId: 'codex:t1' }
+    const imageA = { attachmentId: 'image-a', mediaType: 'image/png' }
+    const imageB = { attachmentId: 'image-b', mediaType: 'image/png' }
+    const responseImages = (items: ChatItem[]) => {
+      const segment = processSegments(items).findLast(entry => entry.kind === 'response')
+      return segment?.kind === 'response' ? segment.item.images : undefined
+    }
+
+    const first = responseImages([response, { ...baseTool, images: [imageA] }])
+    expect(first?.map(image => image.attachmentId)).toEqual(['image-a'])
+    expect(responseImages([response])).toBeUndefined()
+    expect(first?.map(image => image.attachmentId)).toEqual(['image-a'])
+    expect(responseImages([response, { ...baseTool, images: [imageB] }])?.map(image => image.attachmentId))
+      .toEqual(['image-b'])
+  })
 })

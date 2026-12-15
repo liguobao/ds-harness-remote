@@ -136,52 +136,68 @@ function renderPlainSearchRuns(
   })
 }
 
+const PRESENT_FILE_TOOL_NAMES = new Set(['present', 'present_files'])
+const FILE_WRITE_TOOL_NAMES = new Set(['write', 'write_file', 'write_to_file'])
+const FILE_EDIT_TOOL_NAMES = new Set(['edit', 'edit_file', 'patch', 'replace_file_content', 'multi_replace_file_content'])
+const toolArgumentCache = new WeakMap<ToolActivity, Record<string, unknown> | null>()
+
+/** Parse one immutable tool item once; streaming rebuilds keep the previous item refs. */
+function parsedToolArguments(item: ToolActivity): Record<string, unknown> | null {
+  if (toolArgumentCache.has(item)) return toolArgumentCache.get(item) ?? null
+  let parsed: Record<string, unknown> | null = null
+  try {
+    const value: unknown = JSON.parse(item.arguments ?? '')
+    if (value !== null && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>
+  } catch {}
+  toolArgumentCache.set(item, parsed)
+  return parsed
+}
+
 export function collectEditedFiles(items: readonly ChatItem[]): PresentedFileItem[] {
   const files: PresentedFileItem[] = []
   const seen = new Set<string>()
   for (const item of items) {
-    if (item.kind !== 'tool' || item.state !== 'finished') continue
+    if (item.kind !== 'tool' || item.state !== 'finished' || !item.arguments) continue
     const name = (item.toolKey ?? item.toolName).toLowerCase()
-    if (!item.arguments) continue
-    try {
-      const args = JSON.parse(item.arguments) as Record<string, unknown>
-      if (name === 'present' || name === 'present_files') {
-        if (!Array.isArray(args.files)) continue
-        for (const entry of args.files) {
-          if (typeof entry !== 'object' || entry === null || typeof entry.path !== 'string' || !entry.path.trim()) continue
-          const path = entry.path.trim()
-          const file: PresentedFileItem = {
-            path,
-            action: 'presented',
-            description: typeof entry.description === 'string' ? entry.description : undefined,
-          }
-          const existing = files.findIndex(file => file.path === path)
-          if (existing >= 0) files[existing] = file
-          else files.push(file)
-          seen.add(path)
+    if (!PRESENT_FILE_TOOL_NAMES.has(name) && !FILE_WRITE_TOOL_NAMES.has(name)
+      && !FILE_EDIT_TOOL_NAMES.has(name) && name !== 'str_replace_editor') continue
+    const args = parsedToolArguments(item)
+    if (args === null) continue
+    if (PRESENT_FILE_TOOL_NAMES.has(name)) {
+      if (!Array.isArray(args.files)) continue
+      for (const entry of args.files) {
+        if (typeof entry !== 'object' || entry === null || typeof entry.path !== 'string' || !entry.path.trim()) continue
+        const path = entry.path.trim()
+        const file: PresentedFileItem = {
+          path,
+          action: 'presented',
+          description: typeof entry.description === 'string' ? entry.description : undefined,
         }
-        continue
+        const existing = files.findIndex(file => file.path === path)
+        if (existing >= 0) files[existing] = file
+        else files.push(file)
+        seen.add(path)
       }
-      let path: string | undefined
-      let action: 'created' | 'edited' = 'edited'
-      if (name === 'write' || name === 'write_file' || name === 'write_to_file') {
-        path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
-        action = 'created'
-      } else if (name === 'edit' || name === 'edit_file' || name === 'patch'
-        || name === 'replace_file_content' || name === 'multi_replace_file_content') {
-        path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
-        action = 'edited'
-      } else if (name === 'str_replace_editor') {
-        const cmd = args.command as string | undefined
-        if (cmd === 'view') continue // Read-only command does not modify files
-        path = (args.path || args.file_path) as string | undefined
-        action = cmd === 'create' ? 'created' : 'edited'
-      }
-      if (typeof path === 'string' && path.trim() && !seen.has(path.trim())) {
-        seen.add(path.trim())
-        files.push({ path: path.trim(), action })
-      }
-    } catch {}
+      continue
+    }
+    let path: string | undefined
+    let action: 'created' | 'edited' = 'edited'
+    if (FILE_WRITE_TOOL_NAMES.has(name)) {
+      path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
+      action = 'created'
+    } else if (FILE_EDIT_TOOL_NAMES.has(name)) {
+      path = (args.file_path || args.path || args.filename || args.TargetFile) as string | undefined
+      action = 'edited'
+    } else if (name === 'str_replace_editor') {
+      const cmd = args.command as string | undefined
+      if (cmd === 'view') continue // Read-only command does not modify files
+      path = (args.path || args.file_path) as string | undefined
+      action = cmd === 'create' ? 'created' : 'edited'
+    }
+    if (typeof path === 'string' && path.trim() && !seen.has(path.trim())) {
+      seen.add(path.trim())
+      files.push({ path: path.trim(), action })
+    }
   }
   return files
 }
@@ -287,6 +303,16 @@ const turnDiffChipStyles = StyleSheet.create({
   },
 })
 
+const botReplyPayloadCache = new WeakMap<ToolActivity, { value: ReturnType<typeof parseBotReplyPayload> }>()
+
+function cachedBotReplyPayload(item: ToolActivity): ReturnType<typeof parseBotReplyPayload> {
+  const hit = botReplyPayloadCache.get(item)
+  if (hit !== undefined) return hit.value
+  const value = parseBotReplyPayload(item.resultDetail?.text)
+  botReplyPayloadCache.set(item, { value })
+  return value
+}
+
 /** Only activity ranges fold; completing a turn must never hide spoken replies. */
 export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, artifacts, updatedArtifacts, availableUiIds, busyAction, isTurnRunning = false, turnUsage, hiddenResponseItemId, searchHighlight, turnDiffs, onOpenTurnDiff, onApproval, onQuestion }: {
   items: ChatItem[]
@@ -343,7 +369,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
     let pending: ChatItem[] = []
     for (const item of segment.items) {
       const payload = item.kind === 'tool' && item.state === 'finished'
-        ? parseBotReplyPayload(item.resultDetail?.text) : undefined
+        ? cachedBotReplyPayload(item) : undefined
       if (!payload?.rows.length) { pending.push(item); continue }
       const groupRelay = item.kind === 'tool' && (item.toolKey ?? item.toolName) === 'group_relay'
       // A whole group relay is conversation content, not a visible tool step.
@@ -807,6 +833,50 @@ function ActivityReasoningRow({ item }: { item: ChatMessage }) {
   )
 }
 
+const COLLAPSED_TOOL_IMAGE_LIMIT = 4
+
+function sameItemReferences(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false
+  }
+  return true
+}
+
+function sameOptionalReferenceSet(
+  a: ReadonlySet<string | undefined> | undefined,
+  b: ReadonlySet<string | undefined> | undefined,
+): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined || a.size !== b.size) return false
+  for (const value of a) {
+    if (!b.has(value)) return false
+  }
+  return true
+}
+
+function collapsedToolImagePreviews(
+  items: readonly ChatItem[],
+  responseImages: ReadonlySet<string | undefined> | undefined,
+  limit: number,
+): { rows: { key: string; images: ChatImage[] }[]; hidden: number } {
+  const rows: { key: string; images: ChatImage[] }[] = []
+  let total = 0
+  let remaining = limit
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]!
+    if (item.kind !== 'tool' || !item.images?.length) continue
+    const images = item.images.filter(image => !responseImages?.has(image.attachmentId ?? image.uri))
+    total += images.length
+    if (images.length === 0 || remaining <= 0) continue
+    const start = Math.max(0, images.length - remaining)
+    rows.push({ key: item.id, images: images.slice(start) })
+    remaining -= images.length - start
+  }
+  return { rows: rows.reverse(), hidden: Math.max(0, total - Math.min(total, limit)) }
+}
+
 export const ChatActivityGroup = memo(function ChatActivityGroup({ items, responseImages, closed, dense = false, busyAction, onApproval, onQuestion }: {
   responseImages?: ReadonlySet<string | undefined>
   items: ChatItem[]
@@ -820,12 +890,21 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
   const styles = useThemedStyles(createStyles)
   const reduceMotion = useReduceMotion()
   const [open, setOpen] = useState(false)
-  const waiting = items.filter(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined)
+  const waiting = useMemo(
+    () => items.filter(item => (item.kind === 'approval' || item.kind === 'question') && item.outcome === undefined),
+    [items],
+  )
   const pending = waiting.length > 0
   const waitingIds = new Set(waiting.map(item => item.id))
   const scrollItems = pending ? items.filter(item => !waitingIds.has(item.id)) : items
   const expanded = pending || open
-  const tools = items.filter((item): item is ToolActivity => item.kind === 'tool')
+  const collapsedImages = useMemo(
+    () => (expanded
+      ? { rows: [], hidden: 0 }
+      : collapsedToolImagePreviews(items, responseImages, COLLAPSED_TOOL_IMAGE_LIMIT)),
+    [expanded, items, responseImages],
+  )
+  const tools = useMemo(() => items.filter((item): item is ToolActivity => item.kind === 'tool'), [items])
   const latestTool = tools.at(-1)
   const activeTool = closed ? undefined : tools.findLast(item => item.state === 'running')
   const runningReasoning = closed ? undefined : items.findLast(item => item.kind === 'message' && item.streamingPhase === 'reasoning')
@@ -970,11 +1049,10 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
           </ToolLiveLabel>
         </View>
       )}
-      {!expanded && items.map(item => {
-        if (item.kind !== 'tool' || !item.images?.length) return null
-        const images = item.images.filter(image => !responseImages?.has(image.attachmentId ?? image.uri))
-        return images.length ? <ChatImages key={item.id} images={images} tool /> : null
-      })}
+      {!expanded && collapsedImages.rows.map(row => <ChatImages key={row.key} images={row.images} tool />)}
+      {!expanded && collapsedImages.hidden > 0 && (
+        <Text style={[styles.pickerHint, { marginLeft: 32 }]}>+{collapsedImages.hidden}</Text>
+      )}
       <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={[styles.processScroll, running && styles.processScrollActive]}>
         {scrollItems.length > 0 && (
           <View style={styles.processBody}>
@@ -989,6 +1067,11 @@ export const ChatActivityGroup = memo(function ChatActivityGroup({ items, respon
       </ToolDisclosureBody>
     </ToolLifecycleEntrance>
   )
+}, (prev, next) => {
+  if (prev.closed !== next.closed || prev.dense !== next.dense || prev.busyAction !== next.busyAction) return false
+  if (prev.onApproval !== next.onApproval || prev.onQuestion !== next.onQuestion) return false
+  if (!sameItemReferences(prev.items, next.items)) return false
+  return sameOptionalReferenceSet(prev.responseImages, next.responseImages)
 })
 
 export const ChatItemView = memo(function ChatItemView({ item, busyAction, compact, showActions, turnUsage, onApproval, onQuestion, artifacts, onSendPrompt, userBubble, searchHighlight }: {

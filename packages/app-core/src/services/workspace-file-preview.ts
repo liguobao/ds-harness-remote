@@ -29,6 +29,8 @@ export interface WorkspacePreview {
   mimeType: string
   missingFonts: string[]
   originalUri?: () => string
+  /** File version verified when a direct image/PDF preview read completed. */
+  version?: string
 }
 
 export interface WorkspaceDownloadProgress {
@@ -87,7 +89,7 @@ export async function loadWorkspaceTextPreview(
 ): Promise<string> {
   let stage: 'file-read' | 'text-decode' = 'file-read'
   try {
-    const bytes = await readBoundedBytes(tools, sessionId, path, MAX_PREVIEW_BYTES, signal)
+    const { bytes } = await readBoundedBytes(tools, sessionId, path, MAX_PREVIEW_BYTES, signal)
     stage = 'text-decode'
     const text = decodeUtf8Bytes(bytes)?.replace(/^\uFEFF/u, '')
     if (text === undefined) throw invalid('The file is not valid UTF-8 text.')
@@ -117,12 +119,12 @@ export async function loadWorkspacePreview(
 ): Promise<WorkspacePreview> {
   if (kind === 'office') return loadOfficePreview(tools, sessionId, path, signal, onOfficeSource)
   assertActive(signal)
-  const bytes = await readBoundedBytes(tools, sessionId, path,
+  const { bytes, version } = await readBoundedBytes(tools, sessionId, path,
     kind === 'pdf' ? MAX_PDF_PREVIEW_BYTES : MAX_DOWNLOAD_BYTES, signal)
-  if (kind === 'pdf') return { data: encodePreview(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [] }
+  if (kind === 'pdf') return { data: encodePreview(bytes), mimeType: pdfPreviewType(path, bytes), missingFonts: [], version }
   const result = await workspaceImagePreview(path, bytes)
   assertActive(signal)
-  return result
+  return { ...result, version }
 }
 
 async function loadOfficePreview(
@@ -161,14 +163,14 @@ async function readBoundedBytes(
   path: string,
   limit: number,
   signal?: AbortSignal,
-): Promise<Uint8Array> {
+): Promise<{ bytes: Uint8Array; version: string }> {
   const chunks: Uint8Array[] = []
   let total = 0
-  await readBoundedChunks(tools, sessionId, path, limit, bytes => {
+  const stat = await readBoundedChunks(tools, sessionId, path, limit, bytes => {
     chunks.push(bytes)
     total += bytes.byteLength
   }, signal)
-  return concatBytes(chunks, total)
+  return { bytes: concatBytes(chunks, total), version: stat.version }
 }
 
 async function readBoundedChunks(

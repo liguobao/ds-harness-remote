@@ -1,7 +1,7 @@
 import type { ToolActivity } from '../../types'
 import { commandDescription } from '../../lib/command-description'
 import { processDetail, toolActivity, toolDisplayName, type ProcessActivity } from '../chat-process'
-import { strings } from '../../locales/i18n'
+import { getActiveLanguage, strings } from '../../locales/i18n'
 
 /**
  * Semantic presentation archetype for a tool call. Drives dedicated icons,
@@ -286,12 +286,24 @@ function extractCompactHost(rawUrl: string): string {
   }
 }
 
+const toolSemanticViewCache = new WeakMap<ToolActivity, { language: string; view: ToolSemanticView }>()
+
 /**
  * Produces a structured, tool-personalized presentation model for any
  * `ToolActivity`, replacing raw tool names and flat argument dumps with
  * semantic actions, focal targets, secondary context, and inline metadata.
+ * Memoized by tool item reference; streaming rebuilds reuse unchanged items.
  */
 export function extractToolSemanticView(tool: ToolActivity): ToolSemanticView {
+  const language = getActiveLanguage()
+  const cached = toolSemanticViewCache.get(tool)
+  if (cached !== undefined && cached.language === language) return cached.view
+  const view = buildToolSemanticView(tool)
+  toolSemanticViewCache.set(tool, { language, view })
+  return view
+}
+
+function buildToolSemanticView(tool: ToolActivity): ToolSemanticView {
   const activity = toolActivity(tool)
   const archetype = classifyArchetype(tool, activity)
   const args = parseArgumentsObject(tool)
