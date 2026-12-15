@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: 58,
     paddingHorizontal: 10,
-    borderRadius: 12,
+    ...continuousRadius(12),
     borderWidth: StyleSheet.hairlineWidth,
     marginVertical: 4,
     alignSelf: 'stretch',
@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
   tile: {
     width: 40,
     height: 40,
-    borderRadius: 10,
+    ...continuousRadius(10),
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
@@ -188,7 +188,7 @@ const submittedStyles = StyleSheet.create({
     paddingVertical: 10,
     paddingLeft: 10,
     paddingRight: 14,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     ...continuousRadius(16),
   },
   iconBox: {
