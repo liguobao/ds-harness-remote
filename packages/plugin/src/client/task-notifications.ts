@@ -8,7 +8,8 @@ import type {
 } from './types.js'
 import type { StatusFeed } from '../status-stream.js'
 
-const ALERT_STATUSES = new Set(['completed_unread', 'failed_unread'])
+const ALERT_STATUSES = new Set(['waiting_approval', 'waiting_question', 'completed_unread', 'failed_unread'])
+const ACK_UNREAD_STATUSES = new Set(['completed_unread', 'failed_unread'])
 const BUILTIN_ACP = new Set(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'])
 
 export interface TaskNotificationItem {
@@ -57,7 +58,7 @@ export function attentionAlertKey(hostId: string, item: Pick<TaskNotificationIte
   return `${hostId}:${item.id}:${item.status}`
 }
 
-/** Decide which newly arrived completion or failure rows should notify. */
+/** Decide which newly arrived pending, completion, or failure rows should notify. */
 export function decideTaskNotifications(input: TaskNotificationDecisionInput): TaskNotificationDecision {
   const snapshot = input.snapshot
   if (snapshot === undefined) {
@@ -95,7 +96,9 @@ export function decideTaskNotifications(input: TaskNotificationDecisionInput): T
 
 export function readAttentionSnapshot(status: RemoteStatus | undefined): TaskNotificationSnapshot | undefined {
   const attention = status?.attention
-  if (status?.mode !== 'remote' || status.connected !== true || attention === undefined) return undefined
+  const local = status?.mode === 'local'
+  const remoteConnected = status?.mode === 'remote' && status.connected === true
+  if ((!local && !remoteConnected) || attention === undefined) return undefined
   if (typeof attention.hostId !== 'string' || attention.hostId.length === 0) return undefined
   if (!Number.isSafeInteger(attention.revision) || attention.revision < 0) return undefined
   if (!Array.isArray(attention.items) || attention.items.length > 64) return undefined
@@ -118,9 +121,16 @@ export function currentDesktopSessionId(): string | undefined {
   }
 }
 
+export function taskNotificationAckRequired(item: Pick<TaskNotificationItem, 'status'>): boolean {
+  return ACK_UNREAD_STATUSES.has(item.status)
+}
+
 export function taskNotificationBody(item: TaskNotificationItem, t: Translate): string {
   const platform = item.acpAdapter ?? item.backend
-  const action = item.status === 'failed_unread' ? t('taskNotifyFailed') : t('taskNotifyCompleted')
+  const action = item.status === 'failed_unread' ? t('taskNotifyFailed')
+    : item.status === 'waiting_approval' ? t('taskNotifyApproval')
+    : item.status === 'waiting_question' ? t('taskNotifyQuestion')
+    : t('taskNotifyCompleted')
   const base = `${platform} · ${action}`
   return item.summary === undefined || item.summary.length === 0 ? base : `${base} · ${item.summary}`
 }
@@ -134,17 +144,13 @@ export async function openTaskNotificationSession(options: {
   uiWorkspace?: UiWorkspaceClientServiceLike
 }): Promise<void> {
   const { item, status, control, sessions, workspaces, uiWorkspace } = options
+  const listed = sessions.list.getSnapshot().ids.includes(item.sessionId)
+  if (status.mode === 'local' || listed || item.workspaceId === undefined) {
+    openListedSession(item.sessionId, workspaces, sessions, uiWorkspace)
+    return
+  }
   const hostId = status.target?.deviceId
   if (hostId === undefined) return
-  const listed = sessions.list.getSnapshot().ids.includes(item.sessionId)
-  if (listed) {
-    openListedSession(item.sessionId, workspaces, sessions, uiWorkspace)
-    return
-  }
-  if (item.workspaceId === undefined) {
-    openListedSession(item.sessionId, workspaces, sessions, uiWorkspace)
-    return
-  }
   const selection = {
     targetDeviceId: hostId,
     workspaceId: item.workspaceId,
@@ -240,7 +246,9 @@ export function installTaskNotifications(options: {
       workspaces,
       uiWorkspace: options.uiWorkspace?.(),
     }).catch(() => undefined)
-    void control('attention.ackUnread', { itemIds: [item.id] }).catch(() => undefined)
+    if (taskNotificationAckRequired(item)) {
+      void control('attention.ackUnread', { itemIds: [item.id] }).catch(() => undefined)
+    }
   }
 
   const showBanner = (item: TaskNotificationItem): void => {

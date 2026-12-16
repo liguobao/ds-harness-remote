@@ -4,6 +4,7 @@ import {
   attentionAlertKey,
   decideTaskNotifications,
   readAttentionSnapshot,
+  taskNotificationAckRequired,
   taskNotificationBody,
   type TaskNotificationItem,
   type TaskNotificationSnapshot,
@@ -43,7 +44,7 @@ function status(attention: TaskNotificationSnapshot | undefined, extras: Partial
 }
 
 describe('desktop task notification decisions', () => {
-  it('baselines the first snapshot and alerts only later unseen completion or failure rows', async () => {
+  it('baselines the first snapshot and alerts only later unseen pending, completion, or failure rows', async () => {
     await runScenarios([
       {
         name: 'first snapshot does not replay historical unread rows',
@@ -184,7 +185,7 @@ describe('desktop task notification decisions', () => {
         },
       },
       {
-        name: 'running and approval rows never alert',
+        name: 'running rows never alert, while a later approval or question does',
         run: () => {
           const first = decideTaskNotifications({
             previousHostId: undefined,
@@ -195,25 +196,35 @@ describe('desktop task notification decisions', () => {
             focused: false,
             currentSessionId: undefined,
           })
-          const next = decideTaskNotifications({
+          const running = decideTaskNotifications({
             previousHostId: first.hostId,
             baselined: first.baselined,
             seen: first.seen,
-            snapshot: snapshot([
-              { ...completed, status: 'running' },
-              { ...completed, id: 'item-2', status: 'waiting_approval' },
-            ], 'host-a', 2),
+            snapshot: snapshot([{ ...completed, status: 'running' }], 'host-a', 2),
             enabled: true,
             focused: false,
             currentSessionId: undefined,
           })
-          expect(next.alerts).toEqual([])
+          expect(running.alerts).toEqual([])
+          const pending = decideTaskNotifications({
+            previousHostId: running.hostId,
+            baselined: running.baselined,
+            seen: running.seen,
+            snapshot: snapshot([
+              { ...completed, status: 'waiting_approval' },
+              { ...completed, id: 'item-2', sessionId: 'sess-2', status: 'waiting_question' },
+            ], 'host-a', 3),
+            enabled: true,
+            focused: false,
+            currentSessionId: undefined,
+          })
+          expect(pending.alerts.map(item => item.status)).toEqual(['waiting_approval', 'waiting_question'])
         },
       },
     ])
   })
 
-  it('reads only a connected remote attention snapshot and fail-closes invalid rows', async () => {
+  it('reads a local or connected remote attention snapshot and fail-closes invalid rows', async () => {
     await runScenarios([
       {
         name: 'connected remote snapshot is accepted',
@@ -226,9 +237,13 @@ describe('desktop task notification decisions', () => {
         },
       },
       {
-        name: 'local mode and disconnect omit the inbox',
+        name: 'local mode accepts the Host inbox, while a remote disconnect omits it',
         run: () => {
-          expect(readAttentionSnapshot(status(snapshot([completed]), { mode: 'local' }))).toBeUndefined()
+          expect(readAttentionSnapshot(status(snapshot([completed]), { mode: 'local', connected: false }))).toEqual({
+            hostId: 'host-a',
+            revision: 1,
+            items: [{ ...completed, updatedAt: 1 }],
+          })
           expect(readAttentionSnapshot(status(snapshot([completed]), { connected: false }))).toBeUndefined()
         },
       },
@@ -245,8 +260,14 @@ describe('desktop task notification decisions', () => {
     ])
   })
 
-  it('builds a backend and outcome body without using the session title', () => {
-    const t = (key: string) => key === 'taskNotifyFailed' ? 'Task failed' : 'Task completed'
+  it('acks only completed or failed rows and names the pending or outcome state', () => {
+    const t = (key: string) => key === 'taskNotifyFailed' ? 'Task failed'
+      : key === 'taskNotifyApproval' ? 'Waiting for your approval'
+      : key === 'taskNotifyQuestion' ? 'Waiting for your answer'
+      : 'Task completed'
+    expect(taskNotificationAckRequired(completed)).toBe(true)
+    expect(taskNotificationAckRequired({ status: 'waiting_approval' })).toBe(false)
+    expect(taskNotificationAckRequired({ status: 'waiting_question' })).toBe(false)
     expect(taskNotificationBody(completed, t as never)).toBe('harness · Task completed · tests passed')
     expect(taskNotificationBody({
       ...completed,
@@ -255,5 +276,9 @@ describe('desktop task notification decisions', () => {
       status: 'failed_unread',
       summary: undefined,
     }, t as never)).toBe('cursor · Task failed')
+    expect(taskNotificationBody({ ...completed, status: 'waiting_approval', summary: undefined }, t as never))
+      .toBe('harness · Waiting for your approval')
+    expect(taskNotificationBody({ ...completed, status: 'waiting_question' }, t as never))
+      .toBe('harness · Waiting for your answer · tests passed')
   })
 })

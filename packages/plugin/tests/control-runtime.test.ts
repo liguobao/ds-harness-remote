@@ -55,6 +55,60 @@ describe('PluginControlRuntime settings setup', () => {
     })
   })
 
+  it('publishes the local Host inbox and acks unread rows without a remote follow', async () => {
+    const settings = settingsBinding({})
+    const inbox = {
+      hostId: 'local-host',
+      revision: 4,
+      items: [{
+        id: 'item-1',
+        backend: 'harness',
+        mode: 'agent',
+        sessionId: 'sess-1',
+        sessionTitle: 'Fix login',
+        status: 'waiting_approval',
+        updatedAt: 1,
+      }],
+    }
+    const ackLocalAttentionUnread = vi.fn((itemIds: readonly string[]) => ({ ok: true as const, itemIds }))
+    const clientControl = vi.fn(async () => ({ ok: true as const, value: { mode: 'local' } }))
+    const host = {
+      hostStatus: () => ({ deviceId: 'local-host' }),
+      localAttentionSnapshot: () => inbox,
+      ackLocalAttentionUnread,
+    } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()),
+      await temporaryDirectory(),
+      settings,
+      { handleControl: clientControl, status: () => ({ mode: 'local' }) } as unknown as ClientModeRuntime,
+      host,
+    ))
+    expect(await handler('status', {}, signal())).toMatchObject({
+      ok: true,
+      value: { mode: 'local', attention: inbox },
+    })
+    expect(await handler('attention.ackUnread', { itemIds: ['item-1'] }, signal())).toMatchObject({ ok: true })
+    expect(ackLocalAttentionUnread).toHaveBeenCalledWith(['item-1'])
+    expect(clientControl.mock.calls.some(call => call[0] === 'attention.ackUnread')).toBe(false)
+    expect(await handler('attention.ackUnread', { itemIds: [1] }, signal())).toMatchObject({ ok: false })
+    expect(ackLocalAttentionUnread).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards remote attention acknowledgements to the connected follow', async () => {
+    const settings = settingsBinding({})
+    const clientControl = vi.fn(async () => ({ ok: true as const, value: { ok: true } }))
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()),
+      await temporaryDirectory(),
+      settings,
+      { handleControl: clientControl, status: () => ({ mode: 'remote' }) } as unknown as ClientModeRuntime,
+      undefined,
+    ))
+    expect(await handler('attention.ackUnread', { itemIds: ['item-1'] }, signal())).toMatchObject({ ok: true })
+    expect(clientControl).toHaveBeenCalledWith('attention.ackUnread', { itemIds: ['item-1'] }, expect.any(AbortSignal))
+  })
+
   it('reflects live remoteToolsEnabled updates in status after settings.development.set', async () => {
     const settings = settingsBinding({})
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

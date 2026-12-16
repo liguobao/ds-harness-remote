@@ -154,7 +154,7 @@ export class ClientAttentionFollow {
   }
 }
 
-function publicAttentionItem(item: AttentionItem): ClientAttentionItem {
+export function publicAttentionItem(item: AttentionItem): ClientAttentionItem {
   return {
     id: item.id,
     backend: item.backend,
@@ -167,5 +167,17 @@ function publicAttentionItem(item: AttentionItem): ClientAttentionItem {
     status: item.status,
     ...(item.summary === undefined ? {} : { summary: item.summary }),
     updatedAt: item.updatedAt,
+  }
+}
+
+/** Sanitize a Host inbox for the loopback status channel. */
+export function publicAttentionSnapshot(
+  hostId: string,
+  list: { revision: number; items: readonly AttentionItem[] },
+): ClientAttentionSnapshot {
+  return {
+    hostId,
+    revision: list.revision,
+    items: list.items.map(publicAttentionItem),
   }
 }

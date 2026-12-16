@@ -1852,11 +1852,13 @@ If a code was sent, recover the original submission without changing it.`,
     sidebarEntryStandard: "Standard",
     sidebarEntryCompact: "Compact",
     sidebarEntrySaved: "Sidebar entry style saved.",
-    taskNotifications: "Task completion alerts",
-    taskNotificationsHint: "Notify when a remote task finishes or fails. Alerts require an active connection to the Host.",
+    taskNotifications: "Task and confirmation alerts",
+    taskNotificationsHint: "Notify when a local or remote task needs approval or an answer, or when it finishes or fails. Remote alerts require an active connection to the Host.",
     taskNotificationsSaved: "Task notification setting saved.",
     taskNotifyCompleted: "Task completed",
     taskNotifyFailed: "Task failed",
+    taskNotifyApproval: "Waiting for your approval",
+    taskNotifyQuestion: "Waiting for your answer",
     taskNotifyOpen: "Open",
     taskNotifyDismiss: "Dismiss",
     hostReferenceName: "Name",
@@ -2319,11 +2321,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u6807\u51C6",
     sidebarEntryCompact: "\u7B80\u6D01",
     sidebarEntrySaved: "\u4FA7\u680F\u5165\u53E3\u6837\u5F0F\u5DF2\u4FDD\u5B58\u3002",
-    taskNotifications: "\u4EFB\u52A1\u7ED3\u675F\u63D0\u9192",
-    taskNotificationsHint: "\u8FDC\u7A0B\u4EFB\u52A1\u5B8C\u6210\u6216\u5931\u8D25\u65F6\u63D0\u9192\u3002\u63D0\u9192\u9700\u8981\u4FDD\u6301\u4E0E\u4E3B\u673A\u7684\u8FDE\u63A5\u3002",
+    taskNotifications: "\u4EFB\u52A1\u4E0E\u5F85\u786E\u8BA4\u63D0\u9192",
+    taskNotificationsHint: "\u672C\u673A\u6216\u8FDC\u7A0B\u4EFB\u52A1\u9700\u8981\u5BA1\u6279\u3001\u56DE\u7B54\uFF0C\u6216\u5B8C\u6210\u3001\u5931\u8D25\u65F6\u63D0\u9192\u3002\u8FDC\u7A0B\u63D0\u9192\u9700\u8981\u4FDD\u6301\u4E0E\u4E3B\u673A\u7684\u8FDE\u63A5\u3002",
     taskNotificationsSaved: "\u4EFB\u52A1\u63D0\u9192\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     taskNotifyCompleted: "\u4EFB\u52A1\u5DF2\u5B8C\u6210",
     taskNotifyFailed: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25",
+    taskNotifyApproval: "\u7B49\u5F85\u4F60\u7684\u5BA1\u6279\u786E\u8BA4",
+    taskNotifyQuestion: "\u7B49\u5F85\u4F60\u7684\u56DE\u7B54",
     taskNotifyOpen: "\u6253\u5F00",
     taskNotifyDismiss: "\u5173\u95ED",
     hostReferenceName: "\u540D\u79F0",
@@ -2786,11 +2790,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439",
     sidebarEntrySaved: "\u0412\u0438\u0434 \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.",
-    taskNotifications: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u0438 \u0437\u0430\u0434\u0430\u0447",
-    taskNotificationsHint: "\u0421\u043E\u043E\u0431\u0449\u0430\u0442\u044C, \u043A\u043E\u0433\u0434\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0438\u043B\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439. \u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u0445\u043E\u0441\u0442\u0443.",
+    taskNotifications: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0438 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F\u0445",
+    taskNotificationsHint: "\u0421\u043E\u043E\u0431\u0449\u0430\u0442\u044C, \u043A\u043E\u0433\u0434\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u0438\u043B\u0438 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430 \u0436\u0434\u0451\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0438\u043B\u0438 \u043E\u0442\u0432\u0435\u0442\u0430, \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0438\u043B\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439. \u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u0445\u043E\u0441\u0442\u0443.",
     taskNotificationsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
     taskNotifyCompleted: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430",
     taskNotifyFailed: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439",
+    taskNotifyApproval: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
+    taskNotifyQuestion: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430",
     taskNotifyOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
     hostReferenceName: "\u0418\u043C\u044F",
@@ -3253,11 +3259,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u0438\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u0438\u0439",
     sidebarEntrySaved: "\u0421\u0442\u0438\u043B\u044C \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u0456\u0447\u043D\u0456\u0439 \u043F\u0430\u043D\u0435\u043B\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
-    taskNotifications: "\u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u0437\u0430\u0432\u0434\u0430\u043D\u044C",
-    taskNotificationsHint: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u044F\u0442\u0438, \u043A\u043E\u043B\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0430\u0431\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E. \u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0437 \u0445\u043E\u0441\u0442\u043E\u043C.",
+    taskNotifications: "\u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    taskNotificationsHint: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u044F\u0442\u0438, \u043A\u043E\u043B\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0435 \u0430\u0431\u043E \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0447\u0435\u043A\u0430\u0454 \u043D\u0430 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0447\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C, \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0430\u0431\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E. \u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0437 \u0445\u043E\u0441\u0442\u043E\u043C.",
     taskNotificationsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u044C \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     taskNotifyCompleted: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
     taskNotifyFailed: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u043E\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E",
+    taskNotifyApproval: "\u041E\u0447\u0456\u043A\u0443\u0454 \u0432\u0430\u0448\u043E\u0433\u043E \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
+    taskNotifyQuestion: "\u041E\u0447\u0456\u043A\u0443\u0454 \u0432\u0430\u0448\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
     taskNotifyOpen: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438",
     hostReferenceName: "\u0406\u043C\u02BC\u044F",
@@ -6799,7 +6807,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
 
   // packages/plugin/src/client/task-notifications.ts
   init_page_globals();
-  var ALERT_STATUSES = /* @__PURE__ */ new Set(["completed_unread", "failed_unread"]), BUILTIN_ACP = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"]);
+  var ALERT_STATUSES = /* @__PURE__ */ new Set(["waiting_approval", "waiting_question", "completed_unread", "failed_unread"]), ACK_UNREAD_STATUSES = /* @__PURE__ */ new Set(["completed_unread", "failed_unread"]), BUILTIN_ACP = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"]);
   function attentionAlertKey(hostId, item) {
     return `${hostId}:${item.id}:${item.status}`;
   }
@@ -6828,8 +6836,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
   function readAttentionSnapshot(status) {
-    let attention = status?.attention;
-    if (status?.mode !== "remote" || status.connected !== !0 || attention === void 0 || typeof attention.hostId != "string" || attention.hostId.length === 0 || !Number.isSafeInteger(attention.revision) || attention.revision < 0 || !Array.isArray(attention.items) || attention.items.length > 64) return;
+    let attention = status?.attention, local = status?.mode === "local", remoteConnected = status?.mode === "remote" && status.connected === !0;
+    if (!local && !remoteConnected || attention === void 0 || typeof attention.hostId != "string" || attention.hostId.length === 0 || !Number.isSafeInteger(attention.revision) || attention.revision < 0 || !Array.isArray(attention.items) || attention.items.length > 64) return;
     let items = [];
     for (let item of attention.items) {
       if (!isAttentionItem(item)) return;
@@ -6847,21 +6855,21 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       return;
     }
   }
+  function taskNotificationAckRequired(item) {
+    return ACK_UNREAD_STATUSES.has(item.status);
+  }
   function taskNotificationBody(item, t) {
-    let platform = item.acpAdapter ?? item.backend, action = item.status === "failed_unread" ? t("taskNotifyFailed") : t("taskNotifyCompleted"), base = `${platform} \xB7 ${action}`;
+    let platform = item.acpAdapter ?? item.backend, action = item.status === "failed_unread" ? t("taskNotifyFailed") : item.status === "waiting_approval" ? t("taskNotifyApproval") : item.status === "waiting_question" ? t("taskNotifyQuestion") : t("taskNotifyCompleted"), base = `${platform} \xB7 ${action}`;
     return item.summary === void 0 || item.summary.length === 0 ? base : `${base} \xB7 ${item.summary}`;
   }
   async function openTaskNotificationSession(options) {
-    let { item, status, control, sessions, workspaces, uiWorkspace } = options, hostId = status.target?.deviceId;
+    let { item, status, control, sessions, workspaces, uiWorkspace } = options, listed = sessions.list.getSnapshot().ids.includes(item.sessionId);
+    if (status.mode === "local" || listed || item.workspaceId === void 0) {
+      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
+      return;
+    }
+    let hostId = status.target?.deviceId;
     if (hostId === void 0) return;
-    if (sessions.list.getSnapshot().ids.includes(item.sessionId)) {
-      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
-      return;
-    }
-    if (item.workspaceId === void 0) {
-      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
-      return;
-    }
     let selection = {
       targetDeviceId: hostId,
       workspaceId: item.workspaceId,
@@ -6911,7 +6919,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         workspaces,
         uiWorkspace: options.uiWorkspace?.()
       }).catch(() => {
-      }), control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
+      }), taskNotificationAckRequired(item) && control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
       }));
     }, showBanner = (item) => {
       closeBanner(), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");

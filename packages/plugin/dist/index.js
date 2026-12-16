@@ -82561,6 +82561,13 @@ function publicAttentionItem(item) {
     updatedAt: item.updatedAt
   };
 }
+function publicAttentionSnapshot(hostId, list2) {
+  return {
+    hostId,
+    revision: list2.revision,
+    items: list2.items.map(publicAttentionItem)
+  };
+}
 
 // packages/plugin/src/session-history-cache.ts
 var MAX_CACHED_SESSIONS = 32;
@@ -126827,6 +126834,9 @@ var PluginControlRuntime = class {
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
         return ok3(authorization);
       }
+      if (endpoint === "attention.ackUnread" && this.localAttentionMode()) {
+        return ok3(this.ackLocalAttentionUnread(payload));
+      }
       if (this.client !== void 0) return this.client.handleControl(endpoint, payload, signal);
       if (endpoint === "devices") return ok3([]);
       if (endpoint === "mode.set" && record12(payload).mode === "local") {
@@ -127589,11 +127599,28 @@ var PluginControlRuntime = class {
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
     if (!merged.ok || !isRecord29(merged.value)) return merged;
-    return ok3({
+    const value = {
       ...merged.value,
       remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
       taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false
-    });
+    };
+    if (value.mode === "local") {
+      const attention = this.host?.localAttentionSnapshot?.();
+      if (attention !== void 0) value.attention = attention;
+    }
+    return ok3(value);
+  }
+  localAttentionMode() {
+    if (this.client === void 0) return true;
+    return this.client.status().mode !== "remote";
+  }
+  ackLocalAttentionUnread(payload) {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload);
+    if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Attention unread acknowledgement is invalid.");
+    if (this.host?.ackLocalAttentionUnread === void 0) {
+      throw new ClientModeError("METHOD_NOT_ALLOWED", "Local Host attention inbox is unavailable.");
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds);
   }
   hostOnlyStatus() {
     return {
@@ -135458,6 +135485,17 @@ var HostPluginRuntime = class {
   }
   attentionTracker() {
     return this.attention;
+  }
+  /** Loopback-safe local Host inbox for Desktop notifications. */
+  localAttentionSnapshot() {
+    if (this.closed) return void 0;
+    const hostId = this.identity?.deviceId;
+    if (hostId === void 0 || hostId.length === 0) return void 0;
+    return publicAttentionSnapshot(hostId, this.attention.list());
+  }
+  ackLocalAttentionUnread(itemIds) {
+    this.attention.ackUnread(itemIds);
+    return { ok: true };
   }
   currentIdentity() {
     if (this.identity === void 0) throw new Error("remote runtime has not started");
