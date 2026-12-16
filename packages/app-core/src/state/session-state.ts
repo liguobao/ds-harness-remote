@@ -7,10 +7,34 @@ export function applyFeedback(items: ChatItem[], ratings?: Map<string, ChatMessa
     ? { ...item, feedback: ratings.get(item.id) } : item)
 }
 
-export function latestHistoryLifecycle(events: HistoryEntry[]): AppState['sessionLifecycles'][string] | undefined {
-  let latest: AppState['sessionLifecycles'][string] | undefined
+type SessionLifecycle = AppState['sessionLifecycles'][string]
+
+/** Retry progress belongs to the running turn, not to the transcript. */
+export function withModelRetry(entry: SessionLifecycle, event: HistoryEntry['event']): SessionLifecycle {
+  if (entry.modelRetry === undefined && event.type !== 'llm/retry') return entry
+  if (!entry.running || event.seq <= entry.seq || (entry.turn !== undefined && String(event.data.turn) !== entry.turn)) return entry
+  if (event.type === 'llm/retry') {
+    const { retry, maxRetries } = event.data
+    if (typeof retry !== 'number' || !Number.isSafeInteger(retry) || retry < 1) return entry
+    const modelRetry = typeof maxRetries === 'number' && Number.isSafeInteger(maxRetries) && maxRetries >= retry
+      ? `${retry}/${maxRetries}` : String(retry)
+    return { ...entry, seq: event.seq, modelRetry }
+  }
+  // llm/retry-started carries no limit. Keep the scheduled count until output resumes.
+  if (entry.modelRetry !== undefined && (event.type === 'assistant/chunk' || event.type === 'assistant/message'
+    || event.type === 'tool/call' || event.type === 'step/start')) {
+    return { ...entry, seq: event.seq, modelRetry: undefined }
+  }
+  return entry
+}
+
+export function latestHistoryLifecycle(events: HistoryEntry[]): SessionLifecycle | undefined {
+  let latest: SessionLifecycle | undefined
   for (const { event } of events) {
-    if (event.type !== 'turn/start' && event.type !== 'turn/end') continue
+    if (event.type !== 'turn/start' && event.type !== 'turn/end') {
+      if (latest !== undefined) latest = withModelRetry(latest, event)
+      continue
+    }
     if (latest !== undefined && event.seq < latest.seq) continue
     latest = {
       seq: event.seq, running: event.type === 'turn/start',
