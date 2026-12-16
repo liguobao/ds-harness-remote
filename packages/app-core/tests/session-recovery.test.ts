@@ -277,6 +277,49 @@ describe('OpenCode native archive confirmation', () => {
 })
 
 describe('ordered history recovery', () => {
+  it('recovers retries when the running turn started before the first history page', async () => {
+    const retry = (seq: number, attempt: number) => entry('llm/retry', seq, { turn: 7, retry: attempt, maxRetries: 5 })
+    const get = useAppStore.getState
+    await runScenarios([
+      { name: 'retry in snapshot', snapshot: true, early: false },
+      { name: 'first retry after snapshot', snapshot: false, early: false },
+      { name: 'newer retry while snapshot is loading', snapshot: true, early: true },
+    ].map(({ name, snapshot, early }) => ({ name, run: async () => {
+      const running = { ...session, running: true }
+      useAppStore.setState({ sessions: [running], selectedSession: running })
+      proxy.sessionHistory.mockImplementationOnce(async () => {
+        if (early) get().handleMuxFrame(frame(retry(41, 2)))
+        return { ...page([result(39, 7), ...(snapshot ? [retry(40, 1)] : [])], 40), hasMore: true }
+      })
+      expect(await get().openSession(running)).toBe(true)
+      expect(get().sessionLifecycles.s1?.modelRetry).toBe(early ? '2/5' : snapshot ? '1/5' : undefined)
+      get().handleMuxFrame(frame(retry(42, 3)))
+      expect(get().sessionLifecycles.s1).toMatchObject({ turn: '7', modelRetry: '3/5', running: true })
+      get().handleMuxFrame(frame(entry('turn/end', 43, { turn: 7, reason: { kind: 'completed' } })))
+      get().handleMuxFrame(frame(retry(44, 4)))
+      expect(get().sessionLifecycles.s1?.modelRetry).toBeUndefined()
+    } })), prepareScenario1)
+  })
+
+  it('does not infer a running session from an isolated retry in idle history or live events', async () => {
+    const retry = entry('llm/retry', 40, { turn: 7, retry: 1 })
+    proxy.sessionHistory.mockResolvedValueOnce({ ...page([retry], 40), hasMore: true })
+    const get = useAppStore.getState
+    expect(await get().openSession(session)).toBe(true)
+    get().handleMuxFrame(frame(entry('llm/retry', 41, { turn: 7, retry: 2 })))
+    expect(get().sessionLifecycles.s1?.modelRetry).toBeUndefined()
+    expect(get().selectedSession?.running).toBe(false)
+  })
+
+  it('drops the previous turn when status starts a new run without turn/start', () => {
+    const get = useAppStore.getState
+    get().handleMuxFrame(frame(entry('turn/end', 20, { turn: 6, reason: { kind: 'completed' } })))
+    get().handleMuxFrame({ rpcId: '', payload: { type: 'session/status', sessionId: 's1', running: true } })
+    expect(get().sessionLifecycles.s1?.turn).toBeUndefined()
+    get().handleMuxFrame(frame(entry('llm/retry', 21, { turn: 7, retry: 1 })))
+    expect(get().sessionLifecycles.s1).toMatchObject({ turn: '7', modelRetry: '1' })
+  })
+
   it('keeps queue delivery state visible across acknowledgement, projection and echo orderings', async () => {
     const scenarios = [
       { name: 'ack before inbox, missing echo', steps: ['ack', 'in', 'out', 'end', 'out'] },

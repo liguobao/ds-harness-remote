@@ -18,7 +18,11 @@ export function withModelRetry(entry: SessionLifecycle, event: HistoryEntry['eve
     if (typeof retry !== 'number' || !Number.isSafeInteger(retry) || retry < 1) return entry
     const modelRetry = typeof maxRetries === 'number' && Number.isSafeInteger(maxRetries) && maxRetries >= retry
       ? `${retry}/${maxRetries}` : String(retry)
-    return { ...entry, seq: event.seq, modelRetry }
+    const turn = event.data.turn
+    return {
+      ...entry, seq: event.seq, modelRetry,
+      ...(typeof turn === 'number' || typeof turn === 'string' ? { turn: String(turn) } : {}),
+    }
   }
   // llm/retry-started carries no limit. Keep the scheduled count until output resumes.
   if (entry.modelRetry !== undefined && (event.type === 'assistant/chunk' || event.type === 'assistant/message'
@@ -28,8 +32,9 @@ export function withModelRetry(entry: SessionLifecycle, event: HistoryEntry['eve
   return entry
 }
 
-export function latestHistoryLifecycle(events: HistoryEntry[]): SessionLifecycle | undefined {
-  let latest: SessionLifecycle | undefined
+export function latestHistoryLifecycle(events: HistoryEntry[], running = false): SessionLifecycle | undefined {
+  // A running turn can start before the tail returned by session/follow.
+  let latest: SessionLifecycle | undefined = running ? { running, seq: -1 } : undefined
   for (const { event } of events) {
     if (event.type !== 'turn/start' && event.type !== 'turn/end') {
       if (latest !== undefined) latest = withModelRetry(latest, event)

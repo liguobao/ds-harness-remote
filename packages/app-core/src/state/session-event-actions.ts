@@ -178,7 +178,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           const entry = state.sessionLifecycles[sessionId]
           const nextLifecycle = {
             seq: entry?.seq ?? -1,
-            turn: entry?.turn,
+            turn: running && !entry?.running ? undefined : entry?.turn,
             startedAt: running && entry?.running ? entry.startedAt : undefined,
             modelRetry: running ? entry?.modelRetry : undefined,
             running,
@@ -380,8 +380,12 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const seq = frame.payload.event?.seq
         const previousLifecycle = sessionId === undefined ? undefined : state.sessionLifecycles[sessionId]
         if (running !== undefined && seq !== undefined && previousLifecycle !== undefined && seq < previousLifecycle.seq) return {}
-        const retryLifecycle = previousLifecycle !== undefined && running === undefined && frame.payload.type === 'session/event' && frame.payload.event !== undefined
-          ? withModelRetry(previousLifecycle, frame.payload.event) : previousLifecycle
+        // A live retry can arrive before the initial history read resolves.
+        const event = frame.payload.type === 'session/event' ? frame.payload.event : undefined
+        const retryBase = previousLifecycle ?? (event?.type === 'llm/retry' && state.selectedSession?.sessionId === sessionId
+          && state.selectedSession?.running ? { running: true, seq: -1 } : undefined)
+        const retryLifecycle = retryBase !== undefined && running === undefined && event !== undefined
+          ? withModelRetry(retryBase, event) : retryBase
         const releasePrompt = state.busyAction === 'send-message'
           && sessionId !== undefined
           && state.selectedSession?.sessionId === sessionId
@@ -421,7 +425,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         return {
           messages: nextMessages,
-          ...(sessionId !== undefined && retryLifecycle !== undefined && retryLifecycle !== previousLifecycle
+          ...(sessionId !== undefined && retryLifecycle !== undefined && retryLifecycle !== retryBase
             ? { sessionLifecycles: { ...state.sessionLifecycles, [sessionId]: retryLifecycle } } : {}),
           ...(sessionId === undefined || running === undefined ? {} : {
             sessions: state.sessions.map(updateRunning),

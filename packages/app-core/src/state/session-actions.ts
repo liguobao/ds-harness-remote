@@ -369,7 +369,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             if (wasRunning === fresh.running) continue
             marks[row.sessionId] = {
               seq: entry?.seq ?? -1,
-              turn: entry?.turn,
+              turn: fresh.running ? undefined : entry?.turn,
               running: fresh.running,
               // A run that ended while the list was watching leaves the "done"
               // reminder; a fresh run clears it. Failure precision needs the
@@ -441,7 +441,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             if (wasRunning === fresh.running) continue
             marks[row.sessionId] = {
               seq: entry?.seq ?? -1,
-              turn: entry?.turn,
+              turn: fresh.running ? undefined : entry?.turn,
               running: fresh.running,
               ...(fresh.running
                 ? { finished: undefined }
@@ -1114,7 +1114,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         set(state => {
           const latest = state.sessions.find(item => item.sessionId === session.sessionId)
             ?? (state.selectedSession?.sessionId === session.sessionId ? state.selectedSession : session)
-          const lifecycle = latestHistoryLifecycle(history.events)
+          const lifecycle = latestHistoryLifecycle(history.events, latest.running)
           const liveLifecycle = state.sessionLifecycles[session.sessionId]
           const authoritativeLifecycle = liveLifecycle !== undefined && liveLifecycle.seq > (history.throughSeq ?? lifecycle?.seq ?? -1)
             ? liveLifecycle : lifecycle
