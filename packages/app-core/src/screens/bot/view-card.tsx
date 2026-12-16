@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
-import { PanResponder, ScrollView, Text, TextInput, View } from 'react-native'
+import { PanResponder, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Toggle } from '../../ui/toggle'
 import { Minus, Plus } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
@@ -167,8 +168,7 @@ function ViewNode(props: NodeProps) {
         return (
           <View style={styles.field} key={i}>
             <Text style={styles.body}>{text(field.label)}</Text>
-            <TextInput
-              selectionColor={colors.selectionBg}
+            <ThemedTextInput
               accessibilityLabel={text(field.label)}
               placeholder={text(field.placeholder)}
               placeholderTextColor={colors.muted}
@@ -209,7 +209,7 @@ function NumberInput({ node, value, change }: { node: BotObject; value: unknown;
   return <View style={styles.field}>
     <Text style={styles.body}>{label}{node.unit ? ` (${text(node.unit)})` : ''}</Text>
     <View style={styles.row}><IconButton label={`${s.bots.decrease}: ${label}`} icon={Minus} disabled={min !== undefined && number <= min} onPress={() => increment(-1)} />
-      <TextInput selectionColor={colors.selectionBg} accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
+      <ThemedTextInput accessibilityLabel={label} style={[styles.input, styles.grow]} keyboardType="numbers-and-punctuation" value={draft} maxLength={40} onChangeText={text => { setDraft(text); change(text.trim() ? Number(text) : NaN) }} />
       <IconButton label={`${s.bots.increase}: ${label}`} icon={Plus} disabled={max !== undefined && number >= max} onPress={() => increment(1)} />
     </View>
     {node.type === 'slider' && min !== undefined && max !== undefined && max > min && <LocalSlider label={label} min={min} max={max} step={step} value={Number.isFinite(number) ? number : min} change={update} />}

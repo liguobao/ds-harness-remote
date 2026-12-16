@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Check, MessageSquarePlus, Pencil, Send, Trash2, X } from 'lucide-react-native'
 import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@ds-harness-remote/protocol'
 import { formatDiffLineAnchorLabel, type DiffReviewComment } from '../../lib/unified-diff'
@@ -128,8 +129,7 @@ export function ChangesDrawers({
                 })}
             </View>
 
-            <TextInput
-              selectionColor={colors.selectionBg}
+            <ThemedTextInput
               style={[
                 styles.commentInput,
                 {

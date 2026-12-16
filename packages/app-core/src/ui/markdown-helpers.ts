@@ -178,6 +178,12 @@ export function createMarkdownStyles(
   colors: ThemeColors,
   appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
 ) {
+  // Android preserves inline span colors under the selection highlight.
+  const highContrast = colors.outlineWidth > 0
+  const link = highContrast
+    ? { color: colors.ink, textDecorationLine: 'underline' as const }
+    : { color: colors.primary }
+  const secondaryInk = highContrast ? colors.ink : colors.muted
   const t = compactType
   const m = resolveChatMetrics(appearance)
   return StyleSheet.create({
@@ -206,12 +212,12 @@ export function createMarkdownStyles(
     strong: { fontWeight: '700' },
     emphasis: { fontStyle: 'italic' },
     strike: { textDecorationLine: 'line-through' },
-    link: { color: colors.primary, fontWeight: '500' },
-    linkExternal: { color: colors.primary, fontWeight: '500' },
-    linkExternalIcon: { fontSize: 11, color: colors.primary, fontWeight: '600' },
+    link: { ...link, fontWeight: '500' },
+    linkExternal: { ...link, fontWeight: '500' },
+    linkExternalIcon: { fontSize: 11, color: link.color, fontWeight: '600' },
     citationBadge: { backgroundColor: colors.surfaceStrong, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 2 },
-    citationText: { fontSize: 11, fontWeight: '600', color: colors.primary },
-    blockedLink: { color: colors.muted, textDecorationLine: 'line-through' },
+    citationText: { fontSize: 11, fontWeight: '600', color: link.color },
+    blockedLink: { color: secondaryInk, textDecorationLine: 'line-through' },
     inlineCode: {
       fontFamily: monoFontFamily,
       fontSize: m.inlineCodeFontSize,
@@ -224,8 +230,8 @@ export function createMarkdownStyles(
       borderRadius: 5,
       includeFontPadding: false,
     },
-    mentionCode: { color: colors.primary, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
-    imageAlt: { color: colors.muted, fontStyle: 'italic' },
+    mentionCode: { ...link, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
+    imageAlt: { color: secondaryInk, fontStyle: 'italic' },
     codeBlock: {
       alignSelf: 'stretch',
       borderRadius: 16,
@@ -300,7 +306,7 @@ export function createCompactMarkdownStyles(
         ...base.paragraph,
         fontSize: bodySize,
         lineHeight: bodyLineHeight,
-        color: colors.muted,
+        color: colors.outlineWidth > 0 ? colors.ink : colors.muted,
         marginBottom: gap,
       },
       heading: {

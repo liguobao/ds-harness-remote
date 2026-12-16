@@ -382,7 +382,7 @@ export function createStyles(
       color: colors.danger,
     },
     turnProcessHeader: { minHeight: 28, flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    turnProcessLabel: { ...t.caption, color: colors.subtle },
+    turnProcessLabel: { ...t.caption, color: highContrastOutline ? colors.ink : colors.subtle },
     processScroll: {
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.separator,
@@ -1032,6 +1032,12 @@ export function createStyles(
       position: 'relative',
     },
 
+    // Android keeps the span foreground when selecting text. Distinguish
+    // references without sacrificing selected-text contrast.
+    draftText: { color: colors.ink },
+    draftReference: highContrastOutline
+      ? { color: colors.ink, textDecorationLine: 'underline' }
+      : { color: colors.primary },
     composerInput: {
       ...t.body,
       fontSize: 16,

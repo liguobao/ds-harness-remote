@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings as s } from '../../locales/i18n'
 import { object, text, type BotEntry, type BotObject, type BotState } from '../../services/bot-catalog'
 import { Button } from '../../ui/components'
@@ -171,8 +172,7 @@ export function BotSecretRequestCard({
 
       {needsFill && (
         <>
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             value={value}
             onChangeText={setValue}
             editable={!disabled}

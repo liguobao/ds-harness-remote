@@ -135,6 +135,7 @@ vi.mock('../src/ui/responsive', () => ({
 import { buildThemeFromPalette } from '../src/ui/theme'
 import { Button, Field, GroupCard } from '../src/ui/components'
 import { Toggle } from '../src/ui/toggle'
+import { ThemedTextInput } from '../src/ui/themed-text-input'
 import { DshFileTypeIcon } from '../src/ui/dsh-icons'
 import { getDshCategoryTheme } from '../src/ui/file-glyph'
 import { CHARACTER_COLORS, resolveAvatarFill } from '../src/screens/bot/avatar-look'
@@ -252,6 +253,21 @@ describe('high-contrast component branches', () => {
     // The focus wrapper must still forward the caller's handlers.
     ;(input.props?.onFocus as (event: unknown) => void)({})
     expect(onFocus).toHaveBeenCalledTimes(1)
+  })
+
+  it('preserves validation and forwards native focus events through themed inputs', () => {
+    const hc = setTheme('dark', true)
+    const onFocus = vi.fn()
+    const onBlur = vi.fn()
+    const input = ThemedTextInput({ invalid: true, onFocus, onBlur, style: { borderColor: hc.border } })
+    const props = findNodes(input, 'TextInput')[0]!.props!
+    expect(flattenStyle(props.style).borderColor).toBe(hc.danger)
+    expect(props.selectionColor).toBe(hc.selectionBg)
+    expect(props.cursorColor).toBe(hc.focusRing)
+    const event = { nativeEvent: { target: 1 } }
+    for (const handler of [props.onFocus, props.onBlur]) (handler as (event: unknown) => void)(event)
+    expect(onFocus).toHaveBeenCalledWith(event)
+    expect(onBlur).toHaveBeenCalledWith(event)
   })
 
   it('keeps the disabled Toggle opacity floor at 0.75 in high contrast', () => {

@@ -438,7 +438,7 @@ export const createStyles = (colors: ThemeColors) =>
       fontWeight: '600',
     },
     btnDisabled: {
-      opacity: 0.5,
+      opacity: colors.outlineWidth > 0 ? 0.85 : 0.5,
     },
 
     toastContainer: {

@@ -26,6 +26,7 @@ export interface SyntaxToken {
 }
 
 export interface SyntaxPalette {
+  selectionBg?: string
   background: string
   headerBackground: string
   border: string
@@ -76,37 +77,40 @@ export const DARK_CODE_PALETTE: SyntaxPalette = {
 /**
  * Explicit AAA token palettes for the opt-in high-contrast themes. Each token
  * reaches >= 7:1 against the #F5F5F5 (light) / #0D0D0D (dark) code surface.
- * The normal palettes above are intentionally left untouched.
+ * Android retains each token foreground on selection. Keep >= 4.5:1 there
+ * and >= 3:1 between the highlight and the code surface.
  */
 export const HIGH_CONTRAST_LIGHT_CODE_PALETTE: SyntaxPalette = {
+  selectionBg: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.selectionBg,
   background: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
   headerBackground: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
   border: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
   headerText: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
   plain: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
-  comment: '#0A5D2A',
-  string: '#8B0000',
-  keyword: '#5B21B6',
-  number: '#1E3A8A',
-  type: '#0C5259',
+  comment: '#002A11',
+  string: '#510000',
+  keyword: '#300070',
+  number: '#001665',
+  type: '#002839',
   function: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
-  property: '#1E3A8A',
+  property: '#001665',
   operator: LIGHT_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
 }
 
 export const HIGH_CONTRAST_DARK_CODE_PALETTE: SyntaxPalette = {
+  selectionBg: '#905000',
   background: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeSurface,
   headerBackground: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.codeHeader,
   border: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.separator,
   headerText: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.muted,
   plain: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
-  comment: '#4ADE80',
-  string: '#FCA5A5',
-  keyword: '#D8B4FE',
-  number: '#93C5FD',
-  type: '#5EEAD4',
+  comment: '#73F99B',
+  string: '#FFD0D0',
+  keyword: '#E8D2FF',
+  number: '#C0DFFF',
+  type: '#64F6EA',
   function: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
-  property: '#BFDBFE',
+  property: '#D0E4FF',
   operator: DARK_HIGH_CONTRAST_NEUTRAL_SURFACE.ink,
 }
 
