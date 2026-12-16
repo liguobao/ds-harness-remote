@@ -834,7 +834,6 @@ const ruRU = {
     statusBar: 'Показывать строку состояния',  statusBarSaveFailed: 'Не удалось сохранить настройку строки состояния', statusBarSaveFailedBody: 'Не удалось записать в локальное хранилище. Повторите попытку.',
     theme: 'Тёмная тема', themeLight: 'Светлая', themeDark: 'Тёмная', themeSystem: 'Как в системе',
     highContrast: 'Высокий контраст',
-    highContrastDescription: 'Более сильный контраст текста и границ; сочетается со светлой, тёмной или системной темой.',
     highContrastFollowSystem: 'Как в системе',
     highContrastOn: 'Вкл.',
     highContrastOff: 'Выкл.',

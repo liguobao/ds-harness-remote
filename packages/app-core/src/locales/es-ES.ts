@@ -826,7 +826,6 @@ const esES = {
     statusBar: "Mostrar barra de estado",  statusBarSaveFailed: "No se pudo guardar la configuración de la barra de estado", statusBarSaveFailedBody: "No se pudo escribir en el almacenamiento local. Por favor inténtalo de nuevo.",
     theme: "Modo oscuro", themeLight: "Claro", themeDark: "Oscuro", themeSystem: "Sistema",
     highContrast: "Alto contraste",
-    highContrastDescription: "Mayor contraste de texto y bordes; combinable con claro, oscuro o el sistema.",
     highContrastFollowSystem: "Seguir el sistema",
     highContrastOn: "Activado",
     highContrastOff: "Desactivado",

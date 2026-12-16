@@ -837,7 +837,6 @@ const ukUA = {
     statusBar: 'Показувати рядок стану',  statusBarSaveFailed: 'Не вдалося зберегти налаштування рядка стану', statusBarSaveFailedBody: 'Не вдалося записати в локальне сховище. Спробуйте ще раз.',
     theme: 'Темний режим', themeLight: 'Світлий', themeDark: 'Темний', themeSystem: 'Як у системі',
     highContrast: 'Високий контраст',
-    highContrastDescription: 'Сильніший контраст тексту та меж; поєднується зі світлою, темною або системною темою.',
     highContrastFollowSystem: 'Як у системі',
     highContrastOn: 'Увімк.',
     highContrastOff: 'Вимк.',

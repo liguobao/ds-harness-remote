@@ -826,7 +826,6 @@ const jaJP = {
     statusBar: "ステータスバーを表示する",  statusBarSaveFailed: "ステータスバーの設定を保存できませんでした", statusBarSaveFailedBody: "ローカルストレージに書き込めませんでした。もう一度試してください。",
     theme: "ダークモード", themeLight: "ライト", themeDark: "ダーク", themeSystem: "システム設定に従う",
     highContrast: "高コントラスト",
-    highContrastDescription: "文字と境界のコントラストを強化し、ライト／ダーク／システム設定と組み合わせられます。",
     highContrastFollowSystem: "システムに従う",
     highContrastOn: "オン",
     highContrastOff: "オフ",

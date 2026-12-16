@@ -824,7 +824,6 @@ const zhTW = {
     statusBar: '顯示狀態列',  statusBarSaveFailed: '無法儲存狀態列設定', statusBarSaveFailedBody: '本地儲存寫入失敗，請重試。',
     theme: '深色模式', themeLight: '淺色', themeDark: '深色', themeSystem: '跟隨系統',
     highContrast: '高對比度',
-    highContrastDescription: '更強的文字與邊框對比，可與淺色、深色或跟隨系統疊加。',
     highContrastFollowSystem: '跟隨系統',
     highContrastOn: '開',
     highContrastOff: '關',
