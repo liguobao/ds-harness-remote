@@ -11,6 +11,7 @@ import { installRemoteHostMentionSource, type InputTriggersServiceLike } from '.
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
+import { installTaskNotifications, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
   ClientReact,
   ControlResult,
@@ -387,6 +388,20 @@ window.__ModuleLoader__.load({
           for (const listener of sidebarEntryListeners) listener()
         },
       }
+      let taskNotificationsEnabled = true
+      const taskNotificationListeners = new Set<() => void>()
+      const taskNotifications: TaskNotificationsPreference = {
+        read: () => taskNotificationsEnabled,
+        subscribe: listener => {
+          taskNotificationListeners.add(listener)
+          return () => { taskNotificationListeners.delete(listener) }
+        },
+        publish: enabled => {
+          if (enabled === taskNotificationsEnabled) return
+          taskNotificationsEnabled = enabled
+          for (const listener of [...taskNotificationListeners]) listener()
+        },
+      }
       let remoteToolsEnabled: boolean | undefined
       const remoteToolsListeners = new Set<() => void>()
       const remoteTools: RemoteToolsPreference = {
@@ -559,6 +574,17 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
+      if (!isHostcTunnel) {
+        ctx.effect(() => installTaskNotifications({
+          statusFeed,
+          control,
+          sessions: ctx.sessions,
+          workspaces: ctx.workspaces,
+          uiWorkspace: () => ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace'),
+          preference: taskNotifications,
+          t,
+        }), 'ds-harness-remote: task notifications')
+      }
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
         const dismissedKey = 'ds-harness-remote.web-footer.dismissed'
@@ -643,6 +669,7 @@ window.__ModuleLoader__.load({
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -658,6 +685,7 @@ window.__ModuleLoader__.load({
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

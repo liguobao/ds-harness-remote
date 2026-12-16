@@ -240,6 +240,7 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
       if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
+      if (endpoint === 'settings.notifications.set') return ok(await this.setNotifications(payload))
       if (endpoint === 'settings.get') return ok(await this.settingsView())
       if (endpoint === 'settings.configure') return ok(await this.configure(payload))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
@@ -667,6 +668,15 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
+    return this.settingsView()
+  }
+
+  private async setNotifications(payload: unknown): Promise<PluginSettingsView> {
+    if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    const enabled = record(payload).enabled
+    if (typeof enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The task notification switch must be a boolean.')
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })))
     return this.settingsView()
   }
 
@@ -1183,6 +1193,7 @@ export class PluginControlRuntime {
     return ok({
       ...merged.value,
       remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
+      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false,
     })
   }
 
@@ -1229,6 +1240,7 @@ function editableConfig(config: ResolvedConfig): Config {
     terminal: config.terminal,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
+    notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,
     forceRelay: config.forceRelay,

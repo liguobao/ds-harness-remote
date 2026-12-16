@@ -35,6 +35,26 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get().logLevel).toBe('info')
   })
 
+  it('persists the Desktop task notification switch and rejects a non-boolean value', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { notifications: { enabled: true } } },
+    })
+    expect(await handler('settings.notifications.set', { enabled: 'false' }, signal())).toMatchObject({ ok: false })
+    expect(settings.get().notifications).toBeUndefined()
+    expect(await handler('settings.notifications.set', { enabled: false }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { notifications: { enabled: false } } },
+    })
+    expect(settings.get()).toMatchObject({ notifications: { enabled: false } })
+    expect(await handler('status', {}, signal())).toMatchObject({
+      ok: true,
+      value: { taskNotificationsEnabled: false },
+    })
+  })
+
   it('reflects live remoteToolsEnabled updates in status after settings.development.set', async () => {
     const settings = settingsBinding({})
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

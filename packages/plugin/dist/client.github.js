@@ -1852,6 +1852,13 @@ If a code was sent, recover the original submission without changing it.`,
     sidebarEntryStandard: "Standard",
     sidebarEntryCompact: "Compact",
     sidebarEntrySaved: "Sidebar entry style saved.",
+    taskNotifications: "Task completion alerts",
+    taskNotificationsHint: "Notify when a remote task finishes or fails. Alerts require an active connection to the Host.",
+    taskNotificationsSaved: "Task notification setting saved.",
+    taskNotifyCompleted: "Task completed",
+    taskNotifyFailed: "Task failed",
+    taskNotifyOpen: "Open",
+    taskNotifyDismiss: "Dismiss",
     hostReferenceName: "Name",
     hostReferenceSystem: "System",
     hostReferenceDeviceId: "Device ID",
@@ -2312,6 +2319,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u6807\u51C6",
     sidebarEntryCompact: "\u7B80\u6D01",
     sidebarEntrySaved: "\u4FA7\u680F\u5165\u53E3\u6837\u5F0F\u5DF2\u4FDD\u5B58\u3002",
+    taskNotifications: "\u4EFB\u52A1\u7ED3\u675F\u63D0\u9192",
+    taskNotificationsHint: "\u8FDC\u7A0B\u4EFB\u52A1\u5B8C\u6210\u6216\u5931\u8D25\u65F6\u63D0\u9192\u3002\u63D0\u9192\u9700\u8981\u4FDD\u6301\u4E0E\u4E3B\u673A\u7684\u8FDE\u63A5\u3002",
+    taskNotificationsSaved: "\u4EFB\u52A1\u63D0\u9192\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
+    taskNotifyCompleted: "\u4EFB\u52A1\u5DF2\u5B8C\u6210",
+    taskNotifyFailed: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25",
+    taskNotifyOpen: "\u6253\u5F00",
+    taskNotifyDismiss: "\u5173\u95ED",
     hostReferenceName: "\u540D\u79F0",
     hostReferenceSystem: "\u7CFB\u7EDF",
     hostReferenceDeviceId: "\u8BBE\u5907 ID",
@@ -2772,6 +2786,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u044B\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u044B\u0439",
     sidebarEntrySaved: "\u0412\u0438\u0434 \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u043E\u043A\u043E\u0432\u043E\u0439 \u043F\u0430\u043D\u0435\u043B\u0438 \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.",
+    taskNotifications: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0438\u0438 \u0437\u0430\u0434\u0430\u0447",
+    taskNotificationsHint: "\u0421\u043E\u043E\u0431\u0449\u0430\u0442\u044C, \u043A\u043E\u0433\u0434\u0430 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0438\u043B\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439. \u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u0445\u043E\u0441\u0442\u0443.",
+    taskNotificationsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
+    taskNotifyCompleted: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430",
+    taskNotifyFailed: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439",
+    taskNotifyOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C",
+    taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
     hostReferenceName: "\u0418\u043C\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
@@ -3232,6 +3253,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     sidebarEntryStandard: "\u0421\u0442\u0430\u043D\u0434\u0430\u0440\u0442\u043D\u0438\u0439",
     sidebarEntryCompact: "\u041A\u043E\u043C\u043F\u0430\u043A\u0442\u043D\u0438\u0439",
     sidebarEntrySaved: "\u0421\u0442\u0438\u043B\u044C \u043A\u043D\u043E\u043F\u043A\u0438 \u043D\u0430 \u0431\u0456\u0447\u043D\u0456\u0439 \u043F\u0430\u043D\u0435\u043B\u0456 \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
+    taskNotifications: "\u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043D\u044F \u0437\u0430\u0432\u0434\u0430\u043D\u044C",
+    taskNotificationsHint: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u044F\u0442\u0438, \u043A\u043E\u043B\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0430\u0431\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E. \u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0437 \u0445\u043E\u0441\u0442\u043E\u043C.",
+    taskNotificationsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u044C \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
+    taskNotifyCompleted: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
+    taskNotifyFailed: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u043E\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E",
+    taskNotifyOpen: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438",
+    taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438",
     hostReferenceName: "\u0406\u043C\u02BC\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
@@ -5073,7 +5101,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -5090,7 +5118,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         let nextRemoteToolsEnabled = view.config.remoteTools?.enabled !== !1;
         setRemoteToolsEnabled(nextRemoteToolsEnabled), props.remoteTools?.publish(nextRemoteToolsEnabled);
         let nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY;
-        setSidebarEntry(nextSidebarEntry), props.sidebarEntry?.publish(nextSidebarEntry), setAcpBackends((view.config.acp?.backends ?? []).map((item) => ({ id: item.id, enabled: item.enabled !== !1 }))), setAcpAvailability(view.acpAvailability ?? {}), setAcpDiagnostics(view.acpDiagnostics ?? {}), updateAssociations && applyAssociations(view), setWritable(view.writable), setLoaded(!0);
+        setSidebarEntry(nextSidebarEntry), props.sidebarEntry?.publish(nextSidebarEntry);
+        let nextTaskNotifications = view.config.notifications?.enabled !== !1;
+        setTaskNotifications(nextTaskNotifications), props.taskNotifications?.publish(nextTaskNotifications), setAcpBackends((view.config.acp?.backends ?? []).map((item) => ({ id: item.id, enabled: item.enabled !== !1 }))), setAcpAvailability(view.acpAvailability ?? {}), setAcpDiagnostics(view.acpDiagnostics ?? {}), updateAssociations && applyAssociations(view), setWritable(view.writable), setLoaded(!0);
       };
       React.useEffect(() => {
         if (!(failure instanceof ControlRouteUnavailableError)) return;
@@ -5296,6 +5326,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           setSidebarEntry(previous), reportError(reason);
         } finally {
           setSidebarEntryBusy(!1);
+        }
+      }, setTaskNotificationAlerts = async (enabled) => {
+        let previous = taskNotifications;
+        setTaskNotifications(enabled), props.taskNotifications?.publish(enabled), setTaskNotificationsBusy(!0), setError(void 0), setNotice(void 0);
+        try {
+          let view = await props.control("settings.notifications.set", { enabled });
+          applyView(view), setNotice({ key: "taskNotificationsSaved" });
+        } catch (reason) {
+          setTaskNotifications(previous), props.taskNotifications?.publish(previous), reportError(reason);
+        } finally {
+          setTaskNotificationsBusy(!1);
         }
       }, setRemoteTools = async (enabled) => {
         setRemoteToolsBusy(!0), setError(void 0), setNotice(void 0);
@@ -5741,6 +5782,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           disabled: sidebarEntryBusy || !writable,
           onClick: () => void setSidebarEntryStyle(choice.value)
         }, t(choice.label))))
+      ), taskNotificationSetting = React.createElement(
+        "div",
+        { className: "dshRemoteAuthorizationSetting" },
+        React.createElement(
+          "div",
+          null,
+          React.createElement("strong", null, t("taskNotifications")),
+          React.createElement("p", null, t("taskNotificationsHint"))
+        ),
+        React.createElement("input", {
+          type: "checkbox",
+          role: "switch",
+          checked: taskNotifications,
+          disabled: taskNotificationsBusy || !writable,
+          "aria-label": t("taskNotifications"),
+          onChange: (event) => void setTaskNotificationAlerts(event.target.checked)
+        })
       ), acpEnabledCount = settingsView?.config.acp?.enabled === !0 ? acpBackends.filter((item) => item.enabled && acpAvailability[item.id] === !0).length : 0, acpSummaryCount = acpBackends.length > 0 ? `${acpEnabledCount}/${acpBackends.length}` : void 0, acpDocEndPunctuation = t("acpHint").includes("\uFF0C") ? "\u3002" : ".", acpSetting = React.createElement(
         "details",
         { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
@@ -6217,6 +6275,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             startupErrorBanner,
             developmentSetting,
             sidebarEntrySetting,
+            taskNotificationSetting,
             acpSetting,
             React.createElement(ModelSharingSection, {
               control: props.control,
@@ -6297,6 +6356,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             ),
             developmentSetting,
             sidebarEntrySetting,
+            taskNotificationSetting,
             acpSetting,
             React.createElement(ModelSharingSection, {
               control: props.control,
@@ -6717,7 +6777,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       ".dshRemoteSettingsFooter{border-top:1px solid var(--dsw-alias-border-l2);display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:14px 0 4px}.dshRemoteSettingsFooter .dshRemoteError,.dshRemoteNotice{min-width:0;flex:1;margin:0;font-size:12px;line-height:1.5}.dshRemoteNotice{color:var(--dsw-alias-label-tertiary)}.dshRemoteDiscard,.dshRemoteSave{appearance:none;box-sizing:border-box;font:inherit;cursor:pointer;border:1px solid transparent;border-radius:7px;padding:5px 14px;font-size:12.5px;font-weight:500;line-height:1.5;transition:color .15s,border-color .15s,background .15s}.dshRemoteDiscard{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);background:transparent}.dshRemoteDiscard:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteSave{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3)}.dshRemoteDiscard:disabled,.dshRemoteSave:disabled{opacity:.4;cursor:default}.dshRemoteDiscard:focus-visible,.dshRemoteSave:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}",
       '.dshRemoteDebugLogGroup{border-top:1px solid var(--dsw-alias-border-l2);padding:14px 0}.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:0}.dshRemoteError+.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteDebugLogHeader{display:flex;align-items:center;justify-content:space-between;gap:24px}.dshRemoteDebugLogTrigger{appearance:none;border:0;border-radius:6px;background:transparent;padding:0;margin:0;text-align:left;color:inherit;font:inherit;cursor:pointer;min-width:0;flex:1;white-space:normal}.dshRemoteDebugLogTrigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:4px;border-radius:6px}.dshRemoteDebugLogTitleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dshRemoteDebugLogTitleRow strong{font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}.dshRemoteDebugLogTrigger p{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45;white-space:normal}.dshRemoteDebugLogLevelBadge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-tertiary)}.dshRemoteDebugLogLevelBadge::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteDebugLogLevelBadge.isDebug{color:var(--dsw-alias-label-secondary)}.dshRemoteDebugLogLevelBadge.isDebug::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteDebugLogControls{display:flex;align-items:center;gap:10px;flex:0 0 auto}',
       '.dshRemoteLogToggleBtn,.dshRemoteLogActionBtn,.dshRemoteLogFilterBtn{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;font:inherit;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);min-height:28px;padding:0 10px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;transition:color .14s,border-color .14s,background .14s}.dshRemoteLogToggleBtn{border-color:transparent;background:transparent;padding:0 8px}.dshRemoteLogToggleChevron{flex:0 0 auto;transition:transform .18s ease-out}.dshRemoteLogToggleBtn[aria-expanded="true"] .dshRemoteLogToggleChevron{transform:rotate(180deg)}.dshRemoteLogToggleBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:transparent;background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogActionBtn:hover:not(:disabled),.dshRemoteLogFilterBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogToggleBtn:disabled,.dshRemoteLogActionBtn:disabled,.dshRemoteLogFilterBtn:disabled{opacity:.45;cursor:default}.dshRemoteLogFilterBtn.isActive{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-label-secondary);font-weight:500}.dshRemoteLogDrawer{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;gap:8px}.dshRemoteLogToolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.dshRemoteLogFilterGroup,.dshRemoteLogActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dshRemoteLogMeta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.4}.dshRemoteLogMeta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.dshRemoteLogFallback{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogViewport{box-sizing:border-box;width:100%;max-height:260px;min-height:120px;overflow:auto;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;margin:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}.dshRemoteLogLine{display:block;color:var(--dsw-alias-label-primary);margin-bottom:3px}.dshRemoteLogLine:last-child{margin-bottom:0}.dshRemoteLogLine.isDebug{color:var(--dsw-alias-label-tertiary)}.dshRemoteLogLine.isWarn{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogLine.isError{color:var(--dsw-alias-state-error-primary)}.dshRemoteLogEmpty{color:var(--dsw-alias-label-tertiary);font-size:12px;margin:0;padding:16px 0;text-align:center}',
-      "@media(max-width:620px){.dshRemotePluginCardStatus{display:none}.dshRemoteSettingsTop{gap:10px}.dshRemoteAssociation{grid-template-columns:1fr}.dshRemoteAssociation p{grid-column:1;grid-row:3}.dshRemoteHostIdentity{grid-template-columns:1fr}.dshRemoteConnection{align-items:flex-start}.dshRemoteReconnect{min-height:36px}.dshRemoteAcpList{padding-left:8px}.dshRemoteAcpRowMain{column-gap:10px}.dshRemoteAcpAddInputs{grid-template-columns:1fr}.dshRemoteAcpAddInputs button{min-height:36px}}"
+      "@media(max-width:620px){.dshRemotePluginCardStatus{display:none}.dshRemoteSettingsTop{gap:10px}.dshRemoteAssociation{grid-template-columns:1fr}.dshRemoteAssociation p{grid-column:1;grid-row:3}.dshRemoteHostIdentity{grid-template-columns:1fr}.dshRemoteConnection{align-items:flex-start}.dshRemoteReconnect{min-height:36px}.dshRemoteAcpList{padding-left:8px}.dshRemoteAcpRowMain{column-gap:10px}.dshRemoteAcpAddInputs{grid-template-columns:1fr}.dshRemoteAcpAddInputs button{min-height:36px}}",
+      ".dshRemoteTaskNotice{position:fixed;right:16px;bottom:16px;z-index:40;display:grid;gap:8px;max-width:min(360px,calc(100vw - 32px));padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);box-shadow:0 8px 24px rgba(0,0,0,.18)}.dshRemoteTaskNotice strong{font-size:13px;font-weight:600;line-height:1.4}.dshRemoteTaskNotice p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45}.dshRemoteTaskNotice div{display:flex;gap:8px}.dshRemoteTaskNotice button{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}"
     ].join(""), pageDocument.head.append(style), () => style.remove();
   }
   function installTerminalAvailabilityNotice(feed, t) {
@@ -6733,6 +6794,187 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }), observer = new MutationObserver(update);
     return observer.observe(pageDocument.body, { childList: !0, subtree: !0 }), update(), () => {
       unsubscribe(), observer.disconnect(), notice?.remove();
+    };
+  }
+
+  // packages/plugin/src/client/task-notifications.ts
+  init_page_globals();
+  var ALERT_STATUSES = /* @__PURE__ */ new Set(["completed_unread", "failed_unread"]), BUILTIN_ACP = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"]);
+  function attentionAlertKey(hostId, item) {
+    return `${hostId}:${item.id}:${item.status}`;
+  }
+  function decideTaskNotifications(input) {
+    let snapshot = input.snapshot;
+    if (snapshot === void 0)
+      return { hostId: void 0, baselined: !1, seen: /* @__PURE__ */ new Set(), alerts: [], clear: input.previousHostId !== void 0 };
+    let hostChanged = input.previousHostId !== void 0 && input.previousHostId !== snapshot.hostId, seen = hostChanged || !input.baselined ? /* @__PURE__ */ new Set() : new Set(input.seen), currentKeys = /* @__PURE__ */ new Set(), alerts = [];
+    for (let item of snapshot.items) {
+      if (!ALERT_STATUSES.has(item.status)) continue;
+      let key = attentionAlertKey(snapshot.hostId, item);
+      if (currentKeys.add(key), !input.baselined || hostChanged) {
+        seen.add(key);
+        continue;
+      }
+      seen.has(key) || (seen.add(key), input.enabled && (input.focused && input.currentSessionId === item.sessionId || alerts.push(item)));
+    }
+    for (let key of [...seen])
+      currentKeys.has(key) || seen.delete(key);
+    return {
+      hostId: snapshot.hostId,
+      baselined: !0,
+      seen,
+      alerts,
+      clear: hostChanged
+    };
+  }
+  function readAttentionSnapshot(status) {
+    let attention = status?.attention;
+    if (status?.mode !== "remote" || status.connected !== !0 || attention === void 0 || typeof attention.hostId != "string" || attention.hostId.length === 0 || !Number.isSafeInteger(attention.revision) || attention.revision < 0 || !Array.isArray(attention.items) || attention.items.length > 64) return;
+    let items = [];
+    for (let item of attention.items) {
+      if (!isAttentionItem(item)) return;
+      items.push(item);
+    }
+    return { hostId: attention.hostId, revision: attention.revision, items };
+  }
+  function currentDesktopSessionId() {
+    try {
+      let raw = page.localStorage.getItem("dsh.sessions.current");
+      if (raw === null) return;
+      let parsed = JSON.parse(raw);
+      return typeof parsed.sessionId == "string" && parsed.sessionId.length > 0 ? parsed.sessionId : void 0;
+    } catch {
+      return;
+    }
+  }
+  function taskNotificationBody(item, t) {
+    let platform = item.acpAdapter ?? item.backend, action = item.status === "failed_unread" ? t("taskNotifyFailed") : t("taskNotifyCompleted"), base = `${platform} \xB7 ${action}`;
+    return item.summary === void 0 || item.summary.length === 0 ? base : `${base} \xB7 ${item.summary}`;
+  }
+  async function openTaskNotificationSession(options) {
+    let { item, status, control, sessions, workspaces, uiWorkspace } = options, hostId = status.target?.deviceId;
+    if (hostId === void 0) return;
+    if (sessions.list.getSnapshot().ids.includes(item.sessionId)) {
+      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
+      return;
+    }
+    if (item.workspaceId === void 0) {
+      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
+      return;
+    }
+    let selection = {
+      targetDeviceId: hostId,
+      workspaceId: item.workspaceId,
+      sessionId: item.sessionId,
+      ...item.backend === "codex" || item.backend === "acp" ? { backend: item.backend === "acp" ? item.acpAdapter : "codex" } : {}
+    };
+    if (item.backend === "codex")
+      await control("codex.workspace.open", { targetDeviceId: hostId, workspaceId: item.workspaceId });
+    else if (item.backend === "acp" && item.acpAdapter !== void 0)
+      BUILTIN_ACP.has(item.acpAdapter) ? await control(`${item.acpAdapter}.workspace.open`, { targetDeviceId: hostId, workspaceId: item.workspaceId }) : await control("acp.workspace.open", { targetDeviceId: hostId, backend: item.acpAdapter, workspaceId: item.workspaceId });
+    else {
+      let workspace = (await control("workspaces.list", { targetDeviceId: hostId })).find((row) => row.workspaceId === item.workspaceId);
+      if (workspace === void 0) return;
+      await control("workspace.open", { targetDeviceId: hostId, path: workspace.path });
+    }
+    page.sessionStorage.setItem(pendingWorkspaceSelectionKey, JSON.stringify(selection)), page.location.reload();
+  }
+  function openListedSession(sessionId, workspaces, sessions, uiWorkspace) {
+    if (uiWorkspace !== void 0) {
+      uiWorkspace.openSession(sessionId);
+      return;
+    }
+    if (typeof workspaces.openSession == "function") {
+      workspaces.openSession(sessionId);
+      return;
+    }
+    sessions.open?.(sessionId);
+  }
+  function isAttentionItem(value) {
+    if (typeof value != "object" || value === null) return !1;
+    let item = value;
+    return typeof item.id == "string" && item.id.length > 0 && item.id.length <= 256 && typeof item.backend == "string" && (item.acpAdapter === void 0 || typeof item.acpAdapter == "string") && typeof item.mode == "string" && (item.workspaceId === void 0 || typeof item.workspaceId == "string") && typeof item.sessionId == "string" && item.sessionId.length > 0 && item.sessionId.length <= 256 && typeof item.sessionTitle == "string" && item.sessionTitle.length <= 160 && typeof item.status == "string" && (item.summary === void 0 || typeof item.summary == "string" && item.summary.length <= 120);
+  }
+  function installTaskNotifications(options) {
+    let { statusFeed, control, sessions, workspaces, preference, t } = options, hostId, baselined = !1, seen = /* @__PURE__ */ new Set(), disposed = !1, notices = /* @__PURE__ */ new Map(), banner, closeBanner = () => {
+      banner?.remove(), banner = void 0;
+    }, closeNotices = () => {
+      for (let notice of notices.values()) notice.close();
+      notices.clear(), closeBanner();
+    }, openItem = (item) => {
+      let status = statusFeed.getSnapshot();
+      status !== void 0 && (page.focus(), openTaskNotificationSession({
+        item,
+        status,
+        control,
+        sessions,
+        workspaces,
+        uiWorkspace: options.uiWorkspace?.()
+      }).catch(() => {
+      }), control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
+      }));
+    }, showBanner = (item) => {
+      closeBanner(), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
+      let title = pageDocument.createElement("strong");
+      title.textContent = item.sessionTitle;
+      let body = pageDocument.createElement("p");
+      body.textContent = taskNotificationBody(item, t);
+      let open = pageDocument.createElement("button");
+      open.type = "button", open.textContent = t("taskNotifyOpen"), open.addEventListener("click", () => {
+        closeBanner(), openItem(item);
+      });
+      let dismiss = pageDocument.createElement("button");
+      dismiss.type = "button", dismiss.textContent = t("taskNotifyDismiss"), dismiss.addEventListener("click", closeBanner);
+      let actions = pageDocument.createElement("div");
+      actions.append(open, dismiss), banner.append(title, body, actions), pageDocument.body.append(banner);
+    }, present = (item, key) => {
+      let title = item.sessionTitle, body = taskNotificationBody(item, t), NotificationCtor = page.Notification;
+      if (typeof NotificationCtor != "function") {
+        showBanner(item);
+        return;
+      }
+      let show = () => {
+        if (disposed || NotificationCtor.permission !== "granted") {
+          showBanner(item);
+          return;
+        }
+        try {
+          let notice = new NotificationCtor(title, { body, tag: key });
+          notices.set(key, notice), notice.onclick = () => {
+            notice.close(), notices.delete(key), openItem(item);
+          };
+        } catch {
+          showBanner(item);
+        }
+      };
+      if (NotificationCtor.permission === "granted") {
+        show();
+        return;
+      }
+      if (NotificationCtor.permission === "denied") {
+        showBanner(item);
+        return;
+      }
+      NotificationCtor.requestPermission().then((permission) => {
+        permission === "granted" ? show() : showBanner(item);
+      }).catch(() => showBanner(item));
+    }, observe = (status) => {
+      if (disposed) return;
+      typeof status?.taskNotificationsEnabled == "boolean" && preference.publish(status.taskNotificationsEnabled);
+      let snapshot = readAttentionSnapshot(status), decision = decideTaskNotifications({
+        previousHostId: hostId,
+        baselined,
+        seen,
+        snapshot,
+        enabled: preference.read(),
+        focused: pageDocument.visibilityState === "visible" && pageDocument.hasFocus(),
+        currentSessionId: currentDesktopSessionId()
+      });
+      decision.clear && closeNotices(), hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen;
+      for (let item of decision.alerts) present(item, attentionAlertKey(snapshot.hostId, item));
+    }, unsubscribeStatus = statusFeed.subscribe(observe), unsubscribePreference = preference.subscribe(() => observe(statusFeed.getSnapshot()));
+    return observe(statusFeed.getSnapshot()), () => {
+      disposed = !0, unsubscribeStatus(), unsubscribePreference(), closeNotices();
     };
   }
 
@@ -9254,6 +9496,17 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of sidebarEntryListeners) listener();
             }
           }
+        }, taskNotificationsEnabled = !0, taskNotificationListeners = /* @__PURE__ */ new Set(), taskNotifications = {
+          read: () => taskNotificationsEnabled,
+          subscribe: (listener) => (taskNotificationListeners.add(listener), () => {
+            taskNotificationListeners.delete(listener);
+          }),
+          publish: (enabled) => {
+            if (enabled !== taskNotificationsEnabled) {
+              taskNotificationsEnabled = enabled;
+              for (let listener of [...taskNotificationListeners]) listener();
+            }
+          }
         }, remoteToolsEnabled, remoteToolsListeners = /* @__PURE__ */ new Set(), remoteTools = {
           read: () => remoteToolsEnabled,
           subscribe: (listener) => (remoteToolsListeners.add(listener), () => {
@@ -9365,7 +9618,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               isHostcTunnel
             });
           }, "ds-harness-remote: host mention source");
-        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel) {
+        }), ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), "ds-harness-remote: dictionaries"), ctx.effect(() => installStyle(clientModuleId), "ds-harness-remote: client styles"), ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), "ds-harness-remote: terminal availability notice"), isHostcTunnel || ctx.effect(() => installTaskNotifications({
+          statusFeed,
+          control,
+          sessions: ctx.sessions,
+          workspaces: ctx.workspaces,
+          uiWorkspace: () => ctx.get("uiWorkspace"),
+          preference: taskNotifications,
+          t
+        }), "ds-harness-remote: task notifications"), isHostcTunnel) {
           let WebFooter2 = function() {
             let [dismissed, setDismissed] = React.useState(() => {
               try {
@@ -9449,7 +9710,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             onSignIn: openRemote,
             preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
             sidebarEntry,
-            remoteTools
+            remoteTools,
+            taskNotifications
           })
         }, RemotePluginOptions)), ctx.slots.inject("plugins.bundle.config", () => ctx.slots.register({
           name: "plugins.bundle.config",
@@ -9461,7 +9723,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             onSignIn: openRemote,
             preferredQrProvider: ctx.locale.getLocale().active === "zh" ? "zhihu" : "github",
             sidebarEntry,
-            remoteTools
+            remoteTools,
+            taskNotifications
           })
         }, RemotePluginOptions)), ctx.slots.inject("plugins.detail.actions", () => ctx.slots.register({
           name: "plugins.detail.actions",

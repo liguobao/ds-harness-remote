@@ -27,6 +27,7 @@ export interface RemoteHostFeatures {
   binaryUpload?: boolean
   binaryWorkspaceDownload?: boolean
   largeWorkspaceDownloadChunks?: boolean
+  attentionInbox?: boolean
   commandList: boolean
   terminal: boolean
   remoteGateway: boolean

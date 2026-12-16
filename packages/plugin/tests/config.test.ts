@@ -24,6 +24,12 @@ describe('plugin config', () => {
     expect(resolveConfig({ remoteTools: { enabled: false } }, {}).remoteTools?.enabled).toBe(false)
   })
 
+  it('keeps Desktop task notifications enabled by default while allowing an explicit opt-out', () => {
+    expect(resolveConfig({}, {}).notifications?.enabled).toBe(true)
+    expect(resolveConfig({ notifications: { enabled: false } }, {}).notifications?.enabled).toBe(false)
+    expect(() => resolveConfig({ notifications: { enabled: true, extra: true } } as never)).toThrow()
+  })
+
   it('allows the default-on Codex domain to be disabled and rejects obsolete workspace filters', () => {
     expect(resolveConfig({ codex: { enabled: false } }, {})).toMatchObject({
       codex: { enabled: false, binary: 'codex' },
