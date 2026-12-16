@@ -138,6 +138,115 @@ function hasRetainedImage(message: unknown): boolean {
     && (block as { offloaded?: unknown }).offloaded !== true)
 }
 
+interface AssistantModelSourceRecord {
+  kind: 'model'
+  provider: string
+  model: string
+  replayState?: unknown
+  [key: string]: unknown
+}
+
+function asAssistantModelSource(message: unknown): {
+  message: Record<string, unknown>
+  source: AssistantModelSourceRecord
+} | undefined {
+  if (message === null || typeof message !== 'object') return undefined
+  const record = message as Record<string, unknown>
+  if (record.role !== 'assistant') return undefined
+  const source = record.source
+  if (source === null || typeof source !== 'object') return undefined
+  const src = source as Record<string, unknown>
+  if (src.kind !== 'model' || typeof src.provider !== 'string' || typeof src.model !== 'string') {
+    return undefined
+  }
+  return { message: record, source: src as AssistantModelSourceRecord }
+}
+
+function stripReplayState(source: AssistantModelSourceRecord): Record<string, unknown> {
+  const { replayState: _dropped, ...rest } = source
+  return rest
+}
+
+function unwrapHostPrefixedRoute(
+  modelId: string,
+  hostId: string,
+): { provider: string; model: string } | undefined {
+  if (hostId === '') return undefined
+  const prefix = `${hostId}::`
+  if (!modelId.startsWith(prefix)) return undefined
+  return parseRouteKey(modelId.slice(prefix.length))
+}
+
+/**
+ * Project borrower conversation history for `targetHostId` before
+ * `model.share.open`.
+ *
+ * - Assistant messages produced by `targetHostId` under `remote-host` have
+ *   their `source.provider` / `source.model` unwrapped back to the Host's own
+ *   route so Host-side `LlmRuntime.forAdapter()` preserves `replayState` (for
+ *   every adapter type and without requiring Host-side changes).
+ * - Assistant messages from another Host or from a non-`remote-host` local
+ *   adapter have `replayState` stripped so foreign adapter state never crosses
+ *   to `targetHostId`.
+ *
+ * Copy-on-write: returns the original array reference when nothing changes and
+ * never mutates frozen input messages.
+ */
+function projectBorrowerMessagesForHost(
+  messages: unknown[],
+  targetHostId: string,
+  resolveSourceRoute: (modelId: string) => { hostId: string; provider: string; model: string } | undefined,
+): unknown[] {
+  let rewritten: unknown[] | undefined
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message)
+    if (hit === undefined) {
+      rewritten?.push(message)
+      continue
+    }
+    const { message: record, source } = hit
+    if (source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      if (source.replayState !== undefined) {
+        rewritten ??= messages.slice(0, index)
+        rewritten.push({ ...record, source: stripReplayState(source) })
+      } else {
+        rewritten?.push(message)
+      }
+      continue
+    }
+
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId)
+      ?? (() => {
+        const resolved = resolveSourceRoute(source.model)
+        return resolved !== undefined && resolved.hostId === targetHostId
+          ? { provider: resolved.provider, model: resolved.model }
+          : undefined
+      })()
+
+    if (unwrapped !== undefined) {
+      rewritten ??= messages.slice(0, index)
+      rewritten.push({
+        ...record,
+        source: {
+          ...source,
+          provider: unwrapped.provider,
+          model: unwrapped.model,
+        },
+      })
+      continue
+    }
+
+    if (source.replayState !== undefined) {
+      rewritten ??= messages.slice(0, index)
+      rewritten.push({ ...record, source: stripReplayState(source) })
+      continue
+    }
+
+    rewritten?.push(message)
+  }
+  return rewritten ?? messages
+}
+
 /**
  * Mint one stream id that is unique across every borrower, not just in this
  * process.
@@ -525,10 +634,27 @@ export class RemoteModelAdapter extends LlmAdapter {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
+      const projectedMessages = projectBorrowerMessagesForHost(
+        messages,
+        transport.hostId,
+        modelId => {
+          const hit = this.findQualified(modelId)
+          if (hit !== undefined) {
+            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model }
+          }
+          if (modelId === options.model) {
+            const parsed = parseRouteKey(route)
+            if (parsed !== undefined) {
+              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model }
+            }
+          }
+          return undefined
+        },
+      )
       await transport.open({
         modelId: route,
         streamId,
-        messages,
+        messages: projectedMessages,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools as unknown[] }),
         ...(options.temperature === undefined ? {} : { temperature: options.temperature }),

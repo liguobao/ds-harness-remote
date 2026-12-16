@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import {
+  BlockAssembler,
   LlmAdapter,
   LlmRuntime,
   type GenerateOptions,
@@ -674,6 +675,134 @@ describe('model-share end-to-end integration', () => {
       expect(borrowerLlm.listProviders().some(provider => provider.id === borrowedProvider)).toBe(false)
     } finally {
       gateRelease()
+      coordinator.close()
+      await clientRuntime.close()
+      await hostEnv.dispose()
+      await borrowerCtx.fiber.dispose()
+    }
+  }, 15_000)
+
+  it('preserves replayState across tool-call turns through real borrower and Host LlmRuntimes while stripping foreign Hosts', async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), 'dsh-ms-replay-host-'))
+    const borrowerDir = await mkdtemp(join(tmpdir(), 'dsh-ms-replay-borrower-'))
+    tempDirs.push(hostDir, borrowerDir)
+
+    const replayEnvelope = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-think', api: 'openai-responses' },
+      blocks: [
+        { thinkingSignature: '{"type":"reasoning","reasoning_text":"internal-thought"}' },
+        { id: 'fc_1' },
+      ],
+    }
+    const foreignEnvelope = {
+      response: { kind: 'pi-ai', provider: 'lab', model: 'm-think', api: 'openai-responses' },
+      blocks: [{ thinkingSignature: '{"type":"reasoning","reasoning_text":"foreign-host"}' }],
+    }
+
+    const hostObservedCalls: GenerateOptions[] = []
+    const hostEnv = await createHostEnv(hostDir, {
+      models: [{ id: 'm-think', name: 'Thinker' }],
+      async *runStream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        hostObservedCalls.push(options)
+        if (hostObservedCalls.length === 1) {
+          yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+          yield { type: 'reasoning-delta', index: 0, text: 'thinking...' }
+          yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'thinking...' } }
+          yield { type: 'block-start', index: 1, blockType: 'tool-call' }
+          yield { type: 'tool-call-delta', index: 1, id: 'call-1' as never, name: 'read_file', argumentsDelta: '{}' }
+          yield { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call-1' as never, name: 'read_file', arguments: '{}' } }
+          yield { type: 'finish', reason: { kind: 'tool-calls' }, replayState: replayEnvelope }
+          return
+        }
+        yield { type: 'text-delta', index: 0, text: 'done' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    })
+
+    const borrowerCtx = new Context()
+    const borrowerLlm = new LlmRuntime(borrowerCtx)
+    const borrowerStore = new ModelShareStoreFile(borrowerDir)
+    const tunnel = createTunnelPair('host-replay', hostEnv.controller, 'conn-replay', 'borrower-dev')
+    const clientRuntime = new ClientModeRuntime(
+      clientConfig(),
+      new IdentityStore({ directory: borrowerDir, role: 'client' }),
+      { bindIdentity: vi.fn() } as unknown as ClientServerApi,
+      gatewayStub(),
+      noopLogger(),
+    )
+    vi.spyOn((clientRuntime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
+      .mockImplementation(async () => await tunnel.start())
+
+    const coordinator = new BorrowerCoordinator({
+      llm: borrowerLlm as never,
+      store: borrowerStore,
+      client: clientRuntime,
+      isClosed: () => false,
+      logger: noopLogger(),
+    })
+
+    try {
+      await clientRuntime.start()
+      await borrowerStore.update(cur => ({
+        ...cur,
+        borrower: { sources: { 'host-replay': { enabled: true, hostName: 'Host Replay' } } },
+      }))
+      await coordinator.resync()
+
+      const qualifiedModel = 'host-replay::lab::m-think'
+      // Turn 1: Host emits reasoning + tool call + replayState; Borrower assembles the assistant message.
+      const assembler = new BlockAssembler()
+      for await (const chunk of borrowerLlm.stream({
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: qualifiedModel,
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'check repo' }] }],
+      })) {
+        assembler.push(chunk)
+      }
+      expect(assembler.replayState).toEqual(replayEnvelope)
+      const assistantTurn1 = assembler.message({
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: qualifiedModel,
+        ...(assembler.replayState === undefined ? {} : { replayState: assembler.replayState }),
+      })
+
+      // Turn 2: Borrower sends turn-1 assistant message + a foreign-host message + tool result.
+      const foreignAssistant = {
+        role: 'assistant' as const,
+        id: 'foreign-msg' as never,
+        source: {
+          kind: 'model' as const,
+          provider: REMOTE_HOST_PROVIDER_ID,
+          model: 'other-host::lab::m-think',
+          replayState: foreignEnvelope,
+        },
+        content: [{ type: 'text' as const, text: 'from another host' }],
+      }
+      for await (const _chunk of borrowerLlm.stream({
+        provider: REMOTE_HOST_PROVIDER_ID,
+        model: qualifiedModel,
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: 'check repo' }] },
+          foreignAssistant,
+          assistantTurn1,
+          { role: 'tool', id: 'tool-msg-1' as never, toolCallId: 'call-1' as never, source: { kind: 'tool', callId: 'call-1' as never }, content: [{ type: 'text', text: 'ok' }] },
+        ],
+      })) { /* drain */ }
+
+      expect(hostObservedCalls).toHaveLength(2)
+      const turn2Messages = hostObservedCalls[1]!.messages
+      const receivedForeign = turn2Messages[1] as { source: Record<string, unknown> }
+      const receivedSameHost = turn2Messages[2] as { source: Record<string, unknown> }
+      // Same-Host assistant message reaches Host adapter with native provider/model and intact replayState.
+      expect(receivedSameHost.source).toEqual({
+        kind: 'model',
+        provider: 'lab',
+        model: 'm-think',
+        replayState: replayEnvelope,
+      })
+      // Foreign-Host assistant message has replayState stripped before reaching Host adapter.
+      expect(receivedForeign.source.replayState).toBeUndefined()
+    } finally {
       coordinator.close()
       await clientRuntime.close()
       await hostEnv.dispose()

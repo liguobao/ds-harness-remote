@@ -102515,6 +102515,71 @@ function hasRetainedImage(message) {
   if (!Array.isArray(content)) return false;
   return content.some((block) => block !== null && typeof block === "object" && block.type === "image" && block.offloaded !== true);
 }
+function asAssistantModelSource(message) {
+  if (message === null || typeof message !== "object") return void 0;
+  const record15 = message;
+  if (record15.role !== "assistant") return void 0;
+  const source = record15.source;
+  if (source === null || typeof source !== "object") return void 0;
+  const src = source;
+  if (src.kind !== "model" || typeof src.provider !== "string" || typeof src.model !== "string") {
+    return void 0;
+  }
+  return { message: record15, source: src };
+}
+function stripReplayState(source) {
+  const { replayState: _dropped, ...rest } = source;
+  return rest;
+}
+function unwrapHostPrefixedRoute(modelId, hostId) {
+  if (hostId === "") return void 0;
+  const prefix = `${hostId}::`;
+  if (!modelId.startsWith(prefix)) return void 0;
+  return parseRouteKey(modelId.slice(prefix.length));
+}
+function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRoute) {
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message);
+    if (hit === void 0) {
+      rewritten?.push(message);
+      continue;
+    }
+    const { message: record15, source } = hit;
+    if (source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      if (source.replayState !== void 0) {
+        rewritten ??= messages.slice(0, index);
+        rewritten.push({ ...record15, source: stripReplayState(source) });
+      } else {
+        rewritten?.push(message);
+      }
+      continue;
+    }
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId) ?? (() => {
+      const resolved = resolveSourceRoute(source.model);
+      return resolved !== void 0 && resolved.hostId === targetHostId ? { provider: resolved.provider, model: resolved.model } : void 0;
+    })();
+    if (unwrapped !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({
+        ...record15,
+        source: {
+          ...source,
+          provider: unwrapped.provider,
+          model: unwrapped.model
+        }
+      });
+      continue;
+    }
+    if (source.replayState !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({ ...record15, source: stripReplayState(source) });
+      continue;
+    }
+    rewritten?.push(message);
+  }
+  return rewritten ?? messages;
+}
 function nextStreamId() {
   return `ms-${randomUUID13()}`;
 }
@@ -102809,10 +102874,27 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
+      const projectedMessages = projectBorrowerMessagesForHost(
+        messages,
+        transport.hostId,
+        (modelId) => {
+          const hit = this.findQualified(modelId);
+          if (hit !== void 0) {
+            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model };
+          }
+          if (modelId === options.model) {
+            const parsed = parseRouteKey(route);
+            if (parsed !== void 0) {
+              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model };
+            }
+          }
+          return void 0;
+        }
+      );
       await transport.open({
         modelId: route,
         streamId,
-        messages,
+        messages: projectedMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
         ...options.temperature === void 0 ? {} : { temperature: options.temperature },
