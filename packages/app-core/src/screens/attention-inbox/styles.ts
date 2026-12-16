@@ -342,12 +342,6 @@ export function createStyles(colors: ThemeColors) {
       borderColor: colors.border,
       overflow: 'hidden',
     },
-    // Finished rows are a static result to review, not a live surface: drop
-    // the card fill/border so the section reads lighter than attention.
-    sectionCardFinished: {
-      backgroundColor: 'transparent',
-      borderWidth: 0,
-    },
     sectionCardMuted: {
       opacity: 0.78,
     },

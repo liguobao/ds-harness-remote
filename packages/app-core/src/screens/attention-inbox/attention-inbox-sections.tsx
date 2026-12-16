@@ -236,7 +236,7 @@ export function AttentionInboxSections({
             <Text style={styles.sectionHeader}>{section.title}</Text>
             <Text style={styles.sectionCountText}>{section.data.length}</Text>
           </View>
-          <View style={[styles.sectionCard, section.key === 'finished' && styles.sectionCardFinished, disabled && styles.sectionCardMuted]}>
+          <View style={[styles.sectionCard, disabled && styles.sectionCardMuted]}>
             {section.data.map((item, idx) => (
               <AttentionInboxItemRow
                 key={item.id}
