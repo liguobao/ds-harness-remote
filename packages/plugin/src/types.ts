@@ -12,6 +12,7 @@ export interface AuthenticatedPeerChannel {
     membershipId: string
   }
   readonly memberRelayUpload?: boolean
+  readonly maxUploadBytes?: number
   readonly peerDeviceId: string
   readonly peerIdentityKey: string
   readonly sameLinkIpv6Endpoints?: (pair?: SameLinkIpv6Pair) => Promise<string[]>

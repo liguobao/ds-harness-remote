@@ -26,6 +26,7 @@ import {
   normalizeHelloTimeoutMs,
   normalizeMaxFramesPerSec,
   parseAttentionWebhookUrl,
+  parseMaxUploadBytes,
 } from './config.js'
 
 export interface Config {
@@ -36,6 +37,7 @@ export interface Config {
   trustedProxyIps?: readonly string[]
   helloTimeoutMs?: number
   webrtcFallbackTimeoutMs?: number
+  maxUploadBytes?: number
   heartbeatIntervalMs?: number
   heartbeatDisconnectMs?: number
   forceTerminateGraceMs?: number
@@ -81,6 +83,7 @@ export {
   normalizeForceTerminateGraceMs,
   normalizeMaxFramesPerSec,
   parseAttentionWebhookUrl,
+  parseMaxUploadBytes,
   HELLO_TIMEOUT_MS_RANGE,
   HEARTBEAT_INTERVAL_MS_RANGE,
   HEARTBEAT_DISCONNECT_MS_MAX,
@@ -236,6 +239,7 @@ export function createRemoteServer(config: Config) {
     p2p,
     ...timing,
     webrtcFallbackTimeoutMs: config.webrtcFallbackTimeoutMs,
+    maxUploadBytes: config.maxUploadBytes,
     maxFramesPerSec: normalizeMaxFramesPerSec(config.maxFramesPerSec),
     logLevel: config.logLevel,
     logger: logger.child('gateway'),

@@ -1,1 +1,1 @@
-export { workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
+export { formatWorkspaceUploadBytes, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'

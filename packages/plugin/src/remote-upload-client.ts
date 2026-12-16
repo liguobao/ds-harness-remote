@@ -1,6 +1,7 @@
 import type { Translate } from './client-locale.js'
 import type { StatusFeed } from './status-stream.js'
 import { CONTROL_RPC_PREFIX } from './control-route.js'
+import { formatWorkspaceUploadBytes } from '@ds-harness-remote/protocol/format'
 
 type Fetch = typeof globalThis.fetch
 /** Transport safety ceiling; the Host enforces its configured attachment limits. */
@@ -48,7 +49,7 @@ export function createRemoteUploadFetch(original: Fetch, baseUrl: string, t?: Tr
       const details = envelope.result?.error?.details
       const bytes = details?.uploadLimitBytes
       if (t && envelope.rpcId === rpcId && typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes > 0) {
-        const size = bytes === 1024 ** 3 ? '1 GiB' : `${bytes / 1024 ** 2} MiB`
+        const size = formatWorkspaceUploadBytes(bytes)
         throw new Error(t(details?.relay ? 'relayUploadTooLarge' : 'uploadTooLarge', { size }))
       }
       throw new Error(envelope.result?.error?.message ?? 'Remote upload requires an updated Host plugin.')

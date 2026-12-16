@@ -81,8 +81,8 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
 
     if (!currentTarget()) return
 
-    const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
-    const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+    const { mode: transportMode, memberRelayUpload, maxUploadBytes: serverMaxUploadBytes } = useAppStore.getState().connection.stats
+    const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload, serverMaxUploadBytes)
     const direct = isDirectTransportMode(transportMode)
 
     const pickedImages: PromptImage[] = []
@@ -254,8 +254,8 @@ export function useChatAttachments({ session, memoryKey, images, setImages, stag
       const newImages: PromptImage[] = []
       const limits = sessionImageLimits(session)
       const imageBudget = documentImageReadBudget(limits)
-      const { mode: transportMode, memberRelayUpload } = useAppStore.getState().connection.stats
-      const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload)
+      const { mode: transportMode, memberRelayUpload, maxUploadBytes: serverMaxUploadBytes } = useAppStore.getState().connection.stats
+      const maxUploadBytes = workspaceUploadMaxBytes(transportMode, memberRelayUpload, serverMaxUploadBytes)
       const direct = isDirectTransportMode(transportMode)
 
       const currentImages = useBrowseMemory.getState().entries[memoryKey]?.images ?? EMPTY_IMAGES

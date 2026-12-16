@@ -25,6 +25,17 @@ async function setup(resolve?: (id: string, signal: AbortSignal) => Promise<stri
 function request(name = 'report.bin', totalBytes = 3) { return { sessionId: 'session-a', uploadId: randomUUID(), name, totalBytes } }
 const scope = (p: ReturnType<typeof request>) => ({ sessionId: p.sessionId, uploadId: p.uploadId })
 
+it('applies a Server-provided relay upload limit', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-upload-server-limit-'))
+  directories.push(root)
+  const host = new WorkspaceUploadHost(async () => root, undefined, () => 'Relay', Date.now, undefined, undefined, () => 100 * 1024 * 1024)
+  hosts.push(host)
+  const allowed = request('allowed.bin', 25 * 1024 * 1024)
+  await host.call('workspace.upload.open', allowed)
+  await host.call('workspace.upload.abort', scope(allowed))
+  await expect(host.call('workspace.upload.open', request('blocked.bin', 101 * 1024 * 1024))).rejects.toMatchObject({ code: 'UPLOAD_LIMIT' })
+})
+
 it('limits active uploads across connections and releases slots on abort', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-upload-shared-'))
   directories.push(root)
