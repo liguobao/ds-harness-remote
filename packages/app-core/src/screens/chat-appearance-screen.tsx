@@ -475,7 +475,6 @@ export function ChatAppearanceScreen({ active = true, onBack, embeddedTitle, sec
                 <GroupRow
                   icon={Contrast}
                   label={zhCN.settings.highContrast}
-                  detail={zhCN.settings.highContrastDescription}
                   value={activeContrastLabel}
                   accessibilityLabel={`${zhCN.settings.highContrast}: ${activeContrastLabel}`}
                   chevron

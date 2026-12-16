@@ -826,7 +826,6 @@ const frFR = {
     statusBar: "Afficher la barre d'état",  statusBarSaveFailed: "Impossible d'enregistrer les paramètres de la barre d'état", statusBarSaveFailedBody: "Impossible d'écrire sur le stockage local. Veuillez réessayer.",
     theme: "Mode sombre", themeLight: "Clair", themeDark: "Sombre", themeSystem: "Système",
     highContrast: "Contraste élevé",
-    highContrastDescription: "Contraste renforcé du texte et des bordures ; combinable avec clair, sombre ou le système.",
     highContrastFollowSystem: "Selon le système",
     highContrastOn: "Activé",
     highContrastOff: "Désactivé",

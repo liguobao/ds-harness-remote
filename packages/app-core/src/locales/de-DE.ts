@@ -826,7 +826,6 @@ const deDE = {
     statusBar: "Statusleiste anzeigen",  statusBarSaveFailed: "Die Einstellung der Statusleiste konnte nicht gespeichert werden", statusBarSaveFailedBody: "Es konnte nicht in den lokalen Speicher geschrieben werden. Bitte versuchen Sie es erneut.",
     theme: "Dunkelmodus", themeLight: "Hell", themeDark: "Dunkel", themeSystem: "System",
     highContrast: "Hoher Kontrast",
-    highContrastDescription: "Stärkerer Kontrast für Text und Rahmen; kombinierbar mit Hell, Dunkel oder System.",
     highContrastFollowSystem: "Dem System folgen",
     highContrastOn: "Ein",
     highContrastOff: "Aus",

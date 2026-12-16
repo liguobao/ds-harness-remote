@@ -826,7 +826,6 @@ const enUS = {
     statusBar: 'Show status bar',  statusBarSaveFailed: 'Could not save status bar setting', statusBarSaveFailedBody: 'Could not write to local storage. Please try again.',
     theme: 'Dark mode', themeLight: 'Light', themeDark: 'Dark', themeSystem: 'System',
     highContrast: 'High contrast',
-    highContrastDescription: 'Stronger text and border contrast; combines with light, dark, or system appearance.',
     highContrastFollowSystem: 'Follow system',
     highContrastOn: 'On',
     highContrastOff: 'Off',

@@ -824,7 +824,6 @@ const zhCN = {
     statusBar: '显示状态栏',  statusBarSaveFailed: '无法保存状态栏设置', statusBarSaveFailedBody: '本地存储写入失败，请重试。',
     theme: '深色模式', themeLight: '浅色', themeDark: '深色', themeSystem: '跟随系统',
     highContrast: '高对比度',
-    highContrastDescription: '更强的文字与边框对比，可与浅色、深色或跟随系统叠加。',
     highContrastFollowSystem: '跟随系统',
     highContrastOn: '开',
     highContrastOff: '关',
