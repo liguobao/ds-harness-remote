@@ -71,7 +71,10 @@ describe('PluginControlRuntime settings setup', () => {
       }],
     }
     const ackLocalAttentionUnread = vi.fn((itemIds: readonly string[]) => ({ ok: true as const, itemIds }))
-    const clientControl = vi.fn(async () => ({ ok: true as const, value: { mode: 'local' } }))
+    const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
+      ok: true as const,
+      value: { mode: 'local' },
+    }))
     const host = {
       hostStatus: () => ({ deviceId: 'local-host' }),
       localAttentionSnapshot: () => inbox,
@@ -90,14 +93,17 @@ describe('PluginControlRuntime settings setup', () => {
     })
     expect(await handler('attention.ackUnread', { itemIds: ['item-1'] }, signal())).toMatchObject({ ok: true })
     expect(ackLocalAttentionUnread).toHaveBeenCalledWith(['item-1'])
-    expect(clientControl.mock.calls.some(call => call[0] === 'attention.ackUnread')).toBe(false)
+    expect(clientControl.mock.calls.some(([endpoint]) => endpoint === 'attention.ackUnread')).toBe(false)
     expect(await handler('attention.ackUnread', { itemIds: [1] }, signal())).toMatchObject({ ok: false })
     expect(ackLocalAttentionUnread).toHaveBeenCalledTimes(1)
   })
 
   it('forwards remote attention acknowledgements to the connected follow', async () => {
     const settings = settingsBinding({})
-    const clientControl = vi.fn(async () => ({ ok: true as const, value: { ok: true } }))
+    const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
+      ok: true as const,
+      value: { ok: true },
+    }))
     const handler = register(new PluginControlRuntime(
       resolveConfig(settings.get()),
       await temporaryDirectory(),
