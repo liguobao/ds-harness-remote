@@ -9,7 +9,6 @@ import type { AttentionStatus } from '@ds-harness-remote/protocol'
 import { strings } from '../../locales/i18n'
 import type { HostAttentionOverview } from '../../state/attention-store'
 import {
-  hexToRgba,
   semanticTokensForScheme,
   type ColorScheme,
   type ThemeColors,
@@ -41,6 +40,11 @@ export function attentionSurfacePalette(
   const info = semantic.info
   const success = semantic.success
   const danger = semantic.danger
+  // Running is the only live state, so it borrows the accent instead of the
+  // neutral muted/surface tokens it previously shared with backend pills and
+  // idle dots. Question keeps the sky-blue semantic info token; the accent
+  // is user-selectable and never carries question copy.
+  const runningFg = colors.primaryStrong ?? colors.primary
 
   return {
     approval: {
@@ -56,10 +60,10 @@ export function attentionSurfacePalette(
       dot: info.dot,
     },
     running: {
-      fg: colors.muted,
-      bg: colors.surfaceStrong,
-      border: scheme === 'dark' ? hexToRgba(colors.muted, 0.36) : colors.border,
-      dot: colors.muted,
+      fg: runningFg,
+      bg: colors.primarySoft,
+      border: colors.primary,
+      dot: runningFg,
     },
     completed: {
       fg: success.success,

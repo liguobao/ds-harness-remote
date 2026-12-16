@@ -391,6 +391,12 @@ describe('chat appearance settings and syntax highlighting', () => {
             border: info.border,
             dot: info.dot,
           })
+          expect(attention.running).toEqual({
+            fg: colors.primaryStrong ?? colors.primary,
+            bg: colors.primarySoft,
+            border: colors.primary,
+            dot: colors.primaryStrong ?? colors.primary,
+          })
           expect(attention.completed).toEqual({
             fg: success.success,
             bg: success.successSoft,
@@ -434,7 +440,7 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(semanticPair.border, semanticPair.soft)).toBeGreaterThanOrEqual(3.0)
           }
 
-          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+          for (const state of [attention.approval, attention.question, attention.running, attention.completed, attention.failed] as const) {
             expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(4.5)
             expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
             expect(contrastRatio(state.border, state.bg, colors.card)).toBeGreaterThanOrEqual(3.0)
@@ -602,7 +608,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.progressActive!, colors.border)).toBeGreaterThanOrEqual(2.25)
 
           const attention = attentionSurfacePalette(colors, scheme, true)
-          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+          for (const state of [attention.approval, attention.question, attention.running, attention.completed, attention.failed] as const) {
             expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(7.0)
             expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
           }
@@ -934,6 +940,12 @@ describe('chat appearance settings and syntax highlighting', () => {
             bg: info.bg,
             border: info.border,
             dot: info.dot,
+          })
+          expect(attention.running).toEqual({
+            fg: built.primaryStrong ?? built.primary,
+            bg: built.primarySoft,
+            border: built.primary,
+            dot: built.primaryStrong ?? built.primary,
           })
           expect(attention.completed).toEqual({
             fg: success.success,
