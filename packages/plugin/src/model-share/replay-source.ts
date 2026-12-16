@@ -94,13 +94,6 @@ function replayEnvelopeMatchesRoute(replayState: unknown, provider: string, mode
   return record.provider === provider && record.model === model
 }
 
-function matchesRouteSuffix(modelId: string, provider: string, model: string): boolean {
-  const route = routeKey(provider, model)
-  if (modelId === route || modelId === model) return true
-  const suffix = `${ROUTE_SEPARATOR}${route}`
-  return modelId.endsWith(suffix) && modelId.length > suffix.length
-}
-
 /**
  * Project borrower messages for `targetHostId` before `model.share.open`.
  *
@@ -166,6 +159,12 @@ export function projectBorrowerMessagesForHost(
  * Restore Host-native `source.provider` / `source.model` on assistant messages
  * sent by older borrowers that still label borrowed history with `remote-host`.
  *
+ * Fails closed when `localHostId` is unavailable: without knowing this Host's
+ * own device id, a `<otherHostId>::<provider>::<model>` message from another
+ * Host offering the same model cannot be distinguished from this Host's own
+ * history, so `source.provider` stays `remote-host` and Host-side
+ * `LlmRuntime.forAdapter()` strips its `replayState`.
+ *
  * Copy-on-write: returns the input array unchanged when nothing needs rewriting.
  */
 export function restoreLegacyBorrowedSources(
@@ -174,6 +173,7 @@ export function restoreLegacyBorrowedSources(
   targetModel: string,
   localHostId?: string,
 ): unknown[] {
+  if (localHostId === undefined || localHostId === '') return messages
   let rewritten: unknown[] | undefined
   for (const [index, message] of messages.entries()) {
     const hit = asAssistantModelSource(message)
@@ -182,21 +182,11 @@ export function restoreLegacyBorrowedSources(
       continue
     }
     const { message: record, source } = hit
-    let restored: { provider: string; model: string } | undefined
-
-    if (localHostId !== undefined && localHostId !== '') {
-      restored = unwrapHostPrefixedRoute(source.model, localHostId)
-      if (
-        restored === undefined
-        && source.replayState !== undefined
-        && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel)
-        && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)
-      ) {
-        restored = { provider: targetProvider, model: targetModel }
-      }
-    } else if (
-      source.replayState !== undefined
-      && matchesRouteSuffix(source.model, targetProvider, targetModel)
+    let restored = unwrapHostPrefixedRoute(source.model, localHostId)
+    if (
+      restored === undefined
+      && source.replayState !== undefined
+      && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel)
       && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)
     ) {
       restored = { provider: targetProvider, model: targetModel }

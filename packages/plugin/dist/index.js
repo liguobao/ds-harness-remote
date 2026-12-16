@@ -101780,12 +101780,6 @@ function replayEnvelopeMatchesRoute(replayState, provider, model) {
   const record15 = response;
   return record15.provider === provider && record15.model === model;
 }
-function matchesRouteSuffix(modelId, provider, model) {
-  const route = routeKey(provider, model);
-  if (modelId === route || modelId === model) return true;
-  const suffix = `${ROUTE_SEPARATOR}${route}`;
-  return modelId.endsWith(suffix) && modelId.length > suffix.length;
-}
 function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRoute) {
   let rewritten;
   for (const [index, message] of messages.entries()) {
@@ -101830,6 +101824,7 @@ function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRou
   return rewritten ?? messages;
 }
 function restoreLegacyBorrowedSources(messages, targetProvider, targetModel, localHostId) {
+  if (localHostId === void 0 || localHostId === "") return messages;
   let rewritten;
   for (const [index, message] of messages.entries()) {
     const hit = asAssistantModelSource(message);
@@ -101838,13 +101833,8 @@ function restoreLegacyBorrowedSources(messages, targetProvider, targetModel, loc
       continue;
     }
     const { message: record15, source } = hit;
-    let restored;
-    if (localHostId !== void 0 && localHostId !== "") {
-      restored = unwrapHostPrefixedRoute(source.model, localHostId);
-      if (restored === void 0 && source.replayState !== void 0 && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
-        restored = { provider: targetProvider, model: targetModel };
-      }
-    } else if (source.replayState !== void 0 && matchesRouteSuffix(source.model, targetProvider, targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
+    let restored = unwrapHostPrefixedRoute(source.model, localHostId);
+    if (restored === void 0 && source.replayState !== void 0 && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
       restored = { provider: targetProvider, model: targetModel };
     }
     if (restored !== void 0) {

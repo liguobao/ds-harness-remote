@@ -2889,11 +2889,13 @@ describe('replayState source restoration across model sharing', () => {
       await hostWithoutId.open('peer-1', { modelId: 'lab::m-think', streamId: 's-without-id', messages: legacyMessages })
       await vi.waitFor(() => expect(observed).toHaveLength(2))
 
-      // Without localHostId, only matching replay envelope + route suffix rewrites; opaque and mismatched models fail closed.
-      expect(observed[1]![0]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-think', replayState: piReplay })
+      // Without localHostId, host ownership cannot be proven: fail closed and keep every remote-host source
+      // untouched (including foreign-host messages sharing the exact same route and replay envelope).
+      expect(observed[1]![0]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: piReplay })
       expect(observed[1]![1]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-think', replayState: opaqueReplay })
+      expect(observed[1]![2]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-b::lab::m-think', replayState: piReplay })
       expect(observed[1]![3]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-a::lab::m-other', replayState: otherModelReplay })
-      expect(observed[1]![4]!.source).toEqual({ kind: 'model', provider: 'lab', model: 'm-think', replayState: piReplay })
+      expect(observed[1]![4]!.source).toEqual({ kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: piReplay })
     } finally {
       hostWithId.closeAll()
       hostWithoutId.closeAll()
