@@ -1,6 +1,7 @@
 import { ArrowUp, CircleStop } from 'lucide-react-native'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
@@ -84,6 +85,7 @@ function ExpandedComposerContent({
   onStop,
 }: ExpandedComposerProps & { onExitComplete: () => void }) {
   const { colors } = useTheme()
+  const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
   // Same display mirror as the inline composer: the store round-trip can
@@ -183,7 +185,7 @@ function ExpandedComposerContent({
           </View>
         )}
 
-        <View style={styles.expandedInputContainer}>
+        <View style={[styles.expandedInputContainer, focus.frameStyle]}>
           <TextInput
             accessibilityLabel={resolvedLabel}
             style={styles.expandedTextInput}
@@ -195,13 +197,12 @@ function ExpandedComposerContent({
             placeholderTextColor={colors.muted}
             multiline
             autoFocus
-            selectionColor={colors.selectionBg}
-            cursorColor={colors.accent}
+            {...focus.inputProps}
           >
             {showTokenHighlight ? (
               <Text>
                 {draftSegments.map((segment, index) => (
-                  <Text key={index} style={{ color: segment.token ? colors.primary : colors.ink }}>
+                  <Text key={index} style={segment.token ? styles.draftReference : styles.draftText}>
                     {segment.text}
                   </Text>
                 ))}
@@ -221,7 +222,7 @@ function ExpandedComposerContent({
                 triggerLightHaptic()
                 onStop()
               }}
-              style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+              style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed]}
             >
               {stopping ? (
                 <ActivityIndicator size="small" color={colors.onInverse} />

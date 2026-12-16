@@ -400,10 +400,15 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const inChip = useContext(FloatingChipContext)
+  // A custom tint may belong to an inverse or solid bubble. Keep it on
+  // unfilled buttons where the app's neutral disabled ink could disappear.
+  const tokenDisabled = disabled && colors.outlineWidth > 0 && (filled || tint === undefined)
+  const iconColor = tokenDisabled ? colors.disabled : filled ? (colors.onPrimary ?? colors.white) : tint ?? colors.ink
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       disabled={disabled}
       hitSlop={hitSlop ?? (dense ? 4 : 8)}
       onPress={onPress}
@@ -415,10 +420,10 @@ export function IconButton({ label, icon: Icon, onPress, disabled = false, tint,
         round && styles.iconButtonRound,
         filled && styles.iconButtonFilled,
         pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
-        disabled && styles.disabled,
+        tokenDisabled ? filled && styles.buttonDisabledHighContrast : disabled && styles.disabled,
       ]}
     >
-      <Icon size={large ? 25 : dense || inChip ? 20 : 21} color={filled ? (colors.onPrimary ?? colors.white) : tint ?? colors.ink} fill={fill ?? 'none'} strokeWidth={filled ? 2.2 : 1.9} />
+      <Icon size={large ? 25 : dense || inChip ? 20 : 21} color={iconColor} fill={tokenDisabled && fill && fill !== 'none' ? iconColor : fill ?? 'none'} strokeWidth={filled ? 2.2 : 1.9} />
     </Pressable>
   )
 }
@@ -772,7 +777,7 @@ function createStyles(colors: ThemeColors) {
     hiddenLabel: { opacity: 0 },
     loadingLabel: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
     buttonTextOnColor: { color: colors.white },
-    disabled: { opacity: 0.52 },
+    disabled: { opacity: highContrast ? 0.8 : 0.52 },
     // High-contrast disabled state: opaque token surface + dimmed text instead
     // of an opacity wash, which would undo the contrast the theme just added.
     buttonDisabledHighContrast: { backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },

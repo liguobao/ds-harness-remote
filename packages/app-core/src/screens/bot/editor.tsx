@@ -1,7 +1,8 @@
 import { forgetPendingCamera } from '../../services/android-camera-result'
 import { useEffect, useMemo, useState } from 'react'
 import * as ImagePicker from 'expo-image-picker'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Alert } from '../../ui/alert'
 import { strings as s } from '../../locales/i18n'
@@ -109,11 +110,11 @@ export function BotEffortBar({
               hitSlop={8}
               style={({ pressed }) => [
                 localStyles.resetBtn,
-                (!canReset || disabled) && { opacity: 0.35 },
+                (!canReset || disabled) && !colors.outlineWidth && { opacity: 0.35 },
                 pressed && { opacity: 0.7 },
               ]}
             >
-              <RotateCcw size={13} color={colors.muted} />
+              <RotateCcw size={13} color={colors.outlineWidth > 0 && (!canReset || disabled) ? colors.disabled : colors.muted} />
             </Pressable>
           )}
         </View>
@@ -223,18 +224,20 @@ function ExtraFoldersField({
 }) {
   const styles = useThemedStyles(createBotStyles)
   const { colors } = useTheme()
+  const addDisabled = busy || extraDirs.length >= 8
+  const addColor = addDisabled && colors.outlineWidth > 0 ? colors.disabled : colors.ink
   return (
     <View style={styles.field}>
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
         <Text style={styles.heading}>{s.bots.extraFolders}</Text>
         <Pressable
           accessibilityRole="button"
-          disabled={busy || extraDirs.length >= 8}
+          disabled={addDisabled}
           onPress={onAdd}
-          style={[styles.row, (busy || extraDirs.length >= 8) && { opacity: 0.4 }]}
+          style={[styles.row, addDisabled && !colors.outlineWidth && { opacity: 0.4 }]}
         >
-          <Plus size={14} color={colors.ink} />
-          <Text style={[styles.muted, { color: colors.ink, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
+          <Plus size={14} color={addColor} />
+          <Text style={[styles.muted, { color: addColor, fontWeight: '600' }]}>{s.bots.addFolder}</Text>
         </Pressable>
       </View>
       {extraDirs.map(dir => (
@@ -353,7 +356,7 @@ export function BotEditor({ kind, bot, room, state, client, busy, error, perform
   const groupedModels = useMemo(() => groupBotModels(state.models), [state.models])
   const selectedModelEntry = state.models.find(entry => text(entry.ref) === model)
   const selectedModelEngine = engineOfModel(model)
-  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><TextInput selectionColor={colors.selectionBg} accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
+  const field = (label: string, value: string, change: (value: string) => void, multiline = false) => <View style={styles.field}><Text style={styles.heading}>{label}</Text><ThemedTextInput accessibilityLabel={label} style={[styles.input, multiline && styles.multiline]} value={value} onChangeText={change} editable={!busy} multiline={multiline} placeholderTextColor={colors.muted} maxLength={multiline ? 12000 : label === s.bots.name && kind === 'bot' ? 40 : 200} /></View>
   const inRooms = useMemo(
     () => (bot ? state.rooms.filter(r => r.members.includes(bot.id)) : []),
     [bot, state.rooms],

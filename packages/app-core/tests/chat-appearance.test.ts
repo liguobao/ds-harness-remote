@@ -586,6 +586,10 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.brand!, colors.brandSoft!)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.searchMatchFg!, colors.searchMatchBg!)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.searchMatchActiveFg!, colors.searchMatchActiveBg!)).toBeGreaterThanOrEqual(7.0)
+          for (const backdrop of [colors.background, colors.codeSurface!, colors.surfaceStrong]) {
+            expect(contrastRatio(colors.searchMatchBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(colors.searchMatchActiveBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+          }
           expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
@@ -749,6 +753,7 @@ describe('chat appearance settings and syntax highlighting', () => {
             for (const kind of tokenKinds) {
               expect(palette[kind], `${paletteId}:${scheme}:${codeTheme}:${highContrast ? 'hc' : 'normal'} ${kind}`).toBe(base[kind])
               if (highContrast) {
+                expect(contrastRatio(palette[kind], palette.selectionBg!), `${kind} selected in ${codeScheme}`).toBeGreaterThanOrEqual(4.5)
                 expect(
                   contrastRatio(palette[kind], palette.background),
                   `${paletteId}:${scheme}:${codeTheme}:${kind} on ${palette.background}`,
@@ -756,6 +761,8 @@ describe('chat appearance settings and syntax highlighting', () => {
               }
             }
             if (highContrast) {
+              expect(contrastRatio(palette.selectionBg!, palette.background)).toBeGreaterThanOrEqual(3.0)
+              expect(contrastRatio(palette.plain, palette.selectionBg!)).toBeGreaterThanOrEqual(4.5)
               expect(contrastRatio(palette.plain, palette.background)).toBeGreaterThanOrEqual(7.0)
               expect(contrastRatio(palette.headerText, palette.headerBackground)).toBeGreaterThanOrEqual(7.0)
             }

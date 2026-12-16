@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, text, type BotObject } from '../../services/bot-catalog'
@@ -101,8 +102,7 @@ export function BotQuestion({ question, busy, answer, dismiss }: { question: Bot
         {(isMulti || needsCustomInput) && (
           <View style={localStyles.submitArea}>
             {needsCustomInput && (
-              <TextInput
-                selectionColor={colors.selectionBg}
+              <ThemedTextInput
                 style={styles.input}
                 value={custom}
                 onChangeText={setCustom}
