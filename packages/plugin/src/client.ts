@@ -10,6 +10,7 @@ import { connectedProgress, connectionErrorMessage, messageOf } from './client/p
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
+import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
 import type {
   ClientReact,
@@ -558,6 +559,7 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
+      ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
