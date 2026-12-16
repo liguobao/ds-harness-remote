@@ -113,7 +113,7 @@ export class AndroidRemoteRuntime {
   getStats() { return this.client.getStats() }
   getNetworkDetails() { return this.client.getNetworkDetails() }
   promoteTransport(options?: { preferLan?: boolean }) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
-  checkHealth(timeoutMs?: number) { return this.client.checkHealth(timeoutMs) }
+  checkHealth(timeoutMs?: number, options?: { confirm: boolean }) { return this.client.checkHealth(timeoutMs, options) }
 
   async close(options: { preserveRecovery?: boolean } = {}): Promise<void> {
     const generation = ++this.generation

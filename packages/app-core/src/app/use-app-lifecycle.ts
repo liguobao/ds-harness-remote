@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AppState } from 'react-native'
+import { AppState, Platform } from 'react-native'
 import NetInfo from '@react-native-community/netinfo'
 import { useLocales } from 'expo-localization'
 import * as SplashScreen from 'expo-splash-screen'
@@ -14,7 +14,7 @@ import { hydrateBrowseMemory, useBrowseMemory } from '../services/browse-memory'
 import { startBrowseTracking } from '../services/browse-tracking'
 import { ForegroundConnectionRecovery } from '../services/connection-recovery'
 import { useBotTeamStore } from '../state/bot-store'
-import { stopConnectionRecovery, useAppStore } from '../state/store'
+import { getConnectionGeneration, stopConnectionRecovery, useAppStore } from '../state/store'
 import { selectKnownMember } from '../state/store-state'
 
 export function useSystemLocaleSync() {
@@ -58,7 +58,7 @@ export function useAppLifecycle({
   const [bootstrapComplete, setBootstrapComplete] = useState(false)
   const [initialRouteChosen, setInitialRouteChosen] = useState(false)
   const didChooseInitialRoute = useRef(false)
-  const backgrounded = useRef(false)
+  const backgrounded = useRef(AppState.currentState === 'background')
   const networkRoute = useRef<NetworkRoute | undefined>(undefined)
 
   useEffect(() => {
@@ -165,40 +165,75 @@ export function useAppLifecycle({
       },
     )
     const unsubscribe = useAppStore.subscribe(() => recovery.update())
-    // The native service retains RN timers across Activity pause. Keep bounded
-    // recovery enabled while asleep, using the already running service.
-    recovery.setActive(true)
+    // Android's headless task can run a bounded retry ladder. iOS only
+    // has a short grace period, so leave recovery to the foreground probe.
+    const syncRecovery = (background: boolean) => {
+      if (Platform.OS === 'ios') recovery.setActive(!background)
+      else {
+        recovery.setBackground(background)
+        recovery.setActive(true)
+      }
+    }
+    syncRecovery(AppState.currentState === 'background')
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active' || state === 'background') syncRecovery(state === 'background')
+    })
     return () => {
+      subscription.remove()
       recovery.setActive(false)
       unsubscribe()
       void stopConnectionRecovery()
     }
   }, [])
 
-  useEffect(() => NetInfo.addEventListener(state => {
-    const nextRoute = networkRouteForNativeType(state.type)
-    const previousRoute = networkRoute.current
-    // Preserve the last confirmed route across NetInfo's transient `unknown`
-    // states so a later real local/remote move is still detected.
-    if (nextRoute !== 'unknown') networkRoute.current = nextRoute
-    if (state.isConnected === false) {
-      console.info('[dsh-remote] Network reported unavailable')
-      setOffline()
-      return
+  useEffect(() => {
+    let pending: ReturnType<typeof setTimeout> | undefined
+    let interruptedGeneration: number | undefined
+    const unsubscribe = NetInfo.addEventListener(state => {
+      const app = useAppStore.getState()
+      if (state.isConnected === false) {
+        if (app.connection.phase !== 'connected') {
+          if (app.connection.phase !== 'offline') setOffline()
+          return
+        }
+        // A brief "none" during handoff need not invalidate live streams.
+        // Repeated offline notifications must not extend the grace period.
+        const generation = getConnectionGeneration()
+        if (pending === undefined || generation !== interruptedGeneration) {
+          clearTimeout(pending)
+          interruptedGeneration = generation
+          pending = setTimeout(() => {
+            pending = undefined
+            const current = useAppStore.getState()
+            if (current.connection.phase === 'connected' && getConnectionGeneration() === generation) setOffline()
+          }, 2_000)
+        }
+        return
+      }
+      if (state.isConnected !== true) return
+      const interrupted = pending !== undefined && getConnectionGeneration() === interruptedGeneration
+      clearTimeout(pending)
+      pending = undefined
+      const nextRoute = networkRouteForNativeType(state.type)
+      const previousRoute = networkRoute.current
+      if (nextRoute !== 'unknown') networkRoute.current = nextRoute
+      if (backgrounded.current || app.selectedDevice === undefined || app.reauthRequired) return
+      if (app.connection.phase === 'offline' && app.connection.retryable !== false) {
+        void reconnect()
+      } else if (app.connection.phase === 'connected') {
+        if (shouldReconnectForNetworkRoute(previousRoute, nextRoute)) {
+          // A confirmed local/remote move needs a fresh ICE negotiation.
+          void reconnect()
+        } else if (interrupted) {
+          void app.resumeConnection()
+        }
+      }
+    })
+    return () => {
+      clearTimeout(pending)
+      unsubscribe()
     }
-    const app = useAppStore.getState()
-    if (app.connection.phase === 'offline' && app.connection.retryable !== false && app.selectedDevice !== undefined) {
-      void reconnect()
-      return
-    }
-    // A move onto/off the local network needs a fresh ICE negotiation. Without
-    // it an existing Relay channel remains selected even after Wi-Fi is ready.
-    if (shouldReconnectForNetworkRoute(previousRoute, nextRoute)
-      && app.connection.phase === 'connected' && app.selectedDevice !== undefined) {
-      console.info('[dsh-remote] Network route changed:', previousRoute, nextRoute)
-      void reconnect()
-    }
-  }), [reconnect, setOffline])
+  }, [reconnect, setOffline])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {

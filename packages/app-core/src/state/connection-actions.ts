@@ -144,7 +144,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         // network this attempt rides; the close/failure callbacks below write
         // under the same key, never a signature recomputed at close time.
         routeSignature = requestedTransports.join('+')
-        const relayOnlyActive = (get().relayDowngrades?.[routeSignature]?.until ?? 0) > Date.now()
+        const cooldownUntil = get().relayDowngrades?.[routeSignature]?.until ?? 0
+        const relayOnlyActive = cooldownUntil > Date.now()
         const forceRelay = options.forceRelay === true || preference === 'relay' || relayOnlyActive
         const preferredTransports = forceRelay ? ['relay'] as const : requestedTransports
         if (generation !== runtime.connectionGeneration) return false
@@ -168,6 +169,14 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
             preferredTransports: [...preferredTransports],
             forceRelay,
             liveTransportUpgrade: !forceRelay && preference === 'auto',
+            // Start recovery over Relay immediately. Only automatic mode may
+            // try a better leg after the route's cooldown on this same session.
+            ...(forceRelay && preference === 'auto' ? {
+              deferredUpgrade: {
+                after: Math.max(cooldownUntil, Date.now() + 30_000),
+                preferLan: requestedTransports.includes('lan'),
+              },
+            } : {}),
             onTransportUpgraded: () => {
               if (generation !== runtime.connectionGeneration) return
               void get().refreshConnectionNetworkDetails()
@@ -372,7 +381,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
 
     async resumeConnection() {
       const { selectedDevice, connection } = get()
-      if (selectedDevice === undefined) return
+      if (selectedDevice === undefined || get().reauthRequired) return
       if (connection.phase === 'offline') {
         if (connection.retryable === false) return
         await get().reconnect()
@@ -383,7 +392,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       // Both probes may race onClose, explicit disconnect or Host replacement.
       const canContinueAfterProbe = async () => {
         const current = get()
-        if (current.selectedDevice?.deviceId !== selectedDevice.deviceId) return false
+        if (current.reauthRequired || current.selectedDevice?.deviceId !== selectedDevice.deviceId) return false
         // onClose can invalidate the generation while confirming a retryable
         // offline carrier. Recover it before rejecting stale probe results.
         if (current.connection.phase === 'offline') {
@@ -439,7 +448,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       const healthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
       if (!await canContinueAfterProbe()) return
       if (!healthy) {
-        const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS).catch(() => false)
+        const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS, { confirm: true }).catch(() => false)
         if (!await canContinueAfterProbe()) return
         if (!retryHealthy) {
           console.info('[dsh-remote] Resume health check failed; reconnecting')

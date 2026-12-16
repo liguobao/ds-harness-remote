@@ -116,6 +116,7 @@ const hookHarness = vi.hoisted(() => {
 })
 
 const mocks = vi.hoisted(() => {
+  const platform = { OS: 'android' }
   const appStateListeners = new Set<(state: string) => void>()
   const linkingListeners = new Set<(event: { url: string }) => void>()
   let netInfoListener: ((state: { type: string; isConnected: boolean | null }) => void) | undefined
@@ -186,6 +187,7 @@ const mocks = vi.hoisted(() => {
   let sharePickState: { phase: 'idle' | 'pick-device' | 'pick-session'; revision: number } = { phase: 'idle', revision: 0 }
 
   const recoveryInstances: Array<{ setActive: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> }> = []
+  const getConnectionGeneration = vi.fn(() => 1)
   const stopConnectionRecovery = vi.fn(async () => undefined)
   const hideSplashAsync = vi.fn(async () => undefined)
   const hydrateBrowseMemory = vi.fn(async () => undefined)
@@ -212,6 +214,7 @@ const mocks = vi.hoisted(() => {
   })
 
   return {
+    platform,
     appStateListeners,
     linkingListeners,
     getNetInfoListener: () => netInfoListener,
@@ -233,6 +236,7 @@ const mocks = vi.hoisted(() => {
     getSharePickState: () => sharePickState,
     setSharePickState: (next: typeof sharePickState) => { sharePickState = next },
     recoveryInstances,
+    getConnectionGeneration,
     stopConnectionRecovery,
     hideSplashAsync,
     hydrateBrowseMemory,
@@ -259,6 +263,7 @@ vi.mock('react', async importOriginal => {
 })
 
 vi.mock('react-native', () => ({
+  Platform: mocks.platform,
   AppState: {
     addEventListener: vi.fn((_event: string, listener: (state: string) => void) => {
       mocks.appStateListeners.add(listener)
@@ -309,6 +314,7 @@ vi.mock('../src/services/browse-tracking', () => ({
 
 vi.mock('../src/services/connection-recovery', () => ({
   ForegroundConnectionRecovery: class {
+    setBackground = vi.fn()
     setActive = vi.fn()
     update = vi.fn()
     constructor() {
@@ -335,6 +341,7 @@ vi.mock('../src/services/share-intent', () => ({
 
 vi.mock('../src/state/store', () => ({
   useAppStore: mocks.useAppStoreFn,
+  getConnectionGeneration: mocks.getConnectionGeneration,
   stopConnectionRecovery: mocks.stopConnectionRecovery,
 }))
 
@@ -373,6 +380,7 @@ function makeDevice(overrides: Partial<RemoteDevice> = {}): RemoteDevice {
 function resetMocks() {
   hookHarness.reset()
   vi.clearAllMocks()
+  mocks.platform.OS = 'android'
   mocks.appStateListeners.clear()
   mocks.linkingListeners.clear()
   mocks.setNetInfoListener(undefined)
@@ -432,6 +440,58 @@ describe('useSystemLocaleSync', () => {
 describe('useAppLifecycle', () => {
   beforeEach(resetMocks)
   afterEach(() => hookHarness.reset())
+
+  it('pauses iOS reconnects in background and probes on return', () => {
+    mocks.platform.OS = 'ios'
+    mocks.appState.selectedDevice = makeDevice()
+    mocks.appState.connection = { phase: 'offline', retryable: true }
+    hookHarness.flush(() => useAppLifecycle({
+      routeName: 'chat', reset: vi.fn(), hostSwitcherOpen: false, setHostSwitcherOpen: vi.fn(),
+      homeMenuOpen: false, setHomeMenuOpen: vi.fn(),
+    }))
+    for (const listener of mocks.appStateListeners) listener('background')
+    expect(mocks.recoveryInstances[0]!.setActive).toHaveBeenLastCalledWith(false)
+    mocks.getNetInfoListener()!({ type: 'wifi', isConnected: true })
+    expect(mocks.appState.reconnect).not.toHaveBeenCalled()
+    for (const listener of mocks.appStateListeners) listener('active')
+    expect(mocks.recoveryInstances[0]!.setActive).toHaveBeenLastCalledWith(true)
+    expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+  })
+
+  it('absorbs a brief network gap and bounds repeated offline notifications', () => {
+    vi.useFakeTimers()
+    try {
+      mocks.appState.selectedDevice = makeDevice()
+      mocks.appState.connection = { phase: 'connected', retryable: true }
+      hookHarness.flush(() => useAppLifecycle({
+        routeName: 'chat', reset: vi.fn(), hostSwitcherOpen: false, setHostSwitcherOpen: vi.fn(),
+        homeMenuOpen: false, setHomeMenuOpen: vi.fn(),
+      }))
+      const notify = mocks.getNetInfoListener()!
+      notify({ type: 'wifi', isConnected: true })
+      notify({ type: 'none', isConnected: false })
+      vi.advanceTimersByTime(1_500)
+      notify({ type: 'wifi', isConnected: true })
+      vi.advanceTimersByTime(2_000)
+      expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+      expect(mocks.appState.setOffline).not.toHaveBeenCalled()
+      expect(mocks.appState.reconnect).not.toHaveBeenCalled()
+      notify({ type: 'none', isConnected: false })
+      vi.advanceTimersByTime(1_500)
+      notify({ type: 'none', isConnected: false })
+      notify({ type: 'unknown', isConnected: null })
+      vi.advanceTimersByTime(500)
+      expect(mocks.appState.setOffline).toHaveBeenCalledOnce()
+      notify({ type: 'none', isConnected: false })
+      mocks.getConnectionGeneration.mockReturnValueOnce(2)
+      vi.advanceTimersByTime(2_000)
+      expect(mocks.appState.setOffline).toHaveBeenCalledOnce()
+      notify({ type: 'none', isConnected: false })
+      hookHarness.reset()
+      vi.advanceTimersByTime(2_000)
+      expect(mocks.appState.setOffline).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
 
   it('selects initial route, hides splash, redirects on reauth, and manages recovery + NetInfo + AppState', async () => {
     const reset = vi.fn()

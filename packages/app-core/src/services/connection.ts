@@ -84,6 +84,7 @@ export interface AndroidConnectionOptions {
   fetchIceServers?: (connectionId: string) => Promise<RtcIceServer[]>
   /** Allow in-band upgrade after initial direct negotiation has fallen back to Relay. */
   liveTransportUpgrade?: boolean
+  deferredUpgrade?: { after: number; preferLan: boolean }
   onTransportUpgraded?: () => void
   onSecureHandshake?: () => void
   onWebRtcFallback?: () => void
@@ -124,12 +125,14 @@ export class AndroidRemoteConnection {
   private muxHandler?: MuxFrameHandler
   private transport?: AdaptiveTransport
   private secureChannel?: SecureTransport
+  private deferredUpgrade?: AndroidConnectionOptions['deferredUpgrade']
   private upgrader?: ClientLiveTransportUpgrader
   private connectionAttempt = 0
   private healthTimer?: ReturnType<typeof setTimeout>
   private healthFlight?: { core: RemoteClientCore; result: Promise<boolean>; deadline: number }
   /** Consecutive failed health probes for the active core; reset per carrier and on success. */
   private healthCheckFailures = 0
+  private healthSuccesses = 0
 
   async configureHistory(compact: boolean): Promise<void> {
     if (this.core !== undefined && this.compactHistorySupported) {
@@ -194,13 +197,17 @@ export class AndroidRemoteConnection {
         rediscoverGateway = event.rediscoverGateway === true
         // Refused/replaced credentials, protocol errors and malformed frames
         // need manual recovery; do not automatically compete for ownership.
-        const retryableControlClose = event.closeCode !== undefined
-          && classifyControlClose(event.closeCode, event.closeReason).retryable
+        const classification = event.closeCode === undefined ? undefined
+          : classifyControlClose(event.closeCode, event.closeReason)
+        const retryableControlClose = classification?.retryable
         retryableClose = event.reason !== 'invalid-control-frame'
           && !(event.closeCode !== undefined && !retryableControlClose && (event.closeCode >= 4000
             || [1002, 1003, 1007, 1008, 1009].includes(event.closeCode)))
         if (event.transport !== undefined) lastTransport = event.transport
-        connectionLog('disconnect', { reason: event.reason, closeCode: event.closeCode, transport: event.transport })
+        connectionLog('disconnect', {
+          reason: event.reason, closeCode: event.closeCode, transport: event.transport,
+          ...(classification && { heartbeatTimeout: classification.heartbeatTimeout, serverShutdown: classification.serverShutdown }),
+        })
       },
       onWebRtcFallback: (error, diagnostics) => {
         webRtcFallback = true
@@ -246,6 +253,7 @@ export class AndroidRemoteConnection {
         // connection that may already be stored on this instance.
         if (this.core !== core) return
         this.clearHealthTimer()
+        this.deferredUpgrade = undefined
         void this.upgrader?.close()
         this.upgrader = undefined
         this.secureChannel = undefined
@@ -289,7 +297,7 @@ export class AndroidRemoteConnection {
       if (attempt !== this.connectionAttempt || this.core !== core) throw new Error('The connection attempt was superseded.')
       // Only Relay fallback needs an in-band upgrade. Initial WebRTC legs use
       // unsequenced framing and must not enter the sequenced upgrade path.
-      if (wantDirectUpgrade && rtcFactory !== undefined && this.secureChannel !== undefined
+      if ((wantDirectUpgrade || options.deferredUpgrade) && rtcFactory !== undefined && this.secureChannel !== undefined
         && this.transport?.getStats().mode === 'Relay'
         && features.capabilities.includes(TRANSPORT_UPGRADE_CAPABILITY)) {
         const preferLan = (options.preferredTransports ?? ['lan']).includes('lan')
@@ -317,7 +325,8 @@ export class AndroidRemoteConnection {
           },
         })
         this.upgrader = upgrader
-        void upgrader.promote({ preferLan })
+        this.deferredUpgrade = options.deferredUpgrade
+        if (!options.deferredUpgrade) void upgrader.promote({ preferLan })
       }
       const emitFrame = (frame: MuxStreamFrame) => {
         if (this.core !== core) return
@@ -659,12 +668,19 @@ export class AndroidRemoteConnection {
     return stats && this.memberRelayUpload ? { ...stats, memberRelayUpload: true } : stats
   }
 
-  /** A locally open socket can be half-open after Android suspends networking. */
-  checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS): Promise<boolean> {
+  /** A locally open socket can be half-open after the OS suspends networking. */
+  checkHealth(timeoutMs = HEALTH_PROBE_TIMEOUT_MS, options?: { confirm: boolean }): Promise<boolean> {
     const core = this.core
     if (core === undefined || !core.getStats().connected) return Promise.resolve(false)
     const flight = this.healthFlight
     if (flight?.core === core) {
+      // A second deadline on the same stalled periodic RPC is not an
+      // independent confirmation. Accept success from either read-only RPC.
+      if (options?.confirm) {
+        const pending = this.raceHealthDeadline(flight.result, timeoutMs)
+        const fresh = this.probeHealth(core, timeoutMs)
+        return Promise.race([pending, fresh]).then(ok => ok || Promise.all([pending, fresh]).then(([a, b]) => a || b))
+      }
       // A caller with a tighter budget must not inherit the longer budget of an
       // in-flight probe: a resume that races the periodic probe still has to
       // give up after its own 2s. Only share the result when the probe will
@@ -696,7 +712,10 @@ export class AndroidRemoteConnection {
     try {
       // Existing authenticated, encrypted capability RPC; no new wire heartbeat.
       await core.rpc('harness.transport.describe', {}, undefined, { timeoutMs })
-      return this.core === core
+      if (this.core !== core) return false
+      this.healthSuccesses++
+      this.healthCheckFailures = 0
+      return true
     } catch {
       return false
     }
@@ -714,10 +733,16 @@ export class AndroidRemoteConnection {
       const probeTimeoutMs = Date.now() - dueAt >= SUSPENDED_TIMER_GAP_MS
         ? SUSPENDED_PROBE_TIMEOUT_MS
         : timeoutMs
+      const successes = this.healthSuccesses
       void this.checkHealth(probeTimeoutMs).then(healthy => {
         if (this.core !== core) return
-        if (healthy) {
-          this.healthCheckFailures = 0
+        // A later resume confirmation can succeed before this older RPC times out.
+        if (healthy || successes !== this.healthSuccesses) {
+          // Try once on a healthy carrier after cooldown, never from an
+          // overdue standalone timer racing resume or a replaced connection.
+          if (this.deferredUpgrade && Date.now() >= this.deferredUpgrade.after) {
+            void this.promoteTransport({ preferLan: this.deferredUpgrade.preferLan })
+          }
           this.scheduleHealthCheck(core)
           return
         }
@@ -745,6 +770,8 @@ export class AndroidRemoteConnection {
   }
 
   promoteTransport(options?: { preferLan?: boolean }): Promise<boolean> {
+    if (this.deferredUpgrade && Date.now() < this.deferredUpgrade.after) return Promise.resolve(false)
+    this.deferredUpgrade = undefined
     return this.upgrader?.promote(options) ?? Promise.resolve(false)
   }
 
@@ -790,6 +817,7 @@ export class AndroidRemoteConnection {
     this.lanWebIpv6 = false
     this.memberRelayUpload = false
     this.binaryUploads = false
+    this.deferredUpgrade = undefined
     const upgrader = this.upgrader
     this.upgrader = undefined
     this.secureChannel = undefined

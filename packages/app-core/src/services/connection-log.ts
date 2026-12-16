@@ -1,7 +1,7 @@
 /** Payload-free diagnostics for the current app process, bounded to 500 events. */
 const entries: string[] = []
 const limit = 500
-const allowed = new Set(['attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'transport',
+const allowed = new Set(['attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])

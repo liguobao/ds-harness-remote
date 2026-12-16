@@ -55,6 +55,7 @@ const testState = vi.hoisted(() => ({
   transportOptions: [] as AdaptiveTransportOptions[],
   transportMode: 'Relay' as 'LAN' | 'P2P' | 'TURN' | 'Relay',
   upgrades: 0,
+  promote: vi.fn(async (_options: unknown) => false),
 }))
 
 vi.mock('@ds-harness-remote/client-core', async () => {
@@ -63,7 +64,7 @@ vi.mock('@ds-harness-remote/client-core', async () => {
     ...actual,
     ClientLiveTransportUpgrader: class {
       constructor() { testState.upgrades += 1 }
-      async promote() { return false }
+      promote = testState.promote
       async close() {}
     },
     RemoteClientCore: class {
@@ -114,6 +115,7 @@ describe('AndroidRemoteConnection Harness transport selection', () => {
     testState.transportOptions.length = 0
     testState.transportMode = 'Relay'
     testState.upgrades = 0
+    testState.promote.mockClear()
   }
 beforeEach(prepareScenario1)
 afterEach(async () => {
@@ -143,6 +145,24 @@ afterEach(async () => {
       expect(testState.upgrades).toBe(row.upgrades)
       await connection.close()
     } })), prepareScenario1)
+  })
+
+  it('respects automatic Relay cooldown and cancels promotion on replacement', async () => {
+    vi.useFakeTimers()
+    testState.capabilities = ['harness.remote.v1', 'remote.transport.upgrade.v1']
+    const connection = new AndroidRemoteConnection()
+    const connect = (delay: number) => connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined, {
+      forceRelay: true, preferredTransports: ['relay'], deferredUpgrade: { after: Date.now() + delay, preferLan: true },
+    })
+    await connect(1_000)
+    await connect(30_000)
+    await vi.advanceTimersByTimeAsync(29_999)
+    await connection.promoteTransport()
+    expect(testState.promote).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(45_001)
+    expect(testState.promote).toHaveBeenCalledOnce()
+    expect(testState.promote).toHaveBeenCalledWith({ preferLan: true })
+    await connection.close()
   })
 
   it('scopes binary upload support to the current Host and clears it on close', async () => {
@@ -375,6 +395,22 @@ afterEach(async () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('confirms a timed-out resume with a fresh read even if a periodic probe is stuck', async () => {
+    vi.useFakeTimers()
+    const connection = new AndroidRemoteConnection()
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    const rpc = vi.spyOn(testState.cores[0]!, 'rpc').mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 15_000)))
+    const periodic = connection.checkHealth()
+    const first = connection.checkHealth(2_000)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(await first).toBe(false)
+    expect(await connection.checkHealth(2_000, { confirm: true })).toBe(true)
+    expect(rpc).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(13_000)
+    await periodic
+    await connection.close()
   })
 
   it('starts a replacement carrier with a clean health-probe history', async () => {
