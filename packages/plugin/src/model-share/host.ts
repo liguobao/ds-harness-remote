@@ -135,6 +135,7 @@ interface ActiveStream {
 }
 
 const ROUTE_SEPARATOR = '::'
+const LEGACY_REMOTE_HOST_PROVIDER_ID = 'remote-host'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
@@ -205,6 +206,69 @@ export function grantAllows(policy: HostLendingPolicy, provider: string, model: 
 /** Model routes shared by this Host. */
 export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
   return new Set(policy.enabled ? policy.models : [])
+}
+
+/**
+ * Restore Host-native `source.provider` / `source.model` on assistant messages
+ * sent by older borrowers (`<= 0.6.11`) that did not unwrap `remote-host`
+ * history before `model.share.open`.
+ *
+ * Fails closed unless `localHostId` is known and `source.model` explicitly
+ * starts with `${localHostId}::` followed by a valid `<provider>::<model>`
+ * route key: bare routes and other Hosts' prefixes remain under `remote-host`
+ * so Host-side `LlmRuntime.forAdapter()` strips their `replayState`.
+ *
+ * Copy-on-write: returns the input array unchanged when nothing needs
+ * rewriting and never mutates frozen input messages.
+ */
+function restoreLegacyBorrowedSources(
+  messages: unknown[],
+  localHostId?: string,
+): unknown[] {
+  if (localHostId === undefined || localHostId === '') return messages
+  const hostPrefix = `${localHostId}${ROUTE_SEPARATOR}`
+  let rewritten: unknown[] | undefined
+  for (const [index, message] of messages.entries()) {
+    if (message === null || typeof message !== 'object') {
+      rewritten?.push(message)
+      continue
+    }
+    const record = message as Record<string, unknown>
+    if (record.role !== 'assistant') {
+      rewritten?.push(message)
+      continue
+    }
+    const source = record.source
+    if (source === null || typeof source !== 'object') {
+      rewritten?.push(message)
+      continue
+    }
+    const src = source as Record<string, unknown>
+    if (
+      src.kind !== 'model'
+      || src.provider !== LEGACY_REMOTE_HOST_PROVIDER_ID
+      || typeof src.model !== 'string'
+      || !src.model.startsWith(hostPrefix)
+    ) {
+      rewritten?.push(message)
+      continue
+    }
+    const restored = parseRouteKey(src.model.slice(hostPrefix.length))
+    if (restored === undefined) {
+      rewritten?.push(message)
+      continue
+    }
+    rewritten ??= messages.slice(0, index)
+    rewritten.push({
+      ...record,
+      source: {
+        ...src,
+        provider: restored.provider,
+        model: restored.model,
+      },
+    })
+  }
+  return rewritten ?? messages
 }
 
 /** Collect retained (non-offloaded) image attachment ids and replace offloaded image blocks with Host-safe placeholders. */
@@ -281,6 +345,8 @@ export class ModelShareHost {
     private readonly deviceId: string = '',
     private readonly concurrency: HostLendingBudget = { active: 0 },
     private readonly controlAllowed: () => boolean = () => true,
+    /** This lending Host's own device id, used to unwrap legacy borrower history. */
+    private readonly localHostId?: string,
   ) {}
 
   /** `model.share.attach` — stage one image in memory for a single request. */
@@ -630,10 +696,11 @@ export class ModelShareHost {
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
     try {
       const requestAttachments = this.buildRequestAttachments(active)
+      const messages = restoreLegacyBorrowedSources(request.messages, this.localHostId)
       const options: Record<string, unknown> = {
         provider,
         model,
-        messages: request.messages,
+        messages,
         ...(request.system === undefined ? {} : { system: request.system }),
         signal: active.abort.signal,
         ...(requestAttachments === undefined ? {} : { attachments: requestAttachments }),

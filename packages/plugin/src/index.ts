@@ -469,7 +469,7 @@ async function activate(
         })
       }
       const lendingFactory = modelShareEnabled
-        ? (deviceId: string) => {
+        ? (deviceId: string, localHostId?: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
             const host = new ModelShareHost(
@@ -479,6 +479,7 @@ async function activate(
               deviceId,
               lendingConcurrency,
               isHostControlAllowed,
+              localHostId,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
