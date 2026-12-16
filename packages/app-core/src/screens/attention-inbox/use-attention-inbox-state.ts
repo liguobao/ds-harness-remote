@@ -128,8 +128,8 @@ export function useAttentionInboxState(visible: boolean) {
   const sections = useMemo(
     () => [
       { key: 'attention', title: strings.attention.sectionAttention, data: groups.attention },
-      { key: 'finished', title: strings.attention.sectionFinished, data: groups.finished },
       { key: 'running', title: strings.attention.sectionRunning, data: groups.running },
+      { key: 'finished', title: strings.attention.sectionFinished, data: groups.finished },
     ].filter(section => section.data.length > 0),
     [groups],
   )
