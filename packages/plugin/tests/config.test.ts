@@ -12,7 +12,7 @@ describe('plugin config', () => {
       sidebar: { entry: 'compact' },
       forceRelay: false,
       reconnect: { enabled: true, initialDelayMs: 4_000, maxDelayMs: 30_000, jitter: 0.2 },
-      codex: { enabled: true, binary: 'codex' },
+      codex: { enabled: false, binary: 'codex' },
       cursor: { enabled: false, binary: 'agent' },
     })
     expect(resolveConfig({}, { DSH_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
@@ -24,7 +24,7 @@ describe('plugin config', () => {
     expect(resolveConfig({ remoteTools: { enabled: false } }, {}).remoteTools?.enabled).toBe(false)
   })
 
-  it('allows the default-on Codex domain to be disabled and rejects obsolete workspace filters', () => {
+  it('starts Codex only after the Host enables it and rejects obsolete workspace filters', () => {
     expect(resolveConfig({ codex: { enabled: false } }, {})).toMatchObject({
       codex: { enabled: false, binary: 'codex' },
     })
@@ -35,6 +35,18 @@ describe('plugin config', () => {
       codex: { enabled: true, binary: '/opt/codex/bin/codex' },
     })
     expect(() => resolveConfig({ codex: { enabled: true, allowedRoots: ['/workspace'] } } as never)).toThrow()
+  })
+
+  it('keeps Agent backends off until the Host enables each backend', () => {
+    const ids = ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi']
+    for (const input of [{}, { acp: {} }, { acp: { enabled: true, backends: [{ id: 'kimi', enabled: true }] } }]) {
+      const config = resolveConfig(input, {})
+      for (const backend of config.acp?.backends ?? []) {
+        if (input.acp?.backends?.some(item => item.id === backend.id)) continue
+        if (ids.includes(backend.id)) expect(backend.enabled, backend.id).toBe(false)
+      }
+    }
+    expect(resolveConfig({ acp: { backends: [{ id: 'antigravity', enabled: true }] } }, {}).acp?.backends.find(item => item.id === 'antigravity')?.enabled).toBe(true)
   })
 
   it('preserves independent ACP launch options and scopes legacy Cursor configuration to Cursor', () => {

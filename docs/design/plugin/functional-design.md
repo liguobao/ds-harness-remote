@@ -92,7 +92,7 @@ Desktop Client 随机本机监听端口承载独立 preview origin；Header 提�
 
 ## 6. CodeX 与 ACP
 
-CodeX 默认开启，通过 stdio App Server 访问固定方法。
+CodeX 默认关闭。Host 明确开启后，通过 stdio App Server 访问固定方法。
 Workspace authority 优先 `project/list`，缺少有效根目录才回退到 `thread/list` 已返回的绝对 cwd。
 `project/create` 仅注册 Host 真实目录，realpath + 目录验证后由 App Server 返回 Project 扩展 authority。
 新 Thread 子目录需词法路径与 realpath 双重校验；已有 Thread 操作也重新校验归属。

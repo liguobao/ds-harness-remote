@@ -20,7 +20,7 @@ Desktop 复用 Harness 原生 UI；Android 提供适合移动端的工作区、�
 - 终端授权通过独立 CLI 提供；dsh-TUI Host 使用同版本独立 `ds-harness-remote-tui` 组合包，见[安装说明](../../packages/tui/README.md)。
 - 后端设置保存后热更新，工作区可用性由实际就绪状态决定。
 
-CodeX 默认开启、Cursor 默认关闭；其他 ACP 后端以 Host 配置和实际就绪状态为准。
+CodeX 和全部 ACP 后端默认关闭。Host 必须明确开启所需后端。
 原生终端默认开启，loopback 端口默认未授权。以上默认值不能代替账号、identity 或 capability 校验。
 
 ## 仓库边界
