@@ -5,7 +5,7 @@ import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
-import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
+import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
@@ -482,9 +482,8 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          const isVirtualBackend = pending.backend === 'codex' || pending.backend === 'cursor' || pending.backend === 'antigravity' || pending.backend === 'pi' || pending.backend === 'opencode' || pending.backend === 'claude' || pending.backend === 'hermes' || pending.backend === 'kimi'
-          if (isVirtualBackend && pending.sessionId !== undefined
-            && sessionSnapshot.phase !== 'ready') return
+          if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
+            && !sessionSnapshot.ids.includes(pending.sessionId)) return
 
           opening = true
           unsubscribeWorkspaces?.()
@@ -497,10 +496,8 @@ window.__ModuleLoader__.load({
           const connectWorkspace = (workspaceId: string): Promise<string> => navigation !== undefined
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
-          const open = isVirtualBackend && pending.sessionId !== undefined
-            ? sessionSnapshot.ids.includes(pending.sessionId)
-              ? Promise.resolve(pending.sessionId)
-              : connectWorkspace(pending.workspaceId)
+          const open = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+            ? Promise.resolve(pending.sessionId)
             : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
@@ -524,7 +521,7 @@ window.__ModuleLoader__.load({
         }
 
         void control<RemoteStatus>('status').then(status => {
-          const pending = status.workspaceSelection ?? storedWorkspaceSelection()
+          const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           if (disposed || status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending

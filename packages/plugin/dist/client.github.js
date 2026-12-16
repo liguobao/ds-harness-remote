@@ -4183,6 +4183,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   // packages/plugin/src/client/navigation.ts
   init_page_globals();
   var pendingWorkspaceSelectionKey = "dsh-remote:pending-workspace-selection";
+  function mergePendingWorkspaceSelection(host, stored) {
+    return host === void 0 ? stored : stored === void 0 || host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId || host.backend !== void 0 && stored.backend !== void 0 && host.backend !== stored.backend || typeof stored.sessionId != "string" || stored.sessionId.length === 0 ? host : {
+      ...host,
+      sessionId: stored.sessionId,
+      ...host.backend === void 0 && stored.backend !== void 0 ? { backend: stored.backend } : {}
+    };
+  }
   function storedWorkspaceSelection() {
     let raw = page.sessionStorage.getItem(pendingWorkspaceSelectionKey);
     if (raw !== null)
@@ -6911,17 +6918,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       notices.clear(), closeBanner();
     }, openItem = (item) => {
       let status = statusFeed.getSnapshot();
-      status !== void 0 && (page.focus(), openTaskNotificationSession({
-        item,
-        status,
-        control,
-        sessions,
-        workspaces,
-        uiWorkspace: options.uiWorkspace?.()
-      }).catch(() => {
-      }), taskNotificationAckRequired(item) && control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
+      status !== void 0 && (page.focus(), (async () => {
+        taskNotificationAckRequired(item) && await control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
+        }), await openTaskNotificationSession({
+          item,
+          status,
+          control,
+          sessions,
+          workspaces,
+          uiWorkspace: options.uiWorkspace?.()
+        });
+      })().catch(() => {
       }));
     }, showBanner = (item) => {
+      if (disposed) return;
       closeBanner(), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
       let title = pageDocument.createElement("strong");
       title.textContent = item.sessionTitle;
@@ -6942,17 +6952,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return;
       }
       let show = () => {
-        if (disposed || NotificationCtor.permission !== "granted") {
-          showBanner(item);
-          return;
-        }
-        try {
-          let notice = new NotificationCtor(title, { body, tag: key });
-          notices.set(key, notice), notice.onclick = () => {
-            notice.close(), notices.delete(key), openItem(item);
-          };
-        } catch {
-          showBanner(item);
+        if (!disposed) {
+          if (NotificationCtor.permission !== "granted") {
+            showBanner(item);
+            return;
+          }
+          try {
+            let notice = new NotificationCtor(title, { body, tag: key });
+            notices.set(key, notice), notice.onclick = () => {
+              notice.close(), notices.delete(key), openItem(item);
+            };
+          } catch {
+            showBanner(item);
+          }
         }
       };
       if (NotificationCtor.permission === "granted") {
@@ -6964,8 +6976,10 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return;
       }
       NotificationCtor.requestPermission().then((permission) => {
-        permission === "granted" ? show() : showBanner(item);
-      }).catch(() => showBanner(item));
+        disposed || (permission === "granted" ? show() : showBanner(item));
+      }).catch(() => {
+        disposed || showBanner(item);
+      });
     }, observe = (status) => {
       if (disposed) return;
       typeof status?.taskNotificationsEnabled == "boolean" && preference.publish(status.taskNotificationsEnabled);
@@ -9566,11 +9580,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             if (disposed || opening || selection === void 0) return;
             let pending = selection, workspaceSnapshot = ctx.workspaces.list.getSnapshot();
             if (!workspacesReady(workspaceSnapshot) || !workspaceSnapshot.items.some((workspace) => workspace.workspaceId === pending.workspaceId)) return;
-            let sessionSnapshot = ctx.sessions.list.getSnapshot(), isVirtualBackend = pending.backend === "codex" || pending.backend === "cursor" || pending.backend === "antigravity" || pending.backend === "pi" || pending.backend === "opencode" || pending.backend === "claude" || pending.backend === "hermes" || pending.backend === "kimi";
-            if (isVirtualBackend && pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready") return;
+            let sessionSnapshot = ctx.sessions.list.getSnapshot();
+            if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
             let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId);
-            (isVirtualBackend && pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
+            (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
               if (!disposed) {
                 if (navigation !== void 0)
                   navigation.openSession(sessionId);
@@ -9588,7 +9602,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             });
           };
           return control("status").then((status) => {
-            let pending = status.workspaceSelection ?? storedWorkspaceSelection();
+            let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
             disposed || status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
           }).catch(() => {
           }), () => {

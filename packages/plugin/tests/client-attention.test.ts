@@ -168,6 +168,43 @@ describe('ClientAttentionFollow', () => {
     follow.sync(undefined)
     expect(follow.snapshot()).toBeUndefined()
   })
+
+  it('keeps a handshake upsert that arrives before the follow snapshot is applied', async () => {
+    let releaseFollow: ((value: unknown) => void) | undefined
+    const listeners = new Set<(envelope: { event: string; data: unknown }) => void>()
+    const core = {
+      rpc: vi.fn(async (method: string) => {
+        if (method === 'attention.follow') {
+          return await new Promise(resolve => { releaseFollow = resolve })
+        }
+        if (method === 'attention.unfollow') return {}
+        throw new Error(method)
+      }),
+      onEvent: (handler: (envelope: { event: string; data: unknown }) => void) => {
+        listeners.add(handler)
+        return () => { listeners.delete(handler) }
+      },
+      emit(data: unknown) {
+        for (const listener of listeners) listener({ event: 'attention.follow.event', data })
+      },
+    }
+    const follow = new ClientAttentionFollow(logger())
+    follow.sync(remote(core as never))
+    await vi.waitFor(() => { expect(releaseFollow).toEqual(expect.any(Function)) })
+    core.emit({
+      type: 'upsert',
+      revision: 2,
+      digest: digest(2),
+      item: item({ id: 'new-2', sessionId: 'sess-2', updatedAt: 2 }),
+    })
+    releaseFollow!({
+      revision: 1,
+      digest: digest(1),
+      items: [item({ id: 'old-1' })],
+    })
+    await vi.waitFor(() => { expect(follow.snapshot()?.revision).toBe(2) })
+    expect(follow.snapshot()?.items.map(row => row.id)).toEqual(['new-2', 'old-1'])
+  })
 })
 
 describe('attention.ackUnread control route', () => {

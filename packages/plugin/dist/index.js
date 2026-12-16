@@ -82488,10 +82488,16 @@ var ClientAttentionFollow = class {
     this.abort = abort;
     this.remote = remote;
     const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client));
+    const pendingEvents = [];
+    let live = false;
     try {
       const subscription = await client.follow({
         onEvent: (event2) => {
           if (generation !== this.generation || this.remote !== remote) return;
+          if (!live) {
+            pendingEvents.push(event2);
+            return;
+          }
           this.state = applyAttentionFollowEvent(this.state, event2);
           this.publish(remote.target.deviceId);
         },
@@ -82510,6 +82516,10 @@ var ClientAttentionFollow = class {
         digest: subscription.initial.digest,
         items: subscription.initial.items
       });
+      for (const event2 of pendingEvents) {
+        this.state = applyAttentionFollowEvent(this.state, event2);
+      }
+      live = true;
       this.publish(remote.target.deviceId);
     } catch (error62) {
       if (generation !== this.generation) return;

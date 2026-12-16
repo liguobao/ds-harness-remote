@@ -1,15 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   attentionAlertKey,
   decideTaskNotifications,
+  installTaskNotifications,
   readAttentionSnapshot,
   taskNotificationAckRequired,
   taskNotificationBody,
   type TaskNotificationItem,
   type TaskNotificationSnapshot,
+  type TaskNotificationsPreference,
 } from '../src/client/task-notifications.js'
 import type { RemoteStatus } from '../src/client/types.js'
+import type { StatusFeed } from '../src/status-stream.js'
 
 const completed: TaskNotificationItem = {
   id: 'item-1',
@@ -282,3 +285,164 @@ describe('desktop task notification decisions', () => {
       .toBe('harness · Waiting for your answer · tests passed')
   })
 })
+
+describe('installTaskNotifications', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('does not mount a banner after dispose while notification permission is still pending', async () => {
+    const scene = createNoticeScene({ permission: 'default' })
+    const stop = installTaskNotifications(scene.options)
+    scene.emit(status(snapshot([])))
+    scene.emit(status(snapshot([completed]), { connected: true }))
+    await Promise.resolve()
+    expect(scene.permissionRequested).toBe(true)
+
+    stop()
+    scene.resolvePermission('denied')
+    await Promise.resolve()
+    expect(scene.banners()).toEqual([])
+  })
+
+  it('acknowledges unread rows before a cross-workspace reload', async () => {
+    const scene = createNoticeScene({ permission: 'denied' })
+    let releaseAck: (() => void) | undefined
+    scene.control.mockImplementation(async (endpoint: string, _payload?: unknown) => {
+      if (endpoint === 'attention.ackUnread') {
+        await new Promise<void>(resolve => { releaseAck = resolve })
+        return { ok: true }
+      }
+      if (endpoint === 'workspaces.list') return [{ workspaceId: 'ws-1', path: '/repo' }]
+      if (endpoint === 'workspace.open') return {}
+      throw new Error(endpoint)
+    })
+    const stop = installTaskNotifications(scene.options)
+    scene.emit(status(snapshot([]), { target: { deviceId: 'host-a', name: 'Host A' } }))
+    scene.emit(status(snapshot([completed]), { target: { deviceId: 'host-a', name: 'Host A' } }))
+    const banner = scene.banners()[0]
+    expect(banner).toBeDefined()
+    const open = findButton(banner, 'taskNotifyOpen')
+    expect(open).toBeDefined()
+    open!.click()
+    await vi.waitFor(() => { expect(releaseAck).toEqual(expect.any(Function)) })
+    expect(scene.reload).not.toHaveBeenCalled()
+    const endpoints = (): string[] => scene.control.mock.calls.map(call => String(call[0]))
+    expect(endpoints()).toEqual(['attention.ackUnread'])
+
+    releaseAck!()
+    await vi.waitFor(() => { expect(scene.reload).toHaveBeenCalledTimes(1) })
+    expect(endpoints()).toEqual([
+      'attention.ackUnread',
+      'workspaces.list',
+      'workspace.open',
+    ])
+    stop()
+  })
+})
+
+function findButton(node: unknown, label: string): { click: () => void } | undefined {
+  if (node === null || typeof node !== 'object') return undefined
+  const element = node as { textContent?: string; children?: unknown[]; click?: () => void }
+  if (element.textContent === label && typeof element.click === 'function') return element as { click: () => void }
+  for (const child of element.children ?? []) {
+    const found = findButton(child, label)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+function createNoticeScene(options: { permission: NotificationPermission }) {
+  const banners: Array<{ className: string; open: { click: () => void }; remove: () => void }> = []
+  const make = (tag: string) => {
+    const listeners = new Map<string, Array<() => void>>()
+    const node = {
+      tag,
+      className: '',
+      textContent: '',
+      children: [] as unknown[],
+      setAttribute() {},
+      append(...nodes: unknown[]) { node.children.push(...nodes) },
+      addEventListener(type: string, listener: () => void) {
+        const list = listeners.get(type) ?? []
+        list.push(listener)
+        listeners.set(type, list)
+      },
+      click() {
+        for (const listener of listeners.get('click') ?? []) listener()
+      },
+      remove() {
+        const index = banners.indexOf(node as never)
+        if (index >= 0) banners.splice(index, 1)
+      },
+    }
+    return node
+  }
+  let resolvePermission: ((value: NotificationPermission) => void) | undefined
+  let permissionRequested = false
+  class FakeNotification {
+    static permission = options.permission
+    static requestPermission() {
+      permissionRequested = true
+      return new Promise<NotificationPermission>(resolve => { resolvePermission = resolve })
+    }
+    close() {}
+    onclick: (() => void) | null = null
+  }
+  const reload = vi.fn()
+  const control = vi.fn(async (_endpoint: string, _payload?: unknown) => ({}))
+  const preference: TaskNotificationsPreference = {
+    read: () => true,
+    subscribe: () => () => undefined,
+    publish: () => undefined,
+  }
+  let current: RemoteStatus | undefined
+  const listeners = new Set<(status: RemoteStatus) => void>()
+  const statusFeed: StatusFeed<RemoteStatus> = {
+    getSnapshot: () => current,
+    subscribe: listener => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+    close: () => { listeners.clear() },
+  }
+  vi.stubGlobal('document', {
+    visibilityState: 'hidden',
+    hasFocus: () => false,
+    body: {
+      append(node: { className: string }) {
+        if (node.className === 'dshRemoteTaskNotice') banners.push(node as never)
+      },
+    },
+    createElement: (tag: string) => make(tag),
+  })
+  vi.stubGlobal('window', {
+    Notification: FakeNotification,
+    focus: () => undefined,
+    location: { reload },
+    localStorage: { getItem: () => null },
+    sessionStorage: { setItem: () => undefined },
+  })
+  return {
+    control,
+    reload,
+    get permissionRequested() { return permissionRequested },
+    banners: () => banners,
+    resolvePermission(value: NotificationPermission) { resolvePermission?.(value) },
+    emit(next: RemoteStatus) {
+      current = next
+      for (const listener of [...listeners]) listener(next)
+    },
+    options: {
+      statusFeed,
+      control: control as never,
+      sessions: { list: { getSnapshot: () => ({ ids: [], phase: 'ready' }), subscribe: () => () => undefined } },
+      workspaces: {
+        list: { getSnapshot: () => ({ items: [], baselinesReady: true }), subscribe: () => () => undefined },
+        connectWorkspace: async () => 'sess-default',
+      },
+      preference,
+      t: ((key: string) => key) as never,
+    },
+  }
+}

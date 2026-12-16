@@ -238,20 +238,23 @@ export function installTaskNotifications(options: {
     const status = statusFeed.getSnapshot()
     if (status === undefined) return
     window.focus()
-    void openTaskNotificationSession({
-      item,
-      status,
-      control,
-      sessions,
-      workspaces,
-      uiWorkspace: options.uiWorkspace?.(),
-    }).catch(() => undefined)
-    if (taskNotificationAckRequired(item)) {
-      void control('attention.ackUnread', { itemIds: [item.id] }).catch(() => undefined)
-    }
+    void (async () => {
+      if (taskNotificationAckRequired(item)) {
+        await control('attention.ackUnread', { itemIds: [item.id] }).catch(() => undefined)
+      }
+      await openTaskNotificationSession({
+        item,
+        status,
+        control,
+        sessions,
+        workspaces,
+        uiWorkspace: options.uiWorkspace?.(),
+      })
+    })().catch(() => undefined)
   }
 
   const showBanner = (item: TaskNotificationItem): void => {
+    if (disposed) return
     closeBanner()
     banner = document.createElement('div')
     banner.className = 'dshRemoteTaskNotice'
@@ -286,7 +289,8 @@ export function installTaskNotifications(options: {
       return
     }
     const show = (): void => {
-      if (disposed || NotificationCtor.permission !== 'granted') {
+      if (disposed) return
+      if (NotificationCtor.permission !== 'granted') {
         showBanner(item)
         return
       }
@@ -311,9 +315,13 @@ export function installTaskNotifications(options: {
       return
     }
     void NotificationCtor.requestPermission().then(permission => {
+      if (disposed) return
       if (permission === 'granted') show()
       else showBanner(item)
-    }).catch(() => showBanner(item))
+    }).catch(() => {
+      if (disposed) return
+      showBanner(item)
+    })
   }
 
   const observe = (status: RemoteStatus | undefined): void => {

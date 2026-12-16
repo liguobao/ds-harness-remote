@@ -6,7 +6,7 @@ import {
   type AttentionFollowSubscription,
   type AttentionInboxState,
 } from '@ds-harness-remote/client-core'
-import type { AttentionItem } from '@ds-harness-remote/protocol'
+import type { AttentionFollowEvent, AttentionItem } from '@ds-harness-remote/protocol'
 import { ClientModeError, type ConnectedRemote } from './client-runtime-contract.js'
 import type { SafeLogger } from './logging.js'
 import { safeErrorCode } from './safe-error.js'
@@ -92,10 +92,16 @@ export class ClientAttentionFollow {
     this.abort = abort
     this.remote = remote
     const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client))
+    const pendingEvents: AttentionFollowEvent[] = []
+    let live = false
     try {
       const subscription = await client.follow({
         onEvent: event => {
           if (generation !== this.generation || this.remote !== remote) return
+          if (!live) {
+            pendingEvents.push(event)
+            return
+          }
           this.state = applyAttentionFollowEvent(this.state, event)
           this.publish(remote.target.deviceId)
         },
@@ -114,6 +120,10 @@ export class ClientAttentionFollow {
         digest: subscription.initial.digest,
         items: subscription.initial.items,
       })
+      for (const event of pendingEvents) {
+        this.state = applyAttentionFollowEvent(this.state, event)
+      }
+      live = true
       this.publish(remote.target.deviceId)
     } catch (error) {
       if (generation !== this.generation) return
