@@ -2821,54 +2821,98 @@ describe('borrower replayState source projection', () => {
     expect(foreignHostMessage.source.replayState).toBe(foreignReplay)
   })
 
-  it('unwraps unambiguous bare route keys for the target Host without mutating plain history', async () => {
-    const openedRequests: Array<{ modelId: string; messages: unknown[] }> = []
-    const hostA = {
-      hostId: 'host-a',
-      hostName: 'Host A',
+  it('fails closed for bare-route and removed-host history and preserves array identity on no-op', async () => {
+    const openedRequests: Array<{ hostId: string; modelId: string; messages: unknown[] }> = []
+    const makeSource = (hostId: string, hostName: string) => ({
+      hostId,
+      hostName,
       models: () => [
-        { id: 'lab::m-think', provider: 'lab', model: 'm-think', name: 'Think' },
+        { id: 'lab::m-think', provider: 'lab', model: 'm-think', name: `Think ${hostId}` },
       ] as SharedModel[],
       list: async () => ({ enabled: true, models: [] }),
       open: async (req: { modelId: string; streamId: string; messages: unknown[] }) => {
-        openedRequests.push({ modelId: req.modelId, messages: req.messages })
+        openedRequests.push({ hostId, modelId: req.modelId, messages: req.messages })
         return { streamId: req.streamId }
       },
       drain: async () => ({ chunks: [{ type: 'finish', reason: { kind: 'stop' } }], done: true }),
       close: async () => undefined,
-    }
-    const adapter = new RemoteModelAdapter([hostA])
-    const replayState = { response: { opaque: 'bare-1' } }
+    })
 
-    for await (const _chunk of adapter.stream({
+    // Case 1: Two Hosts share the same bare route; ambiguous bare-route history must strip replayState.
+    const dualAdapter = new RemoteModelAdapter([makeSource('host-a', 'Host A'), makeSource('host-b', 'Host B')])
+    const bareReplay = { response: { kind: 'pi-ai', provider: 'lab', model: 'm-think' } }
+    for await (const _chunk of dualAdapter.stream({
       provider: REMOTE_HOST_PROVIDER_ID,
       model: 'lab::m-think',
       messages: [
         { role: 'user', content: [{ type: 'text', text: 'hi' }] },
         {
           role: 'assistant',
-          id: 'm-bare',
+          id: 'm-ambiguous-bare',
           content: [{ type: 'text', text: 'reply' }],
-          source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState },
+          source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: bareReplay },
         },
       ] as never,
     } as GenerateOptions)) { /* drain */ }
 
     expect(openedRequests).toHaveLength(1)
-    expect((openedRequests[0]!.messages[1] as { source: Record<string, unknown> }).source).toEqual({
+    expect(openedRequests[0]!.hostId).toBe('host-a')
+    expect(openedRequests[0]!.modelId).toBe('lab::m-think')
+    const ambiguousSent = (openedRequests[0]!.messages[1] as { source: Record<string, unknown> }).source
+    expect(ambiguousSent).toEqual({
       kind: 'model',
-      provider: 'lab',
-      model: 'm-think',
-      replayState,
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'lab::m-think',
     })
+    expect('replayState' in ambiguousSent).toBe(false)
+
+    // Case 2: Previous Host was removed from the catalog; neither bare-route nor removed-host history
+    // may be attributed to the remaining Host based on the current request route.
+    dualAdapter.removeSource('host-b')
+    const removedReplay = { response: { opaque: 'from-removed-host-b' } }
+    for await (const _chunk of dualAdapter.stream({
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'lab::m-think',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'hi again' }] },
+        {
+          role: 'assistant',
+          id: 'm-single-bare',
+          content: [{ type: 'text', text: 'bare after removal' }],
+          source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'lab::m-think', replayState: bareReplay },
+        },
+        {
+          role: 'assistant',
+          id: 'm-removed-host',
+          content: [{ type: 'text', text: 'prefixed removed host' }],
+          source: { kind: 'model', provider: REMOTE_HOST_PROVIDER_ID, model: 'host-b::lab::m-think', replayState: removedReplay },
+        },
+      ] as never,
+    } as GenerateOptions)) { /* drain */ }
+
+    expect(openedRequests).toHaveLength(2)
+    const bareAfterRemoval = (openedRequests[1]!.messages[1] as { source: Record<string, unknown> }).source
+    expect(bareAfterRemoval).toEqual({
+      kind: 'model',
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'lab::m-think',
+    })
+    expect('replayState' in bareAfterRemoval).toBe(false)
+    const removedHostSent = (openedRequests[1]!.messages[2] as { source: Record<string, unknown> }).source
+    expect(removedHostSent).toEqual({
+      kind: 'model',
+      provider: REMOTE_HOST_PROVIDER_ID,
+      model: 'host-b::lab::m-think',
+    })
+    expect('replayState' in removedHostSent).toBe(false)
 
     // No-op messages array keeps its original reference.
     const plainMessages = [{ role: 'user', content: [{ type: 'text', text: 'plain' }] }]
-    for await (const _chunk of adapter.stream({
+    for await (const _chunk of dualAdapter.stream({
       provider: REMOTE_HOST_PROVIDER_ID,
       model: 'host-a::lab::m-think',
       messages: plainMessages as never,
     } as GenerateOptions)) { /* drain */ }
-    expect(openedRequests[1]!.messages).toBe(plainMessages)
+    expect(openedRequests[2]!.messages).toBe(plainMessages)
   })
 })

@@ -181,13 +181,15 @@ function unwrapHostPrefixedRoute(
  * Project borrower conversation history for `targetHostId` before
  * `model.share.open`.
  *
- * - Assistant messages produced by `targetHostId` under `remote-host` have
- *   their `source.provider` / `source.model` unwrapped back to the Host's own
- *   route so Host-side `LlmRuntime.forAdapter()` preserves `replayState` (for
- *   every adapter type and without requiring Host-side changes).
- * - Assistant messages from another Host or from a non-`remote-host` local
- *   adapter have `replayState` stripped so foreign adapter state never crosses
- *   to `targetHostId`.
+ * - Only assistant messages explicitly prefixed with `${targetHostId}::` under
+ *   `remote-host` have their `source.provider` / `source.model` unwrapped back
+ *   to the Host's own route so Host-side `LlmRuntime.forAdapter()` preserves
+ *   `replayState` (for every adapter type and without requiring Host-side
+ *   changes).
+ * - Bare-route `remote-host` history (whose origin Host cannot be proven),
+ *   messages from another Host, and messages from non-`remote-host` local
+ *   adapters have `replayState` stripped so unverified or foreign adapter
+ *   state never crosses to `targetHostId`.
  *
  * Copy-on-write: returns the original array reference when nothing changes and
  * never mutates frozen input messages.
@@ -195,7 +197,6 @@ function unwrapHostPrefixedRoute(
 function projectBorrowerMessagesForHost(
   messages: unknown[],
   targetHostId: string,
-  resolveSourceRoute: (modelId: string) => { hostId: string; provider: string; model: string } | undefined,
 ): unknown[] {
   let rewritten: unknown[] | undefined
   for (const [index, message] of messages.entries()) {
@@ -216,13 +217,6 @@ function projectBorrowerMessagesForHost(
     }
 
     const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId)
-      ?? (() => {
-        const resolved = resolveSourceRoute(source.model)
-        return resolved !== undefined && resolved.hostId === targetHostId
-          ? { provider: resolved.provider, model: resolved.model }
-          : undefined
-      })()
-
     if (unwrapped !== undefined) {
       rewritten ??= messages.slice(0, index)
       rewritten.push({
@@ -634,23 +628,7 @@ export class RemoteModelAdapter extends LlmAdapter {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
-      const projectedMessages = projectBorrowerMessagesForHost(
-        messages,
-        transport.hostId,
-        modelId => {
-          const hit = this.findQualified(modelId)
-          if (hit !== undefined) {
-            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model }
-          }
-          if (modelId === options.model) {
-            const parsed = parseRouteKey(route)
-            if (parsed !== undefined) {
-              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model }
-            }
-          }
-          return undefined
-        },
-      )
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId)
       await transport.open({
         modelId: route,
         streamId,

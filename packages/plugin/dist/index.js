@@ -102537,7 +102537,7 @@ function unwrapHostPrefixedRoute(modelId, hostId) {
   if (!modelId.startsWith(prefix)) return void 0;
   return parseRouteKey(modelId.slice(prefix.length));
 }
-function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRoute) {
+function projectBorrowerMessagesForHost(messages, targetHostId) {
   let rewritten;
   for (const [index, message] of messages.entries()) {
     const hit = asAssistantModelSource(message);
@@ -102555,10 +102555,7 @@ function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRou
       }
       continue;
     }
-    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId) ?? (() => {
-      const resolved = resolveSourceRoute(source.model);
-      return resolved !== void 0 && resolved.hostId === targetHostId ? { provider: resolved.provider, model: resolved.model } : void 0;
-    })();
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId);
     if (unwrapped !== void 0) {
       rewritten ??= messages.slice(0, index);
       rewritten.push({
@@ -102874,23 +102871,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
-      const projectedMessages = projectBorrowerMessagesForHost(
-        messages,
-        transport.hostId,
-        (modelId) => {
-          const hit = this.findQualified(modelId);
-          if (hit !== void 0) {
-            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model };
-          }
-          if (modelId === options.model) {
-            const parsed = parseRouteKey(route);
-            if (parsed !== void 0) {
-              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model };
-            }
-          }
-          return void 0;
-        }
-      );
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId);
       await transport.open({
         modelId: route,
         streamId,
