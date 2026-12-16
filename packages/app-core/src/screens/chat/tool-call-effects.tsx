@@ -907,11 +907,13 @@ export const ToolLiveLabel = memo(function ToolLiveLabel({
   reduceMotion,
   children,
   style,
+  accessibilityLiveRegion,
 }: {
   active: boolean
   reduceMotion: boolean
   children: ReactNode
   style?: StyleProp<ViewStyle>
+  accessibilityLiveRegion?: 'none' | 'polite' | 'assertive'
 }) {
   const opacity = useRef(new Animated.Value(1)).current
   const effect = resolveToolLiveEffect(active ? 'running' : 'finished', reduceMotion)
@@ -944,7 +946,7 @@ export const ToolLiveLabel = memo(function ToolLiveLabel({
   }, [effect.labelPulse, opacity])
 
   return (
-    <Animated.View style={[style, effect.labelPulse ? { opacity } : undefined]}>
+    <Animated.View accessibilityLiveRegion={accessibilityLiveRegion} style={[style, effect.labelPulse ? { opacity } : undefined]}>
       {children}
     </Animated.View>
   )
