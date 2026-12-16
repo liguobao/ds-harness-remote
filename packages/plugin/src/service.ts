@@ -140,7 +140,7 @@ export class HostPluginRuntime {
     fullAccessPresetEnabled?: () => boolean,
     // Lending factory. Resolved lazily so a Host without the `llm` service
     // simply lends nothing instead of failing to start.
-    private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
+    private readonly modelShareFactory?: (deviceId: string, localHostId?: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
   ) {
     this.terminalEnabled = config.terminal.enabled
@@ -359,7 +359,7 @@ export class HostPluginRuntime {
           event => send(createEvent('attention.follow.event', event)),
         ),
         context.enableLargeSecureMessages,
-        this.modelShareFactory?.(context.peerDeviceId),
+        this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId),
       )
     }, this.logger)
     if (config.serverUrl !== undefined) {

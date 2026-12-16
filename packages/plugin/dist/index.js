@@ -101734,8 +101734,137 @@ var AttachmentError = class extends HarnessError {
   }
 };
 
-// packages/plugin/src/model-share/host.ts
+// packages/plugin/src/model-share/replay-source.ts
 var ROUTE_SEPARATOR = "::";
+var REMOTE_HOST_PROVIDER_ID = "remote-host";
+function routeKey(provider, model) {
+  return `${provider}${ROUTE_SEPARATOR}${model}`;
+}
+function parseRouteKey(key) {
+  const index = key.indexOf(ROUTE_SEPARATOR);
+  if (index <= 0) return void 0;
+  const provider = key.slice(0, index);
+  const model = key.slice(index + ROUTE_SEPARATOR.length);
+  if (provider === "" || model === "") return void 0;
+  return { provider, model };
+}
+function qualifiedModelId(hostId, routeId) {
+  return `${hostId}${ROUTE_SEPARATOR}${routeId}`;
+}
+function asAssistantModelSource(message) {
+  if (message === null || typeof message !== "object") return void 0;
+  const record15 = message;
+  if (record15.role !== "assistant") return void 0;
+  const source = record15.source;
+  if (source === null || typeof source !== "object") return void 0;
+  const src = source;
+  if (src.kind !== "model" || typeof src.provider !== "string" || typeof src.model !== "string") {
+    return void 0;
+  }
+  return { message: record15, source: src };
+}
+function stripReplayState(source) {
+  const { replayState: _dropped, ...rest } = source;
+  return rest;
+}
+function unwrapHostPrefixedRoute(modelId, hostId) {
+  if (hostId === "") return void 0;
+  const prefix = `${hostId}${ROUTE_SEPARATOR}`;
+  if (!modelId.startsWith(prefix)) return void 0;
+  return parseRouteKey(modelId.slice(prefix.length));
+}
+function replayEnvelopeMatchesRoute(replayState, provider, model) {
+  if (replayState === null || typeof replayState !== "object") return false;
+  const response = replayState.response;
+  if (response === null || typeof response !== "object") return false;
+  const record15 = response;
+  return record15.provider === provider && record15.model === model;
+}
+function matchesRouteSuffix(modelId, provider, model) {
+  const route = routeKey(provider, model);
+  if (modelId === route || modelId === model) return true;
+  const suffix = `${ROUTE_SEPARATOR}${route}`;
+  return modelId.endsWith(suffix) && modelId.length > suffix.length;
+}
+function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRoute) {
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message);
+    if (hit === void 0) {
+      rewritten?.push(message);
+      continue;
+    }
+    const { message: record15, source } = hit;
+    if (source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      if (source.replayState !== void 0) {
+        rewritten ??= messages.slice(0, index);
+        rewritten.push({ ...record15, source: stripReplayState(source) });
+      } else {
+        rewritten?.push(message);
+      }
+      continue;
+    }
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId) ?? (() => {
+      const resolved = resolveSourceRoute(source.model);
+      return resolved !== void 0 && resolved.hostId === targetHostId ? { provider: resolved.provider, model: resolved.model } : void 0;
+    })();
+    if (unwrapped !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({
+        ...record15,
+        source: {
+          ...source,
+          provider: unwrapped.provider,
+          model: unwrapped.model
+        }
+      });
+      continue;
+    }
+    if (source.replayState !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({ ...record15, source: stripReplayState(source) });
+      continue;
+    }
+    rewritten?.push(message);
+  }
+  return rewritten ?? messages;
+}
+function restoreLegacyBorrowedSources(messages, targetProvider, targetModel, localHostId) {
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message);
+    if (hit === void 0 || hit.source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      rewritten?.push(message);
+      continue;
+    }
+    const { message: record15, source } = hit;
+    let restored;
+    if (localHostId !== void 0 && localHostId !== "") {
+      restored = unwrapHostPrefixedRoute(source.model, localHostId);
+      if (restored === void 0 && source.replayState !== void 0 && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
+        restored = { provider: targetProvider, model: targetModel };
+      }
+    } else if (source.replayState !== void 0 && matchesRouteSuffix(source.model, targetProvider, targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
+      restored = { provider: targetProvider, model: targetModel };
+    }
+    if (restored !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({
+        ...record15,
+        source: {
+          ...source,
+          provider: restored.provider,
+          model: restored.model
+        }
+      });
+    } else {
+      rewritten?.push(message);
+    }
+  }
+  return rewritten ?? messages;
+}
+
+// packages/plugin/src/model-share/host.ts
 var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
@@ -101776,17 +101905,6 @@ function thrownProviderFailure(error62) {
   const failure4 = record15.failure !== null && typeof record15.failure === "object" ? record15.failure : void 0;
   const merged = failure4 === void 0 ? error62 : { ...record15, ...failure4, message: error62 instanceof Error ? error62.message : record15.message };
   return providerFailure(merged);
-}
-function routeKey(provider, model) {
-  return `${provider}${ROUTE_SEPARATOR}${model}`;
-}
-function parseRouteKey(key) {
-  const index = key.indexOf(ROUTE_SEPARATOR);
-  if (index <= 0) return void 0;
-  const provider = key.slice(0, index);
-  const model = key.slice(index + ROUTE_SEPARATOR.length);
-  if (provider === "" || model === "") return void 0;
-  return { provider, model };
 }
 function grantAllows(policy, provider, model) {
   return policy.enabled && policy.models.includes(`${provider}::${model}`);
@@ -101839,13 +101957,14 @@ function inspectAndProjectImages(messages) {
   };
 }
 var ModelShareHost = class {
-  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
+  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true, localHostId) {
     this.llm = llm;
     this.store = store;
     this.logger = logger2;
     this.deviceId = deviceId;
     this.concurrency = concurrency;
     this.controlAllowed = controlAllowed;
+    this.localHostId = localHostId;
   }
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
@@ -102169,10 +102288,11 @@ var ModelShareHost = class {
   async pump(active2, provider, model, request2) {
     try {
       const requestAttachments = this.buildRequestAttachments(active2);
+      const messages = restoreLegacyBorrowedSources(request2.messages, provider, model, this.localHostId);
       const options = {
         provider,
         model,
-        messages: request2.messages,
+        messages,
         ...request2.system === void 0 ? {} : { system: request2.system },
         signal: active2.abort.signal,
         ...requestAttachments === void 0 ? {} : { attachments: requestAttachments },
@@ -102505,10 +102625,6 @@ function explainModelGone(hostName, hostId, modelId) {
 
 // packages/plugin/src/model-share/adapter.ts
 var REMOTE_HOST_PROVIDER_NAME = "Remote Host";
-var REMOTE_HOST_PROVIDER_ID = "remote-host";
-function qualifiedModelId(hostId, routeId) {
-  return `${hostId}::${routeId}`;
-}
 function hasRetainedImage(message) {
   if (message === null || typeof message !== "object") return false;
   const content = message.content;
@@ -102809,10 +102925,27 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
+      const projectedMessages = projectBorrowerMessagesForHost(
+        messages,
+        transport.hostId,
+        (modelId) => {
+          const hit = this.findQualified(modelId);
+          if (hit !== void 0) {
+            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model };
+          }
+          if (modelId === options.model) {
+            const parsed = parseRouteKey(route);
+            if (parsed !== void 0) {
+              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model };
+            }
+          }
+          return void 0;
+        }
+      );
       await transport.open({
         modelId: route,
         streamId,
-        messages,
+        messages: projectedMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
         ...options.temperature === void 0 ? {} : { temperature: options.temperature },
@@ -134990,7 +135123,7 @@ var HostPluginRuntime = class {
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
         context.enableLargeSecureMessages,
-        this.modelShareFactory?.(context.peerDeviceId)
+        this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId)
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -137027,7 +137160,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           applyLendingPolicy(next.host);
         });
       }
-      const lendingFactory = modelShareEnabled ? (deviceId) => {
+      const lendingFactory = modelShareEnabled ? (deviceId, localHostId) => {
         const llm = ctx.get("llm", false);
         if (llm === void 0) return void 0;
         const host = new ModelShareHost(
@@ -137036,7 +137169,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           logger2,
           deviceId,
           lendingConcurrency,
-          isHostControlAllowed
+          isHostControlAllowed,
+          localHostId
         );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
