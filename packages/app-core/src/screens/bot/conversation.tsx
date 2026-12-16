@@ -563,6 +563,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             setQuickPromptActionMode={store.setQuickPromptActionMode}
             onPickQuickPrompt={prompt => void composer.pickQuickPrompt(prompt)}
             onSavePromptEdit={(title, promptText) => void prompts.savePromptEdit(title, promptText)}
+            undoPrompt={prompts.undoPrompt}
             onDeletePrompt={prompt => void prompts.deletePrompt(prompt)}
             fileLinkPath={fileLinkPath}
             onCloseFileLink={() => setFileLinkPath(undefined)}

@@ -26,6 +26,7 @@ import { SETTINGS_DETAIL_MAX_WIDTH, useResponsiveLayout } from '../ui/responsive
 import { SheetModal } from '../ui/sheet'
 import { COLOR_PALETTES, radius, resolveThemePaletteId, spacing, type, type ActivityDockMode } from '../ui/theme'
 import { useTheme, type ThemeColors } from '../ui/theme-context'
+import { useTransientValue } from '../ui/use-transient-value'
 import { Toggle } from '../ui/toggle'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { strings as zhCN, type LanguagePreference } from '../locales/i18n'
@@ -288,19 +289,20 @@ export function SettingsScreen({
     }
   }
 
-  const confirmClearDownloads = () => Alert.alert(
-    zhCN.tools.clearDownloads,
-    zhCN.tools.clearDownloadsBody,
-    [
-      { text: zhCN.common.cancel, style: 'cancel' },
-      { text: zhCN.common.delete, style: 'destructive', onPress: () => {
-        void clearDownloads().then(
-          () => Alert.alert(zhCN.tools.downloadsCleared),
-          () => Alert.alert(zhCN.tools.failed),
-        )
-      } },
-    ],
-  )
+  const [clearing, setClearing] = useState(false)
+  const [cleared, setCleared] = useTransientValue<boolean>(3000)
+  const clearFileCache = async () => {
+    if (clearing || signingOut) return
+    setClearing(true)
+    try {
+      await clearDownloads()
+      setCleared(true)
+    } catch {
+      Alert.alert(zhCN.tools.failed)
+    } finally {
+      setClearing(false)
+    }
+  }
 
   const confirmReset = () => Alert.alert(
     zhCN.settings.resetTitle,
@@ -625,7 +627,9 @@ export function SettingsScreen({
   )
   const signOutRows = (
     <GroupCard style={styles.signOutCard}>
-      <GroupRow first icon={Download} label={zhCN.tools.clearDownloads} chevron={false} disabled={signingOut} onPress={confirmClearDownloads} />
+      <GroupRow first icon={Download} label={zhCN.tools.clearDownloads} chevron={false}
+        detail={cleared ? zhCN.tools.downloadsCleared : zhCN.tools.clearDownloadsBody}
+        disabled={signingOut || clearing || cleared} onPress={clearFileCache} />
       <GroupRow icon={LogOut} label={zhCN.settings.signOut} danger chevron={false} disabled={signingOut} onPress={confirmSignOut} />
       <GroupRow icon={RotateCcw} label={zhCN.settings.resetLocal} danger chevron={false} disabled={signingOut} onPress={confirmReset} />
     </GroupCard>

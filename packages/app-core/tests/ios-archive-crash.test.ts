@@ -680,6 +680,7 @@ function makePopoverProps(overrides?: Partial<ChatHeaderMenuPopoverProps>): Chat
     onChangeView: () => undefined,
     runAfterClose: action => action(),
     sessionTitle: 'Fix iOS archive crash',
+    sessionBlank: true,
     sessionId: 'sess-1',
     workspaces: DEMO_WORKSPACES,
     connected: true,

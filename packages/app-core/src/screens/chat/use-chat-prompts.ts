@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useTransientValue } from '../../ui/use-transient-value'
 import { Alert } from '../../ui/alert'
 import { strings } from '../../locales/i18n'
 import { BUILT_IN_PROMPTS, loadCustomPrompts, saveCustomPrompts, type CustomPrompt } from '../../services/storage'
@@ -8,32 +9,28 @@ export function useChatPrompts(connectionPhase: string) {
   const [customPrompts, setCustomPrompts] = useState<readonly CustomPrompt[]>()
   const [promptEditing, setPromptEditing] = useState<CustomPrompt | 'new' | null>(null)
   const [promptsManagerOpen, setPromptsManagerOpen] = useState(false)
-  const [promptsLoading, setPromptsLoading] = useState(false)
-  const promptsLoadingRef = useRef(false)
-  const promptMutatedRef = useRef(false)
-  // Composer quick prompts: load built-ins and saved entries once per connection.
+  const [persisting, setPersisting] = useState(false)
+  const promptsLoading = customPrompts === undefined || persisting
+  const saving = useRef(false)
+  const [deleted, setDeleted] = useTransientValue<{ prompt: CustomPrompt; index: number }>()
   useEffect(() => {
-    if (connectionPhase !== 'connected') return
-    if (customPrompts !== undefined || promptsLoadingRef.current) return
-    promptsLoadingRef.current = true
-    setPromptsLoading(true)
+    if (!promptsManagerOpen) setDeleted(undefined)
+  }, [promptsManagerOpen, setDeleted])
+  // Never overwrite stored prompts with the built-in fallback while loading.
+  useEffect(() => {
+    if (customPrompts !== undefined || (connectionPhase !== 'connected' && !promptsManagerOpen)) return
     let cancelled = false
-    void loadCustomPrompts()
-      .then(items => {
-        if (cancelled || promptMutatedRef.current) return
-        setCustomPrompts(items)
-      })
-      .finally(() => {
-        promptsLoadingRef.current = false
-        if (!cancelled) setPromptsLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [connectionPhase, customPrompts])
+    void loadCustomPrompts().then(items => {
+      if (!cancelled) setCustomPrompts(items)
+    }, () => {
+      if (!cancelled && promptsManagerOpen) Alert.alert(strings.chat.promptLoadFailed)
+    })
+    return () => { cancelled = true }
+  }, [connectionPhase, customPrompts, promptsManagerOpen])
   const persistPrompts = async (next: readonly CustomPrompt[]): Promise<boolean> => {
-    if (promptsLoading) return false
-    promptMutatedRef.current = true
+    if (promptsLoading || saving.current) return false
+    saving.current = true
+    setPersisting(true)
     const previous = customPrompts ?? BUILT_IN_PROMPTS
     setCustomPrompts(next)
     // Built-ins are re-seeded on every load, so a deleted one only stays gone
@@ -49,6 +46,9 @@ export function useChatPrompts(connectionPhase: string) {
       setCustomPrompts(previous)
       Alert.alert(strings.chat.toolPromptSaveFailedTitle, strings.chat.toolPromptSaveFailedBody)
       return false
+    } finally {
+      saving.current = false
+      setPersisting(false)
     }
   }
 
@@ -74,11 +74,24 @@ export function useChatPrompts(connectionPhase: string) {
   const deletePrompt = async (prompt: CustomPrompt) => {
     if (promptsLoading) return
     const current = customPrompts ?? BUILT_IN_PROMPTS
-    await persistPrompts(current.filter(item => item.id !== prompt.id))
+    const index = current.findIndex(item => item.id === prompt.id)
+    if (index >= 0 && await persistPrompts(current.filter(item => item.id !== prompt.id))) {
+      setDeleted({ prompt, index })
+    }
+  }
+
+  const undoPrompt = deleted && {
+    title: deleted.prompt.title,
+    restore: async () => {
+      const current = [...(customPrompts ?? BUILT_IN_PROMPTS)]
+      if (current.some(item => item.id === deleted.prompt.id)) return
+      current.splice(deleted.index, 0, deleted.prompt)
+      if (await persistPrompts(current)) setDeleted(undefined)
+    },
   }
 
   return {
-    promptsPickerOpen, setPromptsPickerOpen, customPrompts, promptEditing,
+    undoPrompt, promptsPickerOpen, setPromptsPickerOpen, customPrompts, promptEditing,
     setPromptEditing, promptsManagerOpen, setPromptsManagerOpen, promptsLoading, savePromptEdit, deletePrompt
   }
 }

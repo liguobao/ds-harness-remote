@@ -51,6 +51,7 @@ export interface BotConversationOverlaysProps {
   setQuickPromptActionMode: (mode: QuickPromptActionMode) => Promise<void>
   onPickQuickPrompt: (prompt: CustomPrompt) => void
   onSavePromptEdit: (title: string, text: string) => void
+  undoPrompt?: { title: string; restore: () => void }
   onDeletePrompt: (prompt: CustomPrompt) => void
   fileLinkPath?: string
   onCloseFileLink: () => void
@@ -96,6 +97,7 @@ export function BotConversationOverlays({
   onPickQuickPrompt,
   onSavePromptEdit,
   onDeletePrompt,
+  undoPrompt,
   fileLinkPath,
   onCloseFileLink,
   savedFile,
@@ -168,12 +170,8 @@ export function BotConversationOverlays({
         onClose={() => setPromptsManagerOpen(false)}
         onAdd={() => { setPromptsManagerOpen(false); setPromptEditing('new') }}
         onEdit={prompt => { setPromptsManagerOpen(false); setPromptEditing(prompt) }}
-        onDelete={prompt => {
-          Alert.alert(s.chat.toolPromptDeleteTitle(prompt.title), s.chat.toolPromptDeleteBody, [
-            { text: s.common.cancel, style: 'cancel' },
-            { text: s.common.delete, style: 'destructive', onPress: () => onDeletePrompt(prompt) },
-          ])
-        }}
+        onDelete={onDeletePrompt}
+        undoPrompt={undoPrompt}
       />
       <PromptEditor
         visible={promptEditing !== null}
