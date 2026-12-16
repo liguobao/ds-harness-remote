@@ -6,12 +6,13 @@ import * as SplashScreen from 'expo-splash-screen'
 import { shouldHideSplashScreen, type AppRoute } from '../lib/navigation'
 import {
   networkRouteForNativeType,
-  shouldReconnectForNetworkRoute,
+  shouldProbeForNetworkRoute,
   type NetworkRoute,
 } from '../lib/network-route'
 import { useStartupUpdateCheck } from '../services/app-update'
 import { hydrateBrowseMemory, useBrowseMemory } from '../services/browse-memory'
 import { startBrowseTracking } from '../services/browse-tracking'
+import { connectionLog } from '../services/connection-log'
 import { ForegroundConnectionRecovery } from '../services/connection-recovery'
 import { useBotTeamStore } from '../state/bot-store'
 import { getConnectionGeneration, stopConnectionRecovery, useAppStore } from '../state/store'
@@ -188,10 +189,12 @@ export function useAppLifecycle({
 
   useEffect(() => {
     let pending: ReturnType<typeof setTimeout> | undefined
+    let settle: ReturnType<typeof setTimeout> | undefined
     let interruptedGeneration: number | undefined
     const unsubscribe = NetInfo.addEventListener(state => {
       const app = useAppStore.getState()
       if (state.isConnected === false) {
+        clearTimeout(settle)
         if (app.connection.phase !== 'connected') {
           if (app.connection.phase !== 'offline') setOffline()
           return
@@ -202,10 +205,14 @@ export function useAppLifecycle({
         if (pending === undefined || generation !== interruptedGeneration) {
           clearTimeout(pending)
           interruptedGeneration = generation
+          connectionLog('network-change', { phase: 'checking', delayMs: 2_000 })
           pending = setTimeout(() => {
             pending = undefined
             const current = useAppStore.getState()
-            if (current.connection.phase === 'connected' && getConnectionGeneration() === generation) setOffline()
+            if (current.connection.phase === 'connected' && getConnectionGeneration() === generation) {
+              connectionLog('network-change', { phase: 'disconnected', reason: 'timeout' })
+              setOffline()
+            }
           }, 2_000)
         }
         return
@@ -221,16 +228,26 @@ export function useAppLifecycle({
       if (app.connection.phase === 'offline' && app.connection.retryable !== false) {
         void reconnect()
       } else if (app.connection.phase === 'connected') {
-        if (shouldReconnectForNetworkRoute(previousRoute, nextRoute)) {
-          // A confirmed local/remote move needs a fresh ICE negotiation.
-          void reconnect()
+        if (shouldProbeForNetworkRoute(previousRoute, nextRoute)) {
+          // Coalesce route flaps. The encrypted round trip decides whether
+          // this carrier actually needs replacing after the handoff.
+          clearTimeout(settle)
+          const generation = getConnectionGeneration()
+          connectionLog('network-change', { from: previousRoute, to: nextRoute, phase: 'checking', delayMs: 750 })
+          settle = setTimeout(() => {
+            const current = useAppStore.getState()
+            if (backgrounded.current || current.reauthRequired || getConnectionGeneration() !== generation
+              || current.connection.phase !== 'connected') return
+            void current.resumeConnection('route-change')
+          }, 750)
         } else if (interrupted) {
-          void app.resumeConnection()
+          void app.resumeConnection('network-restored')
         }
       }
     })
     return () => {
       clearTimeout(pending)
+      clearTimeout(settle)
       unsubscribe()
     }
   }, [reconnect, setOffline])

@@ -4,7 +4,7 @@ import {
   automaticPreferredTransports,
   initialProbeTransports,
   networkRouteForNativeType,
-  shouldReconnectForNetworkRoute,
+  shouldProbeForNetworkRoute,
 } from '../src/lib/network-route'
 
 describe('automatic transport routing', () => {
@@ -42,12 +42,12 @@ describe('automatic transport routing', () => {
     expect(initialProbeTransports(['relay'])).toEqual(['relay'])
   })
 
-  it('renegotiates only between confirmed local and remote routes', () => {
-    expect(shouldReconnectForNetworkRoute('local', 'remote')).toBe(true)
-    expect(shouldReconnectForNetworkRoute('remote', 'local')).toBe(true)
-    expect(shouldReconnectForNetworkRoute(undefined, 'local')).toBe(false)
-    expect(shouldReconnectForNetworkRoute('unknown', 'local')).toBe(false)
-    expect(shouldReconnectForNetworkRoute('local', 'unknown')).toBe(false)
-    expect(shouldReconnectForNetworkRoute('local', 'local')).toBe(false)
+  it('probes only between confirmed local and remote routes', () => {
+    expect(shouldProbeForNetworkRoute('local', 'remote')).toBe(true)
+    expect(shouldProbeForNetworkRoute('remote', 'local')).toBe(true)
+    expect(shouldProbeForNetworkRoute(undefined, 'local')).toBe(false)
+    expect(shouldProbeForNetworkRoute('unknown', 'local')).toBe(false)
+    expect(shouldProbeForNetworkRoute('local', 'unknown')).toBe(false)
+    expect(shouldProbeForNetworkRoute('local', 'local')).toBe(false)
   })
 })

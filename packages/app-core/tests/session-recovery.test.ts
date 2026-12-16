@@ -1232,6 +1232,24 @@ describe('session restore state machine', () => {
       await useAppStore.getState().disconnect()
     }
   })
+  it('probes a handoff before reconnecting and ignores superseded checks', async () => {
+    await runScenarios(['healthy', 'dead', 'superseded'].map(outcome => ({ name: outcome, run: async () => {
+      useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+      let finish!: (healthy: boolean) => void
+      transport.checkHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      const previous = useAppStore.getState().resumeConnection('route-change')
+      expect(transport.checkHealth).toHaveBeenCalledWith(2_000, { fresh: true })
+      expect(transport.connect).not.toHaveBeenCalled()
+      if (outcome === 'superseded') await useAppStore.getState().resumeConnection('route-change')
+      if (outcome === 'dead') transport.checkHealth.mockResolvedValueOnce(false)
+      finish(outcome === 'healthy')
+      await previous
+      expect(transport.connect).toHaveBeenCalledTimes(outcome === 'dead' ? 1 : 0)
+      expect(transport.checkHealth).toHaveBeenCalledTimes(outcome === 'healthy' ? 1 : 2)
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+    } })), prepareScenario1)
+  })
+
   it('retains healthy carriers on resume and restores half-open connections without reviving a disconnected Host', async () => {
     await runScenarios([
       {

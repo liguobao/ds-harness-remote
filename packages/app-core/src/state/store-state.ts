@@ -200,7 +200,7 @@ export interface AppState {
   syncHarnessCatalog(): Promise<void>
   loadArchivedSessions(): Promise<void>
   refreshConnectionNetworkDetails(): Promise<void>
-  resumeConnection(): Promise<void>
+  resumeConnection(reason?: 'route-change' | 'network-restored' | 'foreground'): Promise<void>
   trustDevice(device: RemoteDevice): Promise<boolean>
   forgetDevice(deviceId: string): Promise<boolean>
   renameDevice(deviceId: string, name: string): Promise<boolean>

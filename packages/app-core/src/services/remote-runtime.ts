@@ -1,3 +1,4 @@
+import type { UpgradeRoute } from './relay-upgrade'
 import { AndroidRemoteConnection } from './connection'
 import type { AndroidConnectionOptions, MuxFrameHandler } from './connection'
 import type { DeviceIdentity, RemoteDevice } from '../types'
@@ -112,8 +113,8 @@ export class AndroidRemoteRuntime {
   requireAcpBackend(backend: string) { return this.client.requireAcpBackend(backend) }
   getStats() { return this.client.getStats() }
   getNetworkDetails() { return this.client.getNetworkDetails() }
-  promoteTransport(options?: { preferLan?: boolean }) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
-  checkHealth(timeoutMs?: number, options?: { confirm: boolean }) { return this.client.checkHealth(timeoutMs, options) }
+  promoteTransport(options?: UpgradeRoute) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
+  checkHealth(timeoutMs?: number, options?: { confirm?: boolean; fresh?: boolean }) { return this.client.checkHealth(timeoutMs, options) }
 
   async close(options: { preserveRecovery?: boolean } = {}): Promise<void> {
     const generation = ++this.generation

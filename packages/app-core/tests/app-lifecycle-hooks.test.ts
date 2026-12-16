@@ -515,7 +515,7 @@ describe('useAppLifecycle', () => {
     expect(mocks.recoveryInstances).toHaveLength(1)
     expect(mocks.recoveryInstances[0]!.setActive).toHaveBeenCalledWith(true)
 
-    // NetInfo: offline sets offline; retryable offline reconnects; wifi -> unknown -> cellular reconnects.
+    // NetInfo: offline sets offline; retryable offline reconnects; wifi -> unknown -> cellular probes before reconnecting.
     const device = makeDevice()
     mocks.appState.selectedDevice = device
     const netListener = mocks.getNetInfoListener()!
@@ -529,15 +529,29 @@ describe('useAppLifecycle', () => {
     mocks.appState.connection = { phase: 'connected', retryable: true }
     netListener({ type: 'unknown', isConnected: true })
     expect(mocks.appState.reconnect).toHaveBeenCalledTimes(1)
-    netListener({ type: 'cellular', isConnected: true })
-    expect(mocks.appState.reconnect).toHaveBeenCalledTimes(2)
+    vi.useFakeTimers()
+    try {
+      netListener({ type: 'cellular', isConnected: true })
+      vi.advanceTimersByTime(500)
+      netListener({ type: 'wifi', isConnected: true })
+      vi.advanceTimersByTime(500)
+      expect(mocks.appState.resumeConnection).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(250)
+      expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+      expect(mocks.appState.resumeConnection).toHaveBeenCalledWith('route-change')
+      expect(mocks.appState.reconnect).toHaveBeenCalledTimes(1)
+      netListener({ type: 'cellular', isConnected: true })
+      mocks.getConnectionGeneration.mockReturnValueOnce(2)
+      vi.advanceTimersByTime(750)
+      expect(mocks.appState.resumeConnection).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
 
     // AppState: background -> active triggers resumeConnection and refreshes bot live state when connected.
     mocks.botTeamState.state = { bots: [], rooms: [] }
     for (const listener of mocks.appStateListeners) listener('background')
     for (const listener of mocks.appStateListeners) listener('active')
     await flushMicrotasks()
-    expect(mocks.appState.resumeConnection).toHaveBeenCalledTimes(1)
+    expect(mocks.appState.resumeConnection).toHaveBeenCalledTimes(2)
     expect(mocks.botTeamState.refreshLive).toHaveBeenCalledWith({ forceFull: true })
 
     // Reauth redirect sends user back to server when on chat.

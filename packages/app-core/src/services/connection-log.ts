@@ -1,11 +1,13 @@
 /** Payload-free diagnostics for the current app process, bounded to 500 events. */
 const entries: string[] = []
 const limit = 500
-const allowed = new Set(['attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
+const allowed = new Set(['delayMs', 'timeoutMs', 'preferLan', 'attempt', 'forceRelay', 'phase', 'reason', 'closeCode', 'heartbeatTimeout', 'serverShutdown', 'transport',
   'connectionState', 'iceConnectionState', 'localCandidates', 'remoteCandidates',
   'protocol', 'localCandidateType', 'remoteCandidateType', 'status', 'durationMs', 'method', 'request', 'stage', 'errorName', 'lane',
   'listed', 'resolved', 'unpinned', 'keyMismatch', 'lookupFailed', 'missingTrusted', 'from', 'to', 'outcome', 'relaySentBytes', 'relayReceivedBytes'])
-const safeWords = new Set(['auto', 'lan', 'p2p', 'turn', 'relay', 'starting', 'secure', 'ready', 'failed',
+const safeWords = new Set(['local', 'remote', 'route-change', 'network-restored', 'foreground', 'periodic',
+  'cooldown', 'paused', 'backoff', 'kept', 'reconnect', 'authenticated-progress', 'recheck',
+  'auto', 'lan', 'p2p', 'turn', 'relay', 'starting', 'secure', 'ready', 'failed',
   'closed', 'new', 'connecting', 'connected', 'disconnected', 'checking', 'completed', 'file-read', 'text-decode', 'outside-root',
   'gathering', 'complete', 'host', 'srflx', 'prflx', 'GET', 'POST', 'PATCH', 'DELETE',
   'tcp', 'udp', 'reassembly', 'message-handler', 'control-closed', 'webrtc-closed', 'timeout', 'network', 'control-close', 'control-error', 'invalid-control-frame',
@@ -39,6 +41,7 @@ export function subscribeConnectionLog(listener: ConnectionLogListener): () => v
 
 export function connectionLog(
   event: 'connect' | 'handshake' | 'disconnect' | 'fallback' | 'selected-path' | 'stream-failed'
+    | 'upgrade-probe' | 'network-change' | 'carrier-check'
     | 'workspace-text-preview' | 'health-failed' | 'secure-send-failed' | 'secure-receive-failed' | 'http' | 'devices' | 'transport-upgrade',
   fields: Record<string, unknown> = {},
 ): void {
