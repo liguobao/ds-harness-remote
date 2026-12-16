@@ -77,12 +77,14 @@ export function authenticate(
   key: CryptoKey,
   session: Negotiation,
   signal: AbortSignal,
+  confirmReady = false,
 ): Promise<void> {
   const nonce = crypto.getRandomValues(new Uint8Array(32))
   const local = encode(nonce)
   return new Promise((resolve, reject) => {
     let stopped = false
     let received = 0
+    let remoteNonce: Uint8Array
     let expected: Uint8Array<ArrayBuffer>
     const fail = () => {
       stop()
@@ -95,17 +97,18 @@ export function authenticate(
     }
 
     // The remote nonce can arrive while local connect() is collecting path stats.
-    // Serialize at most two frames behind the open event and Web Crypto operations.
+    // Serialize handshake frames behind the open event and Web Crypto operations.
     let pending: Promise<void>
     const unsubscribe = transport.onMessage(bytes => {
       const step = ++received
-      if (step > 2 || bytes.byteLength !== 32) return fail()
+      if (step > (confirmReady ? 3 : 2) || bytes.byteLength !== 32) return fail()
       const frame = new Uint8Array(bytes)
       pending = pending.then(async () => {
         if (stopped) return
         if (step === 1) {
           const { role, sessionId, offer, answer } = session
           if (!offer || !answer) return fail()
+          remoteNonce = frame
           const remote = encode(frame)
           if (local === remote) return fail()
           const initiator = role === 'initiator'
@@ -116,8 +119,15 @@ export function authenticate(
           expected = proof(initiator ? 'responder' : 'initiator')
           const tag = await crypto.subtle.sign('HMAC', key, proof(role))
           if (!stopped) await transport.send(new Uint8Array(tag))
-        } else {
+        } else if (step === 2) {
           if (!await crypto.subtle.verify('HMAC', key, frame, expected)) return fail()
+          // LAN has no server ready barrier. Echo the peer nonce over the
+          // ordered channel only after validating its proof.
+          if (confirmReady && !stopped) return transport.send(remoteNonce)
+        } else if (encode(frame) !== local) {
+          return fail()
+        }
+        if (step > 1) {
           stop()
           resolve()
         }

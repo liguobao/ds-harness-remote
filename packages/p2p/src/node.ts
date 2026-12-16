@@ -1,6 +1,7 @@
 // Only the Node conditional export can load native WebRTC. Browser bundles
 // and consumers of the low-level transport don't need the optional backend.
-import { connect as open, type ConnectOptions, type Peer } from './connect-p2p.js'
+import { connectLan } from './lan.js'
+import { connect as server, type ConnectOptions, type Peer } from './connect-p2p.js'
 import { RtcConnectError } from './rtc-data-channel.js'
 import type { RtcPeerConnection } from './rtc-adapter.js'
 import { generatePairKey } from './shared-key.js'
@@ -12,6 +13,7 @@ declare const process: {
 }
 
 export async function connect(options: ConnectOptions): Promise<Peer> {
+  const open = options.mode === 'lan' ? connectLan : server
   if (options.factory || options.signal?.aborted || typeof RTCPeerConnection !== 'undefined') {
     return open(options)
   }

@@ -21,15 +21,15 @@ const offer = 'v=0\r\na=fingerprint:sha-256 AA:BB\r\n'
 const answer = 'v=0\r\na=fingerprint:sha-256 CC:DD\r\n'
 const session: Negotiation = { role: 'initiator', sessionId: 'one', offer, answer }
 
-async function pair(first: CryptoKey, second: CryptoKey, overrides: Partial<Negotiation> = {}) {
+async function pair(first: CryptoKey, second: CryptoKey, overrides: Partial<Negotiation> = {}, confirmReady = false) {
   const a = new Pipe()
   const b = new Pipe()
   a.remote = b
   b.remote = a
   const signal = new AbortController().signal
   const results = await Promise.allSettled([
-    authenticate(a, first, session, signal),
-    authenticate(b, second, { ...session, role: 'responder', ...overrides }, signal),
+    authenticate(a, first, session, signal, confirmReady),
+    authenticate(b, second, { ...session, role: 'responder', ...overrides }, signal, confirmReady),
   ])
   expect(a.listener).toBeUndefined()
   expect(b.listener).toBeUndefined()
@@ -55,6 +55,14 @@ describe('shared key authentication', () => {
         expect(results).toEqual(['rejected', 'rejected'])
       },
     })))
+  })
+
+  it('confirms LAN readiness with the other peer’s fresh nonce after proof verification', async () => {
+    const { key } = await pairingKey(generatePairKey())
+    const { a, b, results } = await pair(key, key, {}, true)
+    expect(results).toEqual(['fulfilled', 'fulfilled'])
+    expect(a.frames[2]).toEqual(b.frames[0])
+    expect(b.frames[2]).toEqual(a.frames[0])
   })
 
   it('authenticates once, then rejects captured frames even if the gateway repeats its session ID', async () => {
