@@ -43,11 +43,13 @@ const { files, keys, proxy, transport, storage, authenticate, acp, codex } = vi.
     hasClaude: vi.fn(),
     hasHermes: vi.fn(),
     hasKimi: vi.fn(),
+    hasCopilot: vi.fn(),
     hasAcpBackend: vi.fn(),
     customAcpBackends: vi.fn(),
     requireClaude: vi.fn(),
     requireHermes: vi.fn(),
     requireKimi: vi.fn(),
+    requireCopilot: vi.fn(),
   },
   acp: {
     call: vi.fn(),
@@ -115,6 +117,7 @@ vi.mock('../src/services/connection', () => ({
     hasClaude = transport.hasClaude
     hasHermes = transport.hasHermes
     hasKimi = transport.hasKimi
+    hasCopilot = transport.hasCopilot
     hasAcpBackend = transport.hasAcpBackend
     customAcpBackends = transport.customAcpBackends
     requireCursor() { return acp }
@@ -124,6 +127,7 @@ vi.mock('../src/services/connection', () => ({
     requireClaude() { transport.requireClaude(); return acp }
     requireHermes() { transport.requireHermes(); return acp }
     requireKimi() { transport.requireKimi(); return acp }
+    requireCopilot() { transport.requireCopilot(); return acp }
     requireAcpBackend() { return acp }
     getNetworkDetails() { return Promise.resolve(undefined) }
     getStats() { return { mode: 'Relay', connected: true } }
@@ -497,6 +501,7 @@ describe('handoff-workspace', () => {
         claudeAvailable: true,
         hermesAvailable: false,
         kimiAvailable: false,
+        copilotAvailable: false,
         customAcpBackends: ['custom-agent', '', 'codex', 'claude', 'custom-agent', 'second-acp'],
       },
       'codex',
@@ -513,6 +518,7 @@ describe('handoff-workspace', () => {
         claudeAvailable: true,
         hermesAvailable: false,
         kimiAvailable: false,
+        copilotAvailable: false,
         customAcpBackends: ['custom-agent'],
       },
       'custom-agent',
@@ -841,6 +847,7 @@ describe('session-actions handoff integration', () => {
       claudeAvailable: true,
       hermesAvailable: true,
       kimiAvailable: true,
+      copilotAvailable: true,
       opencodeAvailable: true,
       piAvailable: true,
       antigravityAvailable: true,
@@ -955,7 +962,7 @@ describe('session-actions handoff integration', () => {
       expect(codex.subscribe).not.toHaveBeenCalled()
       expect(codexItems.map(item => (item as ChatMessage).text)).toEqual(['Codex history line'])
 
-      await runScenarios((['claude', 'hermes', 'kimi', 'opencode', 'pi', 'antigravity'] as const).map(backend => ({
+      await runScenarios((['claude', 'hermes', 'kimi', 'copilot', 'opencode', 'pi', 'antigravity'] as const).map(backend => ({
         name: `legacy ACP reader for ${backend}`,
         run: async () => {
           acp.loadSessionDetails = undefined

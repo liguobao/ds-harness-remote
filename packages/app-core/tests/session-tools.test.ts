@@ -321,7 +321,7 @@ describe('permission projection versions', () => {
 
 })
 
-it.each(['claude', 'hermes', 'kimi', 'custom-cli'] as const)('%s uses its own scope for files and terminal operations', async backend => {
+it.each(['claude', 'hermes', 'kimi', 'copilot', 'custom-cli'] as const)('%s uses its own scope for files and terminal operations', async backend => {
   const workspaceToolCall = vi.fn(async () => ({}))
   const openStream = vi.fn(async () => ({ close: vi.fn() }))
   const tools = new AcpSessionTools({ workspaceToolCall, openStream } as unknown as import('@ds-harness-remote/client-core').AgentAcpClient, backend)

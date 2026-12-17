@@ -170,12 +170,13 @@ Backends suportados:
 - **Claude**: conecta por um `claude-agent-acp` autorizado localmente; ative nas configurações. Suporta texto e aprovações; imagens ainda não são suportadas.
 - **Hermes**: conecta via `hermes acp`; ative nas configurações. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo.
 - **Kimi**: conecta via `kimi acp`; ative nas configurações. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo, thinking e modo.
+- **Copilot**: conecta via `copilot --acp`; ative nas configurações. Suporta texto, saída em streaming, aprovação por ação e escolha de modelo, esforço de raciocínio e modo (sem Autopilot).
 
-Claude, Hermes e Kimi também permitem acesso direto a arquivos e ao terminal, respeitando os limites de workspace e as configurações de terminal do Host.
+Claude, Hermes, Kimi e Copilot também permitem acesso direto a arquivos e ao terminal, respeitando os limites de workspace e as configurações de terminal do Host.
 
 Configuração e desenvolvimento de adaptadores: [guia de integração de workspaces de Agents](acp-remote.md).
 
-No Desktop e no Android, a escolha de modelo para Cursor, Claude, Hermes, Kimi, Pi, OpenCode e AGY usa o catálogo real de modelos do Host, conforme informado pela interface ACP do Agent.
+No Desktop e no Android, a escolha de modelo para Cursor, Claude, Hermes, Kimi, Copilot, Pi, OpenCode e AGY usa o catálogo real de modelos do Host, conforme informado pela interface ACP do Agent.
 
 As opções de esforço de raciocínio dependem do que cada backend oferece. O Cursor usa um processo separado para cada sessão, então trocar de modelo não afeta as outras conversas.
 

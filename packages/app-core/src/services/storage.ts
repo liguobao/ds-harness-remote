@@ -512,7 +512,7 @@ function workspaceShortcut(value: unknown): WorkspaceShortcut | undefined {
 
 function agentBackend(value: unknown): AgentBackend {
   return value === 'harness' || value === 'codex' || value === 'cursor' || value === 'antigravity'
-    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi'
+    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi' || value === 'copilot'
     ? value
     : 'harness'
 }

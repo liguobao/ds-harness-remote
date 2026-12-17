@@ -10,7 +10,7 @@ import type { StatusFeed } from '../status-stream.js'
 
 const ALERT_STATUSES = new Set(['waiting_approval', 'waiting_question', 'completed_unread', 'failed_unread'])
 const ACK_UNREAD_STATUSES = new Set(['completed_unread', 'failed_unread'])
-const BUILTIN_ACP = new Set(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'])
+const BUILTIN_ACP = new Set(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'])
 
 export interface TaskNotificationItem {
   id: string

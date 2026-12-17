@@ -1,3 +1,4 @@
+import { RTC_CHUNK_MAX_MESSAGE_BYTES } from './rtc-chunking.js'
 import type { RtcDataChannelTransport, RtcRole } from './rtc-data-channel.js'
 
 function encode(bytes: Uint8Array): string {
@@ -77,14 +78,20 @@ export function authenticate(
   key: CryptoKey,
   session: Negotiation,
   signal: AbortSignal,
+  confirmReady = false,
+  onLanReady?: (queued: readonly Uint8Array[]) => void,
 ): Promise<void> {
   const nonce = crypto.getRandomValues(new Uint8Array(32))
   const local = encode(nonce)
   return new Promise((resolve, reject) => {
     let stopped = false
     let received = 0
+    const queued: Uint8Array[] = []
+    let queuedBytes = 0
+    let remoteNonce: Uint8Array
     let expected: Uint8Array<ArrayBuffer>
     const fail = () => {
+      queued.length = 0
       stop()
       reject(new Error('P2P peer authentication failed.'))
     }
@@ -95,17 +102,27 @@ export function authenticate(
     }
 
     // The remote nonce can arrive while local connect() is collecting path stats.
-    // Serialize at most two frames behind the open event and Web Crypto operations.
+    // Serialize handshake frames behind the open event and Web Crypto operations.
     let pending: Promise<void>
     const unsubscribe = transport.onMessage(bytes => {
+      if (stopped) return
+      // Ordered SCTP can dispatch more messages in the same turn as the
+      // ready echo, before the asynchronous proof verification has settled.
+      if (confirmReady && received === 3) {
+        if (queued.length >= 64 || queuedBytes + bytes.byteLength > RTC_CHUNK_MAX_MESSAGE_BYTES) return fail()
+        queuedBytes += bytes.byteLength
+        queued.push(new Uint8Array(bytes))
+        return
+      }
       const step = ++received
-      if (step > 2 || bytes.byteLength !== 32) return fail()
+      if (bytes.byteLength !== 32 || (step === 3 && (!confirmReady || encode(bytes) !== local))) return fail()
       const frame = new Uint8Array(bytes)
       pending = pending.then(async () => {
         if (stopped) return
         if (step === 1) {
           const { role, sessionId, offer, answer } = session
           if (!offer || !answer) return fail()
+          remoteNonce = frame
           const remote = encode(frame)
           if (local === remote) return fail()
           const initiator = role === 'initiator'
@@ -116,9 +133,17 @@ export function authenticate(
           expected = proof(initiator ? 'responder' : 'initiator')
           const tag = await crypto.subtle.sign('HMAC', key, proof(role))
           if (!stopped) await transport.send(new Uint8Array(tag))
-        } else {
+        } else if (step === 2) {
           if (!await crypto.subtle.verify('HMAC', key, frame, expected)) return fail()
+          // LAN has no server ready barrier. Echo the peer nonce over the
+          // ordered channel only after validating its proof.
+          if (confirmReady && !stopped) return transport.send(remoteNonce)
+        }
+        if (step > 1 && !stopped) {
           stop()
+          // Install the application listener and drain in this microtask,
+          // outside the transport's live Set iteration for the ready echo.
+          if (confirmReady) onLanReady?.(queued)
           resolve()
         }
       }).catch(fail)

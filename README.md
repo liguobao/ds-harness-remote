@@ -172,12 +172,13 @@ Supported backends:
 - **Claude** — connects through a locally authorized `claude-agent-acp`; enable it in settings. Supports text and approvals; images are not yet supported.
 - **Hermes** — connects through `hermes acp`; enable it in settings. Supports text, images, streamed output, approvals, and model selection.
 - **Kimi** — connects through `kimi acp`; enable it in settings. Supports text, images, streamed output, approvals, and model/thinking/mode selection.
+- **Copilot** — connects through `copilot --acp`; enable it in settings. Supports text, streamed output, per-action approvals, and model/reasoning effort/mode selection.
 
-Claude, Hermes, and Kimi also support direct file and terminal access, subject to the Host's workspace boundaries and terminal settings.
+Claude, Hermes, Kimi, and Copilot also support direct file and terminal access, subject to the Host's workspace boundaries and terminal settings.
 
 Setup and adapter development: [Agent workspace integration guide](docs/acp-remote.md).
 
-Model selection for Cursor, Claude, Hermes, Kimi, Pi, OpenCode, and AGY on Desktop/Android uses the Host's actual model catalog as determined by the Agent’s ACP interface.
+Model selection for Cursor, Claude, Hermes, Kimi, Copilot, Pi, OpenCode, and AGY on Desktop/Android uses the Host's actual model catalog as determined by the Agent’s ACP interface.
 
 Reasoning effort options depend on what the backend provides. Cursor uses a separate process per session, so model changes do not affect other conversations.
 

@@ -12,6 +12,7 @@ export interface HandoffBackendAvailability {
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
+  copilotAvailable: boolean
   customAcpBackends?: readonly string[]
 }
 
@@ -21,6 +22,7 @@ const TARGET_BACKEND_ORDER: readonly AgentBackend[] = [
   'harness',
   'hermes',
   'kimi',
+  'copilot',
   'opencode',
   'cursor',
   'antigravity',
@@ -48,6 +50,8 @@ function isBackendAvailable(availability: HandoffBackendAvailability, backend: A
       return availability.hermesAvailable
     case 'kimi':
       return availability.kimiAvailable
+    case 'copilot':
+      return availability.copilotAvailable
     case 'opencode':
       return availability.opencodeAvailable
     case 'cursor':

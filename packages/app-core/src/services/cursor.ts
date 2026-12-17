@@ -101,6 +101,7 @@ export const ACP_BUILT_IN_BACKENDS = [
   'claude',
   'hermes',
   'kimi',
+  'copilot',
 ] as const
 
 export async function readAcpHistory(

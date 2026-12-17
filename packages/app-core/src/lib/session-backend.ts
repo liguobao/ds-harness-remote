@@ -10,6 +10,7 @@ const PREFIXES: ReadonlyArray<[string, AgentBackend]> = [
   ['claude:', 'claude'],
   ['hermes:', 'hermes'],
   ['kimi:', 'kimi'],
+  ['copilot:', 'copilot'],
 ]
 
 const REGISTERED_ACP_BACKENDS = new Set<string>()

@@ -283,10 +283,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     },
     acp: {
       enabled: acpEnabled,
-      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
+      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
         const configured = parsed.acp?.backends?.find(item => item.id === id)
         const legacy = parsed.acp?.backend === id ? parsed.acp : undefined
-        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi' }
+        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi', copilot: 'copilot' }
         const cursorCommand = id === 'codex' ? parsed.codex?.binary : id === 'cursor'
           ? parsed.cursor?.binary ?? env.DSH_REMOTE_CURSOR_BINARY ?? env.DSH_REMOTE_ACP_BINARY
           : undefined
@@ -298,7 +298,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
             ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : false),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
-            ?? (id === 'pi' || id === 'claude' ? [] : ['acp']),
+            ?? (id === 'pi' || id === 'claude' ? [] : id === 'copilot' ? ['--acp'] : ['acp']),
           ...(cwd === undefined ? {} : { cwd }),
         }
       }),

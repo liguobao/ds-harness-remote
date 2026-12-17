@@ -31,6 +31,21 @@ beforeEach(prepare)
 afterEach(() => { recovery.setActive(false); vi.useRealTimers() })
 
 describe('foreground carrier recovery', () => {
+  it('releases the Android service after three background failures and rearms on foreground', async () => {
+    recovery.setBackground(true)
+    offline()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(reconnect).toHaveBeenCalledTimes(3)
+    expect(exhausted).toHaveBeenCalledOnce()
+    recovery.setBackground(true)
+    recovery.update()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(reconnect).toHaveBeenCalledTimes(3)
+    recovery.setBackground(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(reconnect).toHaveBeenCalledTimes(4)
+  })
+
   it('bounds retries and preserves explicit transport choices', async () => {
     await runScenarios(['auto', 'turn', 'relay'].map(preference => ({ name: preference, run: async () => {
       state.transportPreference = preference as RecoveryState['transportPreference']

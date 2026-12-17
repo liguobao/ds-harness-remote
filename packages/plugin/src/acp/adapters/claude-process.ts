@@ -47,11 +47,28 @@ export class ClaudeAcpClient extends CursorAcpClient {
   private readonly historyLogger?: SafeLogger
 
   constructor(binary = 'claude-agent-acp', logger?: SafeLogger, spawnAcp?: SpawnCursorAcp,
-    private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
-    const config = { args: retention.args ?? [], cwd: retention.cwd, authenticationMethod: null, modelBackend: backend, backend }
+    private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd' | 'clientCapabilitiesMeta' | 'deferAuthConfirmation' | 'enforceSafeSessionDefaults'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
+    const config: CursorAcpOptions = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...(retention.clientCapabilitiesMeta !== undefined ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {}),
+      ...(retention.deferAuthConfirmation !== undefined ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}),
+      ...(retention.enforceSafeSessionDefaults !== undefined ? { enforceSafeSessionDefaults: retention.enforceSafeSessionDefaults } : {}),
+    }
+    const historyConfig: CursorAcpOptions = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...(retention.deferAuthConfirmation !== undefined ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}),
+    }
     super(binary, logger, spawnAcp, config)
     this.historyLogger = logger
-    this.makeClient = () => new CursorAcpClient(binary, logger, spawnAcp, config)
+    this.makeClient = () => new CursorAcpClient(binary, logger, spawnAcp, historyConfig)
     this.modelLabel = backend
     super.onUnavailable(() => {
       this.live.clear()
@@ -511,6 +528,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
       const result = await reader.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
       signal?.throwIfAborted()
       this.assertLoaded(result, sessionId)
+      this.markAuthConfirmed()
       if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
       const folded = accumulator.finish()
       if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
@@ -522,6 +540,9 @@ export class ClaudeAcpClient extends CursorAcpClient {
       }
       return folded.events
     } catch (error) {
+      if (error instanceof CursorAcpError && error.authDiagnostic !== undefined) {
+        this.recordAuthDiagnostic(error.authDiagnostic)
+      }
       signal?.throwIfAborted()
       if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
       throw error

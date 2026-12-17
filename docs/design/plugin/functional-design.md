@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | Harness Typert | `harness.remote.*` | 官方 Gateway endpoint 与事件关联 |
 | CodeX | `codex.app.*` | stdio App Server、Project / Thread 根目录 |
-| Cursor / AGY / Pi / OpenCode / Claude / Hermes / Kimi | `agent.acp.*` | backend adapter、Host 会话/catalog |
+| Cursor / AGY / Pi / OpenCode / Claude / Hermes / Kimi / Copilot | `agent.acp.*` | backend adapter、Host 会话/catalog |
 | 开发预览 | `loopback.call` | Host 本地端口白名单 |
 
 业务都复用认证后的 Noise channel，但独立 capability、allowlist、RPC/event 和状态。
@@ -98,7 +98,7 @@ Workspace authority 优先 `project/list`，缺少有效根目录才回退到 `t
 新 Thread 子目录需词法路径与 realpath 双重校验；已有 Thread 操作也重新校验归属。
 详见[CodeX 投影](../../codex-remote.md)。
 
-ACP 当前实现 Cursor、Antigravity、Pi、OpenCode、Claude、Hermes 和 Kimi adapter，不按命令名称选择后端，不对明确选中的不可用后端降级。
+ACP 当前实现 Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi 和 Copilot adapter，不按命令名称选择后端，不对明确选中的不可用后端降级。
 启用 capability 与实际 `workspaceTypes.available` 分离；Cursor/AGY 工作区 ID 分别生成，AGY 使用 `antigravity:cwd:`。
 浏览器内存 carrier 只从 Host ACP 读取工作区、历史和图片，不依赖 Node、AGY 数据库或本机 transcript。
 Host 的 AGY catalog/transcript 则执行项目归属、realpath、符号链接与迟到结果隔离。

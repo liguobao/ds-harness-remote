@@ -19,6 +19,7 @@ const BACKEND_LABELS: Readonly<Record<string, string>> = {
   claude: 'Claude',
   hermes: 'Hermes',
   kimi: 'Kimi',
+  copilot: 'Copilot',
 }
 
 function acpBackendLabel(backend: string): string {

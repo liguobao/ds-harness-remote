@@ -129,6 +129,7 @@ export const HandoffModal = memo(function HandoffModal({
   const claudeAvailable = useGatedStore(useAppStore, state => state.claudeAvailable, visible)
   const hermesAvailable = useGatedStore(useAppStore, state => state.hermesAvailable, visible)
   const kimiAvailable = useGatedStore(useAppStore, state => state.kimiAvailable, visible)
+  const copilotAvailable = useGatedStore(useAppStore, state => state.copilotAvailable, visible)
   const customAcpBackends = useGatedStore(useAppStore, selectCustomAcpBackends, visible)
   const liveSourceRunning = useGatedStore(useAppStore, state =>
     sourceSession === undefined
@@ -152,6 +153,7 @@ export const HandoffModal = memo(function HandoffModal({
     claudeAvailable,
     hermesAvailable,
     kimiAvailable,
+    copilotAvailable,
     customAcpBackends,
   }), [
     codexAvailable,
@@ -162,6 +164,7 @@ export const HandoffModal = memo(function HandoffModal({
     claudeAvailable,
     hermesAvailable,
     kimiAvailable,
+    copilotAvailable,
     customAcpBackends,
   ])
 

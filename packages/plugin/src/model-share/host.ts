@@ -29,6 +29,12 @@ import {
   type SharedModel,
 } from './protocol.js'
 import type { HostLendingPolicy, ModelShareStoreFile } from './settings-store.js'
+import {
+  ROUTE_SEPARATOR,
+  parseRouteKey,
+  restoreLegacyBorrowedSources,
+  routeKey,
+} from './replay-source.js'
 
 /** One image buffered in memory for a single borrowed request. */
 export interface StagedImage {
@@ -134,7 +140,6 @@ interface ActiveStream {
   imagesReleased: boolean
 }
 
-const ROUTE_SEPARATOR = '::'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
@@ -184,18 +189,7 @@ function thrownProviderFailure(error: unknown): ModelShareFailure {
   return providerFailure(merged)
 }
 
-export function routeKey(provider: string, model: string): string {
-  return `${provider}${ROUTE_SEPARATOR}${model}`
-}
-
-export function parseRouteKey(key: string): { provider: string; model: string } | undefined {
-  const index = key.indexOf(ROUTE_SEPARATOR)
-  if (index <= 0) return undefined
-  const provider = key.slice(0, index)
-  const model = key.slice(index + ROUTE_SEPARATOR.length)
-  if (provider === '' || model === '') return undefined
-  return { provider, model }
-}
+export { parseRouteKey, routeKey }
 
 /** Decide whether `provider/model` is shared. */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
@@ -281,6 +275,8 @@ export class ModelShareHost {
     private readonly deviceId: string = '',
     private readonly concurrency: HostLendingBudget = { active: 0 },
     private readonly controlAllowed: () => boolean = () => true,
+    /** This lending Host's own device id, used to unwrap legacy borrower history. */
+    private readonly localHostId?: string,
   ) {}
 
   /** `model.share.attach` — stage one image in memory for a single request. */
@@ -630,10 +626,11 @@ export class ModelShareHost {
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
     try {
       const requestAttachments = this.buildRequestAttachments(active)
+      const messages = restoreLegacyBorrowedSources(request.messages, this.localHostId)
       const options: Record<string, unknown> = {
         provider,
         model,
-        messages: request.messages,
+        messages,
         ...(request.system === undefined ? {} : { system: request.system }),
         signal: active.abort.signal,
         ...(requestAttachments === undefined ? {} : { attachments: requestAttachments }),

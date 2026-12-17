@@ -278,6 +278,7 @@ export class SessionRuntime {
   refreshClaudeCatalog(): Promise<void> { return this.refreshAcpCatalog('claude') }
   refreshHermesCatalog(): Promise<void> { return this.refreshAcpCatalog('hermes') }
   refreshKimiCatalog(): Promise<void> { return this.refreshAcpCatalog('kimi') }
+  refreshCopilotCatalog(): Promise<void> { return this.refreshAcpCatalog('copilot') }
   refreshCursorCatalog(): Promise<void> { return this.refreshAcpCatalog('cursor') }
   refreshCustomAcpCatalog(backend: AcpManagedBackend): Promise<void> { return this.refreshAcpCatalog(backend) }
 

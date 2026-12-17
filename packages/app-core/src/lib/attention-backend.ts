@@ -2,7 +2,7 @@ import type { AttentionItem } from '@ds-harness-remote/protocol'
 import { BRAND_COLORS } from '../ui/theme'
 
 export interface AttentionBackendIdentity {
-  /** Stable filter key: 'harness' | 'codex' | 'antigravity' | 'hermes' | 'kimi' | 'cursor' | 'claude' | 'opencode' | 'pi' | 'ds-bot' | 'acp:<id>' */
+  /** Stable filter key: 'harness' | 'codex' | 'antigravity' | 'hermes' | 'kimi' | 'copilot' | 'cursor' | 'claude' | 'opencode' | 'pi' | 'ds-bot' | 'acp:<id>' */
   key: string
   /** Canonical human-readable platform name (never generic 'Harness' or 'AGY'). */
   label: string
@@ -54,6 +54,13 @@ const KNOWN_BACKENDS: Readonly<Record<string, AttentionBackendIdentity>> = {
     accentLight: '#1D4ED8',
     accentDark: '#60A5FA',
   },
+  copilot: {
+    key: 'copilot',
+    label: 'Copilot',
+    shortBadge: 'G',
+    accentLight: '#5B21B6',
+    accentDark: '#C4B5FD',
+  },
   cursor: {
     key: 'cursor',
     label: 'Cursor',
@@ -97,11 +104,12 @@ const CANONICAL_ORDER = new Map<string, number>([
   ['antigravity', 2],
   ['hermes', 3],
   ['kimi', 4],
-  ['cursor', 5],
-  ['claude', 6],
-  ['opencode', 7],
-  ['pi', 8],
-  ['ds-bot', 9],
+  ['copilot', 5],
+  ['cursor', 6],
+  ['claude', 7],
+  ['opencode', 8],
+  ['pi', 9],
+  ['ds-bot', 10],
 ])
 
 function formatCustomAdapterLabel(raw: string): string {
@@ -121,7 +129,7 @@ function formatCustomAdapterLabel(raw: string): string {
 /**
  * Resolves a single canonical brand identity (label, short glyph, accent colors,
  * and filter key) across DeepSeek Harness, Codex, Antigravity, Hermes, Kimi, Cursor,
- * Claude, OpenCode, Pi, DS-Bot, and custom ACP adapters.
+ * Claude, OpenCode, Pi, Copilot, DS-Bot, and custom ACP adapters.
  */
 export function resolveAttentionBackendIdentity(
   item: Pick<AttentionItem, 'backend' | 'acpAdapter'>,

@@ -1,5 +1,10 @@
+import { AppState } from 'react-native'
 import NetInfo from '@react-native-community/netinfo'
 import { automaticPreferredTransports, networkRouteForNativeType, type PreferredTransport } from '../lib/network-route'
+
+export function isAppActive(): boolean {
+  return AppState.currentState === 'active'
+}
 
 /**
  * Reads the native network type before opening the encrypted transport. An

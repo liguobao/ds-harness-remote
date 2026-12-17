@@ -1016,7 +1016,7 @@ describe('chat appearance settings and syntax highlighting', () => {
         { backend: 'harness' as const },
         { backend: 'codex' as const },
         { backend: 'ds-bot' as const },
-        ...(['antigravity', 'hermes', 'kimi', 'cursor', 'claude', 'opencode', 'pi', 'custom-agent'] as const).map(
+        ...(['antigravity', 'hermes', 'kimi', 'copilot', 'cursor', 'claude', 'opencode', 'pi', 'custom-agent'] as const).map(
           acpAdapter => ({ backend: 'acp' as const, acpAdapter }),
         ),
       ]
