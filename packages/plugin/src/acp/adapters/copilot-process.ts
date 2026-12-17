@@ -1,5 +1,5 @@
 import type { SafeLogger } from '../../logging.js'
-import type { AcpSessionRetentionOptions, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
+import type { AcpHistoryMetadata, AcpSessionRetentionOptions, CursorAcpOptions, SpawnCursorAcp } from './cursor-process.js'
 import { ClaudeAcpClient } from './claude-process.js'
 
 /** Default executable on PATH; a Host may override it through `acp.backends`. */
@@ -42,5 +42,43 @@ export class CopilotAcpClient extends ClaudeAcpClient {
       },
       'copilot',
     )
+  }
+
+  // A fresh session is already loaded here but invisible to a separate history reader.
+  // Track the live instance so eviction or a later load of the same id cannot inherit it.
+  private readonly freshSessions = new WeakSet<object>()
+
+  override async call(method: string, params: unknown, timeoutMs?: number): Promise<unknown> {
+    const result = await super.call(method, params, timeoutMs)
+    if (method === 'session/new') {
+      const token = this.sessionLoadToken((result as { sessionId: string }).sessionId)
+      if (token) this.freshSessions.add(token)
+    }
+    return result
+  }
+
+  protected override async requestPrompt(sessionId: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    const token = this.sessionLoadToken(sessionId)
+    try {
+      return await super.requestPrompt(sessionId, params, timeoutMs)
+    } finally {
+      // Even a failed or cancelled request may have persisted a partial turn.
+      if (token) this.freshSessions.delete(token)
+    }
+  }
+
+  private isFresh(sessionId: string): boolean {
+    const token = this.sessionLoadToken(sessionId)
+    return token !== undefined && this.freshSessions.has(token)
+  }
+
+  override async history(sessionId: string, cwd: string, signal?: AbortSignal, beforeSeq?: number): Promise<unknown[]> {
+    signal?.throwIfAborted()
+    if (this.isFresh(sessionId)) return []
+    return super.history(sessionId, cwd, signal, beforeSeq)
+  }
+
+  override lastHistoryMetadata(sessionId: string): AcpHistoryMetadata | undefined {
+    return this.isFresh(sessionId) ? this.sessionMetadata(sessionId) : super.lastHistoryMetadata(sessionId)
   }
 }
