@@ -19,7 +19,15 @@ window.receive = message => {
  if(message.type==='write'){if(message.reset)term.reset();term.write(message.data,()=>send({type:'ack',id:message.id}));}
  if(message.type==='enabled')term.options.disableStdin=!message.value;
  if(message.type==='focus')term.focus();
- if(message.type==='theme'){document.body.style.background=message.background;term.options.theme={...term.options.theme,background:message.background,foreground:message.foreground,cursor:message.cursor,selectionBackground:message.selection,selectionForeground:message.selectionForeground,...(message.ansi||{})};}
+ if(message.type==='theme'){
+   document.body.style.background=message.background;
+   // ANSI colors can be used as either foreground or background. Let xterm
+   // correct each rendered pair, including indexed and true-color output.
+   term.options.minimumContrastRatio=message.highContrast===true?7:1;
+   term.options.theme={...term.options.theme,background:message.background,foreground:message.foreground,
+     cursor:message.cursor,cursorAccent:message.background,selectionBackground:message.selection,
+     selectionForeground:message.selectionForeground,...(message.ansi||{})};
+ }
 };
 new ResizeObserver(()=>fit.fit()).observe(document.getElementById('terminal'));
 fit.fit();send({type:'ready',cols:term.cols,rows:term.rows});

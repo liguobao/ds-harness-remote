@@ -168,7 +168,7 @@ it('retires real TCP listeners and partial files through controller replacement,
    await client.rpc('workspace.upload.open',{...s.scope,name:'partial.bin',totalBytes:2,encoding:'binary-v1'})
    await client.rpc('workspace.upload.chunk.binary',{...s.scope,offset:0,data:Buffer.from('a')})
    expect((await readdir(s.root)).some(name=>name.endsWith('.part'))).toBe(true)
-   if(cause==='replacement')await controller.accept(channel('connection-2'))
+   if(cause==='replacement')await controller.accept(channel('connection-1'))
    if(cause==='disconnect')await controller.closeConnection('connection-1')
    if(cause==='revocation')await controller.revoke('fixture-phone')
    expect(await readdir(s.root)).toEqual([])

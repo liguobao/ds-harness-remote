@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { ArrowDownToLine, ChevronRight, Layers, Send, X } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import { object, objects, text, type BotObject, type BotRemoteClient } from '../../services/bot-catalog'
@@ -215,8 +216,7 @@ export function BotTaskDetailModal({
         </ScrollView>
 
         <View style={localStyles.followupRow}>
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             value={followup}
             onChangeText={setFollowup}
             placeholder={s.bots.message}

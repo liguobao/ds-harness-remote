@@ -251,7 +251,7 @@ const createPopoverStyles = (colors: ThemeColors) =>
       backgroundColor: colors.grouped,
     },
     rowDisabled: {
-      opacity: 0.4,
+      opacity: colors.outlineWidth > 0 ? 0.8 : 0.4,
     },
     label: {
       flex: 1,

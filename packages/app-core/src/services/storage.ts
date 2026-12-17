@@ -430,29 +430,7 @@ export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): P
   return workspaceBackendsWrite
 }
 
-export async function loadCodexPermissionPresets(hostDeviceId: string): Promise<Record<string, CodexPermissionPreset>> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? stored.byHost : {}
-  const raw = isRecord(byHost[hostDeviceId]) ? byHost[hostDeviceId] : {}
-  return Object.fromEntries(Object.entries(raw).flatMap(([threadId, value]) => {
-    const preset = codexPermissionPreset(value)
-    return preset === undefined ? [] : [[threadId, preset]]
-  }))
-}
-
-export async function saveCodexPermissionPreset(
-  hostDeviceId: string,
-  threadId: string,
-  preset: CodexPermissionPreset,
-): Promise<void> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}
-  const current = await loadCodexPermissionPresets(hostDeviceId)
-  current[threadId] = preset
-  byHost[hostDeviceId] = current
-  await writeJson(KEYS.codexPermissionPresets, { byHost })
-}
-
+// Remove legacy per-thread preferences when a Host is forgotten. Never apply them.
 export async function clearCodexPermissionPresets(hostDeviceId: string): Promise<void> {
   const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
   const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}

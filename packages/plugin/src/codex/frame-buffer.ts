@@ -13,9 +13,9 @@ const MAX_BUFFERED_CODEX_THREADS = 64
 const CODEX_FRAME_BUFFER_TTL_MS = 5 * 60_000
 const MAX_STREAM_ID_PROBE = 'x'.repeat(128)
 
+// The domain sends current thread settings separately on every open.
 const THREAD_METADATA_METHODS: ReadonlySet<string> = new Set([
   'thread/name/updated',
-  'thread/settings/updated',
   'dsh/goalStatus',
   'thread/status/changed',
   'thread/archived',

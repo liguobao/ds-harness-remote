@@ -35,6 +35,7 @@ import type {
   RemoteStatus,
   RemoteToolsPreference,
   SidebarEntryPreference,
+  TaskNotificationsPreference,
 } from './types.js'
 
 type SettingsLoginMethod = LoginMethod | 'device_pairing'
@@ -78,6 +79,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     preferredQrProvider?: string
     sidebarEntry?: SidebarEntryPreference
     remoteTools?: RemoteToolsPreference
+    taskNotifications?: TaskNotificationsPreference
     t: Translate
     view?: 'summary' | 'page'
   }): unknown {
@@ -119,6 +121,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [retryStartupBusy, setRetryStartupBusy] = React.useState(false)
     const [terminalBusy, setTerminalBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
+    const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
+    const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
     const [acpBackends, setAcpBackends] = React.useState<Array<{ id: string; enabled: boolean }>>([])
     const [acpAvailability, setAcpAvailability] = React.useState<Record<string, boolean>>({})
@@ -191,6 +195,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
       setSidebarEntry(nextSidebarEntry)
       props.sidebarEntry?.publish(nextSidebarEntry)
+      const nextTaskNotifications = view.config.notifications?.enabled !== false
+      setTaskNotifications(nextTaskNotifications)
+      props.taskNotifications?.publish(nextTaskNotifications)
       setAcpBackends((view.config.acp?.backends ?? []).map(item => ({ id: item.id, enabled: item.enabled !== false })))
       setAcpAvailability(view.acpAvailability ?? {})
       setAcpDiagnostics(view.acpDiagnostics ?? {})
@@ -563,6 +570,26 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         reportError(reason)
       } finally {
         setSidebarEntryBusy(false)
+      }
+    }
+
+    const setTaskNotificationAlerts = async (enabled: boolean): Promise<void> => {
+      const previous = taskNotifications
+      setTaskNotifications(enabled)
+      props.taskNotifications?.publish(enabled)
+      setTaskNotificationsBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        const view = await props.control<PluginSettingsView>('settings.notifications.set', { enabled })
+        applyView(view)
+        setNotice({ key: 'taskNotificationsSaved' })
+      } catch (reason) {
+        setTaskNotifications(previous)
+        props.taskNotifications?.publish(previous)
+        reportError(reason)
+      } finally {
+        setTaskNotificationsBusy(false)
       }
     }
 
@@ -1061,6 +1088,16 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onClick: () => void setSidebarEntryStyle(choice.value),
       }, t(choice.label)))))
 
+    const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+      React.createElement('div', null,
+        React.createElement('strong', null, t('taskNotifications')),
+        React.createElement('p', null, t('taskNotificationsHint'))),
+      React.createElement('input', {
+        type: 'checkbox', role: 'switch', checked: taskNotifications,
+        disabled: taskNotificationsBusy || !writable, 'aria-label': t('taskNotifications'),
+        onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
+      }))
+
     const acpEnabledCount = settingsView?.config.acp?.enabled === true
       ? acpBackends.filter(item => item.enabled && acpAvailability[item.id] === true).length
       : 0
@@ -1411,6 +1448,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
+              taskNotificationSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
@@ -1472,6 +1510,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
+              taskNotificationSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,

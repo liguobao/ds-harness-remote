@@ -2,6 +2,9 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteTypertGateway, type AgentAcpClient, type RemoteClientCore } from '@ds-harness-remote/client-core'
 import type { AgentAcpFrameData } from '@ds-harness-remote/protocol'
+import { strings } from '../src/locales/i18n'
+import { sessionToolsError } from '../src/screens/session-tools-error'
+import { chatImageErrorKey } from '../src/services/chat-image-error'
 import { sessionPermissions } from '../src/services/session-permissions'
 import type { RemoteSession } from '../src/types'
 import { AcpSessionTools, HarnessSessionTools, OFFICE_PREVIEW_TIMEOUT_MS } from '../src/services/session-tools'
@@ -58,6 +61,31 @@ describe('native session tools', () => {
       },
     ])
   }, 15000)
+
+  it('sends absolute preview and download paths with the native session scope only', async () => {
+    const { tools, rpc } = setup({})
+    const path = '/Users/example/Downloads/report.png'
+    await tools.statFile('s1', path)
+    await tools.readBytes('s1', path, 524288, 65536)
+    expect(rpc.mock.calls.map(call => call[1])).toEqual([
+      { endpoint: 'workspaceFiles/stat', payload: { args: { workspaceFileScopeId: 's1', path } } },
+      { endpoint: 'workspaceFiles/readBytes', payload: { args: { workspaceFileScopeId: 's1', path, range: { offset: 524288, length: 65536 } } } },
+    ])
+  })
+
+  it('reports Host restrictions separately from missing files for all session providers', async () => {
+    await runScenarios(['WORKSPACE_PATH_DENIED', 'CODEX_WORKSPACE_PATH_DENIED', 'ACP_WORKSPACE_PATH_DENIED'].map(code => ({
+      name: code,
+      run: () => {
+        const denied = { code, details: { reason: 'protected-path' } }
+        expect(sessionToolsError(denied)).toBe(strings.tools.fileOutsideWorkspace)
+        expect(chatImageErrorKey(denied)).toBe('imageOutsideWorkspace')
+        const missing = { code, details: { reason: 'not-found' } }
+        expect(sessionToolsError(missing)).toBe(strings.tools.failed)
+        expect(chatImageErrorKey(missing)).toBe('imageNotFound')
+      },
+    })))
+  })
 
   it('uses the official Session lookup for file listing and bounded reads', async () => {
     const { tools, rpc } = setup({})
@@ -299,6 +327,10 @@ it.each(['claude', 'hermes', 'kimi', 'custom-cli'] as const)('%s uses its own sc
   const tools = new AcpSessionTools({ workspaceToolCall, openStream } as unknown as import('@ds-harness-remote/client-core').AgentAcpClient, backend)
   await tools.listFiles(`${backend}:saved`, '.')
   expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'workspaceFiles/list', { workspaceFileScopeId: `${backend}:saved`, path: '.' }, undefined)
+  const path = '/home/user/Downloads/photo.jpg'
+  await tools.readBytes(`${backend}:saved`, path, 0, 65536)
+  expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'workspaceFiles/readBytes',
+    { workspaceFileScopeId: `${backend}:saved`, path, range: { offset: 0, length: 65536 } }, undefined)
   await tools.createTerminal(`${backend}:saved`, 'term', 80, 24)
   expect(workspaceToolCall).toHaveBeenLastCalledWith('saved', backend, 'terminal/create', { agentId: `${backend}:saved`, request: { id: 'term', cols: 80, rows: 24 } }, undefined)
   const signal = new AbortController().signal

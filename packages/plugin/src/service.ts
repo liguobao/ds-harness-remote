@@ -2,6 +2,7 @@ import { ACP_SESSION_TOOLS_CAPABILITY, MEMBER_RELAY_UPLOAD_CAPABILITY, REMOTE_SE
 import { DshWebLanPeer } from './dsh-web-lan.js'
 import { DshWebPeer, type DshWebRuntime } from './dsh-web-host.js'
 import { HostAttentionTracker } from './attention-tracker.js'
+import { publicAttentionSnapshot, type ClientAttentionSnapshot } from './client-attention.js'
 import { DetachedApprovalBudget } from './detached-approval-budget.js'
 import { SessionTransferHost, type TransferServices } from './session-transfer.js'
 import { LanUploadHost } from './lan-upload.js'
@@ -137,7 +138,6 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
-    fullAccessPresetEnabled?: () => boolean,
     // Lending factory. Resolved lazily so a Host without the `llm` service
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string, localHostId?: string) => ModelShareHost | undefined,
@@ -200,7 +200,6 @@ export class HostPluginRuntime {
       this.detachedApprovalBudget,
       this.turnDiff,
       this.probeCache,
-      fullAccessPresetEnabled,
     )
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
@@ -253,12 +252,11 @@ export class HostPluginRuntime {
             this.harnessVersion,
             new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
             new CodexWorkspaceBridge(
-              (threadId, signal) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+              threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
-              threadId => fullAccessPresetEnabled?.() === true
-                && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId),
+              () => this.codex.hasWorkspacePeer(context.connectionId),
             ),
             workspaceUploadRootResolver(
               peerGateway,
@@ -274,7 +272,6 @@ export class HostPluginRuntime {
             this.sessionListCache,
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
-            fullAccessPresetEnabled,
             this.readArchivedSessionIds,
           )
         : undefined
@@ -462,6 +459,19 @@ export class HostPluginRuntime {
 
   attentionTracker(): HostAttentionTracker {
     return this.attention
+  }
+
+  /** Loopback-safe local Host inbox for Desktop notifications. */
+  localAttentionSnapshot(): ClientAttentionSnapshot | undefined {
+    if (this.closed) return undefined
+    const hostId = this.identity?.deviceId
+    if (hostId === undefined || hostId.length === 0) return undefined
+    return publicAttentionSnapshot(hostId, this.attention.list())
+  }
+
+  ackLocalAttentionUnread(itemIds: readonly string[]): { ok: true } {
+    this.attention.ackUnread(itemIds)
+    return { ok: true }
   }
 
   currentIdentity(): HostIdentity {

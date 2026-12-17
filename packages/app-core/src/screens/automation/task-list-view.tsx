@@ -7,6 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import {
   AlertCircle,
   ArrowLeft,
@@ -60,6 +61,7 @@ export function TaskListView({
   styles,
   colors,
 }: TaskListViewProps) {
+  const searchFocus = useInputFocus()
   return (
     <View style={styles.flex}>
       {/* Top Header */}
@@ -115,10 +117,10 @@ export function TaskListView({
       )}
 
       {/* Search Input */}
-      <View style={styles.searchWrapper}>
+      <View style={[styles.searchWrapper, searchFocus.frameStyle]}>
         <Search size={15} color={colors.muted} style={styles.searchIcon} />
         <TextInput
-          selectionColor={colors.selectionBg}
+          {...searchFocus.inputProps}
           value={search}
           onChangeText={onSearchChange}
           placeholder={strings.automation.searchPlaceholder}

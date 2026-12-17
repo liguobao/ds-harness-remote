@@ -1,3 +1,4 @@
+import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { realpath, lstat, readdir, open, stat, watch } from 'node:fs/promises'
 import { isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
@@ -255,17 +256,16 @@ export class WorkspaceBridge {
     signal.throwIfAborted()
     const directory = endpoint === 'workspaceFiles/list'
     const temp = directory ? undefined : await tmpFileRoot(path, root)
-    const outside = temp === undefined
+    const userRoot = temp === undefined && !directory
       && ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'].includes(endpoint)
-      && isAbsolute(path) && !path.includes('\0') && !path.split(/[\\/]/u).includes('..')
-      && (process.platform !== 'win32' || /^[a-z]:[/\\][^:]*$/iu.test(path))
-      && isPathOutside(relative(root, path))
-      && this.scope.canReadOutside?.(sessionId) === true
+      ? userFileReadRoot(path, root) : undefined
+    const outside = userRoot !== undefined && this.scope.canReadOutside?.(sessionId) === true
     const external = outside || temp !== undefined
     if (external) {
       await this.assertAllowedFilePath(temp?.path ?? path, signal, true)
     }
-    const target = await this.safePath(temp?.root ?? (outside ? parse(path).root : root), temp?.path ?? path, directory)
+    const readRoot = temp?.root ?? (outside ? userRoot : root)
+    const target = await this.safePath(readRoot, temp?.path ?? path, directory)
     signal.throwIfAborted()
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', { reason: 'outside-root' })
@@ -280,7 +280,7 @@ export class WorkspaceBridge {
       const absolutePath = target
       const version = `${info.mtimeMs}:${info.size}`
       if (endpoint === 'workspaceFiles/stat') {
-        if (outside && !info.isFile()) throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', { reason: 'not-regular-file' })
+        if (external && !info.isFile()) throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', { reason: 'not-regular-file' })
         return { ok: true, value: { absolutePath, version, bytes: info.size } }
       }
       if (!info.isFile()) throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', { reason: 'not-regular-file' })
@@ -374,6 +374,9 @@ export class WorkspaceBridge {
   private async assertAllowedFilePath(candidate: string, signal: AbortSignal, external: boolean): Promise<void> {
     const result = await inspectWorkspacePath(candidate)
     signal.throwIfAborted()
+    if (external && result.allowed && !ordinaryUserFile(candidate)) {
+      throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', { reason: 'protected-path' })
+    }
     if (!result.allowed && (external || result.reason === 'dsh-home')) {
       throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', {
         reason: result.reason ?? 'protected-path',

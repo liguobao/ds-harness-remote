@@ -14,9 +14,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Alert } from '../../ui/alert'
 import { SheetModal } from '../../ui/sheet'
 import * as Clipboard from 'expo-clipboard'
@@ -393,13 +393,16 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   const hasGroupRelayReplies = segments.some(segment => segment.kind === 'botReplies' && segment.groupRelay)
   const hasToolSummary = segments.some(segment => segment.kind === 'activity'
     && segment.items.some(item => item.kind === 'tool'))
-  const label = end?.reason === 'stopped' ? zhCN.chatProcess.stopped
+  const harnessFailed = end?.reason === 'failed' && (backend ?? 'harness') === 'harness'
+  const label = harnessFailed ? zhCN.chat.turnFailed
+    : end?.reason === 'stopped' ? zhCN.chatProcess.stopped
     : end?.reason === 'failed' ? zhCN.chat.failed : zhCN.chat.completed
   // The failure detail is the evidence users report upstream, so it must be
   // long-press selectable/copyable like message prose, not plain Text (#985).
   const rawEndDetail = end?.reason !== 'completed' ? end?.detail : undefined
   const endDetail = rawEndDetail !== undefined && rawEndDetail.trim().length > 0 ? rawEndDetail : undefined
-  const endLabelText = endDetail ? `${label} · ${endDetail}` : label
+  const endLabel = harnessFailed ? <Text style={{ color: colors.danger }}>{label}</Text> : label
+  const endSuffix = endDetail ? ` · ${endDetail}` : ''
   const onFilePress = useWorkspaceFilePress()
   const editedFiles = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectEditedFiles(items)),
@@ -432,9 +435,9 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   return <View style={styles.processGroup}>
     {end !== undefined && !(end.reason === 'completed' && (hasGroupRelayReplies || hasToolSummary)) && <View style={styles.turnProcessHeader}>
       {endDetail ? (
-        <SelectableText selectionText={endLabelText} style={styles.turnProcessLabel}>{endLabelText}</SelectableText>
+        <SelectableText selectionText={label + endSuffix} style={styles.turnProcessLabel}>{endLabel}{endSuffix}</SelectableText>
       ) : (
-        <Text style={styles.turnProcessLabel}>{label}</Text>
+        <Text style={styles.turnProcessLabel}>{endLabel}</Text>
       )}
     </View>}
     {segments.map((segment, index) => {
@@ -1161,7 +1164,7 @@ function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: stri
       <Text style={[styles.reasoningLabel, { color: activeColors.muted }]}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
       {expanded ? <ChevronUp size={17} color={activeColors.muted} /> : <ChevronDown size={17} color={activeColors.muted} />}
     </Pressable>
-    {expanded && <Text selectable style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</Text>}
+    {expanded && <Text selectable selectionColor={activeColors.outlineWidth > 0 ? activeColors.selectionBg : undefined} style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</Text>}
   </View>
 }
 
@@ -1267,7 +1270,7 @@ function HandoffContextCard({
       {expanded && (
         <View style={[styles.handoffCardBody, { borderTopColor: cardBorder, backgroundColor: bodyBg }]}>
           <ScrollView style={styles.handoffCardBodyScroll} nestedScrollEnabled showsVerticalScrollIndicator>
-            <Text selectable style={[styles.handoffCardBodyText, { color: palette.ink }]}>
+            <Text selectable selectionColor={palette.outlineWidth > 0 ? palette.selectionBg : undefined} style={[styles.handoffCardBodyText, { color: palette.ink }]}>
               {parsed.contextBody}
             </Text>
           </ScrollView>
@@ -1311,7 +1314,7 @@ function PagedUserText({
         activeLocalIndex: matchLoc !== undefined && matchLoc.page === page ? matchLoc.pageLocalActiveIndex : null,
       }
   return <View>
-    <SelectableText selectionText={slice} style={[styles.userMessageInlineText, { color: tint }]}>
+    <SelectableText selectionColor={palette.selectionBg} selectionText={slice} style={[styles.userMessageInlineText, { color: tint }]}>
       {renderPlainSearchRuns(slice, pageHighlight, `paged:${page}`, palette)}
     </SelectableText>
     <View style={styles.userTextPagination}>
@@ -1465,7 +1468,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
               ))}
               {hasVisibleMessageText(displayBody) && (
                 pagedBody ?? (
-                  <SelectableText selectionText={displayBody} style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
+                  <SelectableText selectionColor={activePalette.selectionBg} selectionText={displayBody} style={[styles.userMessageInlineText, userBubble && { color: colors.onInverse }, isSolid && { color: solidText }]}>
                     {renderPlainSearchRuns(displayBody, searchHighlight, `uquotes:${item.id}`, activePalette)}
                   </SelectableText>
                 )
@@ -1752,6 +1755,7 @@ function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayD
         : (
           <Text
             selectable
+            selectionColor={palette.selectionBg}
             style={[styles.toolDetailCode, { backgroundColor: palette.background, color: palette.plain }]}
           >
             {tokens.map((token, index) => (
@@ -1894,8 +1898,7 @@ function QuestionCard({ item, busy, onRespond }: {
               </Pressable>
             )
           })}
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             style={styles.questionCustom}
             accessibilityLabel={zhCN.chat.questionCustomPlaceholder}
             placeholder={zhCN.chat.questionCustomPlaceholder}

@@ -8,9 +8,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { ArrowLeft, Check, ChevronRight, Copy, Download, Puzzle, RefreshCw, Smartphone, X } from 'lucide-react-native'
@@ -529,8 +529,7 @@ function SettingsForm({ settings, writable, onSaved }: {
               )}
             </View>
             {(field.kind === 'number' || field.kind === 'string' || field.kind === 'string-list') && (
-              <TextInput
-                selectionColor={colors.selectionBg}
+              <ThemedTextInput
                 accessibilityLabel={fieldTitle}
                 value={String(draft[field.key] ?? '')}
                 editable={editable}
@@ -544,7 +543,8 @@ function SettingsForm({ settings, writable, onSaved }: {
                 autoCorrect={false}
                 placeholder={field.kind === 'string-list' ? strings.plugins.listHint : undefined}
                 placeholderTextColor={colors.subtle}
-                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline, invalid === field.key && styles.inputInvalid]}
+                invalid={invalid === field.key}
+                style={[styles.input, field.kind === 'string-list' && styles.inputMultiline]}
               />
             )}
             {field.kind === 'number' && (
@@ -709,7 +709,6 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.surface,
     },
     inputMultiline: { minHeight: 80, textAlignVertical: 'top' },
-    inputInvalid: { borderColor: colors.danger },
     saveBtn: {
       backgroundColor: colors.primary,
       borderRadius: radius.pill,

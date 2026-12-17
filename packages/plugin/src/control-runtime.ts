@@ -29,7 +29,7 @@ import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domai
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
-import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
+import { attentionAckUnreadRequestSchema, type AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
 import {
   normalizeStore,
@@ -240,6 +240,7 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
       if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
+      if (endpoint === 'settings.notifications.set') return ok(await this.setNotifications(payload))
       if (endpoint === 'settings.get') return ok(await this.settingsView())
       if (endpoint === 'settings.configure') return ok(await this.configure(payload))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
@@ -340,6 +341,9 @@ export class PluginControlRuntime {
         const authorization = await this.host.authorizeHostWithCode(value.code)
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
         return ok(authorization)
+      }
+      if (endpoint === 'attention.ackUnread' && this.localAttentionMode()) {
+        return ok(this.ackLocalAttentionUnread(payload))
       }
       if (this.client !== undefined) return this.client.handleControl(endpoint, payload, signal)
 
@@ -667,6 +671,15 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
+    return this.settingsView()
+  }
+
+  private async setNotifications(payload: unknown): Promise<PluginSettingsView> {
+    if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    const enabled = record(payload).enabled
+    if (typeof enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The task notification switch must be a boolean.')
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })))
     return this.settingsView()
   }
 
@@ -1180,10 +1193,30 @@ export class PluginControlRuntime {
   private statusResult(result: ControlResult<unknown>): ControlResult<unknown> {
     const merged = withUpdate(result, this.updates?.snapshot())
     if (!merged.ok || !isRecord(merged.value)) return merged
-    return ok({
+    const value: Record<string, unknown> = {
       ...merged.value,
       remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-    })
+      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false,
+    }
+    if (value.mode === 'local') {
+      const attention = this.host?.localAttentionSnapshot?.()
+      if (attention !== undefined) value.attention = attention
+    }
+    return ok(value)
+  }
+
+  private localAttentionMode(): boolean {
+    if (this.client === undefined) return true
+    return this.client.status().mode !== 'remote'
+  }
+
+  private ackLocalAttentionUnread(payload: unknown): { ok: true } {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload)
+    if (!parsed.success) throw new ClientModeError('INVALID_MESSAGE', 'Attention unread acknowledgement is invalid.')
+    if (this.host?.ackLocalAttentionUnread === undefined) {
+      throw new ClientModeError('METHOD_NOT_ALLOWED', 'Local Host attention inbox is unavailable.')
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds)
   }
 
   private hostOnlyStatus(): Record<string, unknown> {
@@ -1229,6 +1262,7 @@ function editableConfig(config: ResolvedConfig): Config {
     terminal: config.terminal,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
+    notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,
     forceRelay: config.forceRelay,

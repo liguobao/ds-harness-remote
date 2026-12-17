@@ -1,7 +1,7 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -26,6 +26,8 @@ import {
   CodexAppServerError,
 } from '../src/codex/app-server.js'
 import { CodexRemoteDomain, codexBinaryCandidates, codexBinaryCandidatesAsync } from '../src/codex/domain.js'
+import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 import { CodexWorkspaceAuthorityService } from '../src/codex/workspace-authority.js'
 import { HostAttentionTracker } from '../src/attention-tracker.js'
 import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
@@ -493,6 +495,87 @@ describe('CodexRemoteDomain', () => {
     )
   }, 10000)
 
+  it('keeps external previews independent of live and historical execution permissions without resuming', async () => {
+    const snapshots = JSON.parse(await readFile(new URL(
+      '../../protocol/fixtures/protocol/v1/codex/permission-snapshots.json', import.meta.url,
+    ), 'utf8'))
+    await runScenarios(['danger-full-access', 'workspace-write', 'notLoaded', 'unknown'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const { root } = await directories()
+        const app = new FakeAppServer(root)
+        const threadId = 'allowed-thread'
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+        await domain.start()
+        const frames: unknown[] = []
+        const peer = domain.createPeer({ connectionId: 'web', peerDeviceId: 'device' }, async (event, data) => {
+          if (event === 'codex.app.frame' && isRecord(data) && isRecord(data.frame)
+            && data.frame.method === 'thread/settings/updated') frames.push(data.frame.params)
+        })!
+        const history = { method: 'dsh/sessionHistory', params: { threadId } }
+        try {
+          if (mode !== 'unknown') {
+            await peer.call({ method: 'thread/resume', params: {
+              threadId, permissionPreset: mode === 'notLoaded' ? 'danger-full-access' : mode,
+            } })
+          }
+          if (mode === 'notLoaded') {
+            const upstream = app.call.bind(app)
+            vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/read'
+              ? { thread: { id: threadId, cwd: root, status: { type: 'notLoaded' } } }
+              : upstream(method, params))
+          }
+          app.calls.length = 0
+          const known = mode !== 'notLoaded' && mode !== 'unknown'
+          for (const streamId of ['first', 'second']) {
+            await peer.openStream({ streamId, threadId })
+            await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: known ? mode : null })
+          }
+          expect(frames).toHaveLength(known ? 2 : 0)
+          if (known) expect(frames[1]).toMatchObject({ threadId, threadSettings: {
+            approvalPolicy: mode === 'workspace-write' ? 'on-request' : 'never',
+            sandboxPolicy: { type: mode === 'workspace-write' ? 'workspaceWrite' : 'dangerFullAccess' },
+          } })
+          const released = mode === 'unknown' ? snapshots.unknown
+            : mode === 'workspace-write' ? snapshots.releasedWorkspaceWrite : snapshots.releasedFullAccess
+          const preview = new CodexWorkspaceBridge(id => domain.resolveThreadWorkspace('web', id), () => false,
+            undefined, undefined, () => domain.hasWorkspacePeer('web'))
+          const path = join(await createWorkspaceFixture('dsh-preview-'), 'outside.png')
+          const content = Buffer.alloc(2_000_000, 0x5a)
+          content.write('boundary', 524286)
+          await writeFile(path, content)
+          const read = (offset: number) => preview.call('workspaceFiles/readBytes', {
+            args: { workspaceFileScopeId: `codex:${threadId}`, path, options: { range: { offset, length: 524288 } } },
+          }, new AbortController().signal)
+          expect(domain.hasWorkspacePeer('other')).toBe(false)
+          await expect(read(0)).resolves.toMatchObject({ ok: true, value: { bytes: content.length } })
+          await peer.closeStream({ streamId: 'first' })
+          await peer.closeStream({ streamId: 'second' })
+          await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+          await peer.openStream({ streamId: 'reopened', threadId })
+          const reopened = await peer.call(history)
+          expect(reopened).toMatchObject(released)
+          if (mode === 'unknown') expect(reopened).not.toHaveProperty('lastConfirmedPermissionPreset')
+          const chunks: Buffer[] = []
+          for (let offset = 0; offset < content.length; offset += 524288) {
+            const result = await read(offset)
+            if (!result?.ok || !isRecord(result.value) || typeof result.value.data !== 'string') throw new Error('missing byte window')
+            expect(result.value.offset).toBe(offset)
+            chunks.push(Buffer.from(result.value.data, 'base64'))
+          }
+          expect(Buffer.concat(chunks).equals(content)).toBe(true)
+          expect(frames).toHaveLength(known ? 2 : 0)
+          expect(app.calls.some(call => ['thread/resume', 'thread/settings/update'].includes(call.method))).toBe(false)
+          await peer.closeAll()
+          await expect(read(0)).rejects.toMatchObject({ code: 'CODEX_THREAD_UNAVAILABLE' })
+          await preview.closeAll()
+        } finally {
+          await domain.close()
+        }
+      },
+    })), cleanupScenario1)
+  })
+
   it('confirms permission changes and fails closed on rejected updates', async () => {
     await runScenarios(
       [
@@ -621,7 +704,7 @@ describe('CodexRemoteDomain', () => {
           },
         },
         {
-          name: 'keeps new-session permission changes working before the App Server persists the thread',
+          name: 'does not report Full access when an unpersisted thread rejects both operations',
           run: async () => {
             const { root } = await directories()
             const app = new FakeAppServer(root)
@@ -634,21 +717,15 @@ describe('CodexRemoteDomain', () => {
             )
             await domain.start()
 
-            // Regression: ChatGPT.app codex 0.162 rejects thread/resume with
-            // "no rollout found" for threads created in this process, which
-            // surfaced as "Codex App Server rejected the request." on the
-            // Remote client during new-session permission changes.
             await expect(
               domain.call('connection-1', {
                 method: 'thread/resume',
                 params: { threadId: 'allowed-thread', permissionPreset: 'danger-full-access' },
               }),
-            ).resolves.toMatchObject({
-              thread: { id: 'allowed-thread', cwd: root },
-              approvalPolicy: 'never',
-              sandbox: { type: 'dangerFullAccess' },
-            })
-            expect(app.calls.some((call) => call.method === 'thread/settings/updated')).toBe(false)
+            ).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+            await expect(domain.call('connection-1', {
+              method: 'dsh/sessionHistory', params: { threadId: 'allowed-thread' },
+            })).resolves.toMatchObject({ permissionPreset: null })
             await domain.close()
           },
         },

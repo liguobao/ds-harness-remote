@@ -55,6 +55,7 @@ function TerminalChip({
           styles.chipText,
           variant === 'primary' && styles.chipTextPrimary,
           variant === 'danger' && styles.chipTextDanger,
+          disabled && colors.outlineWidth > 0 && { color: colors.disabled },
         ]}
       >
         {label}
@@ -91,6 +92,7 @@ export function TerminalPanel({ sessionId, onClose, headerAccessory }: { session
     const selection = terminalSelectionTokens(colors, highContrast)
     send({
       type: 'theme',
+      highContrast,
       background: colors.background,
       foreground: colors.ink,
       cursor: colors.ink,
@@ -345,7 +347,9 @@ function createStyles(colors: ThemeColors) {
       borderColor: colors.separator,
     },
     chipPressed: { opacity: 0.72 },
-    chipDisabled: { opacity: 0.45 },
+    chipDisabled: colors.outlineWidth > 0
+      ? { backgroundColor: colors.surfaceStrong, borderColor: colors.outline, borderWidth: colors.outlineWidth }
+      : { opacity: 0.45 },
     chipText: { ...type.small, fontSize: 13, fontWeight: '500', color: colors.ink },
     chipTextPrimary: { color: colors.onPrimary ?? colors.white, fontWeight: '600' },
     chipTextDanger: { color: colors.danger, fontWeight: '600' },

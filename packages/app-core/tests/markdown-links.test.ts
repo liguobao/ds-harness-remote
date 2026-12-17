@@ -133,6 +133,8 @@ describe('markdownFilePath', () => {
 
   it('returns absolute paths unchanged', () => {
     expect(markdownFilePath('/workspace/src/index.ts')).toBe('/workspace/src/index.ts')
+    expect(markdownFilePath('/home/user/Downloads/My%20File.md#L2')).toBe('/home/user/Downloads/My File.md')
+    expect(markdownFilePath('workspace:src/index.ts#L2')).toBe('src/index.ts')
   })
 
   it('normalizes file: URLs', () => {
@@ -154,6 +156,13 @@ describe('markdownFilePath', () => {
   })
 
   it.each([
+    'file://server/share/a.md',
+    'file:///home/user/%2e%2e/secret.txt',
+    'workspace:/home/user/file.txt',
+    'workspace:../file.txt',
+    '../file.txt',
+    '%2F%2Fserver/share/a.md',
+    'content://host/path',
     'https://example.com/a.ts',
     'http://example.com',
     'mailto:dev@example.com',

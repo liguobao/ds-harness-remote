@@ -305,13 +305,13 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
   const renderedTokens = highlightedLines !== null ? (
     <View style={styles.codeLinesScroll}>
       {highlightedLines.map((lineNodes, lineIdx) => (
-        <Text key={lineIdx} selectable style={codeTextStyle}>
+        <Text key={lineIdx} selectable selectionColor={palette.selectionBg} style={codeTextStyle}>
           {lineNodes}
         </Text>
       ))}
     </View>
   ) : (
-    <SelectableText selectionText={cleanCode} style={codeTextStyle}>
+    <SelectableText selectionText={cleanCode} selectionColor={palette.selectionBg} style={codeTextStyle}>
       {tokenChildren}
     </SelectableText>
   )

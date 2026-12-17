@@ -26,7 +26,7 @@ const { client, proxy } = vi.hoisted(() => ({
   },
 }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Light: 'light' } }))
-vi.mock('../src/services/storage', () => ({ loadCodexPermissionPresets: async () => ({}), saveCodexPermissionPreset: vi.fn(), saveRecentWorkspaces: vi.fn() }))
+vi.mock('../src/services/storage', () => ({ saveRecentWorkspaces: vi.fn() }))
 vi.mock('../src/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
   async configureHistory(value: boolean) { await client.configureHistory(value) }
   requireCodex() { return client }
@@ -37,7 +37,6 @@ import { createSessionActions } from '../src/state/session-actions'
 import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { mergeHarnessActiveSessions, mergeHarnessArchivedSessions } from '../src/lib/workspace-sessions'
-import { saveCodexPermissionPreset } from '../src/services/storage'
 
 describe('Tracked /compact', () => {
   it('treats an unconfirmed observation as accepted instead of a failed compaction', async () => {
@@ -130,9 +129,38 @@ describe('Codex permission inheritance', () => {
     expect(await state.openSession(target)).toBe(true)
   }
 
+  it('uses only Host history and current thread events when viewing an existing thread', async () => {
+    await runScenarios([null, 'workspace-write', 'danger-full-access'].map(permissionPreset => ({
+      name: String(permissionPreset),
+      run: async () => {
+        state.defaultPermissionPreset = 'danger-full-access'
+        client.request.mockImplementation(async (method, args) => method === 'thread/read'
+          ? { thread: thread(args.threadId) } : { ...page(args.threadId), permissionPreset })
+        const expectPreset = (currentValue: string) => expect(state.selectedSession?.projections?.values?.permissions)
+          .toMatchObject({ currentValue })
+        const opening = openWithCachedPermission('danger-full-access')
+        expectPreset('host-settings')
+        await opening
+        expectPreset(permissionPreset ?? 'host-settings')
+        const settings = (threadId: string, type: string) => ({ method: 'thread/settings/updated',
+          params: { threadId, threadSettings: { approvalPolicy: 'never', sandboxPolicy: { type } } } })
+        state.handleCodexFrame(settings('a', 'dangerFullAccess'))
+        expectPreset('danger-full-access')
+        state.handleCodexFrame(settings('other', 'readOnly'))
+        expectPreset('danger-full-access')
+        state.handleCodexFrame(settings('a', 'readOnly'))
+        expectPreset('host-settings')
+        state.handleCodexFrames([settings('a', 'dangerFullAccess'), { method: 'thread/closed', params: { threadId: 'a' } }])
+        expectPreset('host-settings')
+        expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      },
+    })), prepareScenario)
+  })
+
   it('inherits the Host permission when the phone cached a different preset', async () => {
     await runScenarios(['workspace-write', 'danger-full-access'].map(cached => ({name: cached, run: async () => {
       await openWithCachedPermission(cached)
+      expect(state.selectedSession?.projections?.values?.permissions).toMatchObject({currentValue: 'host-settings'})
       const original = cached === 'workspace-write' ? 'danger-full-access' : 'workspace-write'
       let effective = original
       client.request.mockImplementation(async (method, args) => {
@@ -162,7 +190,7 @@ describe('Codex permission inheritance', () => {
       client.request.mockClear()
       expect(await state.selectPermission(selected)).toBe(true)
       expect(client.request).toHaveBeenCalledWith('thread/resume', {threadId: 'a', permissionPreset: selected})
-      expect(saveCodexPermissionPreset).toHaveBeenCalledWith('host', 'a', selected)
+      expect(state.selectedSession?.projections?.values?.permissions).toMatchObject({currentValue: selected})
       expect(await state.sendMessage('continue')).toBe('sent')
       expect(client.request.mock.calls.filter(([, args]) => args.permissionPreset !== undefined)).toHaveLength(1)
       expect(effective).toBe(selected)

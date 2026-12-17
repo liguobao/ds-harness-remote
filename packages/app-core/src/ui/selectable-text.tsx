@@ -35,7 +35,7 @@ export function TextSelectionSheet({
   onClosed: () => void
   onAskAgent?: (selectedText: string) => void
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const { height } = useWindowDimensions()
   const contextAskAgent = useContext(TextSelectionAskAgentContext)
   const resolvedAskAgent = onAskAgent ?? contextAskAgent
@@ -148,10 +148,10 @@ export function TextSelectionSheet({
                     style={({ pressed }) => [
                       styles.pillAction,
                       pressed && canAskAgent && { backgroundColor: colors.surfaceStrong },
-                      !canAskAgent && styles.disabledAction,
+                      !canAskAgent && !highContrast && styles.disabledAction,
                     ]}
                   >
-                    <Text numberOfLines={1} style={[styles.pillPrimaryText, { color: colors.primary }]}>
+                    <Text numberOfLines={1} style={[styles.pillPrimaryText, { color: highContrast && !canAskAgent ? colors.disabled : colors.primary }]}>
                       {strings.tools.askAgent}
                     </Text>
                   </Pressable>
@@ -167,11 +167,11 @@ export function TextSelectionSheet({
                 style={({ pressed }) => [
                   styles.pillAction,
                   pressed && canCopy && { backgroundColor: colors.surfaceStrong },
-                  !canCopy && styles.disabledAction,
+                  !canCopy && !highContrast && styles.disabledAction,
                 ]}
               >
                 {copied && <Check size={14} color={colors.muted} />}
-                <Text numberOfLines={1} style={[styles.pillActionText, { color: copied ? colors.muted : colors.ink }]}>
+                <Text numberOfLines={1} style={[styles.pillActionText, { color: highContrast && !canCopy ? colors.disabled : copied ? colors.muted : colors.ink }]}>
                   {copied ? strings.messageActions.copied : strings.tools.copySelection}
                 </Text>
               </Pressable>
@@ -185,10 +185,10 @@ export function TextSelectionSheet({
                 style={({ pressed }) => [
                   styles.pillAction,
                   pressed && !allSelected && { backgroundColor: colors.surfaceStrong },
-                  allSelected && styles.disabledAction,
+                  allSelected && !highContrast && styles.disabledAction,
                 ]}
               >
-                <Text numberOfLines={1} style={[styles.pillActionText, { color: colors.ink }]}>
+                <Text numberOfLines={1} style={[styles.pillActionText, { color: highContrast && allSelected ? colors.disabled : colors.ink }]}>
                   {strings.tools.selectAll}
                 </Text>
               </Pressable>
@@ -202,10 +202,12 @@ export function TextSelectionSheet({
 
 /** iOS Text's native copy menu has no visible range; open an actual text view instead. */
 export function SelectableText({ selectionText, children, ...props }: TextProps & { selectionText: string }) {
+  const { colors, highContrast } = useTheme()
   const [snapshot, setSnapshot] = useState<string>()
   return (
     <>
       <Text {...props} selectable={Platform.OS !== 'ios'}
+        selectionColor={Platform.OS === 'android' && highContrast ? props.selectionColor ?? colors.selectionBg : undefined}
         onLongPress={Platform.OS === 'ios' ? () => setSnapshot(selectionText) : props.onLongPress}>
         {children}
       </Text>

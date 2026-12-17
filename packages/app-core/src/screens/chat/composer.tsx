@@ -1,6 +1,7 @@
 import { ArrowUp, CircleStop, Plus, Zap } from 'lucide-react-native'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
 import { useComposerDraftMirror } from './composer-input-mirror'
@@ -81,6 +82,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   hasComposerContent, connected, editable, composerDisabled, sendDisabled, compactComposer,
   composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, onSubmit, onStop }: Props) {
   const { colors } = useTheme()
+  const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
   const { composerInputRef, mentionType, mentionGroups, selection, closeMention, onChangeText, onSelectionChange } = input
   // Display mirror: the store round-trip can commit a frame late, and on
@@ -96,12 +98,12 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
       ? (
         <Text style={{ fontSize: 16, lineHeight: 22 }}>
           {draftSegments.map((segment, index) => (
-            <Text key={index} style={{ color: segment.token ? colors.primary : colors.ink }}>{segment.text}</Text>
+            <Text key={index} style={segment.token ? styles.draftReference : styles.draftText}>{segment.text}</Text>
           ))}
         </Text>
       )
       : undefined),
-    [colors.ink, colors.primary, draftSegments, hasTokens],
+    [styles, draftSegments, hasTokens],
   )
   const backendTextKeys = BACKEND_CHAT_TEXT_KEYS[backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness
   const resolvedLabel = accessibilityLabel ?? strings.chat[backendTextKeys.messageLabel]
@@ -126,7 +128,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
       {mentionType !== null && (
         <MentionPopover groups={mentionGroups} onDismiss={closeMention} emptyText={strings.mention.noMatches} />
       )}
-      <View style={[styles.composerCard, (hasQuotes || hasHeaderSlot) && styles.composerCardWithQuotes]}>
+      <View style={[styles.composerCard, (hasQuotes || hasHeaderSlot) && styles.composerCardWithQuotes, focus.frameStyle]}>
         {(hasHeaderSlot || hasQuotes) && (
           <View style={styles.composerTray}>
             {headerSlot}
@@ -183,8 +185,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               placeholderTextColor={colors.muted}
               multiline
               editable={editable}
-              selectionColor={colors.selectionBg}
-              cursorColor={colors.accent}
+              {...focus.inputProps}
               children={inputChildren}
             />
           </View>
@@ -231,7 +232,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                     onStop()
                   }}
                   hitSlop={6}
-                  style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+                  style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed]}
                 >
                   {stopping
                     ? <ActivityIndicator size="small" color={colors.onInverse} />
@@ -253,7 +254,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                         onStop()
                       }}
                       hitSlop={6}
-                      style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+                      style={({ pressed }) => [styles.stopButtonSmall, pressed && !stopping && styles.stopPressed]}
                     >
                       {stopping
                         ? <ActivityIndicator size="small" color={colors.onInverse} />

@@ -75883,6 +75883,7 @@ var entryConfigSchema = Schema.object({
   terminal: Schema.object({ enabled: Schema.boolean() }),
   remoteTools: Schema.object({ enabled: Schema.boolean() }),
   sidebar: Schema.object({ entry: Schema.union(["standard", "compact"]) }),
+  notifications: Schema.object({ enabled: Schema.boolean() }),
   hostControl: Schema.object({ enabled: Schema.boolean() }),
   loopback: Schema.object({ ports: Schema.array(Schema.number()) }),
   forceRelay: Schema.boolean(),
@@ -75932,6 +75933,7 @@ var configSchema = external_exports.object({
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   sidebar: external_exports.object({ entry: external_exports.enum(["standard", "compact"]).optional() }).strict().optional(),
+  notifications: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   hostControl: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   loopback: external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: external_exports.boolean().optional(),
@@ -75981,6 +75983,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
@@ -76141,7 +76144,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.11";
+var PLUGIN_VERSION = "0.6.12";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -81965,6 +81968,188 @@ function canonicalBase64ToBytes(value) {
   return bytes;
 }
 
+// packages/client-core/dist/attention-client.js
+var MAX_FOLLOW_HANDSHAKE_BUFFER = 512;
+function createEmptyAttentionInboxState() {
+  return {
+    revision: 0,
+    digest: null,
+    items: []
+  };
+}
+function createAttentionRpcTransport(core) {
+  return {
+    call: (method, params, options) => core.rpc(method, params, options?.signal, options?.timeoutMs === void 0 ? void 0 : { timeoutMs: options.timeoutMs }),
+    onEvent: (event2, listener) => core.onEvent((envelope) => {
+      if (envelope.event === event2)
+        listener(envelope.data);
+    })
+  };
+}
+function applyAttentionFollowEvent(current, event2) {
+  if (event2.type === "snapshot") {
+    if (event2.revision < current.revision)
+      return current;
+    return {
+      revision: event2.revision,
+      digest: event2.digest,
+      items: normalizeAttentionItems(event2.items)
+    };
+  }
+  if (event2.revision < current.revision)
+    return current;
+  if (event2.type === "upsert") {
+    const nextItems = current.items.filter((item) => item.id !== event2.item.id);
+    nextItems.push(event2.item);
+    return {
+      revision: event2.revision,
+      digest: event2.digest,
+      items: sortAndCapAttentionItems(nextItems)
+    };
+  }
+  return {
+    revision: event2.revision,
+    digest: event2.digest,
+    items: sortAndCapAttentionItems(current.items.filter((item) => item.id !== event2.itemId))
+  };
+}
+var RemoteAttentionClient = class {
+  transport;
+  constructor(transport) {
+    this.transport = transport;
+  }
+  async list(options) {
+    const raw = await this.transport.call("attention.list", {}, options);
+    const parsed = attentionListResultSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.list result.");
+    }
+    return parsed.data;
+  }
+  async follow(handlers3, options) {
+    if (options?.signal?.aborted) {
+      throw createFollowAbortedError(options.signal.reason);
+    }
+    let ready = false;
+    let stopped = false;
+    let stopPromise;
+    const buffered = [];
+    const emitEvent = (event2) => {
+      if (stopped)
+        return;
+      try {
+        handlers3.onEvent(event2);
+      } catch (error62) {
+        handlers3.onError?.(error62);
+      }
+    };
+    const unsubscribe = this.transport.onEvent("attention.follow.event", (payload) => {
+      if (stopped)
+        return;
+      const parsed = attentionFollowEventSchema.safeParse(payload);
+      if (!parsed.success) {
+        handlers3.onError?.(new RemoteGatewayError("INVALID_MESSAGE", "Received an invalid attention.follow.event payload."));
+        return;
+      }
+      if (!ready) {
+        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER)
+          buffered.shift();
+        buffered.push(parsed.data);
+        return;
+      }
+      emitEvent(parsed.data);
+    });
+    const onAbort = () => {
+      void stop();
+    };
+    const cleanupLocal = () => {
+      stopped = true;
+      buffered.length = 0;
+      unsubscribe();
+      options?.signal?.removeEventListener("abort", onAbort);
+    };
+    const stop = () => {
+      if (stopPromise !== void 0)
+        return stopPromise;
+      cleanupLocal();
+      stopPromise = this.transport.call("attention.unfollow", {}).then(() => void 0, () => void 0);
+      return stopPromise;
+    };
+    let rawInitial;
+    try {
+      rawInitial = await this.transport.call("attention.follow", { enabled: true }, options);
+    } catch (error62) {
+      cleanupLocal();
+      throw error62;
+    }
+    if (options?.signal?.aborted) {
+      await stop();
+      throw createFollowAbortedError(options.signal.reason);
+    }
+    const parsedInitial = attentionListResultSchema.safeParse(rawInitial);
+    if (!parsedInitial.success) {
+      await stop();
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.follow result.");
+    }
+    const initial = parsedInitial.data;
+    while (!stopped && buffered.length > 0) {
+      const batch = buffered.splice(0, buffered.length);
+      for (const event2 of batch) {
+        if (stopped)
+          break;
+        if (event2.revision > initial.revision) {
+          emitEvent(event2);
+        }
+      }
+    }
+    if (!stopped) {
+      ready = true;
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
+    }
+    return { initial, stop };
+  }
+  async resolveToken(token, options) {
+    const parsedToken = attentionTokenSchema.safeParse(token);
+    if (!parsedToken.success) {
+      throw new RemoteGatewayError("INVALID_MESSAGE", "Attention token must be a 32-character lowercase hex string.");
+    }
+    const raw = await this.transport.call("attention.resolveToken", { token: parsedToken.data }, options);
+    const parsedTarget = attentionTargetSchema.safeParse(raw);
+    if (!parsedTarget.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.resolveToken result.");
+    }
+    return parsedTarget.data;
+  }
+  async ackUnread(itemIds, options) {
+    const parsedRequest = attentionAckUnreadRequestSchema.safeParse({ itemIds: [...itemIds] });
+    if (!parsedRequest.success) {
+      throw new RemoteGatewayError("INVALID_MESSAGE", "Invalid attention.ackUnread request.");
+    }
+    const raw = await this.transport.call("attention.ackUnread", parsedRequest.data, options);
+    const parsedResult = attentionAckUnreadResultSchema.safeParse(raw);
+    if (!parsedResult.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.ackUnread result.");
+    }
+    return parsedResult.data;
+  }
+};
+function createRemoteAttentionClient(transport) {
+  return new RemoteAttentionClient(transport);
+}
+function normalizeAttentionItems(items) {
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of items)
+    deduped.set(item.id, item);
+  return sortAndCapAttentionItems([...deduped.values()]);
+}
+function sortAndCapAttentionItems(items) {
+  items.sort(compareAttentionItems);
+  return items.length > MAX_ATTENTION_ITEMS ? items.slice(0, MAX_ATTENTION_ITEMS) : items;
+}
+function createFollowAbortedError(reason) {
+  return new RemoteClientError("RPC_ABORTED", "RPC attention.follow was aborted", reason === void 0 ? void 0 : { cause: reason });
+}
+
 // packages/client-core/dist/workspace-download.js
 function invalid() {
   return new RemoteGatewayError("INVALID_MESSAGE", "Invalid workspace download response.");
@@ -82249,6 +82434,149 @@ function callTimeoutMs(fallback, options) {
 }
 function transportSendError(error62) {
   return error62 instanceof Error ? error62 : new Error("remote transport send failed", { cause: error62 });
+}
+
+// packages/plugin/src/client-attention.ts
+var FOLLOW_RETRY_MS = 2e3;
+var ClientAttentionFollow = class {
+  constructor(logger2) {
+    this.logger = logger2;
+  }
+  generation = 0;
+  remote;
+  subscription;
+  abort;
+  state = createEmptyAttentionInboxState();
+  published;
+  retry;
+  sync(remote) {
+    if (remote === void 0 || remote.features.attentionInbox !== true) {
+      this.stop();
+      return;
+    }
+    if (this.remote === remote && (this.subscription !== void 0 || this.abort !== void 0)) return;
+    this.stop();
+    void this.start(remote);
+  }
+  snapshot() {
+    return this.published;
+  }
+  async ackUnread(itemIds) {
+    const remote = this.remote;
+    if (remote === void 0 || this.subscription === void 0) {
+      throw new ClientModeError("REMOTE_NOT_CONNECTED", "Attention inbox is not following the current Host.");
+    }
+    const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client));
+    await client.ackUnread(itemIds);
+    return { ok: true };
+  }
+  stop() {
+    this.generation += 1;
+    this.clearRetry();
+    this.abort?.abort();
+    this.abort = void 0;
+    const subscription = this.subscription;
+    this.subscription = void 0;
+    this.remote = void 0;
+    this.state = createEmptyAttentionInboxState();
+    this.published = void 0;
+    if (subscription !== void 0) void subscription.stop();
+  }
+  async start(remote) {
+    const generation = this.generation;
+    const abort = new AbortController();
+    this.abort = abort;
+    this.remote = remote;
+    const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client));
+    const pendingEvents = [];
+    let live = false;
+    try {
+      const subscription = await client.follow({
+        onEvent: (event2) => {
+          if (generation !== this.generation || this.remote !== remote) return;
+          if (!live) {
+            pendingEvents.push(event2);
+            return;
+          }
+          this.state = applyAttentionFollowEvent(this.state, event2);
+          this.publish(remote.target.deviceId);
+        },
+        onError: (error62) => {
+          this.logger.warn("remote attention follow event rejected", { code: safeErrorCode(error62) });
+        }
+      }, { signal: abort.signal });
+      if (generation !== this.generation || this.remote !== remote || abort.signal.aborted) {
+        await subscription.stop();
+        return;
+      }
+      this.subscription = subscription;
+      this.state = applyAttentionFollowEvent(createEmptyAttentionInboxState(), {
+        type: "snapshot",
+        revision: subscription.initial.revision,
+        digest: subscription.initial.digest,
+        items: subscription.initial.items
+      });
+      for (const event2 of pendingEvents) {
+        this.state = applyAttentionFollowEvent(this.state, event2);
+      }
+      live = true;
+      this.publish(remote.target.deviceId);
+    } catch (error62) {
+      if (generation !== this.generation) return;
+      this.logger.warn("remote attention follow failed", { code: safeErrorCode(error62) });
+      if (this.remote === remote) {
+        this.subscription = void 0;
+        this.abort = void 0;
+        this.state = createEmptyAttentionInboxState();
+        this.published = void 0;
+        this.scheduleRetry(remote);
+      }
+    }
+  }
+  scheduleRetry(remote) {
+    this.clearRetry();
+    const generation = this.generation;
+    this.retry = setTimeout(() => {
+      this.retry = void 0;
+      if (generation !== this.generation || this.remote !== remote) return;
+      void this.start(remote);
+    }, FOLLOW_RETRY_MS);
+    this.retry.unref?.();
+  }
+  clearRetry() {
+    if (this.retry === void 0) return;
+    clearTimeout(this.retry);
+    this.retry = void 0;
+  }
+  publish(hostId) {
+    this.published = {
+      hostId,
+      revision: this.state.revision,
+      items: this.state.items.map(publicAttentionItem)
+    };
+  }
+};
+function publicAttentionItem(item) {
+  return {
+    id: item.id,
+    backend: item.backend,
+    ...item.acpAdapter === void 0 ? {} : { acpAdapter: item.acpAdapter },
+    mode: item.mode,
+    ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
+    ...item.workspaceLabel === void 0 ? {} : { workspaceLabel: item.workspaceLabel },
+    sessionId: item.sessionId,
+    sessionTitle: item.sessionTitle,
+    status: item.status,
+    ...item.summary === void 0 ? {} : { summary: item.summary },
+    updatedAt: item.updatedAt
+  };
+}
+function publicAttentionSnapshot(hostId, list2) {
+  return {
+    hostId,
+    revision: list2.revision,
+    items: list2.items.map(publicAttentionItem)
+  };
 }
 
 // packages/plugin/src/session-history-cache.ts
@@ -87163,6 +87491,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {},
+    ...capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {},
     ...capabilities.has("workspace.upload.v1") && capabilities.has("workspace.upload.binary.v1") ? { binaryUpload: true } : {},
     commandList: remoteGateway,
     terminal,
@@ -89224,6 +89553,7 @@ function buildWorkspaceHandlers(context) {
       }
       return context.createCursorWorkspace(value.targetDeviceId, value.path, signal, value.backend.trim());
     }],
+    ["attention.ackUnread", (payload) => context.ackAttentionUnread(payload)],
     ["workspace.selection.consume", (payload) => {
       const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
@@ -103694,6 +104024,7 @@ var ClientModeRuntime = class {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
+      ackAttentionUnread: (...args) => owner.ackAttentionUnread(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -103717,6 +104048,7 @@ var ClientModeRuntime = class {
       }
     });
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway);
+    this.attentionFollow = new ClientAttentionFollow(logger2);
   }
   async connect(targetDeviceId, signal) {
     const lifetime2 = this.remoteLifetime.signal;
@@ -103747,6 +104079,7 @@ var ClientModeRuntime = class {
   defaultHostAuthorization;
   clientAuthorizationEpoch = 0;
   connected;
+  attentionFollow;
   pendingWorkspaceSelection;
   codexVirtual;
   codexVirtualSelection;
@@ -104102,6 +104435,7 @@ var ClientModeRuntime = class {
         }
       },
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...this.attentionFollow.snapshot() === void 0 ? {} : { attention: this.attentionFollow.snapshot() },
       ...this.pendingWorkspaceSelection === void 0 ? {} : { workspaceSelection: { ...this.pendingWorkspaceSelection } },
       backend: this.cursorVirtual !== void 0 ? this.acpVirtualBackend : this.codexVirtual === void 0 ? "harness" : "codex",
       hostAuthorizationAvailable: this.host !== void 0,
@@ -104343,6 +104677,7 @@ var ClientModeRuntime = class {
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
+      this.attentionFollow.sync(next);
       this.connection.clearConnectionProgress(next.progressRunId);
       this.pendingWorkspaceSelection = void 0;
       await this.closeCodexVirtual();
@@ -104655,6 +104990,11 @@ var ClientModeRuntime = class {
       throw error62;
     }
   }
+  async ackAttentionUnread(payload) {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload);
+    if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Attention unread acknowledgement is invalid.");
+    return this.attentionFollow.ackUnread(parsed.data.itemIds);
+  }
   consumeWorkspaceSelection(selection) {
     const pending = this.pendingWorkspaceSelection;
     if (pending?.targetDeviceId === selection.targetDeviceId && pending.workspaceId === selection.workspaceId && (pending.backend ?? "harness") === (selection.backend ?? "harness")) {
@@ -104683,6 +105023,7 @@ var ClientModeRuntime = class {
     this.remoteLifetime = new AbortController();
     const previous = this.connected;
     this.connected = void 0;
+    this.attentionFollow.stop();
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.selectLocal();
@@ -104961,6 +105302,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
+      this.attentionFollow.sync(next);
       this.connection.clearConnectionProgress(next.progressRunId);
       if (previous !== void 0 && previous !== next) {
         await this.unpinUiRemote(previous, true).catch(() => void 0);
@@ -105039,6 +105381,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     const recover = this.recoverable === remote;
     this.recoverable = void 0;
     this.connected = void 0;
+    this.attentionFollow.stop();
     if (this.connectionProgress?.targetDeviceId === remote.target.deviceId) {
       this.connectionProgress = void 0;
     }
@@ -105065,6 +105408,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         this.pinUiRemote(next);
         committed = true;
         this.connected = next;
+        this.attentionFollow.sync(next);
         this.connection.clearConnectionProgress(next.progressRunId);
         this.recoveryGeneration += 1;
       } finally {
@@ -109428,9 +109772,6 @@ function maskId(value) {
 function isActiveWriterMessage(message) {
   return message.toLowerCase().includes("active writer");
 }
-function isUnpersistedThreadError(error62) {
-  return error62 instanceof RpcError && error62.code === "CODEX_UPSTREAM_ERROR" && error62.message.toLowerCase().includes("not persisted yet");
-}
 function extractFrameTurnId(params) {
   if (!isRecord16(params)) return void 0;
   if (typeof params.turnId === "string" && params.turnId.length > 0) return params.turnId;
@@ -110027,7 +110368,6 @@ var CODEX_FRAME_BUFFER_TTL_MS = 5 * 6e4;
 var MAX_STREAM_ID_PROBE = "x".repeat(128);
 var THREAD_METADATA_METHODS = /* @__PURE__ */ new Set([
   "thread/name/updated",
-  "thread/settings/updated",
   "dsh/goalStatus",
   "thread/status/changed",
   "thread/archived",
@@ -115220,6 +115560,7 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     diagnosticScope.authorized = true;
   });
   assertCurrent();
+  if (isRecord16(thread.status) && thread.status.type === "notLoaded") ctx.rememberPermission(threadId, void 0);
   if (watermark !== void 0) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
   let page;
   try {
@@ -115254,7 +115595,7 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     ...page,
     ...goalActive === void 0 ? {} : { goalActive },
     ...activeTurnId2 === void 0 ? {} : { activeTurnId: activeTurnId2 },
-    permissionPreset: ctx.getPermissionPreset(threadId) ?? null
+    ...ctx.getPermissionSnapshot(threadId)
   };
 }
 async function handleSessionAttachment(ctx, connectionId, params, _assertCurrent, diagnosticScope) {
@@ -115315,8 +115656,11 @@ async function handleThreadRead(ctx, connectionId, params, assertCurrent, diagno
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : void 0;
   const result = await ctx.callUpstream("thread/read", params);
   assertCurrent();
+  const thread = extractThread(result);
+  if (thread?.id === threadId && isRecord16(thread.status) && thread.status.type === "notLoaded") {
+    ctx.rememberPermission(threadId, void 0);
+  }
   if (watermark !== void 0) {
-    const thread = extractThread(result);
     if (thread !== void 0 && thread.id === threadId) {
       ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
     }
@@ -115370,11 +115714,8 @@ async function changeThreadPermission(ctx, connectionId, threadId, params, allow
     await ctx.callUpstream("thread/settings/update", { threadId, ...settings });
     assertCanMutate();
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
-  } catch (error62) {
+  } catch {
     assertCanMutate();
-    if (isUnpersistedThreadError(error62)) {
-      return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
-    }
     try {
       result = await ctx.callUpstream("thread/resume", {
         ...permission.params,
@@ -115383,19 +115724,14 @@ async function changeThreadPermission(ctx, connectionId, threadId, params, allow
         excludeTurns: true
       });
       assertCanMutate();
-    } catch (resumeError) {
+      await ctx.workspaceAuthority.assertResultThreadAllowed(result);
       assertCanMutate();
-      if (isUnpersistedThreadError(resumeError)) {
-        return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
+      if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
+        await ctx.callUpstream("thread/settings/update", { threadId, ...settings });
+        result = { ...isRecord16(result) ? result : {}, ...settings, sandbox: settings.sandboxPolicy };
       }
-      throw resumeError;
-    }
-    await ctx.workspaceAuthority.assertResultThreadAllowed(result);
-    assertCanMutate();
-    if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
-      await ctx.callUpstream("thread/settings/update", { threadId, ...settings });
+    } finally {
       assertCanMutate();
-      result = { ...isRecord16(result) ? result : {}, ...settings, sandbox: settings.sandboxPolicy };
     }
   }
   await ctx.publishPermission(threadId, result);
@@ -115774,6 +116110,7 @@ var CodexRemoteDomain = class {
       (threadId) => this.hasSubscriber(threadId) || this.threadGoals.get(threadId)?.active === true || this.approvalsAndTurns.hasPendingApprovalForThread(threadId),
       (threadId) => this.callUpstream("thread/unsubscribe", { threadId }),
       (threadId) => {
+        this.permissionPresets.delete(threadId);
         this.threadGoals.delete(threadId);
         for (const threads of this.peerThreads.values()) threads.delete(threadId);
       },
@@ -115812,7 +116149,11 @@ var CodexRemoteDomain = class {
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd2) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd2)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
-      getPermissionPreset: (threadId) => this.permissionPresets.get(threadId),
+      getPermissionSnapshot: (threadId) => {
+        const permissionPreset2 = this.permissionPresets.get(threadId) ?? null;
+        const lastConfirmedPermissionPreset = this.lastConfirmedPresets.get(threadId);
+        return permissionPreset2 === null && lastConfirmedPermissionPreset ? { permissionPreset: permissionPreset2, lastConfirmedPermissionPreset } : { permissionPreset: permissionPreset2 };
+      },
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
       getThreadGoalActive: (threadId) => this.threadGoals.get(threadId)?.goalActive,
       readThreadGoal: (threadId) => this.readThreadGoal(threadId),
@@ -115830,6 +116171,8 @@ var CodexRemoteDomain = class {
   threadGoals = /* @__PURE__ */ new Map();
   peerDeviceIds = /* @__PURE__ */ new Map();
   permissionPresets = /* @__PURE__ */ new Map();
+  // A released thread has no live policy. Keep a bounded display hint only.
+  lastConfirmedPresets = /* @__PURE__ */ new Map();
   threadMeta = /* @__PURE__ */ new Map();
   pendingTaskNames = /* @__PURE__ */ new Map();
   inboundChains = /* @__PURE__ */ new Map();
@@ -115899,8 +116242,9 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
     }
   }
-  hasFullWorkspaceAccess(connectionId, threadId) {
-    return this.isAvailable() && this.peers.has(connectionId) && this.permissionPresets.get(threadId) === "danger-full-access";
+  /** Each file call separately validates its thread and cwd in resolveThreadWorkspace. */
+  hasWorkspacePeer(connectionId) {
+    return this.isAvailable() && this.peers.has(connectionId);
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
@@ -115967,9 +116311,17 @@ var CodexRemoteDomain = class {
     return this.approvalsAndTurns.deliverPendingApprovals(connectionId, streamId, threadId);
   }
   /** Replay buffered real-time frames missed while no stream was subscribed. */
-  replayBufferedFrames(connectionId, streamId, threadId) {
+  async replayBufferedFrames(connectionId, streamId, threadId) {
     const peer = this.peers.get(connectionId);
-    if (peer === void 0) return Promise.resolve({ count: 0, truncated: false });
+    if (peer === void 0) return { count: 0, truncated: false };
+    const permission = this.permissionPresets.get(threadId);
+    if (permission) {
+      const threadSettings = permission === "danger-full-access" ? { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } : { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } };
+      await peer.publishReplayFrame(streamId, {
+        method: "thread/settings/updated",
+        params: { threadId, threadSettings }
+      });
+    }
     return this.frameBuffer.replayBufferedFrames(threadId, (frame) => peer.publishReplayFrame(streamId, frame));
   }
   rebufferOpeningFrames(threadId, frames, truncated) {
@@ -116158,6 +116510,7 @@ var CodexRemoteDomain = class {
   }
   resetSubsystemsAndCollectPending() {
     this.permissionPresets.clear();
+    this.lastConfirmedPresets.clear();
     this.frameBuffer.clear();
     this.workspaceAuthority.reset();
     return this.approvalsAndTurns.resetAndCollectPending();
@@ -116348,11 +116701,13 @@ var CodexRemoteDomain = class {
     if (message.method === "thread/settings/updated" && threadId !== void 0) {
       this.rememberPermission(threadId, message.params);
     }
+    if (message.method === "thread/status/changed" && threadId !== void 0 && isRecord16(message.params) && isRecord16(message.params.status) && message.params.status.type === "notLoaded") {
+      this.permissionPresets.delete(threadId);
+    }
     if (message.method === "thread/closed" && threadId !== void 0) {
       this.pendingTaskNames.delete(threadId);
       this.threadMeta.delete(threadId);
       const releasing = this.threadLifecycle.isReleasing(threadId);
-      this.permissionPresets.delete(threadId);
       this.approvalsAndTurns.clearTurnOwner(threadId);
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId);
       this.threadLifecycle.closed(threadId);
@@ -116430,7 +116785,10 @@ var CodexRemoteDomain = class {
   rememberPermission(threadId, value) {
     const preset = codexPermissionPresetFromResponse(value);
     if (preset === void 0) this.permissionPresets.delete(threadId);
-    else this.permissionPresets.set(threadId, preset);
+    else {
+      this.permissionPresets.set(threadId, preset);
+      setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES);
+    }
   }
   async publishPermission(threadId, value) {
     if (!this.available) return;
@@ -117898,26 +118256,47 @@ var IsolatedAcpClient = class {
   }
 };
 
+// packages/plugin/src/workspace-file-policy.ts
+import { homedir as homedir5 } from "node:os";
+import { isAbsolute as isAbsolute8, parse as parsePath, relative as relative3, sep as pathSeparator } from "node:path";
+function ordinaryUserFile(path) {
+  const parts = path.split(pathSeparator);
+  if (parts.some((part) => part.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(part))) return false;
+  const name2 = parts.at(-1) ?? "";
+  return !/^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials(?:\.json)?|auth\.json)$/iu.test(name2) && !/\.(?:key|pem|p12|pfx|kdbx|keychain-db)$/iu.test(name2);
+}
+function userFileReadRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
+  if (!isAbsolute8(path) || path.includes("\0") || path.split(/[\\/]/u).includes("..")) return;
+  if (process.platform === "win32" && !/^[a-z]:[/\\][^:]*$/iu.test(path)) return;
+  const outside = (root2) => {
+    const rel = relative3(root2, path);
+    return rel === ".." || rel.startsWith(`..${pathSeparator}`) || isAbsolute8(rel);
+  };
+  if (!outside(workspaceRoot) || !outside(cwd2)) return;
+  const home = homedir5();
+  if (isAbsolute8(home) && home !== parsePath(home).root) return home;
+}
+
 // packages/plugin/src/tmp-file-root.ts
 import { realpath as realpath5 } from "node:fs/promises";
-import { isAbsolute as isAbsolute8, relative as relative3, resolve as resolve7 } from "node:path";
+import { isAbsolute as isAbsolute9, relative as relative4, resolve as resolve7 } from "node:path";
 async function tmpFileRoot(path, workspaceRoot, cwd2 = workspaceRoot) {
-  if (process.platform === "win32" || !isAbsolute8(path) || path.split("/").includes("..")) return;
+  if (process.platform === "win32" || !isAbsolute9(path) || path.split("/").includes("..")) return;
   const inside = (root3) => {
-    const rel = relative3(root3, path);
-    return rel !== ".." && !rel.startsWith("../") && !isAbsolute8(rel);
+    const rel = relative4(root3, path);
+    return rel !== ".." && !rel.startsWith("../") && !isAbsolute9(rel);
   };
   if (inside(workspaceRoot) || inside(cwd2)) return;
   if (!inside("/tmp") && !(process.platform === "darwin" && inside("/private/tmp"))) return;
   const root2 = await realpath5("/tmp");
   const alias = inside("/tmp") ? "/tmp" : root2;
   if (!inside(alias)) return;
-  return { root: root2, path: resolve7(root2, relative3(alias, path)) };
+  return { root: root2, path: resolve7(root2, relative4(alias, path)) };
 }
 
 // packages/plugin/src/workspace-bridge.ts
 import { realpath as realpath6, lstat as lstat6, readdir as readdir5, open as open6, stat as stat9, watch as watch2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute10, join as join13, parse as parse4, relative as relative4, resolve as resolve8, sep as sep3 } from "node:path";
+import { isAbsolute as isAbsolute11, join as join13, parse as parse4, relative as relative5, resolve as resolve8, sep as sep3 } from "node:path";
 
 // packages/plugin/src/remote-terminal-controller.ts
 var import_headless = __toESM(require_xterm_headless(), 1);
@@ -117928,7 +118307,7 @@ import { execFile as execFile4, spawn as spawn4 } from "node:child_process";
 import { access as access4 } from "node:fs/promises";
 import { constants as constants6 } from "node:fs";
 import { userInfo } from "node:os";
-import { delimiter as delimiter2, isAbsolute as isAbsolute9, join as join12 } from "node:path";
+import { delimiter as delimiter2, isAbsolute as isAbsolute10, join as join12 } from "node:path";
 import { PassThrough } from "node:stream";
 function profile(path) {
   const name2 = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
@@ -117938,7 +118317,7 @@ function profile(path) {
 async function localExecutable(file2, _env, signal) {
   signal?.throwIfAborted();
   const extensions = process.platform === "win32" && !/\.[^\\/]+$/.test(file2) ? (process.env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";") : [""];
-  const paths = isAbsolute9(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
+  const paths = isAbsolute10(file2) ? [file2] : (process.env.PATH ?? "").split(delimiter2).filter(Boolean).map((dir) => join12(dir, file2));
   for (const path of paths) for (const extension3 of extensions) {
     try {
       await access4(path + extension3, process.platform === "win32" ? constants6.F_OK : constants6.X_OK);
@@ -119060,12 +119439,14 @@ var WorkspaceBridge = class {
     signal.throwIfAborted();
     const directory = endpoint === "workspaceFiles/list";
     const temp = directory ? void 0 : await tmpFileRoot(path, root2);
-    const outside = temp === void 0 && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) && isAbsolute10(path) && !path.includes("\0") && !path.split(/[\\/]/u).includes("..") && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(path)) && isPathOutside2(relative4(root2, path)) && this.scope.canReadOutside?.(sessionId) === true;
+    const userRoot = temp === void 0 && !directory && ["workspaceFiles/stat", "workspaceFiles/read", "workspaceFiles/readBytes", "workspaceFiles/readAll"].includes(endpoint) ? userFileReadRoot(path, root2) : void 0;
+    const outside = userRoot !== void 0 && this.scope.canReadOutside?.(sessionId) === true;
     const external = outside || temp !== void 0;
     if (external) {
       await this.assertAllowedFilePath(temp?.path ?? path, signal, true);
     }
-    const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
+    const readRoot = temp?.root ?? (outside ? userRoot : root2);
+    const target3 = await this.safePath(readRoot, temp?.path ?? path, directory);
     signal.throwIfAborted();
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
@@ -119080,7 +119461,7 @@ var WorkspaceBridge = class {
       const absolutePath = target3;
       const version3 = `${info.mtimeMs}:${info.size}`;
       if (endpoint === "workspaceFiles/stat") {
-        if (outside && !info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
+        if (external && !info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
         return { ok: true, value: { absolutePath, version: version3, bytes: info.size } };
       }
       if (!info.isFile()) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", { reason: "not-regular-file" });
@@ -119175,6 +119556,9 @@ var WorkspaceBridge = class {
   async assertAllowedFilePath(candidate, signal, external) {
     const result = await inspectWorkspacePath(candidate);
     signal.throwIfAborted();
+    if (external && result.allowed && !ordinaryUserFile(candidate)) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", { reason: "protected-path" });
+    }
     if (!result.allowed && (external || result.reason === "dsh-home")) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
         reason: result.reason ?? "protected-path"
@@ -119200,7 +119584,7 @@ var WorkspaceBridge = class {
     }
   }
   async safePath(root2, path, directory) {
-    const candidate = isAbsolute10(path) ? resolve8(path) : resolve8(root2, path);
+    const candidate = isAbsolute11(path) ? resolve8(path) : resolve8(root2, path);
     if (process.platform === "win32") {
       const rootDrive = parse4(root2).root.toLowerCase();
       const candDrive = parse4(candidate).root.toLowerCase();
@@ -119208,7 +119592,7 @@ var WorkspaceBridge = class {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
     }
-    const rel = relative4(root2, candidate);
+    const rel = relative5(root2, candidate);
     if (isPathOutside2(rel)) throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
     try {
       const rootLstat = await lstat6(root2);
@@ -119219,7 +119603,7 @@ var WorkspaceBridge = class {
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join13(currentPath, parts[i]);
-        if (isPathOutside2(relative4(root2, currentPath))) {
+        if (isPathOutside2(relative5(root2, currentPath))) {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
         const dirLstat = await lstat6(currentPath);
@@ -119242,7 +119626,7 @@ var WorkspaceBridge = class {
           throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
         }
       }
-      const canonicalRel = relative4(root2, canonical);
+      const canonicalRel = relative5(root2, canonical);
       if (isPathOutside2(canonicalRel)) {
         throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the CodeX workspace.", { reason: "outside-root" });
       }
@@ -119258,7 +119642,7 @@ var WorkspaceBridge = class {
   }
 };
 function isPathOutside2(rel) {
-  if (rel === ".." || isAbsolute10(rel)) return true;
+  if (rel === ".." || isAbsolute11(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -119433,8 +119817,8 @@ var AcpWorkspaceTools = class {
 // packages/plugin/src/acp/gateway.ts
 import { randomUUID as randomUUID20 } from "node:crypto";
 import { readdir as readdir6, realpath as realpath9, stat as stat10 } from "node:fs/promises";
-import { homedir as homedir7 } from "node:os";
-import { basename as basename9, isAbsolute as isAbsolute12, join as join18, relative as relative6, resolve as resolve10 } from "node:path";
+import { homedir as homedir8 } from "node:os";
+import { basename as basename9, isAbsolute as isAbsolute13, join as join18, relative as relative7, resolve as resolve10 } from "node:path";
 
 // packages/plugin/src/acp/adapters/claude-process.ts
 import { Buffer as Buffer9 } from "node:buffer";
@@ -120327,13 +120711,13 @@ import { access as access5 } from "node:fs/promises";
 import { promises as fs2 } from "node:fs";
 import { join as join15 } from "node:path";
 import { EventEmitter as EventEmitter2 } from "node:events";
-import { homedir as homedir5 } from "node:os";
+import { homedir as homedir6 } from "node:os";
 import { StringDecoder } from "node:string_decoder";
 var READ_CHUNK_BYTES = 64 * 1024;
 var READ_ROUND_BYTES = 1024 * 1024;
 var MAX_WATCHER_LINE_BYTES = 64 * 1024 * 1024;
 var TranscriptWatcher = class extends EventEmitter2 {
-  constructor(conversationId, baseDir = join15(homedir5(), ".gemini/antigravity-cli/brain")) {
+  constructor(conversationId, baseDir = join15(homedir6(), ".gemini/antigravity-cli/brain")) {
     super();
     this.conversationId = conversationId;
     this.baseDir = baseDir;
@@ -122296,9 +122680,9 @@ function isRecord25(value) {
 // packages/plugin/src/acp/adapters/antigravity/transcript-loader.ts
 import { Buffer as Buffer12 } from "node:buffer";
 import { promises as fs3 } from "node:fs";
-import { isAbsolute as isAbsolute11, join as join16, relative as relative5, resolve as resolve9, sep as sep4 } from "node:path";
+import { isAbsolute as isAbsolute12, join as join16, relative as relative6, resolve as resolve9, sep as sep4 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
-import { homedir as homedir6 } from "node:os";
+import { homedir as homedir7 } from "node:os";
 import { createRequire as createRequire3 } from "node:module";
 var nodeRequire = createRequire3(import.meta.url);
 var FIRST_LINE_CHUNK_BYTES = 4096;
@@ -122581,7 +122965,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
   if (options.beforeSeq !== void 0 && options.beforeSeq <= 0) {
     return { events: [], hasMore: false };
   }
-  const baseDir = options.baseDir ?? join16(homedir6(), ".gemini/antigravity-cli/brain");
+  const baseDir = options.baseDir ?? join16(homedir7(), ".gemini/antigravity-cli/brain");
   const rawMaxMessages = options.maxMessages;
   const limit = typeof rawMaxMessages === "number" && Number.isFinite(rawMaxMessages) ? Math.max(1, Math.min(MAX_TRANSCRIPT_PAGE_MESSAGES, Math.floor(rawMaxMessages))) : DEFAULT_TRANSCRIPT_PAGE_MESSAGES;
   const maxPageBytes = options.maxPageBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
@@ -122634,7 +123018,7 @@ async function loadTranscriptPage(conversationId, sessionId, options = {}) {
     await handle?.close().catch(() => void 0);
   }
 }
-async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain"), options = {}) {
+async function loadTranscriptEvents(conversationId, sessionId, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), options = {}) {
   options.signal?.throwIfAborted();
   const maxBytes2 = options.maxBytes ?? MAX_AGENT_ACP_TRANSFER_BYTES;
   const readImage = options.readImage ?? readAgyImage;
@@ -122722,7 +123106,7 @@ async function querySqliteJson(dbPath, sql, params = []) {
     return [];
   }
 }
-async function discoverAntigravityWorkspaces(dbPath = join16(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain")) {
+async function discoverAntigravityWorkspaces(dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db"), baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain")) {
   try {
     await fs3.stat(dbPath);
   } catch {
@@ -122741,8 +123125,8 @@ async function discoverAntigravityWorkspaces(dbPath = join16(homedir6(), ".gemin
           if (typeof u === "string" && u.startsWith("file://")) {
             try {
               const p = fileURLToPath3(u);
-              const imageRelative = relative5(AGY_IMAGE_ROOT, p);
-              const imageCache = imageRelative === "" || !isAbsolute11(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
+              const imageRelative = relative6(AGY_IMAGE_ROOT, p);
+              const imageCache = imageRelative === "" || !isAbsolute12(imageRelative) && imageRelative !== ".." && !imageRelative.startsWith(`..${sep4}`);
               if (!imageCache) paths.add(p);
             } catch {
             }
@@ -122783,7 +123167,7 @@ async function readTranscriptSummary(baseDir, conversationId) {
     return void 0;
   }
 }
-async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir6(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir6(), ".gemini/antigravity-cli/conversation_summaries.db")) {
+async function discoverAntigravitySessions(workspacePath, limit = 30, baseDir = join16(homedir7(), ".gemini/antigravity-cli/brain"), dbPath = join16(homedir7(), ".gemini/antigravity-cli/conversation_summaries.db")) {
   const requestedWorkspace = workspacePath.trim() === "" ? void 0 : resolve9(workspacePath);
   try {
     await fs3.stat(dbPath);
@@ -123540,7 +123924,7 @@ var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
 var CachedBinaryUnavailableError = class extends CursorAcpError {
 };
 var AcpRemoteGateway = class {
-  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache, fullAccessPresetEnabled) {
+  constructor(config2, logger2, createAcp, restartDelaysMs = DEFAULT_RESTART_DELAYS_MS2, terminalEnabled = () => false, terminalSpawner, workspaceStore = new AcpWorkspaceStore(), detachedApprovalGraceSec = DEFAULT_DETACHED_APPROVAL_GRACE_SEC, attention, detachedApprovalBudget = new DetachedApprovalBudget(), turnDiff, probeCache) {
     this.config = config2;
     this.logger = logger2;
     this.restartDelaysMs = restartDelaysMs;
@@ -123551,7 +123935,6 @@ var AcpRemoteGateway = class {
     this.detachedApprovalBudget = detachedApprovalBudget;
     this.turnDiff = turnDiff;
     this.probeCache = probeCache;
-    this.fullAccessPresetEnabled = fullAccessPresetEnabled;
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1e3;
     this.customCreateAcp = createAcp !== void 0;
     this.createAcp = createAcp ?? ((binary, targetLogger, backend) => {
@@ -123752,7 +124135,7 @@ var AcpRemoteGateway = class {
       domain: "ACP",
       canReadOutside: (rawId) => {
         const parsed = parsePublicSessionId(rawId, true);
-        return parsed !== void 0 && this.fullAccessPresetEnabled?.() === true && this.sessionBackends.get(parsed.nativeId) === parsed.backend && this.sessionPermissions.get(parsed.nativeId) === "danger-full-access" && this.peers.get(context.connectionId) === bridge && this.sessionOwners.get(parsed.nativeId) === context.connectionId;
+        return parsed !== void 0 && this.sessionBackends.get(parsed.nativeId) === parsed.backend && this.peers.get(context.connectionId) === bridge && this.sessionOwners.get(parsed.nativeId) === context.connectionId;
       },
       owns: (value) => typeof value === "string" && parsePublicSessionId(value) !== void 0,
       parse: (value) => typeof value === "string" && parsePublicSessionId(value, true) !== void 0 ? { sessionId: value, nativeId: value } : void 0
@@ -126029,7 +126412,7 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async requireExistingDirectory(path) {
-    if (!isAbsolute12(path)) {
+    if (!isAbsolute13(path)) {
       throw new RpcError("CURSOR_PATH_NOT_ALLOWED", "The Cursor working directory must be an absolute path.");
     }
     try {
@@ -126057,9 +126440,9 @@ var AcpRemoteGateway = class {
     return canonical;
   }
   async listDirectory(path) {
-    const home = homedir7();
+    const home = homedir8();
     const target3 = path.trim() === "~" || path.trim() === "" ? home : path.startsWith("~/") ? join18(home, path.slice(2)) : path;
-    const canonical = await this.requireExistingDirectory(isAbsolute12(target3) ? target3 : resolve10(target3));
+    const canonical = await this.requireExistingDirectory(isAbsolute13(target3) ? target3 : resolve10(target3));
     const names = await readdir6(canonical);
     const entries = [];
     let truncated = false;
@@ -126212,14 +126595,14 @@ function buildCrumbs(path, home) {
     });
     const parent = resolve10(current, "..");
     if (parent === current) break;
-    if (home !== "" && relative6(home, current) === "" && current !== home) break;
+    if (home !== "" && relative7(home, current) === "" && current !== home) break;
     current = parent;
     if (crumbs2.length >= 32) break;
   }
   return crumbs2;
 }
 function cursorBinaryCandidates(configured) {
-  const userHome = homedir7();
+  const userHome = homedir8();
   if (configured === "agy" || configured === "antigravity") {
     return [
       join18(userHome, ".local", "bin", "agy"),
@@ -126496,6 +126879,7 @@ var PluginControlRuntime = class {
       }
       if (endpoint === "settings.development.set") return ok3(await this.setDevelopment(payload));
       if (endpoint === "settings.appearance.set") return ok3(await this.setAppearance(payload));
+      if (endpoint === "settings.notifications.set") return ok3(await this.setNotifications(payload));
       if (endpoint === "settings.get") return ok3(await this.settingsView());
       if (endpoint === "settings.configure") return ok3(await this.configure(payload));
       if (endpoint === "settings.server.set") return ok3(await this.setServer(payload));
@@ -126592,6 +126976,9 @@ var PluginControlRuntime = class {
         const authorization = await this.host.authorizeHostWithCode(value.code);
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
         return ok3(authorization);
+      }
+      if (endpoint === "attention.ackUnread" && this.localAttentionMode()) {
+        return ok3(this.ackLocalAttentionUnread(payload));
       }
       if (this.client !== void 0) return this.client.handleControl(endpoint, payload, signal);
       if (endpoint === "devices") return ok3([]);
@@ -126899,6 +127286,14 @@ var PluginControlRuntime = class {
     if (entry !== "standard" && entry !== "compact") throw new ClientModeError("INVALID_MESSAGE", "The sidebar entry style must be Standard or Compact.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })));
+    return this.settingsView();
+  }
+  async setNotifications(payload) {
+    if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
+    const enabled = record12(payload).enabled;
+    if (typeof enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The task notification switch must be a boolean.");
+    const current = editableConfig(resolveConfig(this.settings.get()));
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })));
     return this.settingsView();
   }
   async setCodex(payload) {
@@ -127347,10 +127742,28 @@ var PluginControlRuntime = class {
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
     if (!merged.ok || !isRecord29(merged.value)) return merged;
-    return ok3({
+    const value = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false
-    });
+      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
+      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false
+    };
+    if (value.mode === "local") {
+      const attention = this.host?.localAttentionSnapshot?.();
+      if (attention !== void 0) value.attention = attention;
+    }
+    return ok3(value);
+  }
+  localAttentionMode() {
+    if (this.client === void 0) return true;
+    return this.client.status().mode !== "remote";
+  }
+  ackLocalAttentionUnread(payload) {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload);
+    if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Attention unread acknowledgement is invalid.");
+    if (this.host?.ackLocalAttentionUnread === void 0) {
+      throw new ClientModeError("METHOD_NOT_ALLOWED", "Local Host attention inbox is unavailable.");
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds);
   }
   hostOnlyStatus() {
     return {
@@ -127388,6 +127801,7 @@ function editableConfig(config2) {
     terminal: config2.terminal,
     remoteTools: config2.remoteTools,
     sidebar: config2.sidebar,
+    notifications: config2.notifications ?? { enabled: true },
     hostControl: config2.hostControl ?? { enabled: true },
     loopback: config2.loopback,
     forceRelay: config2.forceRelay,
@@ -127447,7 +127861,7 @@ import { basename as basename11, dirname as dirname13 } from "node:path";
 
 // packages/plugin/src/host-log-store.ts
 import { mkdir as mkdir7, open as open7, readFile as readFile10, rename as rename6, rm as rm5, stat as stat11, writeFile as writeFile6 } from "node:fs/promises";
-import { homedir as homedir8 } from "node:os";
+import { homedir as homedir9 } from "node:os";
 import { dirname as dirname10, join as join19 } from "node:path";
 var DEFAULT_MAX_ENTRIES = 1e3;
 var DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -127456,7 +127870,7 @@ var MAX_LINE_CHARS = 8192;
 var TAIL_READ_BYTES = 512 * 1024;
 function resolveHostLogPath(options = {}) {
   const env = options.env ?? process.env;
-  const home = env.DSH_HOME || join19(options.homeDirectory ?? homedir8(), ".dsh");
+  const home = env.DSH_HOME || join19(options.homeDirectory ?? homedir9(), ".dsh");
   const rawProfile = options.profile ?? env.DSH_PROFILE ?? "";
   const profileSlug = rawProfile.trim().replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "host";
   return join19(home, "logs", "ds-harness-remote", `${profileSlug}.log`);
@@ -127715,7 +128129,7 @@ function isEnoent(error62) {
 }
 function safeFsErrorMessage(error62) {
   if (error62 instanceof Error && error62.message.trim().length > 0) {
-    const home = homedir8();
+    const home = homedir9();
     const normalized = home.length > 0 ? error62.message.split(home).join("~") : error62.message;
     return normalized.replace(/[\r\n]+/g, " ").trim();
   }
@@ -128790,7 +129204,7 @@ var HostPairing = class {
 import { randomUUID as randomUUID24 } from "node:crypto";
 import { constants as constants8 } from "node:fs";
 import { link as link2, lstat as lstat7, open as open8, realpath as realpath10, stat as stat13, unlink as unlink2 } from "node:fs/promises";
-import { extname, isAbsolute as isAbsolute13, join as join21 } from "node:path";
+import { extname, isAbsolute as isAbsolute14, join as join21 } from "node:path";
 
 // packages/plugin/src/workspace-upload-budget.ts
 import { statfs } from "node:fs/promises";
@@ -128934,7 +129348,7 @@ var WorkspaceUploadHost = class {
     if (this.uploads.size >= 2) throw failure3("UPLOAD_LIMIT");
     const sourceRoot = await this.sessionRoot(p.sessionId);
     this.assertLive();
-    if (!sourceRoot || !isAbsolute13(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
+    if (!sourceRoot || !isAbsolute14(sourceRoot)) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
     const root2 = await realpath10(sourceRoot);
     const directory = await stat13(root2);
     if (!directory.isDirectory()) throw failure3("UPLOAD_WORKSPACE_UNAVAILABLE");
@@ -129171,15 +129585,9 @@ var ConnectionController = class {
       await channel.close("SECURE_CHANNEL_FAILED");
       throw new ConnectionRejectedError("SECURE_CHANNEL_FAILED", "The connection id is already bound to another peer.");
     }
-    const replaced = [...this.active.values()].filter((connection2) => connection2.channel.peerDeviceId === channel.peerDeviceId || connection2.channel.security.connectionId === connectionId);
-    if (replaced.length > 0) {
-      this.logger?.warn("replacing active peer connection", {
-        peerDeviceId: shortId2(channel.peerDeviceId),
-        replacedCount: replaced.length,
-        replacedPeerDeviceIds: replaced.map((connection2) => shortId2(connection2.channel.peerDeviceId))
-      });
+    if (connectionConflict !== void 0) {
+      await this.disconnect(connectionConflict, "CONNECTION_REPLACED");
     }
-    await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
     if (this.closeEpoch !== epoch) {
       await channel.close("CONNECTION_CLOSED");
       throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");
@@ -131956,21 +132364,21 @@ function closeCode(code) {
 
 // packages/plugin/src/harness-remote-bridge.ts
 import { randomUUID as randomUUID25 } from "node:crypto";
-import { homedir as homedir10 } from "node:os";
+import { homedir as homedir11 } from "node:os";
 import { lstat as lstat8, realpath as realpath12, stat as stat15 } from "node:fs/promises";
-import { dirname as dirname12, isAbsolute as isAbsolute15, join as join23, parse as parse6, relative as relative7, resolve as resolve12, sep as sep5 } from "node:path";
+import { dirname as dirname12, isAbsolute as isAbsolute16, join as join23, parse as parse6, relative as relative8, resolve as resolve12, sep as sep5 } from "node:path";
 
 // packages/plugin/src/remote-directory-browser.ts
 import { mkdir as mkdir8, realpath as realpath11, readdir as readdir7, stat as stat14 } from "node:fs/promises";
-import { homedir as homedir9, platform as platform2 } from "node:os";
-import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute14, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
+import { homedir as homedir10, platform as platform2 } from "node:os";
+import { basename as basename10, dirname as dirname11, isAbsolute as isAbsolute15, join as join22, parse as parse5, resolve as resolve11 } from "node:path";
 var MAX_ENTRIES = 500;
 async function ensureHostWorkspaceDirectory(path) {
   const validPath = await assertAllowedWorkspacePath(path);
   await mkdir8(validPath, { recursive: true });
 }
 async function createHostChildDirectory(parent, name2) {
-  if (typeof parent !== "string" || !isAbsolute14(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
+  if (typeof parent !== "string" || !isAbsolute15(parent) || parent.includes("\0") || typeof name2 !== "string" || !name2.trim() || name2 === "." || name2 === ".." || /[/\\\0]/u.test(name2) || platform2() === "win32" && (/[<>:"|?*\x00-\x1f]|[. ]$/u.test(name2) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(name2))) {
     throw new RpcError("INVALID_MESSAGE", "Invalid parent path or folder name.");
   }
   try {
@@ -131984,9 +132392,9 @@ async function createHostChildDirectory(parent, name2) {
 }
 async function listRemoteDirectory(path, signal) {
   signal?.throwIfAborted();
-  const home = resolve11(homedir9());
+  const home = resolve11(homedir10());
   const target3 = path === void 0 || path.trim() === "" ? home : resolve11(path);
-  if (!isAbsolute14(target3)) throw new Error("The remote directory path must be absolute.");
+  if (!isAbsolute15(target3)) throw new Error("The remote directory path must be absolute.");
   const rows = await readdir7(target3, { withFileTypes: true });
   const directories = [];
   for (const row of rows) {
@@ -132979,7 +133387,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, fullAccessPresetEnabled, readArchivedSessionIds) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -132994,7 +133402,6 @@ var HarnessRemoteBridge = class {
     this.sessionListCache = sessionListCache;
     this.turnDiff = turnDiff;
     this.workspaceReadTransport = workspaceReadTransport;
-    this.fullAccessPresetEnabled = fullAccessPresetEnabled;
     this.readArchivedSessionIds = readArchivedSessionIds;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
@@ -133481,7 +133888,7 @@ var HarnessRemoteBridge = class {
       first2 = await iterator.next();
     } catch (error62) {
       if (!await this.canUseIdleRemoteEvents(error62, signal)) throw error62;
-      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir10() } };
+      yield { type: "ready", clientId: randomUUID25(), host: { home: homedir11() } };
       await new Promise((resolve13) => {
         if (signal.aborted) {
           resolve13();
@@ -133739,7 +134146,7 @@ var HarnessRemoteBridge = class {
     let path;
     try {
       path = this.attachmentHostPath(reference);
-      if (path !== void 0 && isAbsolute15(path)) {
+      if (path !== void 0 && isAbsolute16(path)) {
         const info = await lstat8(path);
         if (!info.isSymbolicLink() && info.isFile() && info.size === reference.bytes) {
           path = await realpath12(path);
@@ -133750,7 +134157,7 @@ var HarnessRemoteBridge = class {
     } catch {
       throw deny();
     }
-    if (path === void 0 || !isAbsolute15(path)) throw deny();
+    if (path === void 0 || !isAbsolute16(path)) throw deny();
     if (endpoint === "workspaceFiles/readAll" && reference.bytes > MAX_READ_BYTES2) {
       throw workspaceFileFailure("WORKSPACE_TOO_LARGE", "The requested workspace file is too large.", "too-large");
     }
@@ -133804,8 +134211,9 @@ var HarnessRemoteBridge = class {
     const inputPath = rawBaseFile ?? args.path;
     const fileRead = WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint);
     let external = typeof inputPath === "string" && fileRead ? await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd) : void 0;
-    if (!external && fileRead && typeof inputPath === "string" && isAbsolute15(inputPath) && (process.platform !== "win32" || /^[a-z]:[/\\][^:]*$/iu.test(inputPath)) && isPathOutside3(relative7(sessionWorkspace.root, inputPath)) && isPathOutside3(relative7(sessionWorkspace.cwd, inputPath)) && args.workspaceFileScopeId === sessionId && await this.sessionHasFullAccess(sessionId, signal)) {
-      external = { root: parse6(inputPath).root, path: inputPath };
+    if (!external && fileRead && typeof inputPath === "string" && args.workspaceFileScopeId === sessionId) {
+      const userRoot = userFileReadRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd);
+      if (userRoot) external = { root: userRoot, path: inputPath };
     }
     const root2 = external?.root ?? sessionWorkspace.root;
     const cwd2 = external?.root ?? sessionWorkspace.cwd;
@@ -133813,8 +134221,8 @@ var HarnessRemoteBridge = class {
     let safeRel;
     if (rawBaseFile !== void 0) {
       const path = typeof args.path === "string" ? args.path : "";
-      const relative8 = path.replaceAll("\\", "/");
-      if (relative8.length === 0 || relative8.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative8) || relative8.includes("\0")) {
+      const relative9 = path.replaceAll("\\", "/");
+      if (relative9.length === 0 || relative9.startsWith("/") || /^[a-z][a-z\d+.-]*:/iu.test(relative9) || relative9.includes("\0")) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
       const baseSegments = process.platform === "win32" ? rawBaseFile.replaceAll("\\", "/").split("/") : rawBaseFile.split("/");
@@ -133824,6 +134232,9 @@ var HarnessRemoteBridge = class {
       const safeBaseRel = await verify(external?.path ?? rawBaseFile);
       const baseCandidate = resolve12(root2, safeBaseRel);
       const baseDir = dirname12(baseCandidate);
+      if (external && relative9.split("/").includes("..")) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
+      }
       const targetCandidate = resolve12(baseDir, path);
       safeRel = await verify(targetCandidate, completeByteRead);
     } else {
@@ -133864,18 +134275,6 @@ var HarnessRemoteBridge = class {
     }
     return isRecord32(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs;
   }
-  async sessionHasFullAccess(sessionId, signal) {
-    try {
-      if (!this.fullAccessPresetEnabled?.()) return false;
-      const snapshot2 = await this.gateway.dispatch("session/projections", { args: { request: { sessionId } } }, signal);
-      if (!snapshot2.ok || !isRecord32(snapshot2.value)) return false;
-      const { kind, asOfSeq, values } = snapshot2.value;
-      return (kind === void 0 || kind === "sequenced") && Number.isSafeInteger(asOfSeq) && isRecord32(values) && isRecord32(values.permissions) && values.permissions.currentValue === "danger-full-access";
-    } catch {
-      signal.throwIfAborted();
-      return false;
-    }
-  }
   async resolveWorkspaceRootForSession(sessionId, signal) {
     signal.throwIfAborted();
     if (this.resolveWorkspaceRoot === void 0) {
@@ -133904,9 +134303,9 @@ var HarnessRemoteBridge = class {
    * unchanged: the canonical target must stay inside the canonical root.
    */
   async verifyWorkspacePathContainment(root2, path, endpoint, cwd2, completeByteRead, external) {
-    const supplied = isAbsolute15(path) ? resolve12(path) : resolve12(root2, path);
-    const cwdRelative = relative7(resolve12(cwd2), supplied);
-    const candidate = isAbsolute15(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
+    const supplied = isAbsolute16(path) ? resolve12(path) : resolve12(root2, path);
+    const cwdRelative = relative8(resolve12(cwd2), supplied);
+    const candidate = isAbsolute16(path) && !isPathOutside3(cwdRelative) ? resolve12(root2, cwdRelative) : supplied;
     if (process.platform === "win32") {
       const rootDrive = parse6(root2).root.toLowerCase();
       const candDrive = parse6(candidate).root.toLowerCase();
@@ -133914,11 +134313,11 @@ var HarnessRemoteBridge = class {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
     }
-    if (isPathOutside3(relative7(root2, candidate))) {
+    if (isPathOutside3(relative8(root2, candidate))) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
     }
     const guard = await inspectWorkspacePath(candidate);
-    if (!guard.allowed && (external || guard.reason === "dsh-home")) {
+    if (!guard.allowed && (external || guard.reason === "dsh-home") || external && !ordinaryUserFile(candidate)) {
       throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
     }
     try {
@@ -133929,12 +134328,12 @@ var HarnessRemoteBridge = class {
       if (endpoint === "workspaceFiles/list" || endpoint === "workspaceFiles/changes") {
         return await resolveCanonicalWorkspaceTreePath(root2, candidate);
       }
-      const rel = relative7(root2, candidate);
+      const rel = relative8(root2, candidate);
       const parts = rel.split(sep5).filter((p) => p.length > 0 && p !== ".");
       let currentPath = root2;
       for (let i = 0; i < parts.length - 1; i++) {
         currentPath = join23(currentPath, parts[i]);
-        if (isPathOutside3(relative7(root2, currentPath))) {
+        if (isPathOutside3(relative8(root2, currentPath))) {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
         const dirLstat = await lstat8(currentPath);
@@ -133957,12 +134356,15 @@ var HarnessRemoteBridge = class {
           throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
         }
       }
-      const canonicalRel = relative7(root2, canonical);
+      const canonicalRel = relative8(root2, canonical);
       if (isPathOutside3(canonicalRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
+      if (external && (!ordinaryUserFile(canonical) || !(await inspectWorkspacePath(canonical)).allowed)) {
+        throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", "outside-root");
+      }
       const info = await stat15(canonical);
-      if (endpoint !== "workspaceFiles/stat" && !info.isFile()) {
+      if ((external || endpoint !== "workspaceFiles/stat") && !info.isFile()) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is not a regular file.", "not-regular-file");
       }
       if (completeByteRead) this.assertCompleteWorkspaceReadSize(info.size);
@@ -133972,7 +134374,7 @@ var HarnessRemoteBridge = class {
       const safeRel = canonicalRel === "" ? "." : process.platform === "win32" ? canonicalRel.replaceAll("\\", "/") : canonicalRel;
       const dispatchedCandidate = resolve12(root2, safeRel);
       const dispatchedCanonical = await realpath12(dispatchedCandidate);
-      const dispatchedRel = relative7(root2, dispatchedCanonical);
+      const dispatchedRel = relative8(root2, dispatchedCanonical);
       if (isPathOutside3(dispatchedRel)) {
         throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
       }
@@ -133996,7 +134398,7 @@ function journalSessionId(payload) {
   return isRecord32(address2) && address2.kind === "session" && typeof address2.sessionId === "string" ? address2.sessionId : void 0;
 }
 function isPathOutside3(rel) {
-  if (rel === ".." || isAbsolute15(rel)) return true;
+  if (rel === ".." || isAbsolute16(rel)) return true;
   if (process.platform === "win32") {
     return rel.startsWith("..\\") || rel.startsWith("../");
   }
@@ -134278,7 +134680,7 @@ async function canonicalRelativeInRoot(root2, target3) {
   if (process.platform === "win32" && parse6(root2).root.toLowerCase() !== parse6(canonical).root.toLowerCase()) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
-  const canonicalRel = relative7(root2, canonical);
+  const canonicalRel = relative8(root2, canonical);
   if (isPathOutside3(canonicalRel)) {
     throw workspaceFileFailure("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", "outside-root");
   }
@@ -134877,7 +135279,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, modelShareFactory, readArchivedSessionIds) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, modelShareFactory, readArchivedSessionIds) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -134935,8 +135337,7 @@ var HostPluginRuntime = class {
       this.attention,
       this.detachedApprovalBudget,
       this.turnDiff,
-      this.probeCache,
-      fullAccessPresetEnabled
+      this.probeCache
     );
     this.compactionOperations = new RemoteCompactionOperations(async (sessionId, signal) => {
       const gateway = this.localGateway?.createPeer?.() ?? this.localGateway;
@@ -134986,11 +135387,11 @@ var HostPluginRuntime = class {
         this.harnessVersion,
         new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
         new CodexWorkspaceBridge(
-          (threadId, signal) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+          (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           () => this.terminalEnabled,
           this.codexWorkspaceState,
           this.terminalSpawner,
-          (threadId) => fullAccessPresetEnabled?.() === true && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId)
+          () => this.codex.hasWorkspacePeer(context.connectionId)
         ),
         workspaceUploadRootResolver(
           peerGateway,
@@ -135006,7 +135407,6 @@ var HostPluginRuntime = class {
         this.sessionListCache,
         this.turnDiff,
         { mode: context.transportMode, member: context.memberRelayUpload },
-        fullAccessPresetEnabled,
         this.readArchivedSessionIds
       ) : void 0;
       const codex = this.codex.createPeer(
@@ -135214,6 +135614,17 @@ var HostPluginRuntime = class {
   }
   attentionTracker() {
     return this.attention;
+  }
+  /** Loopback-safe local Host inbox for Desktop notifications. */
+  localAttentionSnapshot() {
+    if (this.closed) return void 0;
+    const hostId = this.identity?.deviceId;
+    if (hostId === void 0 || hostId.length === 0) return void 0;
+    return publicAttentionSnapshot(hostId, this.attention.list());
+  }
+  ackLocalAttentionUnread(itemIds) {
+    this.attention.ackUnread(itemIds);
+    return { ok: true };
   }
   currentIdentity() {
     if (this.identity === void 0) throw new Error("remote runtime has not started");
@@ -137163,10 +137574,6 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
         (ref) => {
           const attachments = safeGetService2(ctx, "attachments") ?? safeGetService2(rootContext(ctx), "attachments");
           return attachments?.fileHostPath?.(ref);
-        },
-        () => {
-          const presets = safeGetService2(ctx, "permissionPresets") ?? safeGetService2(rootContext(ctx), "permissionPresets");
-          return presets?.resolve?.("danger-full-access")?.sandbox === "danger-full-access";
         },
         // Lending factory for this Host connection.
         lendingFactory,

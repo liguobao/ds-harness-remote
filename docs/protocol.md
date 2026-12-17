@@ -1388,8 +1388,10 @@ Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传�
 `officeKit/generation|render`、`officeToPdf/generation|render`。Host 官方 Session lookup、组合文件系统、分页与大小限制继续生效。
 Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
-原生 DSH 会话选用 `danger-full-access` 且 Host 为该预设配置了完整文件访问权限时，预览和下载也接受其他本地目录的绝对文件路径。
-Host 在读取这些文件及处理每个原文件下载块时重新查询会话权限，迁移缓存不能授权。各入口沿用原有大小限制。
+原生 Harness、ACP 和 Codex 的文件只读权限独立于执行预设。Web 和 App 使用当前会话请求预览或下载，由 Host 校验授权。
+已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。工作区外的读取范围限于该主目录和上述 POSIX 临时目录，
+拒绝隐藏路径、系统和应用数据目录、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
+Host 在每次文件读取和原文件下载分块时重新校验会话、工作区和路径。各入口沿用原有大小限制。
 路径包含性以 `realpath` 后的规范根目录计算。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
@@ -1401,8 +1403,11 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 
 对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX /tmp 内的文件；
 该映射不改变 Harness Session 的既有工作区权限。CodeX 终端同样按 thread 建立独立 context。
-ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。CodeX 同样仅在 Host 已从 App Server 确认当前 Thread 为该预设时允许读取。
-Host 每次读取和分块下载都重查会话权限，目录列表、变更订阅和终端仍使用会话工作区。
+ACP 和 Codex 通过当前连接及会话归属校验后，适用上述只读规则。预览无需恢复线程或切换执行预设。
+
+Codex `dsh/sessionHistory` 的 `permissionPreset` 为当前已确认的权限，未知时为 `null`。
+此时可附带只用于展示的 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。
+客户端不得将提示视为当前权限、用于授权或作为下一轮的参数。旧 Host 可省略这些字段。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
 只允许 unary `terminal/environment|shells|list|create|write|resize|rename|close` 与 stream
@@ -1651,8 +1656,8 @@ preset，Host 仍必须重新映射为 canonical 策略，不能接受 Client �
 CodeX App Server 可把 `turn/start` 的部分配置覆盖作为同一 Thread 后续 turn 的默认值；Remote 可从
 `thread/start|resume|fork` 响应或 `thread/settings/updated` 事件里的有效 `approvalPolicy` 与
 `sandbox/sandboxPolicy` 反推上述两个固定 preset。`thread/list` / `thread/read` 的 `Thread` 元数据本身
-不携带该设置，所以 Android Client 仍可以把用户显式选择的 CodeX preset 作为本地 UI 偏好，按 Host
-设备与 Thread 维度保存，并在之后需要显式覆盖时继续提交同一个 preset。
+不携带该设置。Android 和 iOS 只保存新对话默认权限，不再保存或回填单个 Thread 的旧权限。已有对话
+以 Host 历史快照和实时设置为准，未确认时显示沿用 Host 设置。
 
 Web 与 Desktop Remote 的审批控件按 Thread 回显 Host 已确认的 preset，不能把客户端默认值或
 同工作区其它 Thread 的选择当成当前策略。`dsh/sessionHistory` 可附带
@@ -2223,7 +2228,7 @@ resolved by the Host; they are never looked up as Harness agents. The Host obtai
 the current CodeX thread `cwd`, creates an independent workspace-file scope and
 terminal context per thread, and applies the same path normalization, realpath,
 symlink, size, terminal ownership, and Remote settings checks as Harness sessions.
-A CodeX scope cannot access paths outside that thread's `cwd`; invalid, ended, or
+CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home and POSIX temporary directory, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
 cwd-less threads return stable `CODEX_SESSION_INVALID`, `CODEX_THREAD_UNAVAILABLE`,
 or `CODEX_WORKSPACE_UNAVAILABLE` errors. Server transport only forwards encrypted
 RPC and does not perform this mapping or authorization.

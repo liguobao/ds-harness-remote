@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import {
   Bot,
   CalendarClock,
@@ -81,6 +82,7 @@ export function DsBotConnectorsSubpage({
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [connectorQuery, setConnectorQuery] = useState('')
+  const searchFocus = useInputFocus()
   const [connectorCat, setConnectorCat] = useState('all')
   const [selectedConnector, setSelectedConnector] = useState<ConnectorCatalogItem | null>(null)
   const [customConnectorGuideOpen, setCustomConnectorGuideOpen] = useState(false)
@@ -128,10 +130,10 @@ export function DsBotConnectorsSubpage({
   return (
     <>
       <View style={styles.searchToolbar}>
-        <View style={styles.searchBox}>
+        <View style={[styles.searchBox, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.selectionBg}
+            {...searchFocus.inputProps}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}

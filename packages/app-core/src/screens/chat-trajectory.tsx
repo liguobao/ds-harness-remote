@@ -1,5 +1,6 @@
 import { memo, useMemo, useState, type ReactNode } from 'react'
 import { ActivityIndicator, FlatList, Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../ui/themed-text-input'
 import { Bot, ChevronDown, ChevronRight, Layers, Search, Settings2, User, Wrench, X } from 'lucide-react-native'
 import type { ChatImage, ChatItem, ChatMessage } from '../types'
 import { strings } from '../locales/i18n'
@@ -35,6 +36,7 @@ export function ChatTrajectory({ items, renderItem, renderImages, hasMore, loadi
   loadOlder: () => void
 }) {
   const { colors } = useTheme()
+  const searchFocus = useInputFocus()
   const styles = useThemedStyles(createStyles)
   const { contentMaxWidth } = useResponsiveLayout()
   const [filter, setFilter] = useState<Category>('all')
@@ -46,10 +48,10 @@ export function ChatTrajectory({ items, renderItem, renderImages, hasMore, loadi
       && `${content(item)}\n${item.turn ?? ''}`.toLocaleLowerCase().includes(search))
   }, [items, filter, query])
   return <View style={[styles.root, { width: '100%', maxWidth: contentMaxWidth, alignSelf: 'center' }]}>
-    <View style={styles.search}>
+    <View style={[styles.search, searchFocus.frameStyle]}>
       <Search size={18} color={colors.muted} />
-      <TextInput accessibilityLabel={strings.trajectory.search} placeholder={strings.trajectory.search}
-        placeholderTextColor={colors.muted} selectionColor={colors.selectionBg} value={query} onChangeText={setQuery}
+      <TextInput {...searchFocus.inputProps} accessibilityLabel={strings.trajectory.search} placeholder={strings.trajectory.search}
+        placeholderTextColor={colors.muted} value={query} onChangeText={setQuery}
         autoCorrect={false} returnKeyType="search" onSubmitEditing={() => Keyboard.dismiss()} style={styles.searchInput} />
       {query.length > 0 && <IconButton label={strings.trajectory.clearSearch} icon={X} dense onPress={() => setQuery('')} />}
     </View>

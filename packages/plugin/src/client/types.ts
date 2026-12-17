@@ -19,6 +19,7 @@ export interface RemoteStatus {
   available: boolean
   controlUnavailable?: boolean
   remoteToolsEnabled?: boolean
+  taskNotificationsEnabled?: boolean
   startupError?: {
     code: string
     message: string
@@ -37,6 +38,23 @@ export interface RemoteStatus {
     targetDeviceId: string
     phase: 'checking-host' | 'authorizing-peer' | 'probing' | 'connected'
     activeTransports?: RemoteTransportPreference[]
+  }
+  attention?: {
+    hostId: string
+    revision: number
+    items: ReadonlyArray<{
+      id: string
+      backend: string
+      acpAdapter?: string
+      mode: string
+      workspaceId?: string
+      workspaceLabel?: string
+      sessionId: string
+      sessionTitle: string
+      status: string
+      summary?: string
+      updatedAt: number
+    }>
   }
   remoteFeatures?: {
     commandList: boolean
@@ -205,6 +223,7 @@ interface PluginSettings {
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }
+  notifications?: { enabled?: boolean }
   forceRelay?: boolean
   logLevel?: 'debug' | 'info' | 'warn' | 'error'
   reconnect?: boolean | {
@@ -240,6 +259,13 @@ export interface SidebarEntryPreference {
  * enabled. `undefined` before the initial settings read or preference publish
  * settles. Owned by the client entry point.
  */
+/** Desktop task completion alerts. Owned by the client entry point. */
+export interface TaskNotificationsPreference {
+  read: () => boolean
+  subscribe: (listener: () => void) => () => void
+  publish: (enabled: boolean) => void
+}
+
 export interface RemoteToolsPreference {
   read: () => boolean | undefined
   subscribe: (listener: () => void) => () => void

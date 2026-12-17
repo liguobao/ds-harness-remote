@@ -10,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useInputFocus } from '../ui/themed-text-input'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import {
@@ -204,6 +205,7 @@ export function BotSidebarSection({
   onSelectBot: (id: string) => void
 }) {
   const { colors, scheme } = useTheme()
+  const searchFocus = useInputFocus()
   const styles = useThemedStyles(createStyles)
   const sessions = useAppStore(state => state.sessions)
   const state = useBotTeamStore(store => store.state)
@@ -356,10 +358,10 @@ export function BotSidebarSection({
             <ChevronDown size={14} color={colors.muted} strokeWidth={2.1} />
           </Pressable>
 
-          <View style={[styles.topSearchCapsule, { backgroundColor: filterPillBg }]}>
+          <View style={[styles.topSearchCapsule, searchFocus.frameStyle, { backgroundColor: filterPillBg }]}>
             <Search size={15} color={colors.muted} strokeWidth={2} />
             <TextInput
-              selectionColor={colors.selectionBg}
+              {...searchFocus.inputProps}
               value={searchQuery}
               onChangeText={onSearchChange}
               placeholder={s.bots.search}
