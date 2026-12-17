@@ -1380,6 +1380,44 @@ describe('lending stream buffering', () => {
     expect(result.chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'error' } })
     host.closeAll()
   })
+
+  it('buffers a burst of >512 small reasoning chunks within the byte ceiling and drains in bounded batches', async () => {
+    const store = await temporaryStore()
+    await store.write({ ...DEFAULT_STORE, host: { ...DEFAULT_STORE.host, models: ['p::m'] } })
+    const totalDeltas = 700
+    const llm: LlmLike = {
+      listProviders: () => [],
+      listModels: async () => [],
+      resolveModelInfo: async (_provider, model) => ({ id: model }),
+      stream: async function* () {
+        for (let i = 0; i < totalDeltas; i++) yield { type: 'reasoning-delta', index: 0, text: 'a' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      },
+    }
+    const host = new ModelShareHost(llm, store, undefined, 'a')
+    const batchSizes: number[] = []
+    const adapter = new RemoteModelAdapter({
+      hostId: 'a', hostName: 'Desk', models: () => [], list: async () => ({ enabled: true, models: [] }),
+      open: async request => {
+        const opened = await host.open('a', request)
+        await new Promise<void>(resolve => setTimeout(resolve, 20))
+        return opened
+      },
+      drain: async (streamId, waitMs) => {
+        const batch = await host.drain('a', { streamId, waitMs })
+        batchSizes.push(batch.chunks.length)
+        return batch
+      },
+      close: async streamId => { await host.close('a', { streamId }) },
+    })
+    const chunks: StreamChunk[] = []
+    for await (const chunk of adapter.stream({ provider: 'remote', model: 'p::m', messages: [{}] } as unknown as GenerateOptions)) chunks.push(chunk)
+    expect(chunks.filter(chunk => chunk.type === 'reasoning-delta')).toHaveLength(totalDeltas)
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
+    expect(batchSizes.every(size => size <= 512)).toBe(true)
+    expect(batchSizes.length).toBeGreaterThanOrEqual(2)
+    host.closeAll()
+  })
 })
 
 describe('borrower cancellation', () => {
