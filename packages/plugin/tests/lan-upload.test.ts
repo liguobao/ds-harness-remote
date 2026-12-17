@@ -157,19 +157,25 @@ it('retires real TCP listeners and partial files through controller replacement,
   const s=await setup()
   const controller=new ConnectionController({isTrusted:()=>true} as unknown as IdentityStore,
    ()=>new RpcRouter(128,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,undefined,s.upload,undefined,s.host))
-  const channel=(connectionId:string):AuthenticatedPeerChannel=>({
+  const connectionId='connection-1'
+  const channel=():AuthenticatedPeerChannel=>({
    security:{protocol:'Noise_IK_25519_ChaChaPoly_SHA256',connectionId,membershipId:'fixture-membership'},
    peerDeviceId:'fixture-phone',peerIdentityKey:s.client.publicKey,mode:'LAN',
    send:async()=>{},close:async()=>{},onMessage:()=>()=>{},
   })
   try {
-   await controller.accept(channel('connection-1'))
+   const original=channel()
+   const closeOriginal=vi.spyOn(original,'close')
+   await controller.accept(original)
    const offer=await s.offer(s.scope),client=await connect(offer,s.client,s.server)
    await client.rpc('workspace.upload.open',{...s.scope,name:'partial.bin',totalBytes:2,encoding:'binary-v1'})
    await client.rpc('workspace.upload.chunk.binary',{...s.scope,offset:0,data:Buffer.from('a')})
    expect((await readdir(s.root)).some(name=>name.endsWith('.part'))).toBe(true)
-   if(cause==='replacement')await controller.accept(channel('connection-1'))
-   if(cause==='disconnect')await controller.closeConnection('connection-1')
+   if(cause==='replacement'){
+    await controller.accept(channel())
+    expect(closeOriginal).toHaveBeenCalledWith('CONNECTION_REPLACED')
+   }
+   if(cause==='disconnect')await controller.closeConnection(connectionId)
    if(cause==='revocation')await controller.revoke('fixture-phone')
    expect(await readdir(s.root)).toEqual([])
    await vi.waitFor(()=>expect(client.socket.readyState).toBe(WebSocket.CLOSED))
