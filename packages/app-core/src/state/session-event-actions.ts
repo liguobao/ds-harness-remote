@@ -456,10 +456,16 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       const timeline = runtime.activeCodexTimeline
       if (timeline === undefined) return
       let next = timeline
-      let framePermission: ReturnType<typeof codexPermissionPresetFromResponse>
+      let framePermission: ReturnType<typeof codexPermissionPresetFromResponse> | null
       let codexUsage: ReturnType<typeof parseCodexTokenUsage>
       for (const frame of frames) {
-        framePermission = codexPermissionPresetFromResponse(frame.params) ?? framePermission
+        const params = record(frame.params)
+        if (params.threadId === undefined || params.threadId === timeline.session.nativeId) {
+          if (frame.method === 'thread/settings/updated') framePermission = codexPermissionPresetFromResponse(params) ?? null
+          if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
+            framePermission = null
+          }
+        }
         if (frame.method === 'thread/tokenUsage/updated') {
           // CodeX sessions stream the raw app-server frames to this client;
           // usage never enters the timeline reducer, so it is folded into the
@@ -489,7 +495,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         if (current === undefined || current.backend !== 'codex') return {}
         const session = framePermission === undefined
           ? updateCodexSession(current, next.session)
-          : withCodexPermission(updateCodexSession(current, next.session), framePermission)
+          : withCodexPermission(updateCodexSession(current, next.session), framePermission ?? undefined)
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {

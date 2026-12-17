@@ -502,6 +502,7 @@ function agentPresetDescription(option: AgentPresetOption): string | undefined {
 /** Official Chinese copy for the permission presets (DSH "ui-permission-presets"). */
 export function permissionDisplayName(value: string, fallback?: string): string {
   switch (value) {
+    case 'host-settings': return zhCN.chat.codexHostSettings
     case 'read-only': return zhCN.chat.permissionReadOnly
     case 'workspace-write': return zhCN.chat.permissionWorkspaceWrite
     case 'danger-full-access': return zhCN.chat.permissionFullAccess

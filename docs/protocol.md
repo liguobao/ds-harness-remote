@@ -1651,8 +1651,8 @@ preset，Host 仍必须重新映射为 canonical 策略，不能接受 Client �
 CodeX App Server 可把 `turn/start` 的部分配置覆盖作为同一 Thread 后续 turn 的默认值；Remote 可从
 `thread/start|resume|fork` 响应或 `thread/settings/updated` 事件里的有效 `approvalPolicy` 与
 `sandbox/sandboxPolicy` 反推上述两个固定 preset。`thread/list` / `thread/read` 的 `Thread` 元数据本身
-不携带该设置，所以 Android Client 仍可以把用户显式选择的 CodeX preset 作为本地 UI 偏好，按 Host
-设备与 Thread 维度保存，并在之后需要显式覆盖时继续提交同一个 preset。
+不携带该设置。Android 和 iOS 只保存新对话默认权限，不再保存或回填单个 Thread 的旧权限。已有对话
+以 Host 历史快照和实时设置为准，未确认时显示沿用 Host 设置。
 
 Web 与 Desktop Remote 的审批控件按 Thread 回显 Host 已确认的 preset，不能把客户端默认值或
 同工作区其它 Thread 的选择当成当前策略。`dsh/sessionHistory` 可附带

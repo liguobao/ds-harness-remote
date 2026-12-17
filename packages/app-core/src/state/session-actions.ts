@@ -11,7 +11,6 @@ import { createCodexTimelineState, projectCodexThread } from '@ds-harness-remote
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError, isStreamTimeoutError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import {
-  codexPermissionPreset,
   codexPermissionPresetFromResponse,
   codexSession,
   codexGoalFrame,
@@ -34,12 +33,11 @@ import {
   reconcileAcpCachedPrompts,
 } from '../services/cursor'
 import { forkMessage } from '../services/message-actions'
-import { saveCodexPermissionPreset } from '../services/storage'
 import * as browseMemoryModule from '../services/browse-memory'
 import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, saveSessionMessagesSnapshot, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
 import { syncActiveCodexTurn } from './codex-reconcile'
-import { loadSavedCodexPermissions, withBestCodexPermission, withCodexPermissionState } from './codex-session-state'
+import { withCodexPermissionState } from './codex-session-state'
 import { foldHistory, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
@@ -264,12 +262,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         const display = projectCodexThread(result.thread)
         if (display === undefined) throw new Error(zhCN.runtime.codexInvalidResponse)
         const effectivePreset = codexPermissionPresetFromResponse(result)
-          ?? (defaultPermission === 'default' ? 'workspace-write' : defaultPermission)
         const created = codexSession(display, effectivePreset)
         const hostDeviceId = get().selectedDevice?.deviceId
         if (hostDeviceId === undefined) throw new Error(zhCN.runtime.connectHostFirst)
-        await saveCodexPermissionPreset(hostDeviceId, display.nativeId, effectivePreset)
-        if (generation !== runtime.connectionGeneration) return { ok: false }
         set(currentState => ({
           sessions: [created, ...currentState.sessions.filter(item => item.sessionId !== created.sessionId)],
           ...(workspace === undefined ? {} : {
@@ -588,7 +583,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         set(state => ({
           busyAction: undefined,
           harnessTimeline: undefined,
-          selectedSession: session,
+          selectedSession: withCodexPermission(session),
           sessions: state.sessions.some(item => item.sessionId === session.sessionId)
             ? state.sessions
             : [session, ...state.sessions],
@@ -669,7 +664,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         harnessTimeline: undefined,
         codexReadySessionId: undefined,
         acpReadOnlySessionId: undefined,
-        selectedSession: session,
+        selectedSession: withCodexPermission(session),
         ...(preservedMessages !== undefined && state.messages[session.sessionId] !== preservedMessages ? {
           messages: {
             ...state.messages,
@@ -718,8 +713,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const applyCodexSnapshot = (
             read: Awaited<ReturnType<typeof readCodexSession>>,
             history: Awaited<ReturnType<typeof readCodexHistoryPage>>,
-            savedPermissions: Awaited<ReturnType<typeof loadSavedCodexPermissions>>,
-            recovering = false,
           ) => {
             completed = history.goalActive !== true && history.activeTurnId === undefined && read.session.running === false
               && (record(read.thread.status).type === 'idle' || latestHistoryLifecycle(history.events)?.running === false)
@@ -734,9 +727,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const items = foldHistory(history.events, session.sessionId, true)
             set(state => {
               const latestSession = state.sessions.find(item => item.sessionId === session.sessionId) ?? session
-              const baseSession = recovering ? latestSession : withBestCodexPermission(latestSession, undefined, savedPermissions)
               const snapshot = {
-                ...baseSession,
+                ...latestSession,
                 ...read.session,
                 running: activeTurnId !== undefined || history.goalActive === true,
               }
@@ -841,9 +833,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 runtime.activeCodexTimeline = undefined
                 set(state => ({
                   codexReadySessionId: undefined,
-                  sessions: state.sessions.map(item => item.sessionId === session.sessionId ? { ...item, running: false } : item),
+                  sessions: state.sessions.map(item => item.sessionId === session.sessionId ? withCodexPermission({ ...item, running: false }) : item),
                   selectedSession: state.selectedSession?.sessionId === session.sessionId
-                    ? { ...state.selectedSession, running: false }
+                    ? withCodexPermission({ ...state.selectedSession, running: false })
                     : state.selectedSession,
                   ...(reason === 'failed' ? { error: zhCN.runtime.codexUnavailable } : {}),
                 }))
@@ -903,17 +895,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             }).catch(() => undefined)
             void runtime.refreshCodexModels(session.sessionId)
           }
-          const loadAndApplyCodexSnapshot = async (recovering: boolean, activeCheck: () => boolean) => {
-            const savedPermissions = await loadSavedCodexPermissions(get().selectedDevice?.deviceId)
+          const loadAndApplyCodexSnapshot = async (activeCheck: () => boolean) => {
             if (!activeCheck()) return false
-            const sessionWithPermission = withBestCodexPermission(session, undefined, savedPermissions)
-            const permission = codexPermissionPreset(sessionWithPermission)
             const [read, history] = await Promise.all([
-              readCodexSession(client, threadId, permission, readAbort.signal),
+              readCodexSession(client, threadId, readAbort.signal),
               readCodexHistoryPage(client, threadId, undefined, 16, readAbort.signal),
             ])
             if (!activeCheck()) return false
-            applyCodexSnapshot(read, history, savedPermissions, recovering)
+            applyCodexSnapshot(read, history)
             return true
           }
           const scheduleCodexRecovery = (attempt: number) => {
@@ -926,7 +915,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   && !get().busyAction?.startsWith('session:')
                 if (!canRecover()) return
                 try {
-                  if (!await loadAndApplyCodexSnapshot(true, canRecover)) return
+                  if (!await loadAndApplyCodexSnapshot(canRecover)) return
                   await openCodexSubscription(true)
                 } catch (error) {
                   if (!canRecover()) return
@@ -939,7 +928,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               })()
             })
           }
-          if (!await loadAndApplyCodexSnapshot(false, current)) return
+          if (!await loadAndApplyCodexSnapshot(current)) return
           await openCodexSubscription(false)
           return
         }
@@ -2008,8 +1997,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           if (!isCurrent()) { releaseIfLatest(); return false }
           const effectivePreset = codexPermissionPresetFromResponse(result)
           if (effectivePreset !== preset) throw new Error(zhCN.runtime.codexInvalidResponse)
-          await saveCodexPermissionPreset(hostDeviceId, threadId, effectivePreset)
-          if (!isCurrent()) { releaseIfLatest(); return false }
           set(state => ({
             ...withCodexPermissionState(state, session.sessionId, effectivePreset),
             permissionSelecting: false,

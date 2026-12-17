@@ -2110,7 +2110,7 @@ describe('authoritative permission projection', () => {
     ], prepareScenario1)
   })
 
-  it('starts CodeX with the default and remembers the actual permission for that Host and Thread', async () => {
+  it('starts CodeX with the default and displays the confirmed permission without persisting it', async () => {
     await runScenarios([
       ...(['default', 'workspace-write', 'danger-full-access'] as const).flatMap(preset =>
         (preset === 'danger-full-access' ? ['workspace-write', 'danger-full-access'] as const : ['workspace-write'] as const).map(effective => ({
@@ -2126,7 +2126,7 @@ describe('authoritative permission projection', () => {
             expect(codex.request).toHaveBeenCalledWith('thread/start', {
               cwd: '/project', permissionPreset: preset === 'default' ? 'workspace-write' : preset,
             })
-            expect(storage.saveCodexPermissionPreset).toHaveBeenCalledWith('host', 'thread', effective)
+            expect(storage.saveCodexPermissionPreset).not.toHaveBeenCalled()
             expect(openSession).toHaveBeenCalledWith(expect.objectContaining({
               nativeId: 'thread', projections: { values: expect.objectContaining({ permissions: expect.objectContaining({ currentValue: effective }) }) },
             }))

@@ -26,7 +26,6 @@ import type {
 const PAGE_LIMIT = 100
 const MAX_PAGES = 32
 const CODEX_PROVIDER = 'codex'
-const CODEX_PERMISSION_DEFAULT: CodexPermissionPreset = 'workspace-write'
 const CODEX_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 
 interface CodexProject {
@@ -101,7 +100,6 @@ export async function loadCodexCatalog(client: CodexRemoteClient): Promise<Codex
 export async function readCodexSession(
   client: CodexRemoteClient,
   threadId: string,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
   signal?: AbortSignal,
 ): Promise<CodexSessionRead> {
   const params = { threadId, includeTurns: false }
@@ -111,7 +109,7 @@ export async function readCodexSession(
   const thread = record(result.thread)
   const display = projectCodexThread(thread)
   if (display === undefined || display.nativeId !== threadId) throw new Error(strings.runtime.codexInvalidResponse)
-  const session = codexSession(display, permissionPreset)
+  const session = codexSession(display)
   const agent = codexThreadSubagent(thread)
   if (agent?.parentThreadId !== undefined) {
     session.origin = 'subagent'
@@ -241,7 +239,7 @@ export function codexGoalFrame(threadId: string, goal: CodexThreadGoal | null) {
 
 export function codexSession(
   display: DisplaySession,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
+  permissionPreset?: CodexPermissionPreset,
 ): RemoteSession {
   return {
     sessionId: display.id,
@@ -302,8 +300,8 @@ export function updateCodexSession(
   }
 }
 
-export function withCodexPermission(session: RemoteSession, preset: string): RemoteSession {
-  if (session.backend !== 'codex' || !isCodexPermissionPreset(preset)) return session
+export function withCodexPermission(session: RemoteSession, preset?: CodexPermissionPreset): RemoteSession {
+  if (session.backend !== 'codex') return session
   return {
     ...session,
     projections: {
@@ -315,9 +313,10 @@ export function withCodexPermission(session: RemoteSession, preset: string): Rem
   }
 }
 
-export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset {
+export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset | undefined {
   const permissions = record(session.projections?.values?.permissions)
-  return permissions.currentValue === 'danger-full-access' ? 'danger-full-access' : 'workspace-write'
+  const value = permissions.currentValue
+  return typeof value === 'string' && isCodexPermissionPreset(value) ? value : undefined
 }
 
 export function codexPermissionPresetFromResponse(value: unknown): CodexPermissionPreset | undefined {
@@ -624,7 +623,7 @@ function findThreadWorkspace(
   return match === undefined ? undefined : byProjectId.get(match.project.id)
 }
 
-function codexPermissions(currentValue: string) {
+function codexPermissions(currentValue: string = 'host-settings') {
   return {
     currentValue,
     options: [
