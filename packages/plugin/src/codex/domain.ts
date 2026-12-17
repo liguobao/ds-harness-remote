@@ -66,6 +66,8 @@ export class CodexRemoteDomain {
   private readonly threadGoals = new Map<string, { active: boolean; goalActive?: boolean }>()
   private readonly peerDeviceIds = new Map<string, string>()
   private readonly permissionPresets = new Map<string, CodexPermissionPreset>()
+  // A released thread has no live policy. Keep a bounded display hint only.
+  private readonly lastConfirmedPresets = new Map<string, CodexPermissionPreset>()
   private readonly threadMeta = new Map<string, CodexThreadMeta>()
   private readonly pendingTaskNames = new Map<string, symbol>()
   private readonly inboundChains = new Map<string, Promise<void>>()
@@ -152,7 +154,13 @@ export class CodexRemoteDomain {
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
-      getPermissionPreset: threadId => this.permissionPresets.get(threadId),
+      getPermissionSnapshot: threadId => {
+        const permissionPreset = this.permissionPresets.get(threadId) ?? null
+        const lastConfirmedPermissionPreset = this.lastConfirmedPresets.get(threadId)
+        return permissionPreset === null && lastConfirmedPermissionPreset
+          ? { permissionPreset, lastConfirmedPermissionPreset }
+          : { permissionPreset }
+      },
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
       getThreadGoalActive: threadId => this.threadGoals.get(threadId)?.goalActive,
       readThreadGoal: threadId => this.readThreadGoal(threadId),
@@ -216,10 +224,9 @@ export class CodexRemoteDomain {
     }
   }
 
-  canReadOutsideWorkspace(connectionId: string, threadId: string, hostDefault?: () => boolean): boolean {
-    if (!this.isAvailable() || !this.peers.has(connectionId)) return false
-    const preset = this.permissionPresets.get(threadId)
-    return preset === undefined ? hostDefault?.() === true : preset === 'danger-full-access'
+  /** Each file call separately validates its thread and cwd in resolveThreadWorkspace. */
+  hasWorkspacePeer(connectionId: string): boolean {
+    return this.isAvailable() && this.peers.has(connectionId)
   }
 
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
@@ -519,6 +526,7 @@ export class CodexRemoteDomain {
 
   private resetSubsystemsAndCollectPending() {
     this.permissionPresets.clear()
+    this.lastConfirmedPresets.clear()
     this.frameBuffer.clear()
     this.workspaceAuthority.reset()
     return this.approvalsAndTurns.resetAndCollectPending()
@@ -840,7 +848,10 @@ export class CodexRemoteDomain {
   private rememberPermission(threadId: string, value: unknown): void {
     const preset = codexPermissionPresetFromResponse(value)
     if (preset === undefined) this.permissionPresets.delete(threadId)
-    else this.permissionPresets.set(threadId, preset)
+    else {
+      this.permissionPresets.set(threadId, preset)
+      setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES)
+    }
   }
 
   private async publishPermission(threadId: string, value: unknown): Promise<void> {

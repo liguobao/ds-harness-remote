@@ -808,7 +808,7 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       rememberThread: vi.fn(),
       rememberThreadMeta: vi.fn(),
       rememberPermission: vi.fn(),
-      getPermissionPreset: () => undefined,
+      getPermissionSnapshot: () => ({ permissionPreset: null }),
       publishPermission: vi.fn(async () => undefined),
       getThreadGoalActive: () => undefined,
       readThreadGoal: vi.fn(async () => ({ active: false, goalActive: false })),

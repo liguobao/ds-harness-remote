@@ -115501,7 +115501,7 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     ...page,
     ...goalActive === void 0 ? {} : { goalActive },
     ...activeTurnId2 === void 0 ? {} : { activeTurnId: activeTurnId2 },
-    permissionPreset: ctx.getPermissionPreset(threadId) ?? null
+    ...ctx.getPermissionSnapshot(threadId)
   };
 }
 async function handleSessionAttachment(ctx, connectionId, params, _assertCurrent, diagnosticScope) {
@@ -116052,7 +116052,11 @@ var CodexRemoteDomain = class {
       rememberThread: (connectionId, threadId, releaseDetached) => this.rememberThread(connectionId, threadId, releaseDetached),
       rememberThreadMeta: (threadId, thread, cwd2) => this.rememberThreadMeta(threadId, codexThreadMeta(thread, cwd2)),
       rememberPermission: (threadId, value) => this.rememberPermission(threadId, value),
-      getPermissionPreset: (threadId) => this.permissionPresets.get(threadId),
+      getPermissionSnapshot: (threadId) => {
+        const permissionPreset2 = this.permissionPresets.get(threadId) ?? null;
+        const lastConfirmedPermissionPreset = this.lastConfirmedPresets.get(threadId);
+        return permissionPreset2 === null && lastConfirmedPermissionPreset ? { permissionPreset: permissionPreset2, lastConfirmedPermissionPreset } : { permissionPreset: permissionPreset2 };
+      },
       publishPermission: (threadId, value) => this.publishPermission(threadId, value),
       getThreadGoalActive: (threadId) => this.threadGoals.get(threadId)?.goalActive,
       readThreadGoal: (threadId) => this.readThreadGoal(threadId),
@@ -116070,6 +116074,8 @@ var CodexRemoteDomain = class {
   threadGoals = /* @__PURE__ */ new Map();
   peerDeviceIds = /* @__PURE__ */ new Map();
   permissionPresets = /* @__PURE__ */ new Map();
+  // A released thread has no live policy. Keep a bounded display hint only.
+  lastConfirmedPresets = /* @__PURE__ */ new Map();
   threadMeta = /* @__PURE__ */ new Map();
   pendingTaskNames = /* @__PURE__ */ new Map();
   inboundChains = /* @__PURE__ */ new Map();
@@ -116139,10 +116145,9 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
     }
   }
-  canReadOutsideWorkspace(connectionId, threadId, hostDefault) {
-    if (!this.isAvailable() || !this.peers.has(connectionId)) return false;
-    const preset = this.permissionPresets.get(threadId);
-    return preset === void 0 ? hostDefault?.() === true : preset === "danger-full-access";
+  /** Each file call separately validates its thread and cwd in resolveThreadWorkspace. */
+  hasWorkspacePeer(connectionId) {
+    return this.isAvailable() && this.peers.has(connectionId);
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
@@ -116408,6 +116413,7 @@ var CodexRemoteDomain = class {
   }
   resetSubsystemsAndCollectPending() {
     this.permissionPresets.clear();
+    this.lastConfirmedPresets.clear();
     this.frameBuffer.clear();
     this.workspaceAuthority.reset();
     return this.approvalsAndTurns.resetAndCollectPending();
@@ -116682,7 +116688,10 @@ var CodexRemoteDomain = class {
   rememberPermission(threadId, value) {
     const preset = codexPermissionPresetFromResponse(value);
     if (preset === void 0) this.permissionPresets.delete(threadId);
-    else this.permissionPresets.set(threadId, preset);
+    else {
+      this.permissionPresets.set(threadId, preset);
+      setBoundedLru(this.lastConfirmedPresets, threadId, preset, MAX_THREAD_META_ENTRIES);
+    }
   }
   async publishPermission(threadId, value) {
     if (!this.available) return;
@@ -119317,7 +119326,8 @@ var WorkspaceBridge = class {
     if (external) {
       await this.assertAllowedFilePath(temp?.path ?? path, signal, true);
     }
-    const target3 = await this.safePath(temp?.root ?? (outside ? parse4(path).root : root2), temp?.path ?? path, directory);
+    const readRoot = temp?.root ?? (outside ? this.scope.externalReadRoot ?? parse4(path).root : root2);
+    const target3 = await this.safePath(readRoot, temp?.path ?? path, directory);
     signal.throwIfAborted();
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is outside the workspace.", { reason: "outside-root" });
@@ -119427,6 +119437,9 @@ var WorkspaceBridge = class {
   async assertAllowedFilePath(candidate, signal, external) {
     const result = await inspectWorkspacePath(candidate);
     signal.throwIfAborted();
+    if (external && result.allowed && this.scope.allowExternalFile?.(candidate) === false) {
+      throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", { reason: "protected-path" });
+    }
     if (!result.allowed && (external || result.reason === "dsh-home")) {
       throw this.scopeError("WORKSPACE_PATH_DENIED", "The requested workspace path is protected.", {
         reason: result.reason ?? "protected-path"
@@ -135137,17 +135150,18 @@ function errorText(error62) {
 }
 
 // packages/plugin/src/codex-workspace-bridge.ts
-function codexExternalReadEnabled(service) {
-  const presets = service;
-  try {
-    const name2 = presets?.defaultPreset;
-    return typeof name2 === "string" && name2.length > 0 && presets?.resolve?.(name2)?.sandbox === "danger-full-access";
-  } catch {
-    return false;
-  }
+import { homedir as homedir11 } from "node:os";
+import { isAbsolute as isAbsolute16, parse as parsePath, sep as pathSeparator } from "node:path";
+function ordinaryUserFile(path) {
+  const parts = path.split(pathSeparator);
+  if (parts.some((part) => part.startsWith(".") || /^(?:Library|AppData|Keychains)$/iu.test(part))) return false;
+  const name2 = parts.at(-1) ?? "";
+  return !/^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|credentials(?:\.json)?|auth\.json)$/iu.test(name2) && !/\.(?:key|pem|p12|pfx|kdbx|keychain-db)$/iu.test(name2);
 }
 var CodexWorkspaceBridge = class extends WorkspaceBridge {
   constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner(), canReadOutside) {
+    const home = homedir11();
+    const hasUserRoot = isAbsolute16(home) && home !== parsePath(home).root;
     super(resolveCwd, terminalEnabled, state2, spawnTerminal, {
       parse: (value) => {
         const parsed = parseCodexSessionId(value);
@@ -135155,9 +135169,11 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
       },
       domain: "CODEX",
       owns: (value) => typeof value === "string" && value.startsWith("codex:"),
+      externalReadRoot: home,
+      allowExternalFile: ordinaryUserFile,
       canReadOutside: (sessionId) => {
         const parsed = parseCodexSessionId(sessionId);
-        return parsed !== void 0 && canReadOutside?.(parsed.threadId) === true;
+        return hasUserRoot && parsed !== void 0 && canReadOutside?.(parsed.threadId) === true;
       }
     });
   }
@@ -135169,7 +135185,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, modelShareFactory, readArchivedSessionIds, codexExternalReadEnabled2) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, modelShareFactory, readArchivedSessionIds) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -135278,11 +135294,11 @@ var HostPluginRuntime = class {
         this.harnessVersion,
         new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
         new CodexWorkspaceBridge(
-          (threadId, signal) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+          (threadId) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
           () => this.terminalEnabled,
           this.codexWorkspaceState,
           this.terminalSpawner,
-          (threadId) => this.codex.canReadOutsideWorkspace(context.connectionId, threadId, codexExternalReadEnabled2)
+          () => this.codex.hasWorkspacePeer(context.connectionId)
         ),
         workspaceUploadRootResolver(
           peerGateway,
@@ -137480,8 +137496,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           } catch {
             return void 0;
           }
-        },
-        () => codexExternalReadEnabled(safeGetService2(ctx, "permissionPresets") ?? safeGetService2(rootContext(ctx), "permissionPresets"))
+        }
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {

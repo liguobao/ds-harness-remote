@@ -1,4 +1,4 @@
-import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
+import type { CodexPermissionSnapshot } from '@ds-harness-remote/protocol'
 import type { AttentionBackendObserver } from '../attention-tracker.js'
 import { RpcError } from '../safe-error.js'
 import {
@@ -52,7 +52,7 @@ export interface CodexRpcContext {
   rememberThread: (connectionId: string, threadId: string, releaseDetached?: boolean) => void
   rememberThreadMeta: (threadId: string, thread: Record<string, unknown> | undefined, cwd?: string) => void
   rememberPermission: (threadId: string, value: unknown) => void
-  getPermissionPreset: (threadId: string) => CodexPermissionPreset | undefined
+  getPermissionSnapshot: (threadId: string) => CodexPermissionSnapshot
   publishPermission: (threadId: string, value: unknown) => Promise<void>
   getThreadGoalActive: (threadId: string) => boolean | undefined
   readThreadGoal: (threadId: string) => Promise<{ active: boolean; goalActive?: boolean }>
@@ -201,7 +201,7 @@ async function handleSessionHistory(
     ...page,
     ...(goalActive === undefined ? {} : { goalActive }),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
-    permissionPreset: ctx.getPermissionPreset(threadId) ?? null,
+    ...ctx.getPermissionSnapshot(threadId),
   }
 }
 

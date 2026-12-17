@@ -1401,8 +1401,14 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 
 对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX /tmp 内的文件；
 该映射不改变 Harness Session 的既有工作区权限。CodeX 终端同样按 thread 建立独立 context。
-ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。Host 优先使用已确认的 Codex 线程权限。Full access 允许按绝对路径读取工作区外普通文件，Workspace Write 拒绝。仅在线程权限未知时回退到 Host 的 `permissionPresets.defaultPreset`，其 sandbox 必须为 `danger-full-access`。预设缺失或查询失败时拒绝。
-Host 每次读取和分块下载都重查会话权限，目录列表、变更订阅和终端仍使用会话工作区。
+ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。
+Codex 的 `workspaceFiles/stat|read|readBytes|readAll` 独立于执行权限。已授权连接还可按绝对路径读取
+Host 用户主目录中的普通文件，禁止隐藏路径、系统和应用数据、常见凭据和密钥、受保护存储及符号链接。
+Host 对每次请求和分块重新校验连接、线程归属、工作区和目标路径。目录列表、变更订阅和终端仍使用会话工作区。
+
+Codex `dsh/sessionHistory` 的 `permissionPreset` 为当前已确认的权限，未知时为 `null`。
+此时可附带只用于展示的 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。
+客户端不得将提示视为当前权限、用于授权或作为下一轮的参数。旧 Host 可省略这些字段。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
 只允许 unary `terminal/environment|shells|list|create|write|resize|rename|close` 与 stream

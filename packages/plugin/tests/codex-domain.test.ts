@@ -1,7 +1,7 @@
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -26,6 +26,8 @@ import {
   CodexAppServerError,
 } from '../src/codex/app-server.js'
 import { CodexRemoteDomain, codexBinaryCandidates, codexBinaryCandidatesAsync } from '../src/codex/domain.js'
+import { CodexWorkspaceBridge } from '../src/codex-workspace-bridge.js'
+import { createWorkspaceFixture } from './workspace-fixture.js'
 import { CodexWorkspaceAuthorityService } from '../src/codex/workspace-authority.js'
 import { HostAttentionTracker } from '../src/attention-tracker.js'
 import { BackendProbeCache } from '../src/acp/backend-probe-cache.js'
@@ -493,7 +495,10 @@ describe('CodexRemoteDomain', () => {
     )
   }, 10000)
 
-  it('sends only confirmed live permissions on each stream open without resuming', async () => {
+  it('keeps external previews independent of live and historical execution permissions without resuming', async () => {
+    const snapshots = JSON.parse(await readFile(new URL(
+      '../../protocol/fixtures/protocol/v1/codex/permission-snapshots.json', import.meta.url,
+    ), 'utf8'))
     await runScenarios(['danger-full-access', 'workspace-write', 'notLoaded', 'unknown'].map(mode => ({
       name: mode,
       run: async () => {
@@ -531,21 +536,39 @@ describe('CodexRemoteDomain', () => {
             approvalPolicy: mode === 'workspace-write' ? 'on-request' : 'never',
             sandboxPolicy: { type: mode === 'workspace-write' ? 'workspaceWrite' : 'dangerFullAccess' },
           } })
-          const canRead = (fallback: boolean) => domain.canReadOutsideWorkspace('web', threadId, () => fallback)
-          expect(canRead(false)).toBe(mode === 'danger-full-access')
-          expect(canRead(true)).toBe(mode !== 'workspace-write')
-          expect(domain.canReadOutsideWorkspace('other', threadId, () => true)).toBe(false)
+          const released = mode === 'unknown' ? snapshots.unknown
+            : mode === 'workspace-write' ? snapshots.releasedWorkspaceWrite : snapshots.releasedFullAccess
+          const preview = new CodexWorkspaceBridge(id => domain.resolveThreadWorkspace('web', id), () => false,
+            undefined, undefined, () => domain.hasWorkspacePeer('web'))
+          const path = join(await createWorkspaceFixture('dsh-preview-'), 'outside.png')
+          const content = Buffer.alloc(2_000_000, 0x5a)
+          content.write('boundary', 524286)
+          await writeFile(path, content)
+          const read = (offset: number) => preview.call('workspaceFiles/readBytes', {
+            args: { workspaceFileScopeId: `codex:${threadId}`, path, options: { range: { offset, length: 524288 } } },
+          }, new AbortController().signal)
+          expect(domain.hasWorkspacePeer('other')).toBe(false)
+          await expect(read(0)).resolves.toMatchObject({ ok: true, value: { bytes: content.length } })
           await peer.closeStream({ streamId: 'first' })
           await peer.closeStream({ streamId: 'second' })
           await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
-          expect(canRead(false)).toBe(false)
-          expect(canRead(true)).toBe(true)
           await peer.openStream({ streamId: 'reopened', threadId })
-          await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+          const reopened = await peer.call(history)
+          expect(reopened).toMatchObject(released)
+          if (mode === 'unknown') expect(reopened).not.toHaveProperty('lastConfirmedPermissionPreset')
+          const chunks: Buffer[] = []
+          for (let offset = 0; offset < content.length; offset += 524288) {
+            const result = await read(offset)
+            if (!result?.ok || !isRecord(result.value) || typeof result.value.data !== 'string') throw new Error('missing byte window')
+            expect(result.value.offset).toBe(offset)
+            chunks.push(Buffer.from(result.value.data, 'base64'))
+          }
+          expect(Buffer.concat(chunks).equals(content)).toBe(true)
           expect(frames).toHaveLength(known ? 2 : 0)
           expect(app.calls.some(call => ['thread/resume', 'thread/settings/update'].includes(call.method))).toBe(false)
           await peer.closeAll()
-          expect(canRead(true)).toBe(false)
+          await expect(read(0)).rejects.toMatchObject({ code: 'CODEX_THREAD_UNAVAILABLE' })
+          await preview.closeAll()
         } finally {
           await domain.close()
         }

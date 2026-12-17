@@ -200,6 +200,8 @@ export class WorkspaceBridge {
       domain: string
       owns(value: unknown): boolean
       canReadOutside?(sessionId: string): boolean
+      externalReadRoot?: string
+      allowExternalFile?(path: string): boolean
     },
     private readonly listOptions?: ListWorkspaceDirectoryOptions,
   ) {
@@ -265,7 +267,8 @@ export class WorkspaceBridge {
     if (external) {
       await this.assertAllowedFilePath(temp?.path ?? path, signal, true)
     }
-    const target = await this.safePath(temp?.root ?? (outside ? parse(path).root : root), temp?.path ?? path, directory)
+    const readRoot = temp?.root ?? (outside ? this.scope.externalReadRoot ?? parse(path).root : root)
+    const target = await this.safePath(readRoot, temp?.path ?? path, directory)
     signal.throwIfAborted()
     if (outside && this.scope.canReadOutside?.(sessionId) !== true) {
       throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', { reason: 'outside-root' })
@@ -374,6 +377,9 @@ export class WorkspaceBridge {
   private async assertAllowedFilePath(candidate: string, signal: AbortSignal, external: boolean): Promise<void> {
     const result = await inspectWorkspacePath(candidate)
     signal.throwIfAborted()
+    if (external && result.allowed && this.scope.allowExternalFile?.(candidate) === false) {
+      throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', { reason: 'protected-path' })
+    }
     if (!result.allowed && (external || result.reason === 'dsh-home')) {
       throw this.scopeError('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', {
         reason: result.reason ?? 'protected-path',

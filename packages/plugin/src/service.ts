@@ -143,7 +143,6 @@ export class HostPluginRuntime {
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
-    codexExternalReadEnabled?: () => boolean,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -255,11 +254,11 @@ export class HostPluginRuntime {
             this.harnessVersion,
             new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
             new CodexWorkspaceBridge(
-              (threadId, signal) => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
+              threadId => this.codex.resolveThreadWorkspace(context.connectionId, threadId),
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
-              threadId => this.codex.canReadOutsideWorkspace(context.connectionId, threadId, codexExternalReadEnabled),
+              () => this.codex.hasWorkspacePeer(context.connectionId),
             ),
             workspaceUploadRootResolver(
               peerGateway,
