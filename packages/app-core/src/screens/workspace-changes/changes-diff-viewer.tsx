@@ -108,11 +108,11 @@ export function ChangesDiffViewer({
         styles.inlineCommentCard,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderLeftColor: colors.border,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          borderLeftColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
         },
         elevationStyle(colors, 1),
-        pressed && styles.pressed,
+        pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
       ]}
     >
       <View style={styles.inlineCommentHeader}>
@@ -229,7 +229,7 @@ export function ChangesDiffViewer({
         accessibilityRole="button"
         accessibilityState={{ selected: isSelected }}
         onPress={() => onToggleLine(hunkIndex, lineIndex)}
-        style={({ pressed }) => [rowStyle, pressed && styles.pressed]}
+        style={({ pressed }) => [rowStyle, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
       >
         {rowContent}
       </Pressable>
@@ -238,7 +238,7 @@ export function ChangesDiffViewer({
 
   return (
     <View style={[styles.container, { backgroundColor: canvasBg }]}>
-      <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.separator }]}>
+      <View style={[styles.diffToolbar, { backgroundColor: colors.surface, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}>
         {controlsBar}
 
         <View style={styles.diffToolbarTop}>
@@ -249,7 +249,7 @@ export function ChangesDiffViewer({
               triggerLightHaptic()
               onCopyPath(selectedFile.path)
             }}
-            style={({ pressed }) => [styles.copyPathButton, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.copyPathButton, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
           >
             <Text style={[styles.diffPathText, { color: colors.ink }]} numberOfLines={1} ellipsizeMode="middle">
               {selectedFile.path}
@@ -285,7 +285,7 @@ export function ChangesDiffViewer({
                 wrap
                   ? { backgroundColor: colors.primarySoft }
                   : { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
+                pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               {wrap
@@ -303,7 +303,7 @@ export function ChangesDiffViewer({
                 style={({ pressed }) => [
                   styles.toolbarTonalPill,
                   { backgroundColor: colors.surfaceStrong },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={13} color={colors.ink} />
@@ -381,13 +381,13 @@ export function ChangesDiffViewer({
                     key={`${hunk.header}:${hunkIndex}`}
                     style={[
                       styles.hunkCard,
-                      { backgroundColor: codeSurfaceColor, borderColor: colors.border },
+                      { backgroundColor: codeSurfaceColor, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
                     ]}
                   >
                     <View
                       style={[
                         styles.hunkHeader,
-                        { backgroundColor: codeHeaderColor, borderBottomColor: colors.border },
+                        { backgroundColor: codeHeaderColor, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
                       ]}
                     >
                       <View style={styles.hunkHeaderMeta}>
@@ -410,8 +410,8 @@ export function ChangesDiffViewer({
                           }}
                           style={({ pressed }) => [
                             styles.hunkQuoteButton,
-                            { backgroundColor: colors.surface, borderColor: colors.border },
-                            pressed && styles.pressed,
+                            { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
+                            pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                           ]}
                         >
                           <MessageSquarePlus size={12} color={colors.primary} />

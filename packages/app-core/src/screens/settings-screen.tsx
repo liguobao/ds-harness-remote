@@ -890,7 +890,7 @@ function createStyles(colors: ThemeColors) {
     // the screens that opt in (portrait phones never exceed the cap).
     contentColumn: { width: '100%', alignSelf: 'center' },
     settingsSplit: { flex: 1, flexDirection: 'row' },
-    settingsSidebar: { width: 300, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
+    settingsSidebar: { width: 300, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     settingsNav: { paddingTop: spacing.sm, gap: spacing.xs },
     settingsNavItem: { borderRadius: radius.md, overflow: 'hidden' },
     settingsNavSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },

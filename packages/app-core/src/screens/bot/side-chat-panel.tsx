@@ -136,7 +136,7 @@ export function BotSideChatSheet({
               const isAnswering = status === 'answering'
               return (
                 <View key={entryId || index} style={styles.card}>
-                  <Text selectable style={styles.heading}>{text(entry.question)}</Text>
+                  <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.heading}>{text(entry.question)}</Text>
                   {text(entry.answer) !== '' && <NativeMarkdown text={text(entry.answer)} />}
                   {isAnswering && (
                     <View style={styles.row}>
@@ -202,8 +202,8 @@ const createSideStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     tabChipActive: {
       backgroundColor: colors.primarySoft,

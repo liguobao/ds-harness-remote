@@ -446,6 +446,6 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.subtle,
-    opacity: 0.45,
+    opacity: colors.outlineWidth > 0 ? 0.85 : 0.45,
   },
 })

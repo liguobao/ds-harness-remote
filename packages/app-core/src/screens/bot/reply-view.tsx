@@ -117,7 +117,7 @@ export function BotReplies({ rows, botOf, mentions, adminId, onDownloadPresented
                           onPress={() => onDownloadPresented?.(file)}
                           accessibilityRole="button"
                           accessibilityLabel={label}
-                          style={({ pressed }) => [localStyles.presentedCard, pressed && { opacity: 0.72 }]}
+                          style={({ pressed }) => [localStyles.presentedCard, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
                         >
                           <FileText size={16} color={colors.muted} />
                           <View style={{ flex: 1, minWidth: 0 }}>
@@ -254,8 +254,8 @@ const createReplyStyles = (colors: ThemeColors) =>
       paddingHorizontal: spacing.sm,
       paddingVertical: 8,
       borderRadius: radius.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.surface,
     },
   })

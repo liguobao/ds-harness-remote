@@ -67,7 +67,7 @@ export function SessionToolsPanel({
   ]
 
   const tabBar = showTabs ? (
-    <View style={[styles.tabBarWrap, { backgroundColor: colors.background, borderBottomColor: colors.separator }]}>
+    <View style={[styles.tabBarWrap, { backgroundColor: colors.background, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}>
       <View accessibilityRole="tablist" style={[styles.tabTrack, { backgroundColor: colors.surfaceStrong }]}>
         {tabs.map(tab => {
           const Icon = tab.icon
@@ -82,7 +82,7 @@ export function SessionToolsPanel({
               style={({ pressed }) => [
                 styles.tabItem,
                 selected && [styles.tabItemSelected, { backgroundColor: colors.primarySoft, borderColor: colors.primary }],
-                pressed && !selected && styles.tabPressed,
+                pressed && !selected && [styles.tabPressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <Icon size={15} color={selected ? colors.primary : colors.muted} strokeWidth={selected ? 2.1 : 1.9} />

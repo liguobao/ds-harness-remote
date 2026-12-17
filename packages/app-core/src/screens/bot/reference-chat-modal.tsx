@@ -408,8 +408,8 @@ function createStyles(colors: ThemeColors) {
       minHeight: 54,
     },
     rowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: {
       backgroundColor: colors.surfaceStrong,
@@ -481,8 +481,8 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     referencePillText: {
       ...type.smallStrong,

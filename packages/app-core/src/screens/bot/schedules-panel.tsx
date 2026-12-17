@@ -568,7 +568,7 @@ export function BotSchedulesPanel({
           <Pressable
             accessibilityRole="button"
             onPress={() => controller.setCreating(true)}
-            style={({ pressed }) => [styles.softActionBtn, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [styles.softActionBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.8 }]}
           >
             <Plus size={15} color={colors.ink} />
             <Text style={styles.softActionBtnText}>{s.bots.newScheduledTask}</Text>

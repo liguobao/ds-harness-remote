@@ -341,8 +341,8 @@ export function PdfPreview({
               {
                 top: overlayTop,
                 bottom: Math.max(16, insets.bottom + 16),
-                backgroundColor: hexToRgba(colors.surface, 0.95),
-                borderColor: colors.border,
+                backgroundColor: highContrast ? colors.surface : hexToRgba(colors.surface, 0.95),
+                borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               },
             ]}
           >
@@ -373,7 +373,7 @@ export function PdfPreview({
                     }}
                     style={({ pressed }) => [
                       styles.thumbSlot,
-                      pressed && { opacity: 0.78 },
+                      pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.78 },
                     ]}
                   >
                     <View
@@ -420,8 +420,8 @@ export function PdfPreview({
                 top: overlayTop,
                 left: railOpen ? RAIL_LEFT + RAIL_WIDTH + 10 : 14,
                 backgroundColor: colors.elevated,
-                borderColor: colors.border,
-                opacity: pressed ? 0.8 : 1,
+                borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+                opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.8) : 1,
               },
             ]}
           >

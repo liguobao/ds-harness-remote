@@ -98,7 +98,7 @@ export function TextSelectionSheet({
         <View
           style={[
             styles.textSurface,
-            { backgroundColor: colors.surfaceStrong, borderColor: colors.border },
+            { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
           ]}
         >
           <TextInput
@@ -132,7 +132,7 @@ export function TextSelectionSheet({
                 styles.floatingPill,
                 {
                   backgroundColor: colors.elevated,
-                  borderColor: colors.border,
+                  borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
                 },
                 floatingShadow(colors, 'high'),
               ]}

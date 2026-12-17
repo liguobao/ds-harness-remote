@@ -1807,7 +1807,7 @@ function ApprovalCard({ item, busy, onRespond }: {
       </View>
       {item.reason !== undefined && item.reason.trim().length > 0 && (
         <View style={styles.permissionDetail}>
-          <Text selectable style={styles.permissionText}>{item.reason}</Text>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.permissionText}>{item.reason}</Text>
         </View>
       )}
       <Text style={styles.permissionScope}>{zhCN.chat.permissionScope}</Text>
@@ -1877,7 +1877,7 @@ function QuestionCard({ item, busy, onRespond }: {
       {item.questions.map(question => (
         <View key={question.id} style={styles.questionBlock}>
           <Text style={styles.questionText}>{question.question}</Text>
-          {question.detail !== undefined && question.detail.trim().length > 0 && <Text selectable style={styles.questionDetail}>{question.detail}</Text>}
+          {question.detail !== undefined && question.detail.trim().length > 0 && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.questionDetail}>{question.detail}</Text>}
           {(question.options ?? []).map(option => {
             const chosen = (selected[question.id] ?? []).includes(option.label)
             return (

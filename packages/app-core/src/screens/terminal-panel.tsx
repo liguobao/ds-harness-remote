@@ -322,12 +322,12 @@ function createStyles(colors: ThemeColors) {
       gap: spacing.xs,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
-      backgroundColor: hexToRgba(colors.surface, 0.92),
+      backgroundColor: colors.outlineWidth > 0 ? colors.surface : hexToRgba(colors.surface, 0.92),
     },
     statusText: { ...type.caption, color: colors.ink, flexShrink: 1 },
     controls: { flexGrow: 0, backgroundColor: colors.background },
-    controlsTop: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
-    controlsBottom: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+    controlsTop: { borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
+    controlsBottom: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     row: { gap: 6, paddingHorizontal: spacing.sm, paddingVertical: 6, alignItems: 'center' },
     chip: {
       height: 34,
@@ -343,10 +343,10 @@ function createStyles(colors: ThemeColors) {
     chipDanger: { backgroundColor: colors.dangerSoft },
     chipKey: {
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    chipPressed: { opacity: 0.72 },
+    chipPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
     chipDisabled: colors.outlineWidth > 0
       ? { backgroundColor: colors.surfaceStrong, borderColor: colors.outline, borderWidth: colors.outlineWidth }
       : { opacity: 0.45 },

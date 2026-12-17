@@ -40,6 +40,7 @@ function DiffSnippet({ snippet, colors }: { snippet: string; colors: ThemeColors
           >
             <Text
               selectable
+              selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}
               style={[
                 styles.snippetText,
                 isAdd && { color: colors.success },
@@ -146,7 +147,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
                 <View style={styles.indexPill}>
                   <Text style={styles.indexPillText}>#{entry.index}</Text>
                 </View>
-                <Text selectable numberOfLines={1} style={styles.detailPath}>
+                <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} numberOfLines={1} style={styles.detailPath}>
                   {entry.path}
                 </Text>
                 <View style={styles.anchorPill}>
@@ -162,7 +163,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
                   </View>
                 )}
               </View>
-              <Text selectable style={styles.detailComment}>
+              <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailComment}>
                 {entry.body}
               </Text>
               {entry.hunkSnippet.trim().length > 0 && (
@@ -184,7 +185,7 @@ function createStyles(colors: ThemeColors) {
       maxWidth: 380,
       backgroundColor: colors.card,
       borderWidth: 1,
-      borderColor: colors.separator,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
       ...continuousRadius(18),
       ...elevationStyle(colors, 1),
@@ -197,7 +198,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 12,
     },
     headerPressed: {
-      opacity: 0.9,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.9,
     },
     iconTile: {
       width: 42,
@@ -232,7 +233,7 @@ function createStyles(colors: ThemeColors) {
     },
     previewSection: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       paddingHorizontal: 14,
       paddingVertical: 10,
       gap: 8,
@@ -243,7 +244,7 @@ function createStyles(colors: ThemeColors) {
     previewRowSpaced: {
       paddingTop: 6,
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     previewTopRow: {
       flexDirection: 'row',
@@ -283,7 +284,7 @@ function createStyles(colors: ThemeColors) {
     },
     detailsSection: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     detailItem: {
       paddingHorizontal: 14,
@@ -292,7 +293,7 @@ function createStyles(colors: ThemeColors) {
     },
     detailItemBorder: {
       borderTopWidth: hairline,
-      borderTopColor: colors.separator,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     detailHeaderRow: {
       flexDirection: 'row',
@@ -340,7 +341,7 @@ function createStyles(colors: ThemeColors) {
       marginTop: spacing.xs / 2,
       backgroundColor: colors.codeSurface ?? colors.surfaceMuted ?? colors.card,
       borderWidth: hairline,
-      borderColor: colors.separator,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       paddingVertical: 6,
       overflow: 'hidden',
       ...continuousRadius(10),

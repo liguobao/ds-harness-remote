@@ -85,7 +85,7 @@ export function TurnUsageModal({
       statusBarTranslucent
     >
       <Pressable style={[styles.modalOverlay, { backgroundColor: colors.scrim }]} onPress={onClose}>
-        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
+        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
           {/* Header row */}
           <View style={styles.usageTitleRow}>
             <View style={styles.usageTitleLeft}>

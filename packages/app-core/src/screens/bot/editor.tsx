@@ -111,7 +111,7 @@ export function BotEffortBar({
               style={({ pressed }) => [
                 localStyles.resetBtn,
                 (!canReset || disabled) && !colors.outlineWidth && { opacity: 0.35 },
-                pressed && { opacity: 0.7 },
+                pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.7 },
               ]}
             >
               <RotateCcw size={13} color={colors.outlineWidth > 0 && (!canReset || disabled) ? colors.disabled : colors.muted} />
@@ -134,7 +134,7 @@ export function BotEffortBar({
                 accessibilityState={{ selected }}
                 disabled={disabled}
                 onPress={() => onPick(stop.id)}
-                style={({ pressed }) => [localStyles.effortStopTouch, pressed && { opacity: 0.75 }]}
+                style={({ pressed }) => [localStyles.effortStopTouch, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
               >
                 <View
                   style={[
@@ -775,7 +775,7 @@ const createEditorStyles = (colors: ThemeColors) =>
       borderRadius: 6,
       backgroundColor: colors.surface,
       borderWidth: 2,
-      borderColor: colors.separator,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     effortDotFilled: { borderColor: colors.primary, backgroundColor: colors.surfaceStrong },
     effortKnob: {

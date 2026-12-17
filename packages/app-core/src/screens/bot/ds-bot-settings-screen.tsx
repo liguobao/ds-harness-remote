@@ -1023,8 +1023,8 @@ export function DsBotSettingsModal({
                         onPress={() => setEditorTarget({ kind: 'bot' })}
                         style={({ pressed }) => [
                           sharedStyles.inlineCreateBtn,
-                          !isLiveState && { opacity: 0.45 },
-                          pressed && { opacity: 0.75 },
+                          !isLiveState && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
+                          pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                         ]}
                       >
                         <Plus size={15} color={colors.ink} />
@@ -1049,7 +1049,7 @@ export function DsBotSettingsModal({
                           onPress={() => setEditorTarget({ kind: 'bot', bot })}
                           style={({ pressed }) => [
                             styles.botListMain,
-                            pressed && { opacity: 0.75 },
+                            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                           ]}
                         >
                           <BotAvatarWithBadge
@@ -1102,7 +1102,7 @@ export function DsBotSettingsModal({
                               style={({ pressed }) => [
                                 styles.rowDeleteBtn,
                                 pressed && styles.rowDeleteBtnPressed,
-                                busy && { opacity: 0.4 },
+                                busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.4 },
                               ]}
                             >
                               <Trash2 size={16} color={colors.muted} strokeWidth={1.8} />
@@ -1126,8 +1126,8 @@ export function DsBotSettingsModal({
                         onPress={() => setEditorTarget({ kind: 'room' })}
                         style={({ pressed }) => [
                           sharedStyles.inlineCreateBtn,
-                          (!isLiveState || effectiveState.bots.length < 2) && { opacity: 0.45 },
-                          pressed && { opacity: 0.75 },
+                          (!isLiveState || effectiveState.bots.length < 2) && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
+                          pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                         ]}
                       >
                         <Plus size={15} color={colors.ink} />
@@ -1162,7 +1162,7 @@ export function DsBotSettingsModal({
                               onPress={() => setEditorTarget({ kind: 'room', room })}
                               style={({ pressed }) => [
                                 styles.botListMain,
-                                pressed && { opacity: 0.75 },
+                                pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                               ]}
                             >
                               <RoomAvatar
@@ -1201,7 +1201,7 @@ export function DsBotSettingsModal({
                                   style={({ pressed }) => [
                                     styles.rowDeleteBtn,
                                     pressed && styles.rowDeleteBtnPressed,
-                                    busy && { opacity: 0.4 },
+                                    busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.4 },
                                   ]}
                                 >
                                   <Trash2 size={16} color={colors.muted} strokeWidth={1.8} />

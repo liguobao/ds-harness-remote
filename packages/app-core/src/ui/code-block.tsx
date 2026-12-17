@@ -340,7 +340,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
           hitSlop={8}
           style={({ pressed }) => [
             styles.actionButton,
-            { opacity: pressed ? 0.6 : 1 },
+            { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 },
           ]}
         >
           {copied ? (

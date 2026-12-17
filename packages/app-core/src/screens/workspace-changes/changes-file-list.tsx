@@ -153,7 +153,7 @@ export function ChangesFileList({
             styles.heroHeaderSurface,
             {
               backgroundColor: scheme === 'dark' ? colors.background : colors.surface,
-              borderBottomColor: colors.separator,
+              borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
             },
           ]}
         >
@@ -191,7 +191,7 @@ export function ChangesFileList({
                       style={({ pressed }) => [
                         styles.scopeMiniPill,
                         active && [{ backgroundColor: colors.card }, elevationStyle(colors, 1)],
-                        pressed && !active && styles.pressed,
+                        pressed && !active && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                       ]}
                     >
                       <Text
@@ -278,7 +278,7 @@ export function ChangesFileList({
               extraData={`${effectiveMode}:${effectiveTurnId ?? ''}:${scope}:${listFiles.length}`}
               style={[
                 styles.insetListCard,
-                { backgroundColor: colors.card, borderColor: colors.separator },
+                { backgroundColor: colors.card, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
               ]}
               contentContainerStyle={styles.listContent}
             />

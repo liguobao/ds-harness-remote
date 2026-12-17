@@ -95,7 +95,7 @@ function createStyles(colors: ThemeColors) {
     sheetScrollContent: { gap: spacing.sm },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
     title: { ...type.heading, flex: 1, color: colors.ink },
-    input: { ...type.body, color: colors.ink, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: spacing.sm, minHeight: 48 },
+    input: { ...type.body, color: colors.ink, borderWidth: 1, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, borderRadius: radius.md, padding: spacing.sm, minHeight: 48 },
     hint: { ...type.small, color: colors.muted },
     error: { ...type.small, color: colors.danger },
   })

@@ -60,15 +60,19 @@ export function isRouteActiveScreen(
 /**
  * Keep the native splash screen visible until boot completes AND the initial
  * route (`server` vs `chat`) has been committed, preventing a 1-frame flash
- * of the wrong initial screen.
+ * of the wrong initial screen. When the high-contrast preference follows the
+ * system, the first OS query must also have landed so the revealed first
+ * frame is not a normal-theme flash for high-contrast users.
  */
 export function shouldHideSplashScreen(params: {
   bootPhase: string
   browseReady: boolean
   initialRouteChosen: boolean
+  systemHighContrastResolved?: boolean
 }): boolean {
   if (params.bootPhase === 'error') return true
   return params.bootPhase === 'ready' && params.browseReady && params.initialRouteChosen
+    && (params.systemHighContrastResolved ?? true)
 }
 
 /**

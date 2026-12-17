@@ -61,7 +61,7 @@ export function ChangesFloatingBars({
             styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
               opacity: selectionBarAnim.opacity,
               transform: [{ translateY: selectionBarAnim.translateY }],
@@ -97,7 +97,7 @@ export function ChangesFloatingBars({
                   styles.secondaryBarButton,
                   styles.selectionActionButton,
                   { backgroundColor: colors.surfaceStrong },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={14} color={colors.ink} />
@@ -117,7 +117,7 @@ export function ChangesFloatingBars({
                   styles.primaryBarButton,
                   styles.selectionActionPrimary,
                   { backgroundColor: colors.primary },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={14} color={onPrimaryColor} />
@@ -136,7 +136,7 @@ export function ChangesFloatingBars({
             styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
               opacity: draftBarAnim.opacity,
               transform: [{ translateY: draftBarAnim.translateY }],
@@ -155,7 +155,7 @@ export function ChangesFloatingBars({
               style={({ pressed }) => [
                 styles.draftSummaryPill,
                 { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
+                pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <MessageSquare size={14} color={colors.muted} />
@@ -173,7 +173,7 @@ export function ChangesFloatingBars({
                   styles.primaryBarButton,
                   { backgroundColor: colors.primary },
                   submittingReview && styles.disabledButton,
-                  pressed && !submittingReview && styles.pressed,
+                  pressed && !submittingReview && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 {submittingReview

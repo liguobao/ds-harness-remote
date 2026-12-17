@@ -24,8 +24,8 @@ export const createDsBotSettingsSharedStyles = (colors: ThemeColors) =>
       marginTop: 2,
     },
     topHairline: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     inlinePills: {
       flexDirection: 'row',
@@ -58,8 +58,8 @@ export const createDsBotSettingsSharedStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
       borderRadius: radius.lg,
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     inlineCreateBtnText: {
       fontSize: 13,
