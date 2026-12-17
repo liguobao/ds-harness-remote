@@ -164,13 +164,13 @@ Host 启动本机支持ACP 的Agent，通过ds-harness-remote 通道传递 Promp
 
 - **Codex**：通过 App Server 接入，使用统一工作区入口。
 - **Cursor**：通过 CLI 的 ACP 接口接入。
-- **Antigravity（AGY）**：通过 CLI 的 stream-json 接口适配接入。
+- **Antigravity（AGY）**：通过 CLI 的 stream-json 接口适配接入，默认开启。
 - **Pi Agent（实验性）**：安装并配置 Pi 与 `pi-acp` 后自动检测，可在设置中关闭；工具按主机用户权限执行，默认无逐工具确认。
 - **OpenCode**：通过 `opencode acp` 接入，支持工作区与历史；会话归档需版本提供认证 API，暂不支持恢复归档。
 - **Claude**：通过本机已授权的 `claude-agent-acp` 接入，需在设置中开启；支持文字与审批，暂不支持图片。
 - **Hermes**：通过 `hermes acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型选择。
-- **Kimi**：通过 `kimi acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型/思考强度/模式选择。
-- **Copilot**：通过 `copilot --acp` 接入，需在设置中开启；支持文字、流式输出、逐次审批与模型/推理强度/模式选择（禁用 Autopilot）。
+- **Kimi**：通过 `kimi acp` 接入，默认开启；支持文字、图片、流式输出、审批与模型/思考强度/模式选择。
+- **Copilot**：通过 `copilot --acp` 接入，默认开启；支持文字、流式输出、逐次审批与模型/推理强度/模式选择（禁用 Autopilot）。
 
 Claude、Hermes、Kimi 和 Copilot 均支持直接 Files/Terminal 访问，复用 Host 的工作区路径隔离与终端权限设置。
 
