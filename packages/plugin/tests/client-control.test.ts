@@ -39,6 +39,7 @@ function createMockContext(overrides: Partial<ClientControlContext> = {}) {
     openCursorWorkspace: vi.fn(async () => ({ opened: 'acp' })),
     createCursorWorkspace: vi.fn(async () => ({ created: 'acp' })),
     consumeWorkspaceSelection: vi.fn((selection) => ({ ...selection })),
+    ackAttentionUnread: vi.fn(async () => ({ ok: true as const })),
     activeCodexRemote: vi.fn(() => undefined),
     requireLocalCodex: vi.fn(() => host as Required<Pick<HostAuthorizationControl, 'codexCall' | 'codexRespond' | 'codexOpenStream' | 'codexCloseStream'>>),
     localCodexAvailable: vi.fn(() => false),
@@ -388,6 +389,17 @@ describe('ClientControl', () => {
         },
       },
     ])
+  })
+
+  it('forwards attention.ackUnread to the connected Remote follow', async () => {
+    const signal = new AbortController().signal
+    const { context } = createMockContext()
+    const control = new ClientControl(context)
+    await expect(control.handleControl('attention.ackUnread', { itemIds: ['item-1'] }, signal)).resolves.toEqual({
+      ok: true,
+      value: { ok: true },
+    })
+    expect(context.ackAttentionUnread).toHaveBeenCalledWith({ itemIds: ['item-1'] })
   })
 
   it('fails closed with METHOD_NOT_FOUND for unknown endpoints and Object.prototype keys', async () => {

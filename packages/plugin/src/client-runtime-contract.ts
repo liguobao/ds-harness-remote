@@ -27,6 +27,7 @@ export interface RemoteHostFeatures {
   binaryUpload?: boolean
   binaryWorkspaceDownload?: boolean
   largeWorkspaceDownloadChunks?: boolean
+  attentionInbox?: boolean
   commandList: boolean
   terminal: boolean
   remoteGateway: boolean
@@ -135,6 +136,24 @@ export interface HostConnectionHandle {
 }
 
 export interface HostAuthorizationControl {
+  localAttentionSnapshot?(): {
+    hostId: string
+    revision: number
+    items: Array<{
+      id: string
+      backend: string
+      acpAdapter?: string
+      mode: string
+      workspaceId?: string
+      workspaceLabel?: string
+      sessionId: string
+      sessionTitle: string
+      status: string
+      summary?: string
+      updatedAt: number
+    }>
+  } | undefined
+  ackLocalAttentionUnread?(itemIds: readonly string[]): { ok: true }
   setAgentBackends?(config: ResolvedConfig): Promise<void>
   setTerminalEnabled?(enabled: boolean): void
   setLoopbackPorts?(ports: readonly number[]): void

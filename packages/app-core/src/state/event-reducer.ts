@@ -108,6 +108,7 @@ function applyNativeEvent(
       role: 'assistant',
       text: '',
       createdAt: event.time,
+      nativeOrderSeq: event.seq,
       turn,
       turnEnd,
     }

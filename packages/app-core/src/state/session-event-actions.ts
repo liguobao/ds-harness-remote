@@ -16,7 +16,7 @@ import { applyMuxFrameToMessages, sessionRunningForMuxFrame, settleOrphanedQueue
 import { inboxRpcIds, reconcileUserQuestionsProjection } from './message-helpers'
 import { isAcpActiveUpdateKind, type SessionAccess } from './session-runtime'
 import { acpUnavailableMessage } from './acp-backend-helpers'
-import { isHarnessPromptStarted, isRecord, record, stringValue } from './session-state'
+import { isHarnessPromptStarted, isRecord, record, stringValue, withModelRetry } from './session-state'
 import type { AppState } from './store-state'
 
 /** SessionEvent actions use the store's single connection/session runtime. */
@@ -178,8 +178,9 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           const entry = state.sessionLifecycles[sessionId]
           const nextLifecycle = {
             seq: entry?.seq ?? -1,
-            turn: entry?.turn,
+            turn: running && !entry?.running ? undefined : entry?.turn,
             startedAt: running && entry?.running ? entry.startedAt : undefined,
+            modelRetry: running ? entry?.modelRetry : undefined,
             running,
             ...(running
               ? { finished: undefined }
@@ -379,6 +380,12 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const seq = frame.payload.event?.seq
         const previousLifecycle = sessionId === undefined ? undefined : state.sessionLifecycles[sessionId]
         if (running !== undefined && seq !== undefined && previousLifecycle !== undefined && seq < previousLifecycle.seq) return {}
+        // A live retry can arrive before the initial history read resolves.
+        const event = frame.payload.type === 'session/event' ? frame.payload.event : undefined
+        const retryBase = previousLifecycle ?? (event?.type === 'llm/retry' && state.selectedSession?.sessionId === sessionId
+          && state.selectedSession?.running ? { running: true, seq: -1 } : undefined)
+        const retryLifecycle = retryBase !== undefined && running === undefined && event !== undefined
+          ? withModelRetry(retryBase, event) : retryBase
         const releasePrompt = state.busyAction === 'send-message'
           && sessionId !== undefined
           && state.selectedSession?.sessionId === sessionId
@@ -418,6 +425,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         return {
           messages: nextMessages,
+          ...(sessionId !== undefined && retryLifecycle !== undefined && retryLifecycle !== retryBase
+            ? { sessionLifecycles: { ...state.sessionLifecycles, [sessionId]: retryLifecycle } } : {}),
           ...(sessionId === undefined || running === undefined ? {} : {
             sessions: state.sessions.map(updateRunning),
             selectedSession: state.selectedSession === undefined ? undefined : updateRunning(state.selectedSession),
@@ -447,10 +456,16 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       const timeline = runtime.activeCodexTimeline
       if (timeline === undefined) return
       let next = timeline
-      let framePermission: ReturnType<typeof codexPermissionPresetFromResponse>
+      let framePermission: ReturnType<typeof codexPermissionPresetFromResponse> | null
       let codexUsage: ReturnType<typeof parseCodexTokenUsage>
       for (const frame of frames) {
-        framePermission = codexPermissionPresetFromResponse(frame.params) ?? framePermission
+        const params = record(frame.params)
+        if (params.threadId === undefined || params.threadId === timeline.session.nativeId) {
+          if (frame.method === 'thread/settings/updated') framePermission = codexPermissionPresetFromResponse(params) ?? null
+          if (frame.method === 'thread/closed' || (frame.method === 'thread/status/changed' && record(params.status).type === 'notLoaded')) {
+            framePermission = null
+          }
+        }
         if (frame.method === 'thread/tokenUsage/updated') {
           // CodeX sessions stream the raw app-server frames to this client;
           // usage never enters the timeline reducer, so it is folded into the
@@ -480,7 +495,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         if (current === undefined || current.backend !== 'codex') return {}
         const session = framePermission === undefined
           ? updateCodexSession(current, next.session)
-          : withCodexPermission(updateCodexSession(current, next.session), framePermission)
+          : withCodexPermission(updateCodexSession(current, next.session), framePermission ?? undefined)
         const withUsage = codexUsage === undefined ? session : {
           ...session,
           projections: {

@@ -5,12 +5,13 @@ import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
 import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
-import { pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
+import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
+import { installTaskNotifications, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
   ClientReact,
   ControlResult,
@@ -387,6 +388,20 @@ window.__ModuleLoader__.load({
           for (const listener of sidebarEntryListeners) listener()
         },
       }
+      let taskNotificationsEnabled = true
+      const taskNotificationListeners = new Set<() => void>()
+      const taskNotifications: TaskNotificationsPreference = {
+        read: () => taskNotificationsEnabled,
+        subscribe: listener => {
+          taskNotificationListeners.add(listener)
+          return () => { taskNotificationListeners.delete(listener) }
+        },
+        publish: enabled => {
+          if (enabled === taskNotificationsEnabled) return
+          taskNotificationsEnabled = enabled
+          for (const listener of [...taskNotificationListeners]) listener()
+        },
+      }
       let remoteToolsEnabled: boolean | undefined
       const remoteToolsListeners = new Set<() => void>()
       const remoteTools: RemoteToolsPreference = {
@@ -467,9 +482,8 @@ window.__ModuleLoader__.load({
           if (!workspacesReady(workspaceSnapshot)
             || !workspaceSnapshot.items.some(workspace => workspace.workspaceId === pending.workspaceId)) return
           const sessionSnapshot = ctx.sessions.list.getSnapshot()
-          const isVirtualBackend = pending.backend === 'codex' || pending.backend === 'cursor' || pending.backend === 'antigravity' || pending.backend === 'pi' || pending.backend === 'opencode' || pending.backend === 'claude' || pending.backend === 'hermes' || pending.backend === 'kimi'
-          if (isVirtualBackend && pending.sessionId !== undefined
-            && sessionSnapshot.phase !== 'ready') return
+          if (pending.sessionId !== undefined && sessionSnapshot.phase !== 'ready'
+            && !sessionSnapshot.ids.includes(pending.sessionId)) return
 
           opening = true
           unsubscribeWorkspaces?.()
@@ -482,10 +496,8 @@ window.__ModuleLoader__.load({
           const connectWorkspace = (workspaceId: string): Promise<string> => navigation !== undefined
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
-          const open = isVirtualBackend && pending.sessionId !== undefined
-            ? sessionSnapshot.ids.includes(pending.sessionId)
-              ? Promise.resolve(pending.sessionId)
-              : connectWorkspace(pending.workspaceId)
+          const open = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+            ? Promise.resolve(pending.sessionId)
             : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
@@ -509,7 +521,7 @@ window.__ModuleLoader__.load({
         }
 
         void control<RemoteStatus>('status').then(status => {
-          const pending = status.workspaceSelection ?? storedWorkspaceSelection()
+          const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           if (disposed || status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
@@ -559,6 +571,17 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
+      if (!isHostcTunnel) {
+        ctx.effect(() => installTaskNotifications({
+          statusFeed,
+          control,
+          sessions: ctx.sessions,
+          workspaces: ctx.workspaces,
+          uiWorkspace: () => ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace'),
+          preference: taskNotifications,
+          t,
+        }), 'ds-harness-remote: task notifications')
+      }
       if (isHostcTunnel) {
         const linkProps = { target: '_blank', rel: 'noopener noreferrer' }
         const dismissedKey = 'ds-harness-remote.web-footer.dismissed'
@@ -643,6 +666,7 @@ window.__ModuleLoader__.load({
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Bundle-scoped: installed-bundle details resolve configuration by
@@ -658,6 +682,7 @@ window.__ModuleLoader__.load({
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           remoteTools,
+          taskNotifications,
         }),
       }, RemotePluginOptions))
       // Top-of-page shortcut to the configuration card. Reused on a bundle's

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import * as Haptics from 'expo-haptics'
 import { CalendarDays, ImagePlus, MessageCircle, MessageSquare, Paperclip, Search, X } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
@@ -129,6 +130,7 @@ export function ReferenceChatModal({
   const effectiveBotState = propBotState ?? storeBotState
 
   const [query, setQuery] = useState('')
+  const searchFocus = useInputFocus()
 
   useEffect(() => {
     if (!visible) {
@@ -173,10 +175,10 @@ export function ReferenceChatModal({
           <IconButton label={strings.common.close} icon={X} onPress={onClose} />
         </View>
 
-        <View style={styles.searchBar}>
+        <View style={[styles.searchBar, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.selectionBg}
+            {...searchFocus.inputProps}
             value={query}
             onChangeText={setQuery}
             placeholder={strings.bots.search}

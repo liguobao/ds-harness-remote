@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { Mail, MoreVertical, QrCode as QrCodeIcon } from 'lucide-react-native'
 import Svg, { Path } from 'react-native-svg'
 import { Alert } from '../ui/alert'
@@ -457,8 +458,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const emailContent = (
     <View style={styles.emailForm}>
       {challenge === undefined ? <>
-        <TextInput
-          selectionColor={colors.selectionBg}
+        <ThemedTextInput
           style={styles.loginInput}
           value={email}
           onChangeText={setEmail}
@@ -470,8 +470,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           placeholderTextColor={colors.muted}
           accessibilityLabel={zhCN.setup.email}
         />
-        <TextInput
-          selectionColor={colors.selectionBg}
+        <ThemedTextInput
           style={styles.loginInput}
           value={password}
           onChangeText={setPassword}
@@ -483,8 +482,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           placeholderTextColor={colors.muted}
           accessibilityLabel={zhCN.setup.password}
         />
-      </> : <TextInput
-        selectionColor={colors.selectionBg}
+      </> : <ThemedTextInput
         style={styles.loginInput}
         value={code}
         onChangeText={setCode}
@@ -674,7 +672,7 @@ function createStyles(colors: ThemeColors) {
     providerIcon: { position: 'absolute', left: spacing.md + 2, width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
     providerButtonText: { ...type.smallStrong, fontSize: 16, color: colors.ink },
     providerButtonPressed: { opacity: 0.7 },
-    providerButtonDisabled: { opacity: 0.5 },
+    providerButtonDisabled: { opacity: colors.outlineWidth > 0 ? 0.8 : 0.5 },
     oauthHint: { ...type.caption, color: colors.muted, textAlign: 'center', marginTop: spacing.xxs },
     passwordHint: { ...type.caption, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },
     retryRow: { alignSelf: 'stretch' },
@@ -692,7 +690,7 @@ function createStyles(colors: ThemeColors) {
     emailSubmitTextReady: { color: colors.onPrimary ?? colors.white },
     textLink: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.sm },
     textLinkLabel: { ...type.smallStrong, color: colors.primary },
-    textLinkDisabled: { opacity: 0.5 },
+    textLinkDisabled: { opacity: colors.outlineWidth > 0 ? 0.8 : 0.5 },
     loginFooter: { marginTop: 'auto', paddingTop: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     loginCreditLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.xs },
     loginCreditName: { ...type.caption, color: colors.primary, textDecorationLine: 'underline' },

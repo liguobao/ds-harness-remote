@@ -2,6 +2,23 @@ import type { RemoteWorkspaceSelection, WorkspacesClientServiceLike } from './ty
 
 export const pendingWorkspaceSelectionKey = 'dsh-remote:pending-workspace-selection'
 
+/** Keep a stored target session when the Host pending selection omitted or replaced it. */
+export function mergePendingWorkspaceSelection(
+  host: RemoteWorkspaceSelection | undefined,
+  stored: RemoteWorkspaceSelection | undefined,
+): RemoteWorkspaceSelection | undefined {
+  if (host === undefined) return stored
+  if (stored === undefined) return host
+  if (host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId) return host
+  if (host.backend !== undefined && stored.backend !== undefined && host.backend !== stored.backend) return host
+  if (typeof stored.sessionId !== 'string' || stored.sessionId.length === 0) return host
+  return {
+    ...host,
+    sessionId: stored.sessionId,
+    ...(host.backend === undefined && stored.backend !== undefined ? { backend: stored.backend } : {}),
+  }
+}
+
 export function storedWorkspaceSelection(): RemoteWorkspaceSelection | undefined {
   const raw = window.sessionStorage.getItem(pendingWorkspaceSelectionKey)
   if (raw === null) return undefined

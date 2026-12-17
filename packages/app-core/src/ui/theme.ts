@@ -692,15 +692,15 @@ export function semanticTokensForScheme(
 
 export const HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS: Readonly<Record<ColorScheme, SearchHighlightTokens>> = {
   light: {
+    bg: '#713F12',
+    fg: '#FFFFFF',
+    activeBg: '#000000',
+    activeFg: '#FDE047',
+  },
+  dark: {
     bg: '#FDE047',
     fg: '#000000',
     activeBg: '#F59E0B',
-    activeFg: '#000000',
-  },
-  dark: {
-    bg: '#713F12',
-    fg: '#FFFFFF',
-    activeBg: '#FDE047',
     activeFg: '#000000',
   },
 }
@@ -960,13 +960,7 @@ function bubbleSearchTokensForBackdrop(backdrop: string, highContrast: boolean):
   if (!highContrast) {
     return isDarkHex(backdrop) ? SEARCH_HIGHLIGHT_TOKENS.dark : SEARCH_HIGHLIGHT_TOKENS.light
   }
-  if (isDarkHex(backdrop)) return HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.light
-  return {
-    bg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.dark.bg,
-    fg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.dark.fg,
-    activeBg: '#000000',
-    activeFg: HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS.light.bg,
-  }
+  return HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS[isDarkHex(backdrop) ? 'dark' : 'light']
 }
 
 export const LIGHT_NEUTRAL_SURFACE = {
@@ -1428,6 +1422,9 @@ export function getUserBubblePalettes(colors: ThemeColors, highContrast = false)
         ? {
             border: colors.outline,
             separator: colors.outline,
+            // Move the highlight away from the tinted fill while keeping
+            // both black and white selected text at >= 4.5:1.
+            selectionBg: '#A16B00',
             searchMatchBg: softSearch!.bg,
             searchMatchFg: softSearch!.fg,
             searchMatchActiveBg: softSearch!.activeBg,

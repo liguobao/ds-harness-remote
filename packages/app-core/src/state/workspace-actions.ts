@@ -12,13 +12,12 @@ import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
 import { createNativeRpcId } from '../services/rpc-id'
-import { createCodexWorkspace, loadCodexCatalog } from '../services/codex'
+import { codexPermissionPreset, createCodexWorkspace, loadCodexCatalog, withCodexPermission } from '../services/codex'
 import { createAcpWorkspace } from '../services/cursor'
 import type { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveFavoriteWorkspaces, saveRecentWorkspaces } from '../services/storage'
 import type { RemoteSession, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
-import { loadSavedCodexPermissions, withBestCodexPermission } from './codex-session-state'
 import type { AppState, StoreAccess } from './store-state'
 
 interface WorkspaceAccess extends StoreAccess {
@@ -134,10 +133,11 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           }
           case 'codex': {
             catalog = await loadCodexCatalog(scope.bind(() => connection.requireCodex()))
-            const saved = await loadSavedCodexPermissions(get().selectedDevice?.deviceId)
-            catalog.sessions = catalog.sessions.map(session => withBestCodexPermission(session,
-              get().sessions.find(item => item.sessionId === session.sessionId)
-                ?? (get().selectedSession?.sessionId === session.sessionId ? get().selectedSession : undefined), saved))
+            const current = get().selectedSession
+            if (current?.backend === 'codex' && get().codexReadySessionId === current.sessionId) {
+              catalog.sessions = catalog.sessions.map(session => session.sessionId === current.sessionId
+                ? withCodexPermission(session, codexPermissionPreset(current)) : session)
+            }
             break
           }
           default: {

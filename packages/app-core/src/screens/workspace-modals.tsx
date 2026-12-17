@@ -6,9 +6,9 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import {
   ArrowDown,
   ArrowUp,
@@ -338,8 +338,7 @@ export function CreateWorkspaceModal({
                     <FolderOpen size={21} color={colors.muted} strokeWidth={1.8} />
                   </View>
                   <View style={styles.createPathBody}>
-                    <TextInput
-                      selectionColor={colors.selectionBg}
+                    <ThemedTextInput
                       accessibilityLabel={strings.workspaces.deviceDirectory}
                       style={styles.createPathInput}
                       value={path}
@@ -468,8 +467,7 @@ export function RenameWorkspaceModal({
           nestedScrollEnabled
           showsVerticalScrollIndicator={false}
         >
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             style={styles.titleInput}
             value={title}
             onChangeText={setTitle}
@@ -577,8 +575,7 @@ export function DirectoryBrowserModal({
         <GroupCard style={styles.browserPathCard}>
           <View style={styles.browserPath}>
             <FolderOpen size={18} color={colors.muted} strokeWidth={1.8} />
-            <TextInput
-              selectionColor={colors.selectionBg}
+            <ThemedTextInput
               accessibilityLabel={strings.workspaces.deviceDirectory}
               style={styles.browserPathText}
               value={pathInput}
@@ -596,8 +593,7 @@ export function DirectoryBrowserModal({
         </GroupCard>
         {allowCreate && listing?.canCreateDirectory === true && pathInput === listing.path && (
           <View style={styles.browserPath}>
-            <TextInput
-              selectionColor={colors.selectionBg}
+            <ThemedTextInput
               accessibilityLabel={strings.workspaces.folderName}
               placeholder={strings.workspaces.folderName}
               placeholderTextColor={colors.muted}

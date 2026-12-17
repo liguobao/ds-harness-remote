@@ -2,7 +2,7 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatItem, ChatMessage, MuxStreamFrame, NativeSessionEvent } from '../src/types'
 import { applyMuxFrame, applyMuxFrameToMessages, foldHistory, hasVisibleMessageText, sessionRunningForMuxFrame, settleTurnItems } from '../src/state/event-reducer'
-import { mergeReplyReasoning } from '../src/state/message-helpers'
+import { mergeHistoryAndLive, mergeReplyReasoning } from '../src/state/message-helpers'
 
 let syntheticSeq = 0
 function sessionEvent(event: Partial<NativeSessionEvent> & { type: string; data: Record<string, unknown> }): NativeSessionEvent {
@@ -145,6 +145,18 @@ describe('remote mux frame reducer', () => {
         }
       }),
     )
+  })
+
+  it('keeps each failure beside its prompt when reopening consecutive turns without output', () => {
+    const events = [1, 2, 3].flatMap(turn => [
+      sessionEvent({ type: 'user/message', seq: 2 * turn - 1, data: { turn,
+        message: { id: `p${turn}`, source: { kind: 'user', rpcId: `r${turn}` }, content: [{ type: 'text', text: String(turn) }] } } }),
+      sessionEvent({ type: 'turn/end', seq: 2 * turn, data: { turn, reason: { kind: 'error', error: { message: `e${turn}` } } } }),
+    ])
+    const history = foldHistory(events.map(event => ({ event })), 's1')
+    const merged = mergeHistoryAndLive(history, history, 6)
+    expect(merged.map(item => item.kind === 'message' && (item.role === 'user' ? item.text : item.turnEnd?.detail)))
+      .toEqual(['1', 'e1', '2', 'e2', '3', 'e3'])
   })
 
   it('preserves failure evidence when a turn has no non-user activity', async () => {

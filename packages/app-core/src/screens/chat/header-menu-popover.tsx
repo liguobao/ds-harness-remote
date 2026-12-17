@@ -443,7 +443,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     rowDisabled: {
-      opacity: 0.4,
+      opacity: colors.outlineWidth > 0 ? 0.8 : 0.4,
     },
     rowLabel: {
       flex: 1,

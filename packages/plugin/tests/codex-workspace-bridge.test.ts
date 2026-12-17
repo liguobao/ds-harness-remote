@@ -90,14 +90,14 @@ async function frame(stream: AsyncIterable<unknown> | undefined): Promise<Record
 describe('CodeX workspace and terminal bridge', () => {
   it('maps file calls to each thread cwd and rejects traversal', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-codex-'))
-    const other = await createWorkspaceFixture('.dsh-codex-other-')
+    const other = await createWorkspaceFixture('dsh-codex-other-')
     await writeFile(join(root, 'hello.txt'), 'hello')
     await writeFile(join(other, 'secret.txt'), 'secret')
     await symlink(other, join(root, 'dirlink'), process.platform === 'win32' ? 'junction' : 'dir')
     const resolvedRoot = await realpath(root)
-    let fullAccess = false
+    let connected = false
     const bridge = new CodexWorkspaceBridge(async thread => thread === 'one' ? root : other, () => true,
-      undefined, undefined, thread => fullAccess && thread === 'one')
+      undefined, undefined, thread => connected && thread === 'one')
     await expect(bridge.call('workspaceFiles/list', { args: { workspaceFileScopeId: 'codex:one', path: '.' } }, signal)).resolves.toMatchObject({ ok: true, value: { entries: [{ name: 'hello.txt' }] } })
     await expect(bridge.call('workspaceFiles/read', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt', range: { offset: 0, limit: 5 } } }, signal)).resolves.toMatchObject({ ok: true, value: { text: 'hello', offset: 1, lines: 1, eof: true } })
     await expect(bridge.call('workspaceFiles/stat', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt' } }, signal)).resolves.toMatchObject({ ok: true, value: { absolutePath: join(resolvedRoot, 'hello.txt'), version: expect.any(String), bytes: 5 } })
@@ -108,13 +108,15 @@ describe('CodeX workspace and terminal bridge', () => {
     await expect(bridge.call('workspaceFiles/readBytes', { args: { workspaceFileScopeId: 'codex:one', path: 'missing.txt' } }, signal)).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_PATH_DENIED', details: { reason: 'not-found' } })
     await expect(bridge.call('workspaceFiles/list', { args: { workspaceFileScopeId: 'codex:one', path: 'hello.txt' } }, signal)).rejects.toMatchObject({ code: 'CODEX_WORKSPACE_PATH_DENIED', details: { reason: 'not-regular-file' } })
     const external = { args: { workspaceFileScopeId: 'codex:one', path: join(other, 'secret.txt') } }
-    fullAccess = true
+    connected = true
     await expect(bridge.call('workspaceFiles/readBytes', external, signal)).resolves.toMatchObject({
       ok: true, value: { data: 'c2VjcmV0', eof: true },
     })
     await expect(bridge.call('workspaceFiles/list', { args: { ...external.args, path: other } }, signal))
       .rejects.toMatchObject({ details: { reason: 'outside-root' } })
-    fullAccess = false
+    connected = false
+    await expect(bridge.call('workspaceFiles/readBytes', { args: { ...external.args, range: { offset: 2, length: 2 } } }, signal))
+      .rejects.toMatchObject({ details: { reason: 'outside-root' } })
     await expect(bridge.call('workspaceFiles/stat', external, signal))
       .rejects.toMatchObject({ details: { reason: 'outside-root' } })
     await bridge.closeAll(); await rm(root, { recursive: true, force: true }); await rm(other, { recursive: true, force: true })
@@ -794,7 +796,7 @@ describe('workspaceFiles/list Dirent fast-path, bounded lstat, error priority, a
 describe('CodeX WorkspaceBridge external read path guard', () => {
   it('blocks protected DSH_HOME, ~/.dsh, symlinked, and system paths while allowing ordinary external, workspace, and /tmp reads', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-codex-guard-root-'))
-    const fixture = await createWorkspaceFixture('.dsh-codex-guard-')
+    const fixture = await createWorkspaceFixture('dsh-codex-guard-')
     const dshHome = join(fixture, 'dsh-home')
     const dshCanary = join(dshHome, 'canary.txt')
     const dshMissing = join(dshHome, 'missing-key.pem')
@@ -845,6 +847,12 @@ describe('CodeX WorkspaceBridge external read path guard', () => {
           { label: 'symlink/junction to DSH_HOME', path: join(dshLink, 'canary.txt'), reason: 'dsh-home' },
           { label: '~/.dsh protected path', path: dotDshMissing, reason: 'dsh-home' },
           { label: 'disallowed system path', path: systemPath, reason: 'system' },
+          { label: 'private configuration', path: join(fixture, '.ssh', 'config'), reason: 'protected-path' },
+          { label: 'credential outside hidden folders', path: join(fixture, 'id_ed25519'), reason: 'protected-path' },
+          { label: 'environment variables', path: join(fixture, '.env.local'), reason: 'protected-path' },
+          { label: 'private key', path: join(fixture, 'private.pem'), reason: 'protected-path' },
+          { label: 'desktop data', path: join(fixture, 'Library', 'data'), reason: 'protected-path' },
+          { label: 'outside user files', path: join(homedir(), '..', 'other-user', 'data.txt'), reason: 'outside-root' },
         ] as const).flatMap(({ label, path, reason }) =>
           endpoints.map(endpoint => ({
             name: `rejects ${endpoint} for ${label}`,
