@@ -22,8 +22,8 @@ function gateway(dispatch: LocalTypertGateway['dispatch']): LocalTypertGateway {
   }
 }
 
-async function fixture() {
-  const base = await createWorkspaceFixture('.dsh-workspace-reason-')
+async function fixture(prefix = '.dsh-workspace-reason-') {
+  const base = await createWorkspaceFixture(prefix)
   directories.push(base)
   const root = join(base, 'root')
   const outside = join(base, 'outside')
@@ -86,17 +86,13 @@ describe('workspace file denial reasons', () => {
   })
 
   it('keeps private storage out of Harness previews, related files and downloads', async () => {
-    const { root, outside } = await fixture()
+    const { root, outside } = await fixture('dsh-storage-')
     const temporary = process.platform === 'win32' ? undefined : await mkdtemp('/tmp/dsh-private-')
     if (temporary) directories.push(temporary)
-    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async endpoint => {
-      if (endpoint === 'session/projections') return { ok: true, value: {
-        kind: 'sequenced', asOfSeq: 1, values: { permissions: { currentValue: 'danger-full-access' } },
-      } }
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => {
       throw new Error('Private file request reached the gateway')
     })
-    const bridge = new HarnessRemoteBridge(gateway(dispatch), vi.fn(), undefined, '0.2.3', undefined, undefined,
-      async () => root, undefined, undefined, undefined, undefined, undefined, undefined, undefined, () => true)
+    const bridge = bridgeFor(root, dispatch)
     const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
     const locations = [outside, root, ...(temporary ? [temporary] : [])]
     try {
@@ -118,24 +114,17 @@ describe('workspace file denial reasons', () => {
           await expect(bridge.workspaceDownloads.open({ sessionId: 's1', path })).rejects.toMatchObject(denied)
         },
       }))))
-      expect(dispatch.mock.calls.every(([endpoint]) => endpoint === 'session/projections')).toBe(true)
+      expect(dispatch).not.toHaveBeenCalled()
     } finally {
       vi.unstubAllEnvs()
     }
   })
 
-  it('authorizes external previews and download chunks against the current native session preset', async () => {
-    const { root, outside } = await fixture()
+  it('checks native session authority on each external preview and download chunk without querying execution permissions', async () => {
+    const { root, outside } = await fixture('dsh-preview-')
     const path = join(outside, 'secret.txt')
-    const presets = new Map([['s1', 'danger-full-access'], ['s2', 'workspace-write']])
-    let exact = true
-    let presetEnabled = true
+    const sessions = new Set(['s1', 's2'])
     const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async (endpoint, payload) => {
-      if (endpoint === 'session/projections') {
-        const { args } = payload as { args: { request: { sessionId: string } } }
-        return { ok: true, value: { kind: exact ? 'sequenced' : 'migration-required', asOfSeq: 1,
-          values: { permissions: { currentValue: presets.get(args.request.sessionId) } } } }
-      }
       const { args } = payload as { args: { path: string } }
       expect(args.path).toBe(path)
       const data = await readFile(args.path)
@@ -144,26 +133,51 @@ describe('workspace file denial reasons', () => {
         endpoint === 'workspaceFiles/readBytes' ? { ...file, data, offset: 0, eof: true } : file }
     })
     const bridge = new HarnessRemoteBridge(gateway(dispatch), vi.fn(), undefined, '0.2.3', undefined, undefined,
-      async id => presets.has(id) ? root : undefined, undefined, undefined, undefined, undefined, undefined,
-      undefined, undefined, () => presetEnabled)
+      async id => sessions.has(id) ? root : undefined)
     const preview = (sessionId: string) => bridge.call({ endpoint: 'workspaceFiles/read',
       payload: { args: { workspaceFileScopeId: sessionId, path } } })
     await expect(preview('s1')).resolves.toMatchObject({ value: { text: 'secret' } })
-    const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
-    await expect(preview('s2')).rejects.toMatchObject(denied)
+    await expect(preview('s2')).resolves.toMatchObject({ value: { text: 'secret' } })
+    await expect(bridge.call({ endpoint: 'officeKit/render', payload: { args: { workspaceFileScopeId: 's1', path } } }))
+      .resolves.toMatchObject({ value: { absolutePath: path } })
     const download = () => bridge.workspaceDownloads.open({ sessionId: 's1', path })
     const completed = await download()
     await expect(bridge.workspaceDownloads.chunk({ transferId: completed.transferId, index: 0 }))
       .resolves.toMatchObject({ data: Buffer.from('secret') })
     const started = await download()
-    presets.set('s1', 'workspace-write')
-    await expect(bridge.workspaceDownloads.chunk({ transferId: started.transferId, index: 0 })).rejects.toMatchObject(denied)
-    presets.set('s1', 'danger-full-access')
-    exact = false
-    await expect(preview('s1')).rejects.toMatchObject(denied)
-    exact = true
-    presetEnabled = false
-    await expect(preview('s1')).rejects.toMatchObject(denied)
+    sessions.delete('s1')
+    await expect(bridge.workspaceDownloads.chunk({ transferId: started.transferId, index: 0 }))
+      .rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    await expect(preview('s1')).rejects.toMatchObject({ code: 'WORKSPACE_UNAVAILABLE' })
+    expect(dispatch.mock.calls.map(([endpoint]) => endpoint)).not.toContain('session/projections')
+  })
+
+  it('limits native external reads to ordinary files and safe relative references', async () => {
+    const { root, outside } = await fixture('dsh-preview-')
+    const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: {} }))
+    const bridge = bridgeFor(root, dispatch)
+    const call = (endpoint: string, args: Record<string, unknown>) =>
+      bridge.call({ endpoint, payload: { args: { workspaceFileScopeId: 's1', ...args } } })
+    const baseFile = join(outside, 'report.md')
+    await writeFile(baseFile, 'report')
+    const denied = { code: 'WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
+    await expect(call('workspaceFiles/stat', { path: outside })).rejects.toMatchObject({
+      code: 'WORKSPACE_PATH_DENIED', details: { reason: 'not-regular-file' },
+    })
+    await expect(call('workspaceFiles/readBytes', { path: '../outside/secret.txt', options: { baseFile } }))
+      .rejects.toMatchObject(denied)
+    await runScenarios(['.hidden', 'backup.pem', 'credentials.json'].map(name => ({
+      name,
+      run: async () => {
+        const path = join(outside, name)
+        await writeFile(path, 'private')
+        await expect(call('workspaceFiles/read', { path })).rejects.toMatchObject(denied)
+        await expect(bridge.workspaceDownloads.open({ sessionId: 's1', path })).rejects.toMatchObject(denied)
+      },
+    })))
+    expect(dispatch).not.toHaveBeenCalled()
+    await expect(call('workspaceFiles/readBytes', { path: 'secret.txt', options: { baseFile } }))
+      .resolves.toMatchObject({ ok: true })
   })
 
   it('classifies each containment rule without exposing paths or file contents', async () => {
@@ -305,15 +319,7 @@ describe('workspace file denial reasons', () => {
 
     const versions: ReadonlyArray<string | undefined> = [undefined, '0.1.7-rc.1', '0.2.2', '0.2.3-alpha.3', '0.3.0', '1.0.0']
     for (const version of versions) {
-      const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async (endpoint) => {
-        if (endpoint === 'session/projections') {
-          return {
-            ok: true,
-            value: { kind: 'sequenced', asOfSeq: 1, values: { permissions: { currentValue: 'danger-full-access' } } },
-          }
-        }
-        return { ok: true, value: { entries: [] } }
-      })
+      const dispatch = vi.fn<LocalTypertGateway['dispatch']>(async () => ({ ok: true, value: { entries: [] } }))
       const open = vi.fn<LocalTypertGateway['open']>(async () => (async function* () { yield { kind: 'ready' } })())
       const host = gateway(dispatch)
       host.open = open
@@ -325,14 +331,6 @@ describe('workspace file denial reasons', () => {
         undefined,
         undefined,
         async sessionId => sessionId === 's1' ? root : undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        () => true,
       )
       try {
         let streamSeq = 0
@@ -349,7 +347,7 @@ describe('workspace file denial reasons', () => {
             { name: 'unknown session', args: { workspaceFileScopeId: 'missing', path: '.' }, code: 'WORKSPACE_UNAVAILABLE', reason: 'authority-unavailable' },
             { name: 'parent traversal', args: { workspaceFileScopeId: 's1', path: '../outside' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
             { name: 'absolute outside dir', args: { workspaceFileScopeId: 's1', path: outside }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
-            { name: 'absolute outside file (no danger-full-access)', args: { workspaceFileScopeId: 's1', path: join(outside, 'secret.txt') }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
+            { name: 'absolute outside file on a directory-only endpoint', args: { workspaceFileScopeId: 's1', path: join(outside, 'secret.txt') }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
             { name: 'external file symlink', args: { workspaceFileScopeId: 's1', path: 'link.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
             { name: 'external dir symlink', args: { workspaceFileScopeId: 's1', path: 'dirlink' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },
             { name: 'symlink ancestor escaping root', args: { workspaceFileScopeId: 's1', path: 'dirlink/secret.txt' }, code: 'WORKSPACE_PATH_DENIED', reason: 'outside-root' },

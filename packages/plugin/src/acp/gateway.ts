@@ -244,7 +244,6 @@ export class AcpRemoteGateway {
     private readonly detachedApprovalBudget: DetachedApprovalBudget = new DetachedApprovalBudget(),
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly probeCache?: BackendProbeCache,
-    private readonly fullAccessPresetEnabled?: () => boolean,
   ) {
     this.detachedApprovalGraceMs = clampDetachedApprovalGraceSec(detachedApprovalGraceSec) * 1_000
     this.customCreateAcp = createAcp !== undefined
@@ -431,9 +430,7 @@ export class AcpRemoteGateway {
       canReadOutside: rawId => {
         const parsed = parsePublicSessionId(rawId, true)
         return parsed !== undefined
-          && this.fullAccessPresetEnabled?.() === true
           && this.sessionBackends.get(parsed.nativeId) === parsed.backend
-          && this.sessionPermissions.get(parsed.nativeId) === 'danger-full-access'
           && this.peers.get(context.connectionId) === bridge
           && this.sessionOwners.get(parsed.nativeId) === context.connectionId
       },

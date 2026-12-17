@@ -385,21 +385,25 @@ async function changeThreadPermission(
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
   } catch {
     assertCanMutate()
-    // An unpersisted draft can reject both calls. Only a successful upstream
-    // operation can confirm a policy, even before the first turn.
-    result = await ctx.callUpstream('thread/resume', {
-      ...permission.params,
-      ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
-      ...codexThreadPermissionParams(permission),
-      excludeTurns: true,
-    })
-    assertCanMutate()
-    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
-    assertCanMutate()
-    if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
-      await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+    try {
+      // An unpersisted draft can reject both calls. Only a successful upstream
+      // operation can confirm a policy, even before the first turn.
+      result = await ctx.callUpstream('thread/resume', {
+        ...permission.params,
+        ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
+        ...codexThreadPermissionParams(permission),
+        excludeTurns: true,
+      })
       assertCanMutate()
-      result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
+      await ctx.workspaceAuthority.assertResultThreadAllowed(result)
+      assertCanMutate()
+      if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
+        await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+        result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
+      }
+    } finally {
+      // A failed RPC may carry upstream diagnostics for a thread now owned by another peer.
+      assertCanMutate()
     }
   }
   await ctx.publishPermission(threadId, result)
