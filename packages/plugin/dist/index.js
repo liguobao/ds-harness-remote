@@ -75883,6 +75883,7 @@ var entryConfigSchema = Schema.object({
   terminal: Schema.object({ enabled: Schema.boolean() }),
   remoteTools: Schema.object({ enabled: Schema.boolean() }),
   sidebar: Schema.object({ entry: Schema.union(["standard", "compact"]) }),
+  notifications: Schema.object({ enabled: Schema.boolean() }),
   hostControl: Schema.object({ enabled: Schema.boolean() }),
   loopback: Schema.object({ ports: Schema.array(Schema.number()) }),
   forceRelay: Schema.boolean(),
@@ -75932,6 +75933,7 @@ var configSchema = external_exports.object({
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   sidebar: external_exports.object({ entry: external_exports.enum(["standard", "compact"]).optional() }).strict().optional(),
+  notifications: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   hostControl: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   loopback: external_exports.object({ ports: external_exports.array(external_exports.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: external_exports.boolean().optional(),
@@ -75981,6 +75983,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
@@ -81965,6 +81968,188 @@ function canonicalBase64ToBytes(value) {
   return bytes;
 }
 
+// packages/client-core/dist/attention-client.js
+var MAX_FOLLOW_HANDSHAKE_BUFFER = 512;
+function createEmptyAttentionInboxState() {
+  return {
+    revision: 0,
+    digest: null,
+    items: []
+  };
+}
+function createAttentionRpcTransport(core) {
+  return {
+    call: (method, params, options) => core.rpc(method, params, options?.signal, options?.timeoutMs === void 0 ? void 0 : { timeoutMs: options.timeoutMs }),
+    onEvent: (event2, listener) => core.onEvent((envelope) => {
+      if (envelope.event === event2)
+        listener(envelope.data);
+    })
+  };
+}
+function applyAttentionFollowEvent(current, event2) {
+  if (event2.type === "snapshot") {
+    if (event2.revision < current.revision)
+      return current;
+    return {
+      revision: event2.revision,
+      digest: event2.digest,
+      items: normalizeAttentionItems(event2.items)
+    };
+  }
+  if (event2.revision < current.revision)
+    return current;
+  if (event2.type === "upsert") {
+    const nextItems = current.items.filter((item) => item.id !== event2.item.id);
+    nextItems.push(event2.item);
+    return {
+      revision: event2.revision,
+      digest: event2.digest,
+      items: sortAndCapAttentionItems(nextItems)
+    };
+  }
+  return {
+    revision: event2.revision,
+    digest: event2.digest,
+    items: sortAndCapAttentionItems(current.items.filter((item) => item.id !== event2.itemId))
+  };
+}
+var RemoteAttentionClient = class {
+  transport;
+  constructor(transport) {
+    this.transport = transport;
+  }
+  async list(options) {
+    const raw = await this.transport.call("attention.list", {}, options);
+    const parsed = attentionListResultSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.list result.");
+    }
+    return parsed.data;
+  }
+  async follow(handlers3, options) {
+    if (options?.signal?.aborted) {
+      throw createFollowAbortedError(options.signal.reason);
+    }
+    let ready = false;
+    let stopped = false;
+    let stopPromise;
+    const buffered = [];
+    const emitEvent = (event2) => {
+      if (stopped)
+        return;
+      try {
+        handlers3.onEvent(event2);
+      } catch (error62) {
+        handlers3.onError?.(error62);
+      }
+    };
+    const unsubscribe = this.transport.onEvent("attention.follow.event", (payload) => {
+      if (stopped)
+        return;
+      const parsed = attentionFollowEventSchema.safeParse(payload);
+      if (!parsed.success) {
+        handlers3.onError?.(new RemoteGatewayError("INVALID_MESSAGE", "Received an invalid attention.follow.event payload."));
+        return;
+      }
+      if (!ready) {
+        if (buffered.length >= MAX_FOLLOW_HANDSHAKE_BUFFER)
+          buffered.shift();
+        buffered.push(parsed.data);
+        return;
+      }
+      emitEvent(parsed.data);
+    });
+    const onAbort = () => {
+      void stop();
+    };
+    const cleanupLocal = () => {
+      stopped = true;
+      buffered.length = 0;
+      unsubscribe();
+      options?.signal?.removeEventListener("abort", onAbort);
+    };
+    const stop = () => {
+      if (stopPromise !== void 0)
+        return stopPromise;
+      cleanupLocal();
+      stopPromise = this.transport.call("attention.unfollow", {}).then(() => void 0, () => void 0);
+      return stopPromise;
+    };
+    let rawInitial;
+    try {
+      rawInitial = await this.transport.call("attention.follow", { enabled: true }, options);
+    } catch (error62) {
+      cleanupLocal();
+      throw error62;
+    }
+    if (options?.signal?.aborted) {
+      await stop();
+      throw createFollowAbortedError(options.signal.reason);
+    }
+    const parsedInitial = attentionListResultSchema.safeParse(rawInitial);
+    if (!parsedInitial.success) {
+      await stop();
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.follow result.");
+    }
+    const initial = parsedInitial.data;
+    while (!stopped && buffered.length > 0) {
+      const batch = buffered.splice(0, buffered.length);
+      for (const event2 of batch) {
+        if (stopped)
+          break;
+        if (event2.revision > initial.revision) {
+          emitEvent(event2);
+        }
+      }
+    }
+    if (!stopped) {
+      ready = true;
+      options?.signal?.addEventListener("abort", onAbort, { once: true });
+    }
+    return { initial, stop };
+  }
+  async resolveToken(token, options) {
+    const parsedToken = attentionTokenSchema.safeParse(token);
+    if (!parsedToken.success) {
+      throw new RemoteGatewayError("INVALID_MESSAGE", "Attention token must be a 32-character lowercase hex string.");
+    }
+    const raw = await this.transport.call("attention.resolveToken", { token: parsedToken.data }, options);
+    const parsedTarget = attentionTargetSchema.safeParse(raw);
+    if (!parsedTarget.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.resolveToken result.");
+    }
+    return parsedTarget.data;
+  }
+  async ackUnread(itemIds, options) {
+    const parsedRequest = attentionAckUnreadRequestSchema.safeParse({ itemIds: [...itemIds] });
+    if (!parsedRequest.success) {
+      throw new RemoteGatewayError("INVALID_MESSAGE", "Invalid attention.ackUnread request.");
+    }
+    const raw = await this.transport.call("attention.ackUnread", parsedRequest.data, options);
+    const parsedResult = attentionAckUnreadResultSchema.safeParse(raw);
+    if (!parsedResult.success) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "The remote Host returned an invalid attention.ackUnread result.");
+    }
+    return parsedResult.data;
+  }
+};
+function createRemoteAttentionClient(transport) {
+  return new RemoteAttentionClient(transport);
+}
+function normalizeAttentionItems(items) {
+  const deduped = /* @__PURE__ */ new Map();
+  for (const item of items)
+    deduped.set(item.id, item);
+  return sortAndCapAttentionItems([...deduped.values()]);
+}
+function sortAndCapAttentionItems(items) {
+  items.sort(compareAttentionItems);
+  return items.length > MAX_ATTENTION_ITEMS ? items.slice(0, MAX_ATTENTION_ITEMS) : items;
+}
+function createFollowAbortedError(reason) {
+  return new RemoteClientError("RPC_ABORTED", "RPC attention.follow was aborted", reason === void 0 ? void 0 : { cause: reason });
+}
+
 // packages/client-core/dist/workspace-download.js
 function invalid() {
   return new RemoteGatewayError("INVALID_MESSAGE", "Invalid workspace download response.");
@@ -82249,6 +82434,149 @@ function callTimeoutMs(fallback, options) {
 }
 function transportSendError(error62) {
   return error62 instanceof Error ? error62 : new Error("remote transport send failed", { cause: error62 });
+}
+
+// packages/plugin/src/client-attention.ts
+var FOLLOW_RETRY_MS = 2e3;
+var ClientAttentionFollow = class {
+  constructor(logger2) {
+    this.logger = logger2;
+  }
+  generation = 0;
+  remote;
+  subscription;
+  abort;
+  state = createEmptyAttentionInboxState();
+  published;
+  retry;
+  sync(remote) {
+    if (remote === void 0 || remote.features.attentionInbox !== true) {
+      this.stop();
+      return;
+    }
+    if (this.remote === remote && (this.subscription !== void 0 || this.abort !== void 0)) return;
+    this.stop();
+    void this.start(remote);
+  }
+  snapshot() {
+    return this.published;
+  }
+  async ackUnread(itemIds) {
+    const remote = this.remote;
+    if (remote === void 0 || this.subscription === void 0) {
+      throw new ClientModeError("REMOTE_NOT_CONNECTED", "Attention inbox is not following the current Host.");
+    }
+    const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client));
+    await client.ackUnread(itemIds);
+    return { ok: true };
+  }
+  stop() {
+    this.generation += 1;
+    this.clearRetry();
+    this.abort?.abort();
+    this.abort = void 0;
+    const subscription = this.subscription;
+    this.subscription = void 0;
+    this.remote = void 0;
+    this.state = createEmptyAttentionInboxState();
+    this.published = void 0;
+    if (subscription !== void 0) void subscription.stop();
+  }
+  async start(remote) {
+    const generation = this.generation;
+    const abort = new AbortController();
+    this.abort = abort;
+    this.remote = remote;
+    const client = createRemoteAttentionClient(createAttentionRpcTransport(remote.client));
+    const pendingEvents = [];
+    let live = false;
+    try {
+      const subscription = await client.follow({
+        onEvent: (event2) => {
+          if (generation !== this.generation || this.remote !== remote) return;
+          if (!live) {
+            pendingEvents.push(event2);
+            return;
+          }
+          this.state = applyAttentionFollowEvent(this.state, event2);
+          this.publish(remote.target.deviceId);
+        },
+        onError: (error62) => {
+          this.logger.warn("remote attention follow event rejected", { code: safeErrorCode(error62) });
+        }
+      }, { signal: abort.signal });
+      if (generation !== this.generation || this.remote !== remote || abort.signal.aborted) {
+        await subscription.stop();
+        return;
+      }
+      this.subscription = subscription;
+      this.state = applyAttentionFollowEvent(createEmptyAttentionInboxState(), {
+        type: "snapshot",
+        revision: subscription.initial.revision,
+        digest: subscription.initial.digest,
+        items: subscription.initial.items
+      });
+      for (const event2 of pendingEvents) {
+        this.state = applyAttentionFollowEvent(this.state, event2);
+      }
+      live = true;
+      this.publish(remote.target.deviceId);
+    } catch (error62) {
+      if (generation !== this.generation) return;
+      this.logger.warn("remote attention follow failed", { code: safeErrorCode(error62) });
+      if (this.remote === remote) {
+        this.subscription = void 0;
+        this.abort = void 0;
+        this.state = createEmptyAttentionInboxState();
+        this.published = void 0;
+        this.scheduleRetry(remote);
+      }
+    }
+  }
+  scheduleRetry(remote) {
+    this.clearRetry();
+    const generation = this.generation;
+    this.retry = setTimeout(() => {
+      this.retry = void 0;
+      if (generation !== this.generation || this.remote !== remote) return;
+      void this.start(remote);
+    }, FOLLOW_RETRY_MS);
+    this.retry.unref?.();
+  }
+  clearRetry() {
+    if (this.retry === void 0) return;
+    clearTimeout(this.retry);
+    this.retry = void 0;
+  }
+  publish(hostId) {
+    this.published = {
+      hostId,
+      revision: this.state.revision,
+      items: this.state.items.map(publicAttentionItem)
+    };
+  }
+};
+function publicAttentionItem(item) {
+  return {
+    id: item.id,
+    backend: item.backend,
+    ...item.acpAdapter === void 0 ? {} : { acpAdapter: item.acpAdapter },
+    mode: item.mode,
+    ...item.workspaceId === void 0 ? {} : { workspaceId: item.workspaceId },
+    ...item.workspaceLabel === void 0 ? {} : { workspaceLabel: item.workspaceLabel },
+    sessionId: item.sessionId,
+    sessionTitle: item.sessionTitle,
+    status: item.status,
+    ...item.summary === void 0 ? {} : { summary: item.summary },
+    updatedAt: item.updatedAt
+  };
+}
+function publicAttentionSnapshot(hostId, list2) {
+  return {
+    hostId,
+    revision: list2.revision,
+    items: list2.items.map(publicAttentionItem)
+  };
 }
 
 // packages/plugin/src/session-history-cache.ts
@@ -87163,6 +87491,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     ...capabilities.has(MEMBER_RELAY_UPLOAD_CAPABILITY) ? { memberRelayUpload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_CAPABILITY) ? { binaryWorkspaceDownload: true } : {},
     ...capabilities.has(WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY) ? { largeWorkspaceDownloadChunks: true } : {},
+    ...capabilities.has(ATTENTION_INBOX_CAPABILITY) ? { attentionInbox: true } : {},
     ...capabilities.has("workspace.upload.v1") && capabilities.has("workspace.upload.binary.v1") ? { binaryUpload: true } : {},
     commandList: remoteGateway,
     terminal,
@@ -89224,6 +89553,7 @@ function buildWorkspaceHandlers(context) {
       }
       return context.createCursorWorkspace(value.targetDeviceId, value.path, signal, value.backend.trim());
     }],
+    ["attention.ackUnread", (payload) => context.ackAttentionUnread(payload)],
     ["workspace.selection.consume", (payload) => {
       const value = record4(payload);
       if (typeof value.targetDeviceId !== "string" || typeof value.workspaceId !== "string") {
@@ -103600,6 +103930,7 @@ var ClientModeRuntime = class {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
+      ackAttentionUnread: (...args) => owner.ackAttentionUnread(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -103623,6 +103954,7 @@ var ClientModeRuntime = class {
       }
     });
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway);
+    this.attentionFollow = new ClientAttentionFollow(logger2);
   }
   async connect(targetDeviceId, signal) {
     const lifetime2 = this.remoteLifetime.signal;
@@ -103653,6 +103985,7 @@ var ClientModeRuntime = class {
   defaultHostAuthorization;
   clientAuthorizationEpoch = 0;
   connected;
+  attentionFollow;
   pendingWorkspaceSelection;
   codexVirtual;
   codexVirtualSelection;
@@ -104008,6 +104341,7 @@ var ClientModeRuntime = class {
         }
       },
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...this.attentionFollow.snapshot() === void 0 ? {} : { attention: this.attentionFollow.snapshot() },
       ...this.pendingWorkspaceSelection === void 0 ? {} : { workspaceSelection: { ...this.pendingWorkspaceSelection } },
       backend: this.cursorVirtual !== void 0 ? this.acpVirtualBackend : this.codexVirtual === void 0 ? "harness" : "codex",
       hostAuthorizationAvailable: this.host !== void 0,
@@ -104249,6 +104583,7 @@ var ClientModeRuntime = class {
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
+      this.attentionFollow.sync(next);
       this.connection.clearConnectionProgress(next.progressRunId);
       this.pendingWorkspaceSelection = void 0;
       await this.closeCodexVirtual();
@@ -104561,6 +104896,11 @@ var ClientModeRuntime = class {
       throw error62;
     }
   }
+  async ackAttentionUnread(payload) {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload);
+    if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Attention unread acknowledgement is invalid.");
+    return this.attentionFollow.ackUnread(parsed.data.itemIds);
+  }
   consumeWorkspaceSelection(selection) {
     const pending = this.pendingWorkspaceSelection;
     if (pending?.targetDeviceId === selection.targetDeviceId && pending.workspaceId === selection.workspaceId && (pending.backend ?? "harness") === (selection.backend ?? "harness")) {
@@ -104589,6 +104929,7 @@ var ClientModeRuntime = class {
     this.remoteLifetime = new AbortController();
     const previous = this.connected;
     this.connected = void 0;
+    this.attentionFollow.stop();
     this.connectionProgress = void 0;
     this.pendingWorkspaceSelection = void 0;
     this.gatewaySwitch.selectLocal();
@@ -104867,6 +105208,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
       this.pinUiRemote(next);
       committed = true;
       this.connected = next;
+      this.attentionFollow.sync(next);
       this.connection.clearConnectionProgress(next.progressRunId);
       if (previous !== void 0 && previous !== next) {
         await this.unpinUiRemote(previous, true).catch(() => void 0);
@@ -104945,6 +105287,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
     const recover = this.recoverable === remote;
     this.recoverable = void 0;
     this.connected = void 0;
+    this.attentionFollow.stop();
     if (this.connectionProgress?.targetDeviceId === remote.target.deviceId) {
       this.connectionProgress = void 0;
     }
@@ -104971,6 +105314,7 @@ Attached workspace file: ${JSON.stringify(uploaded.path)}
         this.pinUiRemote(next);
         committed = true;
         this.connected = next;
+        this.attentionFollow.sync(next);
         this.connection.clearConnectionProgress(next.progressRunId);
         this.recoveryGeneration += 1;
       } finally {
@@ -126402,6 +126746,7 @@ var PluginControlRuntime = class {
       }
       if (endpoint === "settings.development.set") return ok3(await this.setDevelopment(payload));
       if (endpoint === "settings.appearance.set") return ok3(await this.setAppearance(payload));
+      if (endpoint === "settings.notifications.set") return ok3(await this.setNotifications(payload));
       if (endpoint === "settings.get") return ok3(await this.settingsView());
       if (endpoint === "settings.configure") return ok3(await this.configure(payload));
       if (endpoint === "settings.server.set") return ok3(await this.setServer(payload));
@@ -126498,6 +126843,9 @@ var PluginControlRuntime = class {
         const authorization = await this.host.authorizeHostWithCode(value.code);
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
         return ok3(authorization);
+      }
+      if (endpoint === "attention.ackUnread" && this.localAttentionMode()) {
+        return ok3(this.ackLocalAttentionUnread(payload));
       }
       if (this.client !== void 0) return this.client.handleControl(endpoint, payload, signal);
       if (endpoint === "devices") return ok3([]);
@@ -126805,6 +127153,14 @@ var PluginControlRuntime = class {
     if (entry !== "standard" && entry !== "compact") throw new ClientModeError("INVALID_MESSAGE", "The sidebar entry style must be Standard or Compact.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })));
+    return this.settingsView();
+  }
+  async setNotifications(payload) {
+    if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
+    const enabled = record12(payload).enabled;
+    if (typeof enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The task notification switch must be a boolean.");
+    const current = editableConfig(resolveConfig(this.settings.get()));
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })));
     return this.settingsView();
   }
   async setCodex(payload) {
@@ -127253,10 +127609,28 @@ var PluginControlRuntime = class {
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
     if (!merged.ok || !isRecord29(merged.value)) return merged;
-    return ok3({
+    const value = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false
-    });
+      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
+      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false
+    };
+    if (value.mode === "local") {
+      const attention = this.host?.localAttentionSnapshot?.();
+      if (attention !== void 0) value.attention = attention;
+    }
+    return ok3(value);
+  }
+  localAttentionMode() {
+    if (this.client === void 0) return true;
+    return this.client.status().mode !== "remote";
+  }
+  ackLocalAttentionUnread(payload) {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload);
+    if (!parsed.success) throw new ClientModeError("INVALID_MESSAGE", "Attention unread acknowledgement is invalid.");
+    if (this.host?.ackLocalAttentionUnread === void 0) {
+      throw new ClientModeError("METHOD_NOT_ALLOWED", "Local Host attention inbox is unavailable.");
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds);
   }
   hostOnlyStatus() {
     return {
@@ -127294,6 +127668,7 @@ function editableConfig(config2) {
     terminal: config2.terminal,
     remoteTools: config2.remoteTools,
     sidebar: config2.sidebar,
+    notifications: config2.notifications ?? { enabled: true },
     hostControl: config2.hostControl ?? { enabled: true },
     loopback: config2.loopback,
     forceRelay: config2.forceRelay,
@@ -135120,6 +135495,17 @@ var HostPluginRuntime = class {
   }
   attentionTracker() {
     return this.attention;
+  }
+  /** Loopback-safe local Host inbox for Desktop notifications. */
+  localAttentionSnapshot() {
+    if (this.closed) return void 0;
+    const hostId = this.identity?.deviceId;
+    if (hostId === void 0 || hostId.length === 0) return void 0;
+    return publicAttentionSnapshot(hostId, this.attention.list());
+  }
+  ackLocalAttentionUnread(itemIds) {
+    this.attention.ackUnread(itemIds);
+    return { ok: true };
   }
   currentIdentity() {
     if (this.identity === void 0) throw new Error("remote runtime has not started");
