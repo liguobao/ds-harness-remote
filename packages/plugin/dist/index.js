@@ -117728,7 +117728,7 @@ var CursorAcpClient = class {
             }
           }
         }
-        const result2 = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
+        const result2 = await this.requestPrompt(id7, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
         this.markAuthConfirmed();
         return result2;
       } finally {
@@ -117941,6 +117941,9 @@ var CursorAcpClient = class {
     if (this.process !== child || child.exitCode !== null || child.killed) {
       throw new CursorAcpError(this.code("UNAVAILABLE"), `${this.adapterLabel} ACP is not available.`);
     }
+  }
+  requestPrompt(_sessionId, params, timeoutMs) {
+    return this.request("session/prompt", params, timeoutMs);
   }
   request(method, params, timeoutMs) {
     return this.rpc.request(method, params, timeoutMs);
@@ -120949,6 +120952,37 @@ var CopilotAcpClient = class extends ClaudeAcpClient {
       },
       "copilot"
     );
+  }
+  // A fresh session is already loaded here but invisible to a separate history reader.
+  // Track the live instance so eviction or a later load of the same id cannot inherit it.
+  freshSessions = /* @__PURE__ */ new WeakSet();
+  async call(method, params, timeoutMs) {
+    const result = await super.call(method, params, timeoutMs);
+    if (method === "session/new") {
+      const token = this.sessionLoadToken(result.sessionId);
+      if (token) this.freshSessions.add(token);
+    }
+    return result;
+  }
+  async requestPrompt(sessionId, params, timeoutMs) {
+    const token = this.sessionLoadToken(sessionId);
+    try {
+      return await super.requestPrompt(sessionId, params, timeoutMs);
+    } finally {
+      if (token) this.freshSessions.delete(token);
+    }
+  }
+  isFresh(sessionId) {
+    const token = this.sessionLoadToken(sessionId);
+    return token !== void 0 && this.freshSessions.has(token);
+  }
+  async history(sessionId, cwd2, signal, beforeSeq) {
+    signal?.throwIfAborted();
+    if (this.isFresh(sessionId)) return [];
+    return super.history(sessionId, cwd2, signal, beforeSeq);
+  }
+  lastHistoryMetadata(sessionId) {
+    return this.isFresh(sessionId) ? this.sessionMetadata(sessionId) : super.lastHistoryMetadata(sessionId);
   }
 };
 

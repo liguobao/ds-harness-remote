@@ -296,7 +296,7 @@ export class CursorAcpClient implements CursorAcpLike {
             }
           }
         }
-        const result = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS)
+        const result = await this.requestPrompt(id, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS)
         this.markAuthConfirmed()
         return result
       } finally { this.modelBusy.delete(id) }
@@ -506,6 +506,10 @@ export class CursorAcpClient implements CursorAcpLike {
     if (this.process !== child || child.exitCode !== null || child.killed) {
       throw new CursorAcpError(this.code('UNAVAILABLE'), `${this.adapterLabel} ACP is not available.`)
     }
+  }
+
+  protected requestPrompt(_sessionId: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    return this.request('session/prompt', params, timeoutMs)
   }
 
   private request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {

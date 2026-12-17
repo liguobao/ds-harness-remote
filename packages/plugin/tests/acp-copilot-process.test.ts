@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { CopilotAcpClient } from '../src/acp/adapters/copilot-process.js'
 import { AcpSessionModelState } from '../src/acp/adapters/session-models.js'
 
@@ -130,6 +131,79 @@ function setup(
 }
 
 describe('CopilotAcpClient', () => {
+  it('serves fresh session history locally until the first dispatched prompt settles', async () => {
+    await runScenarios(['end_turn', 'cancelled', 'error'].map(outcome => ({ name: outcome, run: async () => {
+      const sessionId = 'cop-new'
+      const cwd = '/work/repo'
+      let pending: Wire | undefined
+      const { client, children } = setup((message, child) => {
+        if (message.method === 'session/new') {
+          child.reply(message, { sessionId, configOptions: buildConfigOptions() })
+        } else if (message.method === 'session/prompt') {
+          pending = message
+        } else if (message.method === 'session/load') {
+          if (outcome === 'end_turn') {
+            child.update(sessionId, chunk('agent_message_chunk', 'done'))
+            child.reply(message, { sessionId })
+          } else child.replyError(message, -32002, 'Session not found')
+        } else return false
+        return true
+      })
+      try {
+        await client.start()
+        await client.call('session/new', { cwd, mcpServers: [] })
+        await expect(client.history(sessionId, cwd, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' })
+        await expect(client.history(sessionId, cwd)).resolves.toEqual([])
+        expect(client.lastHistoryMetadata(sessionId)).toMatchObject({
+          models: await client.call('dsh/sessionModels', { sessionId }),
+          modes: await client.call('dsh/sessionModes', { sessionId }),
+        })
+        const send = (text: string) => client.call('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+        await expect(send('/autopilot')).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+        await expect(client.history(sessionId, cwd)).resolves.toEqual([])
+        const turn = send('hello')
+        await tick()
+        await expect(client.history(sessionId, cwd)).resolves.toEqual([])
+        expect(children).toHaveLength(1)
+        expect(children[0]!.sent.map(m => m.method)).toEqual(['initialize', 'session/new', 'session/prompt'])
+        if (outcome === 'error') {
+          children[0]!.replyError(pending!, -32603, 'Failed')
+          await expect(turn).rejects.toMatchObject({ code: 'COPILOT_UPSTREAM_ERROR' })
+        } else {
+          children[0]!.reply(pending!, { stopReason: outcome })
+          await turn
+        }
+        if (outcome === 'end_turn') {
+          await expect(client.history(sessionId, cwd)).resolves.toContainEqual(
+            expect.objectContaining({ event: expect.objectContaining({ type: 'assistant/message' }) }),
+          )
+        } else await expect(client.history(sessionId, cwd)).rejects.toMatchObject({ code: 'COPILOT_UPSTREAM_ERROR' })
+        expect(children[1]!.sent.some(m => m.method === 'session/load')).toBe(true)
+      } finally { await client.close() }
+    } })))
+  })
+
+  it('does not treat a reload of the same id or a fork as a new empty session', async () => {
+    const { client } = setup((message, child, index) => {
+      if (message.method === 'session/fork') child.reply(message, { sessionId: 'fork' })
+      else if (message.method === 'session/load' && index > 0) child.replyError(message, -32002, 'Session not found')
+      else return false
+      return true
+    })
+    const cwd = '/work/repo'
+    const sessionId = 'copilot-1'
+    try {
+      await client.start()
+      await client.call('session/new', { cwd, mcpServers: [] })
+      await client.call('session/fork', { sessionId, cwd })
+      await expect(client.history('fork', cwd)).rejects.toMatchObject({ code: 'COPILOT_UPSTREAM_ERROR' })
+      await expect(client.history(sessionId, cwd)).resolves.toEqual([])
+      await client.call('session/delete', { sessionId })
+      await client.call('session/load', { sessionId, cwd, mcpServers: [] })
+      await expect(client.history(sessionId, cwd)).rejects.toMatchObject({ code: 'COPILOT_UPSTREAM_ERROR' })
+    } finally { await client.close() }
+  })
+
   it('spawns `copilot --acp`, sets interactive metadata on main process only, and omits terminal-auth Host paths', async () => {
     const { client, children } = setup((message, child) => {
       if (message.method === 'session/load') {
