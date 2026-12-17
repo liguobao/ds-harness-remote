@@ -354,6 +354,7 @@ function buildEnglish(): Map<string, string> {
   map.set('先压缩上下文（/compact）再重新发送，或新开一个会话',
     'Compact the context (/compact) and send again, or start a new session');
   map.set('压缩上下文', 'Compact context');
+  map.set('仅手打', 'manual only');
   map.set('本轮输出达到模型上限，内容被截断', 'This turn hit the output ceiling and was truncated');
   map.set('输出达到上限，可以让我继续或拆小一点',
     'Output was capped — ask me to continue, or split the task');
@@ -536,6 +537,8 @@ function buildEnglish(): Map<string, string> {
   map.set('当前会话还没有可引用的回复', 'No reply to quote in this conversation yet');
   map.set('请读取这些文件：', 'Please read these files: ');
   map.set('无法读取所选文件', 'Cannot read the selected file');
+  map.set('当前主机不支持文件上传', 'This Host does not support file uploads');
+  map.set('文件上传失败：', 'File upload failed: ');
   map.set('工具访问', 'Tool access');
   map.set('操作权限', 'Approval mode');
   map.set('会话列表', 'Sessions');

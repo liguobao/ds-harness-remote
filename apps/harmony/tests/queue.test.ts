@@ -20,13 +20,15 @@ const bundlePath = join(here, '.queue-bundle.mjs')
 interface QueuedPrompt { id: string; rpcId: string; preview: string }
 interface QueueModule {
   parseQueuedPrompts(values: Record<string, object> | undefined): QueuedPrompt[]
+  keepQueuedUnlessHostSaysIn(queuedRpcIds: Set<string> | undefined,
+    requestRpcId: string, current: boolean): boolean
 }
 
 let queue!: QueueModule
 
 beforeAll(async () => {
   writeFileSync(entryPath,
-    `export { parseQueuedPrompts } from ${JSON.stringify(join(etsRoot, 'util', 'QueuedPrompts.ets'))}\n`,
+    `export { parseQueuedPrompts, keepQueuedUnlessHostSaysIn } from ${JSON.stringify(join(etsRoot, 'util', 'QueuedPrompts.ets'))}\n`,
     'utf8')
   try {
     const result = await build({
@@ -106,5 +108,30 @@ describe('parseQueuedPrompts', () => {
     const prompts = queue.parseQueuedPrompts(inbox([{ id: 'q-6', source: { kind: 'user' } }]))
     expect(prompts).toHaveLength(1)
     expect(prompts[0].preview).toBe('')
+  })
+})
+
+describe('keepQueuedUnlessHostSaysIn', () => {
+  // The dock only shows rows the Host still holds in `inbox.next-turn`. On the
+  // phone the flag was decided once, from "is this session running", which is
+  // wrong when the turn started on the desktop — the message landed in the
+  // transcript instead of the dock, with no way to jump the queue.
+  it('marks a row queued once the Host inbox lists it', () => {
+    expect(queue.keepQueuedUnlessHostSaysIn(new Set(['rpc-1']), 'rpc-1', false)).toBe(true)
+  })
+
+  it('never clears the flag just because the inbox has not caught up yet', () => {
+    // A prompt sent a moment ago may not be in the projection yet; clearing it
+    // here would bounce the row out of the dock and back.
+    expect(queue.keepQueuedUnlessHostSaysIn(new Set(), 'rpc-1', true)).toBe(true)
+  })
+
+  it('leaves the row alone when no projection is available', () => {
+    expect(queue.keepQueuedUnlessHostSaysIn(undefined, 'rpc-1', true)).toBe(true)
+    expect(queue.keepQueuedUnlessHostSaysIn(undefined, 'rpc-1', false)).toBe(false)
+  })
+
+  it('ignores rows without a request id', () => {
+    expect(queue.keepQueuedUnlessHostSaysIn(new Set(['rpc-1']), '', true)).toBe(true)
   })
 })

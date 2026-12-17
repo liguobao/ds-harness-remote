@@ -12,7 +12,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
-import { picker } from '@kit.CoreFileKit';
+import { fileIo, picker, ReadOptions } from '@kit.CoreFileKit';
 import { AppRuntime, ChatItem, ChatQuestion, DEFAULT_SERVER_URL, PHASE_BOOT, PHASE_CHAT,
   PHASE_CONNECTING, PHASE_DEVICES, PHASE_SETUP, ModelOption, SlashCommand,
   getAppRuntime, errorMessage, maskSecrets } from '../services/AppRuntime';
@@ -31,6 +31,8 @@ import { PromptImagePart } from '../net/HarnessClient';
 import { RtcBridge } from '../services/RtcBridge';
 import { heartbeatBodyOf } from '../services/Heartbeat';
 import { isVisibleSession } from '../util/SessionVisibility';
+import { rankSlashCandidates, slashQuery } from '../util/SlashMatches';
+import { lastNameOfUri, sanitizeUploadName } from '../util/UploadName';
 import { image } from '@kit.ImageKit';
 import { util } from '@kit.ArkTS';
 import { ServerSetupScreen } from '../ui/ServerSetupScreen';
@@ -165,6 +167,8 @@ struct Index {
   @State queuedRows: ChatItem[] = [];
   /** 正在取图/压缩。 */
   @State pickingImages: boolean = false;
+  /** 正在上传文件到会话工作区。 */
+  @State uploadingFile: boolean = false;
   @State connectStage: string = '';
   @State connectStageIndex: number = 0;
   /** 诊断用：设备型号（读不到就给 unknown）。 */
@@ -333,6 +337,8 @@ struct Index {
   private passwordChallengeServer: string = '';
   @State attachmentMenuOpen: boolean = false;
   @State promptInput: string = '';
+  /** 斜杠候选的排好序结果：输入变化时算一次，别在 @Builder 里每帧重算两遍。 */
+  @State slashMatches: SlashCommand[] = [];
   @State qrUrl: string = '';
   @State providers: OAuthProvider[] = [];
   private providersRequested: boolean = false;
@@ -813,6 +819,8 @@ struct Index {
       }
     }
     this.slashCommands = this.runtime.slashCommands;
+    // 命令/技能是异步到达的，到手后要按当前草稿重排一次，否则先敲 `/` 再等清单会看到空列表。
+    this.refreshSlashMatches();
     this.modelOptions = this.runtime.modelOptions;
     this.currentModelLabel = this.runtime.currentModelLabel;
     this.currentModelProvider = this.runtime.currentModelProvider;
@@ -1139,27 +1147,75 @@ struct Index {
   }
 
   /**
-   * 选普通文件。主机只接受图片走 prompt 的 image part，其余类型要让 agent 自己
-   * 去读，所以这里把文件名和大小作为文字提示填进输入框。
+   * 选普通文件并上传到会话工作区。
+   *
+   * 以前这里只把文件名塞进输入框，主机上根本没有这个文件——agent 自然读不到，
+   * 用户看到的就是「传不上去、电脑端搜不到」。现在走主机唯一允许的
+   * `workspace.upload.*` 通道，传完再把 `@路径` 拼进提示词让 agent 去读。
    */
   private attachFile(): Promise<void> {
+    if (this.uploadingFile) {
+      return Promise.resolve();
+    }
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.maxSelectNumber = 4;
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
-    return documentPicker.select(options).then((uris: string[]) => {
+    return documentPicker.select(options).then(async (uris: string[]) => {
       if (uris.length === 0) {
         return;
       }
-      const names: string[] = [];
-      for (const uri of uris) {
-        const cut: number = uri.lastIndexOf('/');
-        names.push(cut >= 0 ? uri.substring(cut + 1) : uri);
+      const sessionId: string = this.runtime.currentSessionId;
+      if (sessionId.length === 0 || !this.runtime.supportsWorkspaceUpload()) {
+        promptAction.showToast({ message: this.tr('当前主机不支持文件上传') });
+        return;
       }
-      const note: string = this.tr('请读取这些文件：') + names.join('、');
+      this.uploadingFile = true;
+      const paths: string[] = [];
+      try {
+        for (const uri of uris) {
+          const path: string = await this.uploadPickedFile(sessionId, uri);
+          paths.push(path);
+        }
+      } catch (error) {
+        promptAction.showToast({ message: this.tr('文件上传失败：') + errorMessage(error) });
+        return;
+      } finally {
+        this.uploadingFile = false;
+      }
+      if (paths.length === 0) {
+        return;
+      }
+      const refs: string[] = [];
+      for (const path of paths) {
+        const clean: string = path.startsWith('./') ? path.substring(2) : path;
+        refs.push(/[\s"]/u.test(clean) ? '@"' + clean + '"' : '@' + clean);
+      }
+      const note: string = this.tr('请读取这些文件：') + refs.join(' ');
       this.promptInput = this.promptInput.length > 0 ? this.promptInput + '\n' + note : note;
     }).catch(() => {
       promptAction.showToast({ message: this.tr('无法读取所选文件') });
     });
+  }
+
+  /** 单个文件：边读边传，别把整个文件读进内存再切块。 */
+  private async uploadPickedFile(sessionId: string, uri: string): Promise<string> {
+    const name: string = sanitizeUploadName(lastNameOfUri(uri));
+    const file: fileIo.File = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+    try {
+      const total: number = fileIo.statSync(file.fd).size;
+      const read = (offset: number, length: number): Uint8Array => {
+        // readSync 的 offset 是「文件指针 + offset」而不是绝对位置，指针又会随读取前移，
+        // 所以每块都先显式 seek 到绝对位置，否则多块文件会跳着读。
+        fileIo.lseek(file.fd, offset, fileIo.WhenceType.SEEK_SET);
+        const buffer: ArrayBuffer = new ArrayBuffer(length);
+        const readOptions: ReadOptions = { length: length };
+        const readBytes: number = fileIo.readSync(file.fd, buffer, readOptions);
+        return new Uint8Array(buffer).subarray(0, readBytes);
+      };
+      return await this.runtime.uploadWorkspaceFile(sessionId, name, read, total);
+    } finally {
+      fileIo.closeSync(file);
+    }
   }
 
   /** 引用对话：把当前会话最近一条回复填成 `> ` 引用块。 */
@@ -1417,6 +1473,32 @@ struct Index {
     return this.pinnedIds.includes(sessionId);
   }
 
+  /**
+   * 重算输入框下方那条斜杠候选（对齐 Android 的 `/` 菜单）。
+   * 只在草稿或命令清单真的变化时调用，结果存进 slashMatches。
+   */
+  private refreshSlashMatches(): void {
+    const query: string | undefined = slashQuery(this.promptInput);
+    if (query === undefined) {
+      if (this.slashMatches.length > 0) {
+        this.slashMatches = [];
+      }
+      return;
+    }
+    const names: string[] = [];
+    const descriptions: string[] = [];
+    for (const command of this.slashCommands) {
+      names.push(command.name);
+      descriptions.push(command.description);
+    }
+    const ranked: number[] = rankSlashCandidates(names, descriptions, query);
+    const out: SlashCommand[] = [];
+    for (const index of ranked) {
+      out.push(this.slashCommands[index]);
+    }
+    this.slashMatches = out;
+  }
+
   private visibleSessions(): HarnessRemoteSession[] {
     const base: HarnessRemoteSession[] = this.sessionSearchActive
       ? this.sessionSearchResults : this.sessions;
@@ -1457,6 +1539,15 @@ struct Index {
     for (const workspace of this.workspaces) {
       if (workspace.sessionIds.includes(session.sessionId)) {
         return 'workspace:' + workspace.workspaceId;
+      }
+    }
+    // `sessionIds` 是拉列表时的快照。桌面上刚建的会话还没进快照，但它按同一个
+    // cwd 创建——不按目录兜底的话，新会话会一直落在「默认」里，看起来像没归位。
+    if (session.cwd.length > 0) {
+      for (const workspace of this.workspaces) {
+        if (workspace.path.length > 0 && sameWorkspacePath(workspace.path, session.cwd)) {
+          return 'workspace:' + workspace.workspaceId;
+        }
       }
     }
     return 'default';
@@ -4758,10 +4849,10 @@ struct Index {
       }
       Column({ space: 8 }) {
       Column() {
-        if (this.promptInput.startsWith('/') && this.slashCommands.length > 0) {
+        if (this.slashMatches.length > 0) {
           Scroll() {
             Row({ space: 8 }) {
-              ForEach(this.slashCommands, (command: SlashCommand) => {
+              ForEach(this.slashMatches, (command: SlashCommand) => {
                 Row({ space: 6 }) {
                   Text(command.name)
                     .fontSize(this.fs(12))
@@ -4837,7 +4928,7 @@ struct Index {
         Row({ space: this.compactDock() ? 6 : 12 }) {
           // 图片：选相册里的图，压完挂在输入框上方，随下一次发送一起交给主机
           Row() {
-            if (this.pickingImages) {
+            if (this.pickingImages || this.uploadingFile) {
               LoadingProgress()
                 .width(18)
                 .height(18)
@@ -4915,9 +5006,11 @@ struct Index {
             })
             .onChange((value: string) => {
               this.promptInput = value;
-              if (value === '/' && this.slashCommands.length === 0) {
-                this.runtime.loadSlashCommands();
+              // 一敲 `/` 就把候选拉齐（命令 + 本会话技能；切过会话会按新会话重拉）。
+              if (value.indexOf('/') >= 0) {
+                this.runtime.ensureSlashCommands();
               }
+              this.refreshSlashMatches();
               // 草稿落盘做个 400ms 防抖，别每敲一个字就写一次 preferences
               if (this.draftSaveTimer >= 0) {
                 clearTimeout(this.draftSaveTimer);
@@ -9621,6 +9714,22 @@ function dayDividerLabel(timestamp: number, english: boolean): string {
 }
 
 /** 取工作区路径的末段，作为会话行的目录提示。 */
+/** 两个工作区路径是否指向同一处：忽略结尾分隔符与重复分隔符。 */
+function sameWorkspacePath(left: string, right: string): boolean {
+  const normalize = (value: string): string => {
+    let out: string = value.trim();
+    while (out.length > 1 && (out.endsWith('/') || out.endsWith('\\'))) {
+      out = out.substring(0, out.length - 1);
+    }
+    return out.replace(/[/\\]{2,}/gu, '/');
+  };
+  const a: string = normalize(left);
+  const b: string = normalize(right);
+  // Windows 主机不区分大小写；Linux/macOS 区分，统一小写会把两个不同目录并成一个。
+  const windowsStyle: boolean = /^[a-zA-Z]:[\\/]/u.test(a) || a.startsWith('\\\\');
+  return windowsStyle ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 function cwdTail(cwd: string): string {
   if (cwd.length === 0) {
     return '';
@@ -9639,4 +9748,5 @@ function formatClock(timestamp: number): string {
   const mm: string = date.getMinutes() < 10 ? '0' + date.getMinutes() : '' + date.getMinutes();
   return hh + ':' + mm;
 }
+
 
