@@ -248,6 +248,16 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
       expect(parseDshFileLink('client-src/markdown.js#L1-L7')).toEqual({ path: 'client-src/markdown.js', line: 1 })
     })
 
+    it('routes absolute POSIX links through the Host and never opens them on the device', () => {
+      const href = '/Users/example/Downloads/My%20Report.md#L10'
+      expect(sanitizeAndValidateHref(href)).toMatchObject({ isBlocked: false, safeHref: href })
+      expect(classifyMarkdownLink(href, 'Report')).toMatchObject({
+        kind: 'workspace', filePath: '/Users/example/Downloads/My Report.md', fileLine: 10, isBlocked: false,
+      })
+      expect(openSafeExternalUrl(href)).toBe(false)
+      expect(mockOpenURL).not.toHaveBeenCalled()
+    })
+
     it('支持 Windows 盘符绝对路径 (D:/...) 与正反斜杠', () => {
       expect(parseDshFileLink('D:/123pan/dsh-git-manage/scripts/build-client.mjs')).toEqual({
         path: 'D:/123pan/dsh-git-manage/scripts/build-client.mjs',
@@ -299,6 +309,10 @@ describe('会话链接排版与交互系统 (Link & Citation System)', () => {
         './//server/share',
         'workspace:%2e%2e/secret.txt',
         'workspace:%2fetc/passwd',
+        'workspace:/home/user/doc.txt',
+        '/home/%2e%2e/file.txt',
+        '%2F%2Fserver/share.jpg',
+        './/home/user/doc.txt',
         'workspace:%43%3A%2Fsecret.txt',
         'workspace:./C:/secret.txt',
         'workspace:<C:/secret.txt>',

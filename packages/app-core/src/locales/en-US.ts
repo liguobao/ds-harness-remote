@@ -702,7 +702,7 @@ const enUS = {
     videoPlaybackFailed: 'This video can’t be played. The file may be damaged or your device may not support its format.',
     textPreviewTooLarge: 'This file exceeds the 8 MiB text preview limit. You can download the original.',
     previewTooLarge: 'File exceeds preview limits. PDFs allow 32 MiB and Office sources allow 50 MiB.',
-    fileOutsideWorkspace: 'This session cannot read files outside its workspace. Open the file from its own workspace or on your computer.',
+    fileOutsideWorkspace: 'The Host does not allow reading this file path.',
     accessDenied: 'The Host denied access for this session. Check authorization on the computer.',
     previewChanged: 'The file changed while being read. Refresh and try again.',
     previewInvalid: 'The Host returned invalid file data. Preview was stopped.',
@@ -1097,7 +1097,7 @@ const enUS = {
 
     codexHostSettings: 'Use Host settings',
     codexWorkspaceWrite: 'Workspace write', codexWorkspaceWriteDescription: 'Can write in the current project; broader command and file access still needs one-time approval.', codexFullAccess: 'Full access', codexFullAccessDescription: 'Lets Codex access every file on the computer without asking again for later operations.', codexCommand: 'Codex command', codexFileChange: 'Codex file change', codexWebSearch: 'Codex web search', codexSubagent: 'Codex subagent', codexPlan: 'Codex plan', codexOperation: 'Codex operation', codexError: 'Codex did not complete the operation.',
-    imageOutsideWorkspace: 'Image is outside the session workspace (view on Host)',
+    imageOutsideWorkspace: 'The Host does not allow reading this image path.',
     imageSymlinkDenied: 'Image uses a symlink and cannot be previewed remotely',
     imageNotRegularFile: 'Path is not a regular image file',
     imageNotFound: 'Image file not found or removed',

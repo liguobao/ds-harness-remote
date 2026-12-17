@@ -83,7 +83,7 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
     const scope = `${prefix}:native-1`
     const otherScope = `${prefix}:other`
     const wrongBackendScope = `${backend === 'cursor' ? 'opencode' : 'cursor'}:native-1`
-    const temp = await mkdtemp(join(homedir(), '.dsh-acp-tools-'))
+    const temp = await mkdtemp(join(homedir(), 'dsh-acp-tools-'))
     const root = await realpath(temp)
     const cwd = join(root, 'workspace')
     const externalFile = join(root, 'outside.txt')
@@ -92,14 +92,12 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
     await writeFile(join(cwd, 'a.txt'), 'shared workspace')
     await symlink(tmpdir(), join(cwd, 'outside'))
     let enabled = true
-    let fullAccessEnabled = false
     const writes: string[] = []
     const acp = { start: async () => {}, isReady: () => true, call: async () => ({ sessionId: 'native-1' }),
       respond: async () => {}, respondError: async () => {}, onInbound: () => () => {}, onUnavailable: () => () => {}, close: async () => {} }
     const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'agy', args: [] }] },
       logger, () => acp, undefined, () => enabled, async () => ({ output: (async function* () {})(),
-        write: data => { writes.push(data) }, resize: () => {}, terminate: () => {}, completed: new Promise(() => {}) }),
-      undefined, undefined, undefined, undefined, undefined, undefined, () => fullAccessEnabled)
+        write: data => { writes.push(data) }, resize: () => {}, terminate: () => {}, completed: new Promise(() => {}) }))
     const frames: Array<{ event: string; data: unknown }> = []
     try {
       await gateway.start()
@@ -124,17 +122,18 @@ it('ACP tools enforce session authority, containment, terminal ownership and str
         method: 'dsh/selectPermission', params: { backend, sessionId: 'native-1', preset },
       })
       const denied = { code: 'ACP_WORKSPACE_PATH_DENIED', details: { reason: 'outside-root' } }
-      await expect(select('danger-full-access')).resolves.toEqual({ preset: 'danger-full-access' })
-      await expect(call('workspaceFiles/stat', outsideArgs)).rejects.toMatchObject(denied)
-      fullAccessEnabled = true
       await expect(call('workspaceFiles/stat', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
+      await expect(other.call({ method: 'dsh/toolCall', params: {
+        backend, sessionId: 'native-1', endpoint: 'workspaceFiles/readAll', args: outsideArgs,
+      } })).rejects.toMatchObject({ code: 'CURSOR_SESSION_OWNED' })
+      await expect(select('danger-full-access')).resolves.toEqual({ preset: 'danger-full-access' })
       await expect(call('workspaceFiles/readAll', outsideArgs)).resolves.toMatchObject({ text: 'outside file' })
       await expect(call('workspaceFiles/readBytes', { ...outsideArgs, range: { offset: 0, length: 7 } }))
         .resolves.toMatchObject({ data: Buffer.from('outside').toString('base64'), eof: false })
       await expect(call('workspaceFiles/list', { ...outsideArgs, path: root })).rejects.toMatchObject(denied)
       await expect(call('workspaceFiles/readAll', { ...outsideArgs, path: '../outside.txt' })).rejects.toMatchObject(denied)
       await expect(select('workspace-write')).resolves.toEqual({ preset: 'workspace-write' })
-      await expect(call('workspaceFiles/readBytes', outsideArgs)).rejects.toMatchObject(denied)
+      await expect(call('workspaceFiles/readBytes', outsideArgs)).resolves.toMatchObject({ bytes: 12 })
       await expect(call('workspaceFiles/list', { workspaceFileScopeId: otherScope })).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
       for (const args of [{}, { workspaceFileScopeId: wrongBackendScope }, { workspaceFileScopeId: scope, agentId: otherScope }]) {
         await expect(call('workspaceFiles/list', args)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
@@ -231,7 +230,7 @@ it('AGY model catalog coalesces concurrent reads and retries failed discovery', 
 
 describe('ACP WorkspaceBridge external read path guard', () => {
   it('blocks protected DSH_HOME, ~/.dsh, symlinked, and system paths under danger-full-access while allowing ordinary external files', async () => {
-    const fixture = await createWorkspaceFixture('.dsh-acp-guard-')
+    const fixture = await createWorkspaceFixture('dsh-acp-guard-')
     const root = await realpath(fixture)
     const cwd = join(root, 'workspace')
     const dshHome = join(root, 'dsh-home')
@@ -275,13 +274,6 @@ describe('ACP WorkspaceBridge external read path guard', () => {
         terminate: () => {},
         completed: new Promise(() => {}),
       }),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      () => true,
     )
 
     const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
@@ -377,13 +369,6 @@ describe('ACP WorkspaceBridge external read path guard', () => {
         terminate: () => {},
         completed: new Promise(() => {}),
       }),
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-      () => true,
     )
 
     const endpoints = ['workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll'] as const
@@ -431,14 +416,14 @@ describe('ACP WorkspaceBridge external read path guard', () => {
         })),
       ]
 
-      await runScenarios(makeScenarios('default preset (canReadOutside=false)'))
+      await runScenarios(makeScenarios('default preset'))
 
       await expect(peer.call({
         method: 'dsh/selectPermission',
         params: { backend: 'cursor', sessionId: 'native-1', preset: 'danger-full-access' },
       })).resolves.toEqual({ preset: 'danger-full-access' })
 
-      await runScenarios(makeScenarios('danger-full-access (canReadOutside=true)'))
+      await runScenarios(makeScenarios('danger-full-access'))
     } finally {
       vi.unstubAllEnvs()
       await gateway.close()

@@ -138,7 +138,6 @@ export class HostPluginRuntime {
     resolveDshWeb?: () => DshWebRuntime | undefined,
     private readonly codexStartupGraceMs: number = CODEX_STARTUP_GRACE_MS,
     attachmentHostPath?: (ref: MessageFileAttachment) => string | undefined,
-    fullAccessPresetEnabled?: () => boolean,
     // Lending factory. Resolved lazily so a Host without the `llm` service
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
@@ -201,7 +200,6 @@ export class HostPluginRuntime {
       this.detachedApprovalBudget,
       this.turnDiff,
       this.probeCache,
-      fullAccessPresetEnabled,
     )
     // Each operation runs on its own owner Peer minted from the Host gateway,
     // so its lifetime is independent of the client connection that submitted it.
@@ -274,7 +272,6 @@ export class HostPluginRuntime {
             this.sessionListCache,
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
-            fullAccessPresetEnabled,
             this.readArchivedSessionIds,
           )
         : undefined

@@ -140,13 +140,12 @@ export function createChatImageLoader(sources: {
 /** Only Host paths; reject network/protocol-relative URLs, encoded schemes and NUL. */
 export function chatImageWorkspacePath(value: string): string | undefined {
   try {
-    let path = value.trim()
-    if (path.startsWith('file://')) {
-      const url = new URL(path)
-      if (url.hostname !== '') return undefined
-      path = decodeURIComponent(url.pathname)
-      if (/^\/[A-Za-z]:\//u.test(path)) path = path.slice(1)
-    } else path = decodeURIComponent(path.split(/[?#]/u, 1)[0] ?? '')
+    const raw = value.trim()
+    const fileUrl = raw.startsWith('file:///')
+    // Avoid URL normalization removing parent segments before the Host can reject them.
+    let path = decodeURIComponent((fileUrl ? raw.slice('file://'.length) : raw).split(/[?#]/u, 1)[0] ?? '')
+    if (fileUrl && /^\/[A-Za-z]:\//u.test(path)) path = path.slice(1)
+    if (/^(?:[A-Za-z]:[\\/]|[\\/])/u.test(path) && path.split(/[\\/]/u).includes('..')) return undefined
     if (path.length === 0 || path.length > 4096 || /[\u0000-\u001f]/u.test(path)
       || /^[\\/]{2}/u.test(path)
       || (/^[a-z][a-z\d+.-]*:/iu.test(path) && !/^[A-Za-z]:[\\/]/u.test(path))) return undefined

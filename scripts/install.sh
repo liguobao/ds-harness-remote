@@ -50,14 +50,27 @@ if [[ "$os" = Darwin ]]; then
     if [[ -x "$candidate" ]]; then desktop_command=$candidate; break; fi
   done
 fi
+linux_path_dsh=''
+if [[ "$os" = Linux && -z "$DSH_COMMAND" && ! -x "$DSH_INSTALL_ROOT/bin/dsh" ]] && command -v dsh >/dev/null 2>&1; then
+  path_dsh=$(command -v dsh)
+  resolved_dsh=$(readlink -f -- "$path_dsh" 2>/dev/null || :)
+  if [[ "$path_dsh" = /* && "$path_dsh" != /run/* && "$path_dsh" != /tmp/* \
+    && -n "$resolved_dsh" && -f "$resolved_dsh" && -x "$resolved_dsh" \
+    && "$resolved_dsh" != /run/* && "$resolved_dsh" != /tmp/* \
+    && "$(stat -c %u "$path_dsh")" = 0 && "$(stat -c %u "$resolved_dsh")" = 0 ]]; then
+    linux_path_dsh=$path_dsh
+  fi
+fi
 if [[ -n "$DSH_COMMAND" ]]; then
   DSH_COMMAND=$(command -v "$DSH_COMMAND") || fail 'DSH_COMMAND was not found.'
 elif [[ -n "$desktop_command" ]]; then
   DSH_COMMAND=$desktop_command
-elif command -v dsh >/dev/null 2>&1; then
+elif [[ "$os" = Darwin ]] && command -v dsh >/dev/null 2>&1; then
   DSH_COMMAND=$(command -v dsh)
 elif [[ "$os" = Linux && -x "$DSH_INSTALL_ROOT/bin/dsh" ]]; then
   DSH_COMMAND=$DSH_INSTALL_ROOT/bin/dsh
+elif [[ -n "$linux_path_dsh" ]]; then
+  DSH_COMMAND=$linux_path_dsh
 elif [[ "$os" = Linux ]]; then
   for prerequisite in curl tar sha256sum; do command -v "$prerequisite" >/dev/null || fail "Required command missing: $prerequisite"; done
   case "$(uname -m)" in
@@ -76,7 +89,7 @@ elif [[ "$os" = Linux ]]; then
   curl --fail --location --proto '=https' --tlsv1.2 --output "$archive" "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-${arch}.tar.gz"
   printf '%s  %s\n' "$sha" "$archive" | sha256sum --check --status || fail 'Node archive checksum mismatch.'
   mkdir "$runtime/node"
-  tar -xzf "$archive" --strip-components=1 -C "$runtime/node"
+  tar --no-same-owner -xzf "$archive" --strip-components=1 -C "$runtime/node"
   # A DSH profile is a pnpm workspace whose node_modules records the store
   # version of the pnpm that created it. Current DSH tooling uses pnpm 12; a
   # different major (pnpm 9 writes a v3 store) makes later operations on the
@@ -217,8 +230,15 @@ function abort(message) { const error = new Error(message); error.installerSafe 
   const entry = pkg.exports?.['.']?.import || pkg.main;
   if (typeof entry !== 'string') abort('Remote package has no import entry');
   const remote = await import(pathToFileURL(path.resolve(path.dirname(pkgPath), entry)).href);
-  const includeReq = createRequire(req.resolve('@deepseek-ai/cordis-plugin-include/package.json'));
-  const yaml = includeReq('js-yaml');
+  const roots = [path.join(process.cwd(), 'package.json'), path.resolve(process.execPath, '../../../harness/package.json')];
+  try { roots.push(fs.realpathSync(command)); } catch {}
+  let yaml;
+  for (const candidate of roots) {
+    if (!fs.existsSync(candidate)) continue;
+    try { yaml = createRequire(createRequire(candidate).resolve('@deepseek-ai/cordis-plugin-include/package.json'))('js-yaml'); break; } catch {}
+    try { yaml = createRequire(candidate)('js-yaml'); break; } catch {}
+  }
+  if (!yaml) abort('Could not resolve DSH YAML configuration parser');
   class Expression { constructor(source) { this.source = source; } }
   const schema = yaml.DEFAULT_SCHEMA.extend([new yaml.Type('tag:yaml.org,2002:js', {kind:'scalar', construct: source => new Expression(source)})]);
   const dump = execFileSync(command, ['--profile', profile, '--dump-config'], {encoding:'utf8', stdio:['ignore','pipe','pipe']});

@@ -1,3 +1,4 @@
+import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
 import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
@@ -436,7 +437,6 @@ export class HarnessRemoteBridge {
     private readonly sessionListCache?: HostSessionListCache,
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
-    private readonly fullAccessPresetEnabled?: () => boolean,
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
@@ -1349,11 +1349,9 @@ export class HarnessRemoteBridge {
     const fileRead = WORKSPACE_FILE_READ_ENDPOINTS.has(endpoint) || OFFICE_RENDER_ENDPOINTS.has(endpoint)
     let external = typeof inputPath === 'string' && fileRead
       ? await tmpFileRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd) : undefined
-    if (!external && fileRead && typeof inputPath === 'string' && isAbsolute(inputPath)
-      && (process.platform !== 'win32' || /^[a-z]:[/\\][^:]*$/iu.test(inputPath))
-      && isPathOutside(relative(sessionWorkspace.root, inputPath)) && isPathOutside(relative(sessionWorkspace.cwd, inputPath))
-      && args.workspaceFileScopeId === sessionId && await this.sessionHasFullAccess(sessionId, signal)) {
-      external = { root: parse(inputPath).root, path: inputPath }
+    if (!external && fileRead && typeof inputPath === 'string' && args.workspaceFileScopeId === sessionId) {
+      const userRoot = userFileReadRoot(inputPath, sessionWorkspace.root, sessionWorkspace.cwd)
+      if (userRoot) external = { root: userRoot, path: inputPath }
     }
     const root = external?.root ?? sessionWorkspace.root
     const cwd = external?.root ?? sessionWorkspace.cwd
@@ -1373,6 +1371,9 @@ export class HarnessRemoteBridge {
       const safeBaseRel = await verify(external?.path ?? rawBaseFile)
       const baseCandidate = resolve(root, safeBaseRel)
       const baseDir = dirname(baseCandidate)
+      if (external && relative.split('/').includes('..')) {
+        throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
+      }
       const targetCandidate = resolve(baseDir, path)
       safeRel = await verify(targetCandidate, completeByteRead)
     } else {
@@ -1416,21 +1417,6 @@ export class HarnessRemoteBridge {
       }
     }
     return isRecord(rootPayload.args) ? { ...rootPayload, args: finalArgs } : finalArgs
-  }
-
-  private async sessionHasFullAccess(sessionId: string, signal: AbortSignal): Promise<boolean> {
-    try {
-      if (!this.fullAccessPresetEnabled?.()) return false
-      const snapshot = await this.gateway.dispatch('session/projections', { args: { request: { sessionId } } }, signal)
-      if (!snapshot.ok || !isRecord(snapshot.value)) return false
-      const { kind, asOfSeq, values } = snapshot.value
-      // Older Harness versions omit kind on exact, sequenced snapshots.
-      return (kind === undefined || kind === 'sequenced') && Number.isSafeInteger(asOfSeq)
-        && isRecord(values) && isRecord(values.permissions) && values.permissions.currentValue === 'danger-full-access'
-    } catch {
-      signal.throwIfAborted()
-      return false
-    }
   }
 
   private async resolveWorkspaceRootForSession(
@@ -1490,10 +1476,10 @@ export class HarnessRemoteBridge {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
     }
 
-    // Full Access and /tmp extend the read root, never the storage boundary.
+    // Extra read roots never extend access to private storage.
     // Check both the base file and its resolved target before probing the file.
     const guard = await inspectWorkspacePath(candidate)
-    if (!guard.allowed && (external || guard.reason === 'dsh-home')) {
+    if ((!guard.allowed && (external || guard.reason === 'dsh-home')) || (external && !ordinaryUserFile(candidate))) {
       throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', 'outside-root')
     }
 
@@ -1542,8 +1528,11 @@ export class HarnessRemoteBridge {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is outside the workspace.', 'outside-root')
       }
 
+      if (external && (!ordinaryUserFile(canonical) || !(await inspectWorkspacePath(canonical)).allowed)) {
+        throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is protected.', 'outside-root')
+      }
       const info = await stat(canonical)
-      if (endpoint !== 'workspaceFiles/stat' && !info.isFile()) {
+      if ((external || endpoint !== 'workspaceFiles/stat') && !info.isFile()) {
         throw workspaceFileFailure('WORKSPACE_PATH_DENIED', 'The requested workspace path is not a regular file.', 'not-regular-file')
       }
 

@@ -1533,11 +1533,6 @@ export class AppRuntime {
     this.notify();
   }
 
-  /**
-   * 把「主机不接受这条路径」的原始报错翻成人话。
-   * 协议收紧后 workspaceFiles/read* 只允许 Session 工作区内、且拒绝越界符号链接，
-   * 报错原文是英文的路径/权限描述，直接弹给用户等于没说。
-   */
   private fileAccessHint(error: Object): Error {
     const text: string = errorMessage(error).toLowerCase();
     const denied: boolean = text.indexOf('outside') >= 0 || text.indexOf('escape') >= 0
@@ -1546,8 +1541,7 @@ export class AppRuntime {
     if (!denied) {
       return asError(error);
     }
-    return new Error('主机拒绝读取这个路径：新版主机只允许读取当前会话工作区内（cwd）的文件。'
-      + '把文件放到该工作区，或让主机上的 agent 先复制过来。');
+    return new Error(t('主机拒绝读取此路径。'));
   }
 
   /** 取主机上一张图片的 base64（消息里的本地图片路径）。 */

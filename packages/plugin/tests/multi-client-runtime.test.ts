@@ -1478,7 +1478,6 @@ describe('HostPluginRuntime multi-Client routing', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
       () => ['arch-1'],
     )
 

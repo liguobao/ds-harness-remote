@@ -381,6 +381,7 @@ function buildEnglish(): Map<string, string> {
   map.set('会话设置', 'Session settings');
   map.set('对话信息', 'Conversation info');
   map.set('工作区信息', 'Workspace info');
+  map.set('主机拒绝读取此路径。', 'The host denied read access to this path.');
   map.set('工作区目录', 'Workspace directory');
   map.set('服务器', 'Server');
   map.set('进入', 'Enter');

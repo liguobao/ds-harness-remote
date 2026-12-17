@@ -3195,7 +3195,6 @@ describe('HarnessRemoteBridge HostSessionListCache integration', () => {
       withCache ? cache : undefined,
       undefined,
       mode === undefined ? undefined : { mode: () => mode },
-      undefined,
       readArchived,
     )
     const relayBridge = makeBridge('Relay', true)

@@ -514,11 +514,6 @@ async function activate(
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
         },
-        () => {
-          const presets = (safeGetService(ctx, 'permissionPresets') ?? safeGetService(rootContext(ctx), 'permissionPresets')) as
-            { resolve?(name: string): { sandbox?: string } } | undefined
-          return presets?.resolve?.('danger-full-access')?.sandbox === 'danger-full-access'
-        },
         // Lending factory for this Host connection.
         lendingFactory,
         () => {
