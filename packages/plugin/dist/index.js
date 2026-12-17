@@ -117728,7 +117728,7 @@ var CursorAcpClient = class {
             }
           }
         }
-        const result2 = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
+        const result2 = await this.requestPrompt(id7, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
         this.markAuthConfirmed();
         return result2;
       } finally {
@@ -117941,6 +117941,9 @@ var CursorAcpClient = class {
     if (this.process !== child || child.exitCode !== null || child.killed) {
       throw new CursorAcpError(this.code("UNAVAILABLE"), `${this.adapterLabel} ACP is not available.`);
     }
+  }
+  requestPrompt(_sessionId, params, timeoutMs) {
+    return this.request("session/prompt", params, timeoutMs);
   }
   request(method, params, timeoutMs) {
     return this.rpc.request(method, params, timeoutMs);
@@ -120949,6 +120952,37 @@ var CopilotAcpClient = class extends ClaudeAcpClient {
       },
       "copilot"
     );
+  }
+  // A fresh session is already loaded here but invisible to a separate history reader.
+  // Track the live instance so eviction or a later load of the same id cannot inherit it.
+  freshSessions = /* @__PURE__ */ new WeakSet();
+  async call(method, params, timeoutMs) {
+    const result = await super.call(method, params, timeoutMs);
+    if (method === "session/new") {
+      const token = this.sessionLoadToken(result.sessionId);
+      if (token) this.freshSessions.add(token);
+    }
+    return result;
+  }
+  async requestPrompt(sessionId, params, timeoutMs) {
+    const token = this.sessionLoadToken(sessionId);
+    try {
+      return await super.requestPrompt(sessionId, params, timeoutMs);
+    } finally {
+      if (token) this.freshSessions.delete(token);
+    }
+  }
+  isFresh(sessionId) {
+    const token = this.sessionLoadToken(sessionId);
+    return token !== void 0 && this.freshSessions.has(token);
+  }
+  async history(sessionId, cwd2, signal, beforeSeq) {
+    signal?.throwIfAborted();
+    if (this.isFresh(sessionId)) return [];
+    return super.history(sessionId, cwd2, signal, beforeSeq);
+  }
+  lastHistoryMetadata(sessionId) {
+    return this.isFresh(sessionId) ? this.sessionMetadata(sessionId) : super.lastHistoryMetadata(sessionId);
   }
 };
 
@@ -126139,6 +126173,12 @@ var AcpRemoteGateway = class {
       }
     }
     if (!this.closed && this.backendCurrent(candidate)) {
+      try {
+        this.logger.warn("ACP backend startup failed", { id: candidate.id, code: errorCode3(lastError) });
+      } catch {
+      }
+    }
+    if (!this.closed && this.backendCurrent(candidate)) {
       const code = errorCode3(lastError);
       if (isBinaryUnavailableCode(code)) {
         await this.probeCache?.recordNegative(candidate.id, fingerprint3, code);
@@ -126167,11 +126207,13 @@ var AcpRemoteGateway = class {
         }
       }
     }
-    const acp = this.createAcp(binary, this.logger, effectiveBackend);
+    const startupLogger = new CandidateStartupLogger(this.logger);
+    const acp = this.createAcp(binary, startupLogger.logger, effectiveBackend);
     this.startingClients.set(acp, backend);
     try {
       await acp.start();
       if (this.closed || !this.backendCurrent(backend)) {
+        startupLogger.discard();
         await acp.close();
         return;
       }
@@ -126180,6 +126222,7 @@ var AcpRemoteGateway = class {
       else this.backendDiagnostics.delete(id7);
       this.backendErrors.delete(id7);
     } catch (error62) {
+      startupLogger.discard();
       if (this.backendCurrent(backend)) {
         const diag = (error62 instanceof CursorAcpError ? error62.authDiagnostic : void 0) ?? acp.diagnostics?.();
         if (diag) this.backendDiagnostics.set(id7, diag);
@@ -126216,6 +126259,7 @@ var AcpRemoteGateway = class {
       unsubscribeUnavailable,
       startedAt: Date.now()
     });
+    startupLogger.release();
   }
   async handleInbound(backend, message) {
     const incomingId = readSessionId(message.params) ?? readNestedSessionId(message.params);
@@ -127243,6 +127287,42 @@ function raceCatalogWithAbort(promise2, signal) {
     );
   });
 }
+var CandidateStartupLogger = class {
+  constructor(target3) {
+    this.target = target3;
+    const record15 = (level) => (message, fields) => {
+      if (this.settled) this.target[level](message, fields);
+      else this.buffer.push([level, message, fields]);
+    };
+    this.logger = {
+      debug: record15("debug"),
+      info: record15("info"),
+      warn: record15("warn"),
+      error: record15("error")
+    };
+  }
+  logger;
+  buffer = [];
+  settled = false;
+  /** Flush buffered entries, then forward all future logs live. */
+  release() {
+    if (this.settled) return;
+    this.settled = true;
+    const pending = this.buffer;
+    this.buffer = [];
+    for (const [level, message, fields] of pending) {
+      try {
+        this.target[level](message, fields);
+      } catch {
+      }
+    }
+  }
+  /** Drop buffered entries and forward future logs live (the failed client is closed). */
+  discard() {
+    this.settled = true;
+    this.buffer = [];
+  }
+};
 
 // packages/plugin/src/control-runtime.ts
 var PluginControlRuntime = class {
