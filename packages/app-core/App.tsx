@@ -73,6 +73,8 @@ function AppNavigator() {
   const clearError = useAppStore(state => state.clearError)
   const attentionInboxOpen = useAttentionStore(state => state.inboxOpen)
   const setAttentionInboxOpen = useAttentionStore(state => state.setInboxOpen)
+  const { systemHighContrastResolved } = useTheme()
+  const highContrastPreference = useAppStore(state => state.highContrastPreference)
   const hostScope = browseScope({ config, selectedDevice })
   const botMode = useBrowseMemory(state => state.hostModes[hostScope] === 'bot')
   const autoConnectHost = useBrowseMemory(state => state.autoConnectHost)
@@ -86,6 +88,8 @@ function AppNavigator() {
   const { pop } = nav
   const lifecycle = useAppLifecycle({
     routeName: nav.route.name, reset: nav.reset, hostSwitcherOpen, setHostSwitcherOpen, homeMenuOpen, setHomeMenuOpen,
+    // Explicit on/off never needs the OS signal; only `system` waits for it.
+    systemHighContrastResolved: highContrastPreference !== 'system' || (systemHighContrastResolved ?? true),
   })
   const routing = useSessionRouting({
     push: nav.push, reset: nav.reset, goHomeChat: nav.goHomeChat, routeRef: nav.routeRef, setHostSwitcherOpen,

@@ -15,8 +15,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingHorizontal: 14,
       paddingVertical: 9,
       backgroundColor: colors.grouped,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       gap: 10,
     },
     browserBannerHeld: {
@@ -38,8 +38,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingVertical: 5,
       borderRadius: 8,
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     browserBannerBtnText: {
       fontSize: 12,
@@ -53,8 +53,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingVertical: 8,
       gap: 4,
       backgroundColor: colors.background,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     browserNavIconBtn: {
       width: 32,
@@ -91,8 +91,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       backgroundColor: colors.cardOpaque,
       borderRadius: 16,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     emptyCardRow: {
       paddingVertical: 22,
@@ -144,8 +144,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingVertical: 8,
       borderRadius: 10,
       backgroundColor: colors.cardOpaque,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     softActionBtnText: {
       fontSize: 13,
@@ -196,7 +196,7 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       paddingVertical: 4,
       borderRadius: 999,
       backgroundColor: colors.dangerSoft,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65),
     },
     sheetHeader: {
@@ -215,8 +215,8 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
       gap: 10,
       paddingHorizontal: 16,
       paddingVertical: 10,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: colors.background,
     },
     sendCircleBtn: {
@@ -229,7 +229,7 @@ export const createSharedPanelStyles = (colors: ThemeColors) =>
     },
     sendCircleBtnPressed: {
       backgroundColor: colors.primaryPressed,
-      opacity: 0.85,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.85,
     },
     sendCircleBtnDisabled: {
       backgroundColor: colors.surfaceStrong,

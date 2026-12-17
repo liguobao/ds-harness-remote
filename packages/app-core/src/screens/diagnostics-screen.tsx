@@ -145,6 +145,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
                     <Text
                       key={`${index}-${line.slice(0, 24)}`}
                       selectable
+                      selectionColor={highContrast ? colors.selectionBg : undefined}
                       style={[styles.terminalLine, { color: classifyLogLineColor(line, terminalPalette) }]}
                     >
                       {line}
@@ -193,8 +194,8 @@ function createStyles(colors: ThemeColors) {
     terminalCard: {
       borderRadius: radius.xl,
       backgroundColor: colors.codeSurface ?? colors.background,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
     },
     terminalScroll: { maxHeight: 320 },

@@ -185,7 +185,7 @@ function createStyles(colors: ThemeColors) {
   return StyleSheet.create({
     homeMenuLayer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 20 },
     homeMenuDismiss: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.menuDismiss },
-    homeMenuCard: { position: 'absolute', paddingHorizontal: spacing.xs, paddingVertical: spacing.xs, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, zIndex: 1, ...floatingShadow(colors, 'high') },
+    homeMenuCard: { position: 'absolute', paddingHorizontal: spacing.xs, paddingVertical: spacing.xs, borderRadius: radius.xl, backgroundColor: colors.surface, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, zIndex: 1, ...floatingShadow(colors, 'high') },
     // flexGrow 0 keeps the card content-sized in portrait; flexShrink lets the
     // capped landscape card scroll instead of clipping its last row.
     homeMenuScroll: { flexGrow: 0, flexShrink: 1 },
@@ -193,7 +193,7 @@ function createStyles(colors: ThemeColors) {
     homeMenuRow: { minHeight: 52, paddingHorizontal: spacing.sm, flexDirection: 'row', alignItems: 'center', gap: spacing.md, borderRadius: radius.lg },
     homeMenuRowBorder: {},
     homeMenuRowPressed: { backgroundColor: colors.surfaceStrong },
-    homeMenuRowDisabled: { opacity: 0.6 },
+    homeMenuRowDisabled: { opacity: colors.outlineWidth > 0 ? 0.85 : 0.6 },
     homeMenuRowIcon: { width: 24, alignItems: 'center', justifyContent: 'center' },
     homeMenuRowCopy: { flex: 1 },
     homeMenuRowLabel: { ...type.body, color: colors.ink },

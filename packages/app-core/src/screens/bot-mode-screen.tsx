@@ -365,7 +365,7 @@ export function BotModeScreen({
             accessibilityLabel={onOpenDrawer ? s.chat.openHostSessions : s.common.back}
             onPress={navBack}
             hitSlop={8}
-            style={({ pressed }) => [styles.headerSideChip, pressed && { opacity: 0.72 }]}
+            style={({ pressed }) => [styles.headerSideChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
           >
             <ChevronLeft size={22} color={colors.ink} strokeWidth={2.1} />
           </Pressable>
@@ -376,7 +376,7 @@ export function BotModeScreen({
         accessibilityRole="button"
         accessibilityLabel={bot?.name ?? room?.name ?? s.bots.title}
         onPress={() => setDetailsOpen(true)}
-        style={({ pressed }) => [styles.headerPill, pressed && { opacity: 0.82, transform: [{ scale: 0.98 }] }]}
+        style={({ pressed }) => [styles.headerPill, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.82, transform: [{ scale: 0.98 }] }]}
       >
         {bot ? (
           <BotAvatar bot={bot} size={26} />
@@ -404,7 +404,7 @@ export function BotModeScreen({
           accessibilityLabel={s.sessions.moreActions}
           onPress={() => setChatMoreOpen(true)}
           hitSlop={8}
-          style={({ pressed }) => [styles.headerSideChip, pressed && { opacity: 0.72 }]}
+          style={({ pressed }) => [styles.headerSideChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
         >
           <MoreHorizontal size={20} color={colors.ink} strokeWidth={2} />
         </Pressable>

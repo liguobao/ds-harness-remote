@@ -103,7 +103,7 @@ function ViewNode(props: NodeProps) {
         <NativeMarkdown text={display(node.text)} />
       </View>
     )
-    case 'metric': return <View><Text style={styles.muted}>{text(node.label)}</Text><Text selectable style={[styles.title, { color: tone }]}>{display(node.value)}</Text>{!!node.caption && <Text style={styles.muted}>{display(node.caption)}</Text>}</View>
+    case 'metric': return <View><Text style={styles.muted}>{text(node.label)}</Text><Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={[styles.title, { color: tone }]}>{display(node.value)}</Text>{!!node.caption && <Text style={styles.muted}>{display(node.caption)}</Text>}</View>
     case 'progress': {
       const percent = node.percent !== undefined ? Number(value(node.percent)) : Number(value(node.max)) > 0 ? Number(value(node.value)) / Number(value(node.max)) * 100 : 0
       const bounded = Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : 0
@@ -119,11 +119,11 @@ function ViewNode(props: NodeProps) {
     }
     case 'table': return <ScrollView horizontal><View>
       <View style={styles.tableRow}>{objects(node.columns).map((column, i) => <Text key={i} style={styles.cell}>{text(column.label) || text(column.key)}</Text>)}</View>
-      {(node.rows as unknown[][]).map((row, i) => <View key={i} style={styles.tableRow}>{row.map((cell, j) => <Text selectable key={j} style={styles.cell}>{display(cell)}</Text>)}</View>)}
+      {(node.rows as unknown[][]).map((row, i) => <View key={i} style={styles.tableRow}>{row.map((cell, j) => <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} key={j} style={styles.cell}>{display(cell)}</Text>)}</View>)}
     </View></ScrollView>
     case 'chart': return <BotChart node={node} scope={scope} />
     case 'sources': return <View style={styles.section}>{objects(node.items).map((item, i) => <View key={i}><Text style={styles.body}>{text(item.label)}</Text><NativeMarkdown text={`<${text(item.url)}>`} /></View>)}</View>
-    case 'html': return <View style={styles.section}>{!!text(node.summary) && <Text selectable style={styles.body}>{text(node.summary)}</Text>}<Text style={styles.muted}>{s.bots.htmlFallback}</Text></View>
+    case 'html': return <View style={styles.section}>{!!text(node.summary) && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.body}>{text(node.summary)}</Text>}<Text style={styles.muted}>{s.bots.htmlFallback}</Text></View>
     case 'slider': case 'number': return <NumberInput node={node} value={input} change={value => change(id, value)} />
     case 'toggle': return <View style={styles.row}><Text style={[styles.body, styles.grow]}>{text(node.label)}</Text><Toggle accessibilityLabel={text(node.label)} value={input === true} onValueChange={value => change(id, value)} trackColor={{ true: colors.primary }} /></View>
     case 'choice': return <View style={styles.section}><Text style={styles.body}>{text(node.label)}</Text>{objects(node.options).map((option, i) => <BotChoice key={i} label={text(option.label)} checked={input === choiceValue(option)} disabled={false} onPress={() => change(id, choiceValue(option))} />)}</View>

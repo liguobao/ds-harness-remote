@@ -80,8 +80,8 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
 
   const diagram = state?.status === 'ready' ? state.diagram : undefined
   return (
-    <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surfaceStrong }]}>
+    <View style={[styles.container, { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
+      <View style={[styles.header, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border, backgroundColor: colors.surfaceStrong }]}>
         <Text numberOfLines={1} style={[styles.language, { color: colors.muted }]}>mermaid</Text>
         <View style={styles.actions}>
           <HeaderButton label={t.diagram.showSource} onPress={() => setShowSource(true)}>
@@ -120,8 +120,9 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
 })
 
 function HeaderButton({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
+  const { colors } = useTheme()
   return <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8}
-    style={({ pressed }) => [styles.actionButton, { opacity: pressed ? 0.6 : 1 }]}>
+    style={({ pressed }) => [styles.actionButton, { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 }]}>
     {children}
   </Pressable>
 }
@@ -145,7 +146,7 @@ function DiagramViewer({ diagram, onClose, onCopy, copied }: { diagram: MermaidD
   const html = useMemo(() => viewerHtml(diagram, colors.background, width), [diagram, colors.background, width])
   return <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent>
     <SafeAreaView style={[styles.viewer, { backgroundColor: colors.background }]}>
-      <View style={[styles.viewerBar, { borderBottomColor: colors.border }]}>
+      <View style={[styles.viewerBar, { borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
         <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel={t.diagram.close} hitSlop={8} style={styles.viewerButton}>
           <X size={22} color={colors.ink} />
         </Pressable>

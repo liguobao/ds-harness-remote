@@ -46,13 +46,13 @@ export const PresentedFileCard = memo(function PresentedFileCard({ file, onFileP
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.75 : 1,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.75) : 1,
         },
         style,
       ]}
     >
-      <View style={[styles.tile, { backgroundColor: theme.bgTint, borderColor: colors.border }]}>
+      <View style={[styles.tile, { backgroundColor: theme.bgTint, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
         <DshFileTypeIcon path={file.path} size={22} scheme={scheme} highContrast={highContrast} />
       </View>
       <View style={styles.info}>
@@ -156,8 +156,8 @@ export const SubmittedFileCard = memo(function SubmittedFileCard({
         submittedStyles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
-          opacity: pressed ? 0.78 : 1,
+          borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
+          opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.78) : 1,
         },
         style,
       ]}

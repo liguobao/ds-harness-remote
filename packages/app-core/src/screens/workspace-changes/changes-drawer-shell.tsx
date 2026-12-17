@@ -131,7 +131,7 @@ export function ChangesDrawerShell({
           styles.drawerCard,
           {
             backgroundColor: colors.surface,
-            borderTopColor: colors.border,
+            borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
             paddingBottom: Math.max(spacing.md, insets.bottom + spacing.sm),
             opacity: anim.opacity,
             transform: [{ translateY: anim.translateY }],

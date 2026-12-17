@@ -67,7 +67,7 @@ export function BotTaskBar({
           onPress={onMoveToBackground}
           accessibilityRole="button"
           accessibilityLabel={s.bots.moveToBackground}
-          style={({ pressed }) => [localStyles.bgChip, pressed && { opacity: 0.72 }]}
+          style={({ pressed }) => [localStyles.bgChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
         >
           <ArrowDownToLine size={14} color={colors.ink} />
           <Text style={localStyles.bgChipText}>{s.bots.moveToBackground}</Text>
@@ -84,7 +84,7 @@ export function BotTaskBar({
             onPress={() => onSelectTask(task)}
             accessibilityRole="button"
             accessibilityLabel={label}
-            style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: 0.72 }]}
+            style={({ pressed }) => [localStyles.taskChip, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
           >
             <View style={[localStyles.statusDot, { backgroundColor: running ? colors.ink : colors.muted }]} />
             <Layers size={13} color={colors.muted} />
@@ -268,8 +268,8 @@ const createTaskStyles = (colors: ThemeColors) =>
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     bgChipText: {
       ...type.caption,
@@ -287,8 +287,8 @@ const createTaskStyles = (colors: ThemeColors) =>
       paddingVertical: 5,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     statusDot: {
       width: 6,

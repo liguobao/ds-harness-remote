@@ -7,7 +7,7 @@ import type { ThemeColors } from '../../ui/theme-context'
 export const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     searchStatus: { color: colors.muted, padding: spacing.md },
-    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
+    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     drawerHost: { zIndex: 20 },
     drawerHostHidden: { opacity: 0 },
     overlayContainer: { flex: 1 },
@@ -31,7 +31,7 @@ export const createStyles = (colors: ThemeColors) =>
     drawerHiddenShadow: { elevation: 0, shadowOpacity: 0 },
     drawerClip: { flex: 1, overflow: 'hidden' },
     drawerClipCapped: { borderTopRightRadius: radius.xl, borderBottomRightRadius: radius.xl },
-    inlineDrawer: { width: '100%', maxWidth: '100%', borderRadius: 0, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
+    inlineDrawer: { width: '100%', maxWidth: '100%', borderRadius: 0, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     container: { flex: 1 },
     centeredColumn: { width: '100%', maxWidth: DRAWER_FULL_CONTENT_MAX_WIDTH, alignSelf: 'center' },
 
@@ -164,7 +164,7 @@ export const createStyles = (colors: ThemeColors) =>
     inlineFooterBar: { flexDirection: 'column', alignItems: 'stretch' },
     inlineHostRow: { flex: 0, minHeight: 36 },
     inlineHostNameRow: { flex: 1 },
-    inlineToolbar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, paddingTop: spacing.xs },
+    inlineToolbar: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, paddingTop: spacing.xs },
     inlineToolSlot: {
       flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
       ...continuousRadius(Platform.OS === 'ios' ? radius.md : radius.pill),
@@ -174,8 +174,8 @@ export const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
       paddingTop: 6,
@@ -198,8 +198,8 @@ export const createStyles = (colors: ThemeColors) =>
       height: 36,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRightWidth: StyleSheet.hairlineWidth,
-      borderRightColor: colors.separator,
+      borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     hostFooterInfo: {
       flex: 1,
@@ -219,8 +219,8 @@ export const createStyles = (colors: ThemeColors) =>
       width: 36,
       height: 36,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.card,
@@ -276,8 +276,8 @@ export const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       marginHorizontal: spacing.md,
       backgroundColor: colors.card,
-      borderTopColor: colors.separator,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       overflow: 'hidden',
     },
     sessionRowCardTop: {
@@ -322,8 +322,8 @@ export const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       marginHorizontal: spacing.md,
       backgroundColor: colors.card,
-      borderTopColor: colors.separator,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderBottomLeftRadius: radius.xl,
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
@@ -331,7 +331,7 @@ export const createStyles = (colors: ThemeColors) =>
     showMoreText: { ...type.caption, color: colors.ink, fontWeight: '500' },
 
     pressedBg: { backgroundColor: colors.surfaceStrong },
-    pressedFade: { opacity: 0.72 },
+    pressedFade: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
 
     // 浮窗覆盖层：铺满抽屉内容区，作为唯一命中层，避免跨父级层级问题
     popoverLayer: {
@@ -344,8 +344,8 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surface,
       borderRadius: radius.xl,
       padding: spacing.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       ...floatingShadow(colors, 'high'),
       zIndex: 1000,
     },
@@ -385,8 +385,8 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surface,
       borderRadius: radius.xl,
       padding: spacing.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       ...floatingShadow(colors, 'high'),
     },
     renameModalTitle: {
@@ -403,7 +403,7 @@ export const createStyles = (colors: ThemeColors) =>
       color: colors.ink,
       backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     renameErrorText: {
       ...type.caption,
@@ -496,8 +496,8 @@ export const createStyles = (colors: ThemeColors) =>
       paddingVertical: spacing.md,
     },
     harnessOptionDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     harnessOptionInfo: {
       flex: 1,

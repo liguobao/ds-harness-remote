@@ -213,7 +213,7 @@ const createActivityCardShellStyles = (colors: ThemeColors) =>
       borderRadius: radius.xl,
       backgroundColor: colors.card,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
     },
     header: {

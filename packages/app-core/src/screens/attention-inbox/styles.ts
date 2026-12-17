@@ -29,8 +29,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 6,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     markReadText: { ...type.caption, color: colors.ink, fontWeight: '600' },
     dropdownBar: {
@@ -52,8 +52,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 6,
       borderRadius: radius.lg,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     dropdownTriggerHost: {
       flex: 1.08,
@@ -63,7 +63,7 @@ export function createStyles(colors: ThemeColors) {
       borderColor: colors.ink,
     },
     dropdownTriggerDisabled: {
-      opacity: 0.52,
+      opacity: colors.outlineWidth > 0 ? 0.85 : 0.52,
     },
     dropdownDot: {
       width: 6.5,
@@ -86,7 +86,7 @@ export function createStyles(colors: ThemeColors) {
       paddingHorizontal: 5.5,
       paddingVertical: 1,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       flexShrink: 0,
     },
     dropdownCountText: {
@@ -100,8 +100,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 1,
       borderRadius: radius.pill,
       backgroundColor: colors.cardOpaque,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       flexShrink: 0,
     },
     dropdownNeutralCountText: {
@@ -124,8 +124,8 @@ export function createStyles(colors: ThemeColors) {
       height: 20,
       borderRadius: 6,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -149,8 +149,8 @@ export function createStyles(colors: ThemeColors) {
       top: 4,
       backgroundColor: colors.elevated,
       ...continuousRadius(radius.xl),
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
       ...elevationStyle(colors, 3),
     },
@@ -173,8 +173,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: spacing.xs + 2,
     },
     dropdownOptionBorder: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     dropdownOptionSelected: {
       backgroundColor: colors.primarySoft,
@@ -217,8 +217,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 1,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       flexShrink: 0,
     },
     dropdownCurrentBadgeText: {
@@ -236,8 +236,8 @@ export function createStyles(colors: ThemeColors) {
     hostBridgeCard: {
       backgroundColor: colors.grouped,
       borderRadius: radius.xl,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       padding: spacing.md,
       gap: spacing.sm,
     },
@@ -270,8 +270,8 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 6,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     switchHostSecondaryText: {
       ...type.caption,
@@ -291,7 +291,7 @@ export function createStyles(colors: ThemeColors) {
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     },
     digestChipDot: {
       width: 5,
@@ -338,12 +338,12 @@ export function createStyles(colors: ThemeColors) {
     sectionCard: {
       backgroundColor: colors.grouped,
       borderRadius: radius.xl,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       overflow: 'hidden',
     },
     sectionCardMuted: {
-      opacity: 0.78,
+      opacity: colors.outlineWidth > 0 ? 0.85 : 0.78,
     },
     row: {
       flexDirection: 'row',
@@ -359,8 +359,8 @@ export function createStyles(colors: ThemeColors) {
       flexShrink: 0,
     },
     rowBorder: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     rowPressed: { backgroundColor: colors.surfaceStrong },
     rowBody: { flex: 1, minWidth: 0, gap: 4 },
@@ -377,7 +377,7 @@ export function createStyles(colors: ThemeColors) {
       paddingHorizontal: 8,
       paddingVertical: 2.5,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     },
     statusPillText: {
       ...type.caption,
@@ -392,15 +392,15 @@ export function createStyles(colors: ThemeColors) {
       paddingVertical: 2,
       borderRadius: radius.pill,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     backendGlyphMini: {
       width: 14,
       height: 14,
       borderRadius: 4,
       backgroundColor: colors.cardOpaque,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       alignItems: 'center',
       justifyContent: 'center',
       flexShrink: 0,
@@ -432,7 +432,7 @@ export function createStyles(colors: ThemeColors) {
       paddingHorizontal: 7,
       paddingVertical: 2,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     },
     countdownText: {
       ...type.caption,
@@ -462,7 +462,7 @@ export function createStyles(colors: ThemeColors) {
     },
     emptyTitle: { ...type.bodyStrong, color: colors.ink, textAlign: 'center' },
     emptyBody: { ...type.small, color: colors.muted, textAlign: 'center' },
-    pressed: { opacity: 0.72 },
+    pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
   })
 }
 

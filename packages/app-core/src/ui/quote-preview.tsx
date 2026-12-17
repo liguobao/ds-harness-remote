@@ -78,7 +78,7 @@ export function QuotePreview({ text, removal, compact = true, colors: palette, s
   const isCompact = compact && !expanded
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.surfaceStrong, borderColor: colors.border }, style]}>
+    <View style={[styles.container, { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }, style]}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={text}

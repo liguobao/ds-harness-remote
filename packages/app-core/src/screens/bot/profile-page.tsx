@@ -329,7 +329,7 @@ export function BotProfilePage({
                   styles.circleBtn,
                   { backgroundColor: cardBg },
                   pressed && styles.btnPressed,
-                  (busy || Boolean(state.readOnly)) && { opacity: 0.45 },
+                  (busy || Boolean(state.readOnly)) && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
                 ]}
               >
                 <Settings size={19} color={colors.ink} strokeWidth={1.9} />
@@ -533,7 +533,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       height: 40,
     },
     btnPressed: {
-      opacity: 0.72,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.72,
     },
     subPageTitle: {
       flex: 1,
@@ -600,7 +600,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       borderRadius: 999,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: 'transparent',
     },
     segmentedTabActive: {
@@ -633,8 +633,8 @@ const createProfileStyles = (colors: ThemeColors) =>
       paddingVertical: 10,
       borderRadius: 14,
       gap: 10,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     selectorPrimaryText: {
       fontSize: 15,
@@ -658,7 +658,7 @@ const createProfileStyles = (colors: ThemeColors) =>
       borderRadius: 9,
       alignItems: 'center',
       justifyContent: 'center',
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderColor: 'transparent',
     },
     permOptionActive: {
@@ -697,8 +697,8 @@ const createProfileStyles = (colors: ThemeColors) =>
     groupCard: {
       borderRadius: 16,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     cardRow: {
       flexDirection: 'row',
@@ -709,8 +709,8 @@ const createProfileStyles = (colors: ThemeColors) =>
       gap: 10,
     },
     cardRowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     cardRowPressed: {
       backgroundColor: colors.grouped,

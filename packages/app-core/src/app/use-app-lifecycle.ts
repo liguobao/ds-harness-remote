@@ -35,6 +35,8 @@ export interface UseAppLifecycleParams {
   setHostSwitcherOpen: (open: boolean) => void
   homeMenuOpen: boolean
   setHomeMenuOpen: (open: boolean) => void
+  /** False while the OS high-contrast query is pending for the `system` preference. */
+  systemHighContrastResolved?: boolean
 }
 
 export function useAppLifecycle({
@@ -44,6 +46,7 @@ export function useAppLifecycle({
   setHostSwitcherOpen,
   homeMenuOpen,
   setHomeMenuOpen,
+  systemHighContrastResolved,
 }: UseAppLifecycleParams) {
   const bootPhase = useAppStore(state => state.bootPhase)
   const browseReady = useBrowseMemory(state => state.ready)
@@ -152,10 +155,10 @@ export function useAppLifecycle({
   useStartupUpdateCheck(bootPhase === 'ready')
 
   useEffect(() => {
-    if (shouldHideSplashScreen({ bootPhase, browseReady, initialRouteChosen })) {
+    if (shouldHideSplashScreen({ bootPhase, browseReady, initialRouteChosen, systemHighContrastResolved })) {
       void SplashScreen.hideAsync().catch(() => undefined)
     }
-  }, [bootPhase, browseReady, initialRouteChosen])
+  }, [bootPhase, browseReady, initialRouteChosen, systemHighContrastResolved])
 
   useEffect(() => {
     const recovery = new ForegroundConnectionRecovery(

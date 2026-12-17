@@ -560,17 +560,17 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.lg,
       paddingTop: 2,
       paddingBottom: 10,
-      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
       borderBottomColor: 'transparent',
     },
     stickyPreviewAreaScrolled: {
-      borderBottomColor: colors.separator,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     previewCanvas: {
       ...continuousRadius(radius.xl),
       backgroundColor: colors.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
     },
     previewScroll: {
@@ -598,8 +598,8 @@ function createStyles(colors: ThemeColors) {
     },
     previewBubbleTinted: {
       backgroundColor: colors.primarySoft,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     previewBubbleSolid: {
       backgroundColor: colors.primary,
@@ -607,7 +607,7 @@ function createStyles(colors: ThemeColors) {
     previewBubbleMinimal: {
       backgroundColor: 'transparent',
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     previewAssistantWrap: {
       alignSelf: 'stretch',
@@ -640,8 +640,8 @@ function createStyles(colors: ThemeColors) {
       width: 12,
       height: 12,
       borderRadius: 6,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     typographyCardSpecimen: {
       flexDirection: 'row',
@@ -651,8 +651,8 @@ function createStyles(colors: ThemeColors) {
       paddingHorizontal: 9,
       borderRadius: radius.sm,
       backgroundColor: colors.card,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     typographyCardSpecimenSelected: {
       borderColor: colors.primary,
@@ -706,8 +706,8 @@ function createStyles(colors: ThemeColors) {
       aspectRatio: 1.55,
       borderRadius: radius.md,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     themeTilePage: {
       padding: 10,
@@ -746,7 +746,7 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 9,
       borderRadius: radius.md,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       backgroundColor: colors.surfaceStrong,
       gap: 7,
     },
@@ -755,7 +755,7 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.primarySoft,
     },
     paletteCardPressed: {
-      opacity: 0.82,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.82,
     },
     paletteCardHeader: {
       flexDirection: 'row',
@@ -777,8 +777,8 @@ function createStyles(colors: ThemeColors) {
       height: 11,
       borderRadius: 5.5,
       overflow: 'hidden',
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     paletteStripStop: {
       flex: 1,

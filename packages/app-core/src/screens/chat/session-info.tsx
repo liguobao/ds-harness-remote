@@ -86,15 +86,15 @@ export function SessionInfo({
       >
         <View style={styles.summary}>
           <View style={styles.summaryTitleRow}>
-            <Text selectable style={styles.sessionTitle}>{sessionTitle(session, handoffOrigin)}</Text>
+            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.sessionTitle}>{sessionTitle(session, handoffOrigin)}</Text>
             {session.running && <StatusBadge status="running" />}
           </View>
           <Text style={styles.summaryMeta} numberOfLines={2}>{summaryMeta}</Text>
           {workspace?.path !== undefined && (
-            <Text selectable style={styles.summaryPath} numberOfLines={2}>{workspace.path}</Text>
+            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.summaryPath} numberOfLines={2}>{workspace.path}</Text>
           )}
           {session.cwd !== undefined && session.cwd !== workspace?.path && (
-            <Text selectable style={styles.summaryPath} numberOfLines={2}>{session.cwd}</Text>
+            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.summaryPath} numberOfLines={2}>{session.cwd}</Text>
           )}
         </View>
 
@@ -255,8 +255,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     rowGap: 2,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.separator,
+    borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     paddingTop: spacing.sm,
   },
   usageLabel: { ...type.small, color: colors.muted },
@@ -271,8 +271,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   },
   windowBarFill: { height: 4, borderRadius: 2 },
   networkDetails: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.separator,
+    borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
   },

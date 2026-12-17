@@ -901,7 +901,7 @@ export function WorkspaceFileViewer({
                 right: spacing.md,
                 width: Math.min(286, windowWidth - spacing.md * 2),
                 backgroundColor: colors.elevated,
-                borderColor: colors.border,
+                borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               },
             ]}
           >
@@ -946,7 +946,7 @@ export function WorkspaceFileViewer({
                 style={({ pressed }) => [
                   styles.menuRow,
                   pressed && { backgroundColor: colors.surfaceStrong },
-                  (tooLargeToSave || downloading || sharing) && styles.menuRowDisabled,
+                  (tooLargeToSave || downloading || sharing) && [styles.menuRowDisabled, colors.outlineWidth > 0 && { opacity: 0.85 }],
                 ]}
               >
                 {!downloading && <Download size={18} color={colors.ink} strokeWidth={1.9} />}
@@ -984,7 +984,7 @@ export function WorkspaceFileViewer({
               style={({ pressed }) => [
                 styles.menuRow,
                 pressed && { backgroundColor: colors.surfaceStrong },
-                refreshDisabled && styles.menuRowDisabled,
+                refreshDisabled && [styles.menuRowDisabled, colors.outlineWidth > 0 && { opacity: 0.85 }],
               ]}
             >
               <RefreshCw size={18} color={colors.ink} strokeWidth={1.9} />

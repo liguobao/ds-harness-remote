@@ -213,9 +213,9 @@ export function SessionActivityDock({
       icon={goal.phase === 'paused' ? <PauseCircle size={18} color={colors.muted} /> : <Flag size={18} color={colors.muted} />}
       open={expanded === 'goal'} onPress={() => toggle('goal')}>
       <ScrollView style={[styles.details, { maxHeight: detailsHeight }]} nestedScrollEnabled>
-        <Text selectable style={styles.detailText}>{String(goal.objective)}</Text>
+        <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailText}>{String(goal.objective)}</Text>
         <Text style={styles.muted}>{phase(goal.phase)}{typeof projection?.roundsStarted === 'number' && typeof goal.maxGoalRounds === 'number' ? ` · ${projection.roundsStarted}/${goal.maxGoalRounds}` : ''}</Text>
-        {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && <Text selectable style={styles.detailText}>{goal.blockedReason.message}</Text>}
+        {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.detailText}>{goal.blockedReason.message}</Text>}
       </ScrollView>
     </Disclosure>}
 
@@ -444,7 +444,7 @@ export function SessionActivityDock({
             </Pressable>
           </View>
           <ScrollView style={{ maxHeight: modalDetailsHeight }} nestedScrollEnabled>
-            <Text selectable style={styles.goalObjective}>{String(goal.objective)}</Text>
+            <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalObjective}>{String(goal.objective)}</Text>
             <Text style={styles.muted}>
               {phase(goal.phase)}
               {typeof projection?.roundsStarted === 'number' && typeof goal.maxGoalRounds === 'number'
@@ -452,7 +452,7 @@ export function SessionActivityDock({
                 : ''}
             </Text>
             {record(goal.blockedReason) && typeof goal.blockedReason.message === 'string' && (
-              <Text selectable style={styles.goalBlocked}>{goal.blockedReason.message}</Text>
+              <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.goalBlocked}>{goal.blockedReason.message}</Text>
             )}
           </ScrollView>
         </View>
@@ -545,15 +545,15 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     paddingVertical: 5,
     ...continuousRadius(radius.pill),
     backgroundColor: colors.surfaceMuted ?? colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.separator,
+    borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
   },
   pillActive: {
     backgroundColor: colors.surfaceStrong,
-    borderColor: colors.border,
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
   },
   pillText: {
     ...typography.caption,
