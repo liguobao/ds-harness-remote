@@ -9261,6 +9261,52 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     };
   }
 
+  // packages/plugin/src/client/lan-web.ts
+  init_page_globals();
+  var IP_HOST = /^(?:[\d.]+|\[[0-9a-f:]+\])$/i;
+  function resolveLanStatusUrl(location) {
+    if (location === void 0) return;
+    let protocol, hostname, origin, search, rawHref = typeof location == "string" ? location : location.href;
+    if (typeof rawHref == "string" && rawHref.length > 0)
+      try {
+        let page2 = new URL(rawHref);
+        protocol = page2.protocol, hostname = page2.hostname, origin = page2.origin, search = page2.search;
+      } catch {
+        return;
+      }
+    else if (typeof location == "object" && location !== null)
+      protocol = location.protocol, hostname = location.hostname, origin = location.origin, search = location.search;
+    else
+      return;
+    if (!(protocol !== "http:" || typeof hostname != "string" || !IP_HOST.test(hostname)) && !(typeof search == "string" && new URLSearchParams(search).get("dshDesktop") === "1") && !(typeof origin != "string" || origin.length === 0))
+      try {
+        return new URL("/__remote/lan-status", origin);
+      } catch {
+        return;
+      }
+  }
+  function createLanWebProbe(original, location, options = {}) {
+    if (options.desktop === !0) return;
+    let statusUrl = resolveLanStatusUrl(location);
+    if (statusUrl === void 0) return;
+    let verified, pending;
+    return async (signal) => {
+      if (signal.throwIfAborted(), verified !== void 0) return verified;
+      pending ??= original(statusUrl, {
+        credentials: "same-origin",
+        signal: AbortSignal.timeout(1e4)
+      }).then((response) => (response.body?.cancel().catch(() => {
+      }), response.status === 204 && response.headers.get("x-dsh-web-lan") === "1" ? verified = !0 : (response.status === 404 || response.status === 405 || response.status >= 200 && response.status < 300) && (verified = !1), verified ?? !1)).catch(() => !1).finally(() => {
+        pending = void 0;
+      });
+      let probe = pending;
+      return new Promise((resolve, reject) => {
+        let onAbort = () => reject(signal.reason);
+        signal.addEventListener("abort", onAbort, { once: !0 }), signal.aborted && onAbort(), probe.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
+      });
+    };
+  }
+
   // packages/plugin/src/client-recovery.ts
   init_page_globals();
   function subscribeRemoteRecovery(feed, reconnect) {
@@ -9282,19 +9328,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     } catch {
       return !1;
     }
-  })(), originalPluginFetch = page.fetch, lanOrigin = page.location?.protocol === "http:" && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(page.location.hostname), verifiedLanOrigin = !1, readyPluginSessions, pluginSessions = new Promise((resolve) => {
+  })(), originalPluginFetch = page.fetch, desktopWindow = page, isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== void 0 || desktopWindow.__TAURI__ !== void 0 || typeof pageDocument < "u" && typeof pageDocument.documentElement?.hasAttribute == "function" && pageDocument.documentElement.hasAttribute("data-windows-titlebar"), readyPluginSessions, pluginSessions = new Promise((resolve) => {
     readyPluginSessions = resolve;
   }), pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch == "function" && typeof pageDocument < "u" ? createPluginRouteFetch(originalPluginFetch.bind(page), pageDocument.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: lanOrigin ? async (signal) => {
-      if (verifiedLanOrigin) return !0;
-      let response = await originalPluginFetch(new URL("/__remote/lan-status", page.location.origin), {
-        credentials: "same-origin",
-        signal
-      }).catch(() => {
-      });
-      return verifiedLanOrigin = response?.status === 204 && response.headers.get("x-dsh-web-lan") === "1", verifiedLanOrigin;
-    } : void 0
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(page), page.location, { desktop: isDesktopShell })
   }) : void 0;
   pluginRouteFetch !== void 0 && (page.fetch = pluginRouteFetch);
   function controlRouteUnavailableStatus() {

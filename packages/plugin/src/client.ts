@@ -34,6 +34,7 @@ import type { StatusFeed } from './status-stream.js'
 import { createStatusFeed } from './status-stream.js'
 import { installWorkspaceDownload, type WorkspaceDownloadMenus } from './client/workspace-download.js'
 import { installMessageFilePreview, type MessageFileConversation, type MessageFileSidebar } from './client/message-file-preview.js'
+import { createLanWebProbe } from './client/lan-web.js'
 import { subscribeRemoteRecovery } from './client-recovery.js'
 import { hostcPageCookie } from './dsh-web-page.js'
 
@@ -63,23 +64,19 @@ const isHostcTunnel = (() => {
   }
 })()
 const originalPluginFetch = window.fetch
-const lanOrigin = window.location?.protocol === 'http:' && /^(?:[\d.]+|\[[0-9a-f:]+\])$/i.test(window.location.hostname)
-let verifiedLanOrigin = false
+const desktopWindow = window as Window & { __TAURI_INTERNALS__?: unknown; __TAURI__?: unknown }
+const isDesktopShell = desktopWindow.__TAURI_INTERNALS__ !== undefined
+  || desktopWindow.__TAURI__ !== undefined
+  || (typeof document !== 'undefined'
+    && typeof document.documentElement?.hasAttribute === 'function'
+    && document.documentElement.hasAttribute('data-windows-titlebar'))
 let readyPluginSessions: (sessions: SessionsClientServiceLike) => void
 const pluginSessions = new Promise<SessionsClientServiceLike>(resolve => { readyPluginSessions = resolve })
 // HostC already proxies the Host's own bot API and blocks loopback control.
 const pluginRouteFetch = !isHostcTunnel && typeof originalPluginFetch === 'function' && typeof document !== 'undefined'
   ? createPluginRouteFetch(originalPluginFetch.bind(window), document.baseURI, {
     beforeResponse: createPluginRouteCatalogGuard(() => pluginSessions),
-    isLanWeb: lanOrigin ? async signal => {
-      if (verifiedLanOrigin) return true
-      const response = await originalPluginFetch(new URL('/__remote/lan-status', window.location.origin), {
-        credentials: 'same-origin',
-        signal,
-      }).catch(() => undefined)
-      verifiedLanOrigin = response?.status === 204 && response.headers.get('x-dsh-web-lan') === '1'
-      return verifiedLanOrigin
-    } : undefined,
+    isLanWeb: createLanWebProbe(originalPluginFetch.bind(window), window.location, { desktop: isDesktopShell }),
   })
   : undefined
 if (pluginRouteFetch !== undefined) window.fetch = pluginRouteFetch
