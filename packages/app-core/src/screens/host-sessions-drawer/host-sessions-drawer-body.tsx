@@ -906,6 +906,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         claudeAvailable={store.claudeAvailable}
         hermesAvailable={store.hermesAvailable}
         kimiAvailable={store.kimiAvailable}
+        copilotAvailable={store.copilotAvailable}
         customAcpBackends={store.customAcpBackends}
         selected={store.selected}
         workspaces={store.workspaces}

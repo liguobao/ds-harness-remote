@@ -51,6 +51,7 @@ const CREATE_WORKSPACE_BUSY_ACTIONS = new Set([
   'create-claude-workspace',
   'create-hermes-workspace',
   'create-kimi-workspace',
+  'create-copilot-workspace',
 ])
 
 export interface DrawerModalsProps {
@@ -68,6 +69,7 @@ export interface DrawerModalsProps {
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
+  copilotAvailable: boolean
   customAcpBackends: readonly string[]
   selected?: RemoteSession
   workspaces: readonly WorkspaceView[]
@@ -146,6 +148,7 @@ export function DrawerModals({
   claudeAvailable,
   hermesAvailable,
   kimiAvailable,
+  copilotAvailable,
   customAcpBackends,
   selected,
   workspaces,
@@ -329,6 +332,7 @@ export function DrawerModals({
           claudeAvailable={claudeAvailable}
           hermesAvailable={hermesAvailable}
           kimiAvailable={kimiAvailable}
+          copilotAvailable={copilotAvailable}
           customAcpBackends={customAcpBackends}
           initialBackend={backend}
           busy={busy !== undefined && CREATE_WORKSPACE_BUSY_ACTIONS.has(busy)}

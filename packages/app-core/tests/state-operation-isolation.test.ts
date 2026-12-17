@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
     'saveHighContrast', 'loadHighContrast',
     'saveRecentWorkspaces', 'loadCodexPermissionPresets', 'clearLastConnectedDeviceId',
   ].map(name => [name, vi.fn()])),
-  createCodex: vi.fn(), loadCodex: vi.fn(), loadAgy: vi.fn(), loadPi: vi.fn(), loadOpencode: vi.fn(), loadClaude: vi.fn(), loadHermes: vi.fn(), loadKimi: vi.fn(),
+  createCodex: vi.fn(), loadCodex: vi.fn(), loadAgy: vi.fn(), loadPi: vi.fn(), loadOpencode: vi.fn(), loadClaude: vi.fn(), loadHermes: vi.fn(), loadKimi: vi.fn(), loadCopilot: vi.fn(),
 }))
 vi.mock('expo-haptics', () => ({ notificationAsync: vi.fn(), NotificationFeedbackType: { Success: 'success' } }))
 vi.mock('../src/services/storage', () => mocks.storage)
@@ -41,6 +41,7 @@ vi.mock('../src/services/acp-backends', async importOriginal => {
         pi: mocks.loadPi,
         hermes: mocks.loadHermes,
         kimi: mocks.loadKimi,
+        copilot: mocks.loadCopilot,
         opencode: mocks.loadOpencode,
       } as Record<string, ((...args: unknown[]) => unknown) | undefined>)[backend]
       return mock ? mock(...rest) : actual.loadAcpBackendCatalog(backend, ...(rest as [never]))
@@ -308,8 +309,8 @@ function workspaceFixture() {
   }
   const runtime = {
     refreshBackends: vi.fn(), requireProxy: () => backend === proxy ? proxy : backend,
-    hasCodex: () => false, hasCursor: () => true, hasAntigravity: () => true, hasPi: () => true, hasOpencode: () => true, hasClaude: () => true, hasHermes: () => true, hasKimi: () => true,
-    requireCodex: () => backend, requireAntigravity: () => backend, requirePi: () => backend, requireOpencode: () => backend, requireClaude: () => backend, requireHermes: () => backend, requireKimi: () => backend,
+    hasCodex: () => false, hasCursor: () => true, hasAntigravity: () => true, hasPi: () => true, hasOpencode: () => true, hasClaude: () => true, hasHermes: () => true, hasKimi: () => true, hasCopilot: () => true,
+    requireCodex: () => backend, requireAntigravity: () => backend, requirePi: () => backend, requireOpencode: () => backend, requireClaude: () => backend, requireHermes: () => backend, requireKimi: () => backend, requireCopilot: () => backend,
   }
   backend = proxy
   const close = vi.fn(async () => undefined)
@@ -331,8 +332,8 @@ function createResponse(backend: typeof backendCases[number], id: string) {
 
 describe('workspace operation isolation', () => {
   it('loads only the requested backend and keeps other catalogs and failures isolated', async () => {
-    const loaders = { codex: mocks.loadCodex, antigravity: mocks.loadAgy, pi: mocks.loadPi, opencode: mocks.loadOpencode, claude: mocks.loadClaude, hermes: mocks.loadHermes, kimi: mocks.loadKimi }
-    await runScenarios((['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'] as const).flatMap(backend =>
+    const loaders = { codex: mocks.loadCodex, antigravity: mocks.loadAgy, pi: mocks.loadPi, opencode: mocks.loadOpencode, claude: mocks.loadClaude, hermes: mocks.loadHermes, kimi: mocks.loadKimi, copilot: mocks.loadCopilot }
+    await runScenarios((['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'] as const).flatMap(backend =>
       ['success', 'error'].map(outcome => ({ name: `${backend}/${outcome}`, run: async () => {
         const fixture = workspaceFixture()
         const other = workspace('other', backend === 'codex' ? 'harness' : 'codex')
@@ -349,7 +350,7 @@ describe('workspace operation isolation', () => {
         expect(fixture.get().error).toBe('unrelated error')
         if (outcome === 'success' && backend !== 'harness' && backend !== 'codex' && backend !== 'cursor') {
           const flag = { antigravity: 'antigravityAvailable', pi: 'piAvailable', opencode: 'opencodeAvailable',
-            claude: 'claudeAvailable', hermes: 'hermesAvailable', kimi: 'kimiAvailable' }[backend]
+            claude: 'claudeAvailable', hermes: 'hermesAvailable', kimi: 'kimiAvailable', copilot: 'copilotAvailable' }[backend]
           expect(fixture.get()[flag as 'hermesAvailable']).toBe(true)
         }
         expect(fixture.get().workspaceCatalog).toEqual({ backend, loading: false,

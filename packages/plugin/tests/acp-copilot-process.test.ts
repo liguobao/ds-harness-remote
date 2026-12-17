@@ -1,0 +1,458 @@
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
+import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import { describe, expect, it, vi } from 'vitest'
+import { CopilotAcpClient } from '../src/acp/adapters/copilot-process.js'
+import { AcpSessionModelState } from '../src/acp/adapters/session-models.js'
+
+type Wire = Record<string, any>
+
+function fakeProcess() {
+  const child = new EventEmitter() as ChildProcessWithoutNullStreams
+  const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough()
+  Object.assign(child, { stdin, stdout, stderr, exitCode: null, killed: false })
+  child.kill = vi.fn(() => {
+    Object.assign(child, { killed: true, exitCode: 0 })
+    child.emit('exit', 0, null)
+    return true
+  })
+  return {
+    child, stdin, stdout, sent: [] as Wire[],
+    reply: (message: Wire, result: unknown) => stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, result })}\n`),
+    replyError: (message: Wire, code: number, errMessage: string) => stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code, message: errMessage } })}\n`),
+    request: (id: string | number, method: string, params: unknown) => stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`),
+    update: (sessionId: string, update: Wire) => stdout.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } })}\n`),
+  }
+}
+
+const tick = () => new Promise<void>(resolve => setImmediate(resolve))
+const chunk = (sessionUpdate: string, text: string) => ({ sessionUpdate, content: { type: 'text', text } })
+
+function defaultInitializeResult() {
+  return {
+    protocolVersion: 1,
+    agentInfo: { name: 'github-copilot-cli', version: '1.0.128' },
+    agentCapabilities: {
+      loadSession: true,
+      promptCapabilities: { image: true, embeddedContext: true },
+      sessionCapabilities: { list: {}, close: {} },
+    },
+    authMethods: [{
+      id: 'copilot-login',
+      name: 'GitHub Copilot CLI',
+      description: 'Run `/Users/alice/bin/copilot login` on this Host',
+      _meta: {
+        'terminal-auth': {
+          command: '/Users/alice/.nvm/versions/node/v24.22.3/bin/copilot',
+          args: ['login', '--config=/Users/alice/.copilot/config.json'],
+          label: 'GitHub Copilot',
+        },
+      },
+    }],
+  }
+}
+
+function buildConfigOptions(overrides?: { model?: string; effort?: string; mode?: string }) {
+  return [
+    {
+      id: 'mode',
+      category: 'mode',
+      type: 'select',
+      currentValue: overrides?.mode ?? 'https://agentclientprotocol.com/protocol/session-modes#agent',
+      options: [
+        { value: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+        { value: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+        { value: 'https://agentclientprotocol.com/protocol/session-modes#autopilot', name: 'Autopilot' },
+      ],
+    },
+    {
+      id: 'model',
+      category: 'model',
+      type: 'select',
+      currentValue: overrides?.model ?? 'gpt-5.4',
+      options: [
+        { value: 'gpt-5.4', name: 'GPT-5.4' },
+        { value: 'claude-sonnet-4.6', name: 'Claude Sonnet 4.6' },
+      ],
+    },
+    {
+      id: 'reasoning_effort',
+      category: 'thought_level',
+      type: 'select',
+      currentValue: overrides?.effort ?? 'medium',
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+    {
+      id: 'allow_all',
+      type: 'select',
+      currentValue: 'off',
+      options: [
+        { value: 'off', name: 'Ask every time' },
+        { value: 'on', name: 'Allow all' },
+      ],
+    },
+  ]
+}
+
+function setup(
+  handle?: (message: Wire, child: ReturnType<typeof fakeProcess>, procIndex: number) => boolean,
+  options?: { interactive?: boolean },
+) {
+  const children: ReturnType<typeof fakeProcess>[] = []
+  const spawn = vi.fn((binary: string) => {
+    expect(binary).toBe('copilot')
+    const procIndex = children.length
+    const child = fakeProcess()
+    children.push(child)
+    child.stdin.on('data', (data: Buffer) => {
+      for (const line of String(data).trim().split('\n')) {
+        if (!line) continue
+        const message = JSON.parse(line) as Wire
+        child.sent.push(message)
+        if (handle?.(message, child, procIndex)) continue
+        if (message.id === undefined || message.method === undefined) continue
+        if (message.method === 'initialize') {
+          child.reply(message, defaultInitializeResult())
+          continue
+        }
+        child.reply(message, message.method === 'session/new' ? { sessionId: 'copilot-1' } : {})
+      }
+    })
+    return child.child
+  })
+  const client = new CopilotAcpClient(undefined, undefined, spawn, options)
+  return { client, children, spawn }
+}
+
+describe('CopilotAcpClient', () => {
+  it('spawns `copilot --acp`, sets interactive metadata on main process only, and omits terminal-auth Host paths', async () => {
+    const { client, children } = setup((message, child) => {
+      if (message.method === 'session/load') {
+        child.update('copilot-hist', chunk('agent_message_chunk', 'done'))
+        queueMicrotask(() => child.reply(message, { sessionId: 'copilot-hist' }))
+        return true
+      }
+      return false
+    })
+    try {
+      expect((client as unknown as { options: { args?: string[] } }).options.args).toEqual(['--acp'])
+      await client.start()
+      expect(client.isReady()).toBe(true)
+      expect(children[0]!.sent.some(m => m.method === 'authenticate')).toBe(false)
+      expect(children[0]!.sent[0]).toMatchObject({
+        method: 'initialize',
+        params: {
+          protocolVersion: 1,
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+            _meta: { 'github.com/copilot': { interactive: true } },
+          },
+        },
+      })
+      const methods = client.authMethods()
+      expect(methods).toEqual([{
+        id: 'copilot-login',
+        name: 'GitHub Copilot CLI',
+        description: 'Run `<host-path> login` on this Host',
+        type: 'terminal',
+        args: ['login', '--config=<host-path>'],
+      }])
+      expect(JSON.stringify(methods)).not.toContain('/Users/alice')
+      expect((methods[0] as unknown as Record<string, unknown>).command).toBeUndefined()
+
+      await client.history('copilot-hist', '/work/repo')
+      expect(children).toHaveLength(2)
+      expect(children[1]!.sent[0]).toMatchObject({
+        method: 'initialize',
+        params: {
+          clientCapabilities: {
+            fs: { readTextFile: false, writeTextFile: false },
+            terminal: false,
+          },
+        },
+      })
+      expect(children[1]!.sent[0]!.params.clientCapabilities._meta).toBeUndefined()
+    } finally {
+      await client.close()
+    }
+
+    const explicitNonInteractive = setup(undefined, { interactive: false })
+    try {
+      await explicitNonInteractive.client.start()
+      expect(explicitNonInteractive.children[0]!.sent[0]!.params.clientCapabilities._meta).toBeUndefined()
+    } finally {
+      await explicitNonInteractive.client.close()
+    }
+  })
+
+  it('defers auth confirmation across initialize and session/list until a session call succeeds or fails auth', async () => {
+    let failAuth = true
+    const { client } = setup((message, child) => {
+      if (message.method === 'session/list') {
+        child.reply(message, { sessions: [] })
+        return true
+      }
+      if (message.method === 'session/new') {
+        if (failAuth) {
+          child.replyError(message, -32000, 'Authentication required')
+        } else {
+          child.reply(message, {
+            sessionId: 'copilot-auth-1',
+            modes: {
+              currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+              availableModes: [
+                { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+                { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+                { id: 'https://agentclientprotocol.com/protocol/session-modes#autopilot', name: 'Autopilot' },
+              ],
+            },
+            configOptions: buildConfigOptions(),
+          })
+        }
+        return true
+      }
+      return false
+    })
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      expect(client.isReady()).toBe(true)
+      expect(client.diagnostics()).toMatchObject({
+        authStatus: 'unknown',
+        loginCommand: 'copilot login',
+      })
+
+      // Unauthenticated session/list returns empty [] and must NOT mark auth as authenticated.
+      await expect(client.call('session/list', { cwd: '/work/repo' })).resolves.toEqual({ sessions: [] })
+      expect(client.diagnostics().authStatus).toBe('unknown')
+
+      await expect(client.call('session/new', { cwd: '/work/repo', mcpServers: [] })).rejects.toMatchObject({
+        code: 'COPILOT_UPSTREAM_ERROR',
+        authDiagnostic: expect.objectContaining({
+          authStatus: 'auth_required',
+          errorCode: 'ACP_AUTH_REQUIRED',
+          loginCommand: 'copilot login',
+        }),
+      })
+      expect(client.diagnostics()).toMatchObject({
+        authStatus: 'auth_required',
+        errorCode: 'ACP_AUTH_REQUIRED',
+        loginCommand: 'copilot login',
+      })
+      expect(client.diagnostics().guidance).toContain('copilot login')
+      expect(client.diagnostics().guidance).toContain('BYOK')
+
+      failAuth = false
+      const created = await client.call('session/new', { cwd: '/work/repo', mcpServers: [] }) as any
+      expect(client.diagnostics()).toMatchObject({
+        authStatus: 'authenticated',
+        loginCommand: 'copilot login',
+      })
+      // #autopilot must never leak onto session/new wire response or modes catalog.
+      expect(created.modes.availableModes.map((m: { id: string }) => m.id)).toEqual([
+        'https://agentclientprotocol.com/protocol/session-modes#agent',
+        'https://agentclientprotocol.com/protocol/session-modes#plan',
+      ])
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('transitions BYOK model provider failures to auth_required and updates auth on history/load', async () => {
+    let failHistoryAuth = true
+    const { client } = setup((message, child) => {
+      if (message.method === 'session/load') {
+        if (failHistoryAuth) {
+          child.replyError(message, -32603, 'BYOK provider API key missing or unauthorized')
+        } else {
+          child.update('copilot-byok-1', chunk('agent_message_chunk', 'ok'))
+          queueMicrotask(() => child.reply(message, { sessionId: 'copilot-byok-1' }))
+        }
+        return true
+      }
+      return false
+    })
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      expect(client.diagnostics().authStatus).toBe('unknown')
+      await expect(client.history('copilot-byok-1', '/work/repo')).rejects.toMatchObject({
+        code: 'COPILOT_UPSTREAM_ERROR',
+        authDiagnostic: expect.objectContaining({
+          authStatus: 'auth_required',
+          errorCode: 'ACP_AUTH_REQUIRED',
+          loginCommand: 'copilot login',
+        }),
+      })
+      expect(client.diagnostics()).toMatchObject({
+        authStatus: 'auth_required',
+        loginCommand: 'copilot login',
+      })
+      expect(client.diagnostics().guidance).toContain('BYOK')
+
+      failHistoryAuth = false
+      const events = await client.history('copilot-byok-1', '/work/repo') as Array<{ event: { type: string } }>
+      expect(events.some(entry => entry.event.type === 'assistant/message')).toBe(true)
+      expect(client.diagnostics().authStatus).toBe('authenticated')
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('switches models and reasoning effort via configOptions, filters #autopilot, and supports legacy models fallback', async () => {
+    let currentModel = 'gpt-5.4'
+    let currentEffort = 'medium'
+    let currentMode = 'https://agentclientprotocol.com/protocol/session-modes#agent'
+    const { client, children } = setup((message, child) => {
+      if (message.method === 'session/new') {
+        child.reply(message, {
+          sessionId: 'copilot-cfg-1',
+          modes: {
+            currentModeId: currentMode,
+            availableModes: [
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#autopilot', name: 'Autopilot' },
+            ],
+          },
+          configOptions: buildConfigOptions({ model: currentModel, effort: currentEffort, mode: currentMode }),
+        })
+        return true
+      }
+      if (message.method === 'session/set_config_option') {
+        const { configId, value } = message.params
+        if (configId === 'model') currentModel = value
+        if (configId === 'reasoning_effort') currentEffort = value
+        child.reply(message, {
+          configOptions: buildConfigOptions({ model: currentModel, effort: currentEffort, mode: currentMode }),
+        })
+        return true
+      }
+      if (message.method === 'session/set_mode') {
+        currentMode = message.params.modeId
+        child.reply(message, {})
+        return true
+      }
+      return false
+    })
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      await client.call('session/new', { cwd: '/work/repo', mcpServers: [] })
+
+      const models = await client.call('dsh/sessionModels', { sessionId: 'copilot-cfg-1' }) as any
+      expect(models.current).toEqual({ provider: 'copilot', model: 'gpt-5.4', reasoningEffort: 'medium' })
+      expect(models.groups[0]).toMatchObject({ id: 'copilot', name: 'Copilot' })
+
+      await expect(client.call('dsh/selectModel', {
+        sessionId: 'copilot-cfg-1',
+        model: 'claude-sonnet-4.6',
+      })).resolves.toEqual({
+        selected: { provider: 'copilot', model: 'claude-sonnet-4.6', reasoningEffort: 'medium' },
+      })
+      await expect(client.call('dsh/selectModel', {
+        sessionId: 'copilot-cfg-1',
+        model: 'claude-sonnet-4.6',
+        reasoningEffort: 'high',
+      })).resolves.toEqual({
+        selected: { provider: 'copilot', model: 'claude-sonnet-4.6', reasoningEffort: 'high' },
+      })
+      expect(children[0]!.sent.filter(m => m.method === 'session/set_config_option')).toEqual([
+        expect.objectContaining({ params: { sessionId: 'copilot-cfg-1', configId: 'model', value: 'claude-sonnet-4.6' } }),
+        expect.objectContaining({ params: { sessionId: 'copilot-cfg-1', configId: 'reasoning_effort', value: 'high' } }),
+      ])
+
+      const modes = await client.call('dsh/sessionModes', { sessionId: 'copilot-cfg-1' }) as any
+      expect(modes.availableModes.map((m: { id: string }) => m.id)).toEqual([
+        'https://agentclientprotocol.com/protocol/session-modes#agent',
+        'https://agentclientprotocol.com/protocol/session-modes#plan',
+      ])
+      await expect(client.call('session/set_mode', {
+        sessionId: 'copilot-cfg-1',
+        modeId: 'https://agentclientprotocol.com/protocol/session-modes#autopilot',
+      })).rejects.toThrow('The selected Copilot mode is unavailable on this Host.')
+      await expect(client.call('session/set_mode', {
+        sessionId: 'copilot-cfg-1',
+        modeId: 'https://agentclientprotocol.com/protocol/session-modes#plan',
+      })).resolves.toEqual({
+        currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#plan',
+      })
+
+      // Ignore incoming current_mode_update for autopilot as well (neither state nor inbound stream receives it).
+      inbound.mockClear()
+      children[0]!.update('copilot-cfg-1', {
+        sessionUpdate: 'current_mode_update',
+        currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#autopilot',
+      })
+      await tick()
+      expect((await client.call('dsh/sessionModes', { sessionId: 'copilot-cfg-1' }) as any).currentModeId).toBe(
+        'https://agentclientprotocol.com/protocol/session-modes#plan',
+      )
+      expect(inbound).not.toHaveBeenCalled()
+    } finally {
+      await client.close()
+    }
+
+    const legacyState = new AcpSessionModelState('copilot')
+    legacyState.update({
+      configOptions: [buildConfigOptions()[0]],
+      models: {
+        currentModelId: 'gpt-5-mini',
+        availableModels: [
+          { modelId: 'gpt-5-mini', name: 'GPT-5 mini' },
+          { modelId: 'gpt-5.4', name: 'GPT-5.4' },
+        ],
+      },
+    })
+    expect(legacyState.catalog().current).toEqual({ provider: 'copilot', model: 'gpt-5-mini' })
+    expect(legacyState.modesCatalog().availableModes.map(m => m.id)).toEqual([
+      'https://agentclientprotocol.com/protocol/session-modes#agent',
+      'https://agentclientprotocol.com/protocol/session-modes#plan',
+    ])
+  })
+
+  it('cancels permission requests during history replay and uses COPILOT_ error prefix on failures', async () => {
+    const { client, children } = setup((message, child, procIndex) => {
+      if (procIndex === 1 && message.method === 'session/load') {
+        child.request('cop-perm-1', 'session/request_permission', { sessionId: 'cop-hist', options: [] })
+        child.update('cop-hist', chunk('user_message_chunk', 'hello'))
+        child.update('cop-hist', chunk('agent_message_chunk', 'world'))
+        queueMicrotask(() => child.reply(message, { sessionId: 'cop-hist' }))
+        return true
+      }
+      return false
+    })
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      const events = await client.history('cop-hist', '/work/repo') as Array<{ event: { type: string; data: any } }>
+      expect(events.filter(e => e.event.type === 'assistant/message')[0]!.event.data.message.source).toMatchObject({
+        kind: 'model',
+        provider: 'copilot',
+      })
+      expect(children[1]!.sent.find(m => m.id === 'cop-perm-1')?.result).toEqual({ outcome: { outcome: 'cancelled' } })
+    } finally {
+      await client.close()
+    }
+
+    const child = new EventEmitter() as ChildProcessWithoutNullStreams
+    const stdin = new PassThrough(), stdout = new PassThrough(), stderr = new PassThrough()
+    Object.assign(child, { stdin, stdout, stderr, exitCode: null, killed: false })
+    child.kill = vi.fn(() => true)
+    const missingClient = new CopilotAcpClient(undefined, undefined, () => {
+      queueMicrotask(() => child.emit('error', new Error('spawn copilot ENOENT')))
+      return child
+    })
+    await expect(missingClient.start()).rejects.toMatchObject({ code: 'COPILOT_BINARY_UNAVAILABLE' })
+    expect(missingClient.isReady()).toBe(false)
+  })
+})

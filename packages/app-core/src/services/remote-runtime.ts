@@ -106,6 +106,8 @@ export class AndroidRemoteRuntime {
   hasHermes() { return this.client.hasHermes() }
   requireKimi() { return this.client.requireKimi() }
   hasKimi() { return this.client.hasKimi() }
+  requireCopilot() { return this.client.requireCopilot() }
+  hasCopilot() { return this.client.hasCopilot() }
   acpBackendIds() { return this.client.acpBackendIds?.() ?? [] }
   customAcpBackends() { return this.client.customAcpBackends?.() ?? [] }
   hasAcpBackend(backend: string) { return this.client.hasAcpBackend?.(backend) ?? false }

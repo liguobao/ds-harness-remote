@@ -76005,17 +76005,17 @@ function resolveConfig(input4 = {}, env = process.env) {
     },
     acp: {
       enabled: acpEnabled,
-      backends: [.../* @__PURE__ */ new Set(["codex", "cursor", "antigravity", "pi", "claude", "opencode", "hermes", "kimi", ...parsed.acp?.backends?.map((item) => item.id) ?? []])].map((id7) => {
+      backends: [.../* @__PURE__ */ new Set(["codex", "cursor", "antigravity", "pi", "claude", "opencode", "hermes", "kimi", "copilot", ...parsed.acp?.backends?.map((item) => item.id) ?? []])].map((id7) => {
         const configured = parsed.acp?.backends?.find((item) => item.id === id7);
         const legacy = parsed.acp?.backend === id7 ? parsed.acp : void 0;
-        const defaults = { codex: "codex", cursor: "agent", antigravity: "agy", pi: "pi-acp", claude: "claude-agent-acp", opencode: "opencode", hermes: "hermes", kimi: "kimi" };
+        const defaults = { codex: "codex", cursor: "agent", antigravity: "agy", pi: "pi-acp", claude: "claude-agent-acp", opencode: "opencode", hermes: "hermes", kimi: "kimi", copilot: "copilot" };
         const cursorCommand = id7 === "codex" ? parsed.codex?.binary : id7 === "cursor" ? parsed.cursor?.binary ?? env.DSH_REMOTE_CURSOR_BINARY ?? env.DSH_REMOTE_ACP_BINARY : void 0;
         const cwd2 = configured?.cwd ?? legacy?.cwd;
         return {
           id: id7,
-          enabled: configured?.enabled ?? legacy?.enabled ?? (id7 === "codex" ? codexEnabled : id7 === "cursor" ? cursorEnabled : id7 === "pi" ? true : id7 === "claude" ? true : id7 === "opencode" ? true : id7 === "hermes" || id7 === "kimi" ? false : parsed.acp !== void 0),
+          enabled: configured?.enabled ?? legacy?.enabled ?? (id7 === "codex" ? codexEnabled : id7 === "cursor" ? cursorEnabled : id7 === "pi" ? true : id7 === "claude" ? true : id7 === "opencode" ? true : id7 === "hermes" || id7 === "kimi" || id7 === "copilot" ? false : parsed.acp !== void 0),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id7] ?? id7,
-          args: id7 === "codex" ? ["app-server"] : configured?.args ?? legacy?.args ?? (id7 === "pi" || id7 === "claude" ? [] : ["acp"]),
+          args: id7 === "codex" ? ["app-server"] : configured?.args ?? legacy?.args ?? (id7 === "pi" || id7 === "claude" ? [] : id7 === "copilot" ? ["--acp"] : ["acp"]),
           ...cwd2 === void 0 ? {} : { cwd: cwd2 }
         };
       })
@@ -81517,7 +81517,7 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi"]);
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
 var AgentAcpClient = class {
   core;
   capabilities;
@@ -83276,6 +83276,7 @@ var OPENCODE_WORKSPACE_PREFIX = "opencode:cwd:";
 var CLAUDE_WORKSPACE_PREFIX = "claude:cwd:";
 var HERMES_WORKSPACE_PREFIX = "hermes:cwd:";
 var KIMI_WORKSPACE_PREFIX = "kimi:cwd:";
+var COPILOT_WORKSPACE_PREFIX = "copilot:cwd:";
 var CURSOR_PROVIDER = "cursor";
 var OPENCODE_PROVIDER = "opencode";
 var WORKSPACE_PREFIXES = {
@@ -83285,7 +83286,8 @@ var WORKSPACE_PREFIXES = {
   opencode: OPENCODE_WORKSPACE_PREFIX,
   claude: CLAUDE_WORKSPACE_PREFIX,
   hermes: HERMES_WORKSPACE_PREFIX,
-  kimi: KIMI_WORKSPACE_PREFIX
+  kimi: KIMI_WORKSPACE_PREFIX,
+  copilot: COPILOT_WORKSPACE_PREFIX
 };
 var BACKEND_LABELS = {
   cursor: "Cursor",
@@ -83294,7 +83296,8 @@ var BACKEND_LABELS = {
   opencode: "OpenCode",
   claude: "Claude",
   hermes: "Hermes",
-  kimi: "Kimi"
+  kimi: "Kimi",
+  copilot: "Copilot"
 };
 var BACKEND_PROVIDERS = {
   cursor: CURSOR_PROVIDER,
@@ -83303,7 +83306,8 @@ var BACKEND_PROVIDERS = {
   opencode: OPENCODE_PROVIDER,
   claude: "claude",
   hermes: "hermes",
-  kimi: "kimi"
+  kimi: "kimi",
+  copilot: "copilot"
 };
 function acpWorkspacePrefix(backend) {
   return WORKSPACE_PREFIXES[backend] ?? `${backend}:cwd:`;
@@ -83343,7 +83347,7 @@ async function discoverAcpVirtualWorkspaces(client, backend, signal) {
         });
       }
     } catch (error62) {
-      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi") throw error62;
+      if (backend === "pi" || backend === "claude" || backend === "hermes" || backend === "kimi" || backend === "copilot") throw error62;
     }
   }
   return [];
@@ -83996,7 +84000,8 @@ var SESSION_PREFIXES = {
   opencode: OPENCODE_SESSION_PREFIX,
   claude: "claude:",
   hermes: "hermes:",
-  kimi: "kimi:"
+  kimi: "kimi:",
+  copilot: "copilot:"
 };
 function piStreamOutcome(reason) {
   if (reason === "completed") return { kind: "completed" };
@@ -85885,7 +85890,7 @@ function normalizeAcpTodos(value) {
 
 // packages/plugin/src/acp/virtual-history.ts
 var VIRTUAL_ACP_HOST_PAGE_SIZE = 60;
-var STRICT_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var STRICT_HISTORY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi", "copilot"]);
 var IMAGE_ATTACHMENT_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "hermes", "kimi"]);
 function normalizeNativeEventEntry(value) {
   if (!isRecord6(value) || value.type !== "event" || !isRecord6(value.event)) return void 0;
@@ -86789,7 +86794,7 @@ function waitForTitle(delay2, signal) {
 }
 
 // packages/plugin/src/acp/virtual-workspace-sessions.ts
-var STRICT_DISCOVERY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "hermes", "kimi"]);
+var STRICT_DISCOVERY_BACKENDS = /* @__PURE__ */ new Set(["pi", "claude", "hermes", "kimi", "copilot"]);
 function isMethodNotFoundError(err5) {
   const code = err5 && typeof err5 === "object" && "code" in err5 ? err5.code : void 0;
   return code === "METHOD_NOT_FOUND" || code === "method-not-found" || code === -32601;
@@ -87477,13 +87482,14 @@ async function probeRemoteHostFeatures(client, clientVersion) {
   const opencode = available("opencode", "agent.acp.opencode.v1");
   const hermes = available("hermes", "agent.acp.hermes.v1");
   const kimi = available("kimi", "agent.acp.kimi.v1");
+  const copilot = available("copilot", "agent.acp.copilot.v1");
   if (remoteV1 && remoteV3) {
     throw new ClientModeError("INVALID_MESSAGE", "The remote Host advertised conflicting Harness Session formats.");
   }
   const sessionFormat = remoteV3 ? 3 : void 0;
   const remoteGateway = remoteV3 || remoteV1;
   const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_SESSION_TOOLS_CAPABILITY);
-  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
+  if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
   return {
@@ -87505,6 +87511,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
     claude,
     ...hermes ? { hermes: true } : {},
     ...kimi ? { kimi: true } : {},
+    ...copilot ? { copilot: true } : {},
     ...capabilities.has("agent.acp.antigravity.model-load.v1") ? { acpModelLoadsSession: true } : {},
     ...capabilities.has("agent.acp.opencode.archive.v1") ? { acpOpencodeArchive: true } : {},
     ...capabilities.has(ACP_SESSION_TOOLS_CAPABILITY) ? { acpSessionTools: true } : {},
@@ -87521,6 +87528,7 @@ function hasAcpFeature(features, backend) {
   if (backend === "claude") return Boolean(features.claude);
   if (backend === "hermes") return Boolean(features.hermes);
   if (backend === "kimi") return Boolean(features.kimi);
+  if (backend === "copilot") return Boolean(features.copilot);
   return features.workspaceTypes?.some((item) => item.id === backend && item.available && item.capability === `agent.acp.${backend}.v1`) ?? false;
 }
 
@@ -89454,7 +89462,8 @@ var BACKEND_DISPLAY_LABELS = /* @__PURE__ */ new Map([
   ["pi", "Pi"],
   ["opencode", "OpenCode"],
   ["claude", "Claude"],
-  ["hermes", "Hermes"]
+  ["hermes", "Hermes"],
+  ["copilot", "Copilot"]
 ]);
 async function probeRemoteCodexSupport(context, local) {
   const remote = context.activeRemote();
@@ -104643,7 +104652,7 @@ var ClientModeRuntime = class {
       if (remote.features.codex) {
         await read("codex", () => discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), activeSignal));
       }
-      const knownAcpBackends = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi"]);
+      const knownAcpBackends = /* @__PURE__ */ new Set(["cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"]);
       for (const wt of remote.features.workspaceTypes ?? []) {
         if (wt.id !== "codex" && wt.id !== "harness" && wt.available) knownAcpBackends.add(wt.id);
       }
@@ -106517,6 +106526,13 @@ var BUILTIN_ACP_SPECS = Object.freeze({
     kind: "npm_package",
     npmPackage: "@moonshot-ai/kimi-code",
     downloadUrl: "https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html"
+  }),
+  copilot: Object.freeze({
+    id: "copilot",
+    name: "Copilot",
+    kind: "npm_package",
+    npmPackage: "@github/copilot",
+    downloadUrl: "https://github.com/github/copilot-cli"
   })
 });
 function isBuiltinAcpBackend(id7) {
@@ -106663,6 +106679,16 @@ function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
           candidates.push(pJoin(dir, "opencode.exe"), pJoin(dir, "opencode.cmd"));
         }
         break;
+      case "copilot":
+        candidates.push(
+          pJoin(localAppData, "Microsoft", "WinGet", "Links", "copilot.exe"),
+          pJoin(localAppData, "Programs", "copilot", "copilot.exe"),
+          pJoin(home, ".local", "bin", "copilot.exe")
+        );
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, "copilot.exe"), pJoin(dir, "copilot.cmd"));
+        }
+        break;
     }
   } else {
     switch (id7) {
@@ -106727,6 +106753,12 @@ function buildCandidateBinaryPaths(id7, platform3, env, home, resolvedPrefix) {
           ...npmBinDirs.map((dir) => pJoin(dir, "kimi"))
         );
         break;
+      case "copilot":
+        candidates.push(
+          pJoin(home, ".local", "bin", "copilot"),
+          ...npmBinDirs.map((dir) => pJoin(dir, "copilot"))
+        );
+        break;
     }
   }
   return [...new Set(candidates.filter((p) => typeof p === "string" && p.trim().length > 0))];
@@ -106739,7 +106771,8 @@ var DEFAULT_BACKEND_COMMANDS = {
   claude: "claude-agent-acp",
   opencode: "opencode",
   hermes: "hermes",
-  kimi: "kimi"
+  kimi: "kimi",
+  copilot: "copilot"
 };
 async function lookupSystemPathAsync(command, platform3 = process.platform, checkExecutable = (candidate) => defaultCheckExecutableAsync(candidate, platform3)) {
   try {
@@ -116778,7 +116811,8 @@ var DEFAULT_LOGIN_COMMANDS = {
   opencode: "opencode auth login",
   claude: "claude login",
   hermes: "hermes setup",
-  kimi: "kimi login"
+  kimi: "kimi login",
+  copilot: "copilot login"
 };
 function parseInitializeMetadata(result) {
   if (!isRecord18(result)) {
@@ -116792,12 +116826,16 @@ function parseInitializeMetadata(result) {
   const rawInfo = isRecord18(result.agentInfo) ? result.agentInfo : void 0;
   const authMethods = Array.isArray(result.authMethods) ? result.authMethods.flatMap((item) => {
     if (!isRecord18(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
+    const terminalAuth = isRecord18(item._meta) && isRecord18(item._meta["terminal-auth"]) ? item._meta["terminal-auth"] : void 0;
+    const type = typeof item.type === "string" ? item.type : terminalAuth !== void 0 ? "terminal" : void 0;
+    const rawArgs = Array.isArray(item.args) ? item.args : Array.isArray(terminalAuth?.args) ? terminalAuth.args : void 0;
+    const args = rawArgs?.filter((arg) => typeof arg === "string").slice(0, 8).map(redactPaths);
     return [{
       id: item.id,
       name: item.name,
       ...typeof item.description === "string" ? { description: redactPaths(item.description) } : {},
-      ...typeof item.type === "string" ? { type: item.type } : {},
-      ...Array.isArray(item.args) ? { args: item.args.filter((arg) => typeof arg === "string").slice(0, 8).map(redactPaths) } : {}
+      ...type !== void 0 ? { type } : {},
+      ...args !== void 0 ? { args } : {}
     }];
   }) : [];
   return {
@@ -116839,13 +116877,15 @@ function detectUpstreamAuthFailure(backend, errorValue, authMethods = []) {
   const combined = `${messageText} ${dataMessage}`.trim();
   const lower = combined.toLowerCase();
   const browserOpenFailed = (rpcCode === -32602 || lower.includes("browser")) && lower.includes("open browser");
-  const isAuthError = rpcCode === -32e3 || browserOpenFailed || lower.includes("authentication required") || lower.includes("not logged in") || lower.includes("unauthorized") || lower.includes("api key") || lower.includes("auth") && lower.includes("login");
+  const isByokProviderError = backend === "copilot" && lower.includes("provider") && (lower.includes("auth") || lower.includes("credential") || lower.includes("token") || lower.includes("missing") || lower.includes("not configured") || lower.includes("key"));
+  const isAuthError = rpcCode === -32e3 || browserOpenFailed || isByokProviderError || lower.includes("authentication required") || lower.includes("not logged in") || lower.includes("unauthorized") || lower.includes("api key") || lower.includes("auth") && lower.includes("login");
   if (!isAuthError) return void 0;
   const terminalMethod = authMethods.find((method) => method.type === "terminal");
   const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend] ?? (terminalMethod?.args?.length ? `${backend} ${terminalMethod.args.join(" ")}` : void 0);
   const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
   const loginUrl = extractSafeHttpsUrl(combined);
-  const guidance = browserOpenFailed ? `Headless login cannot open a browser on this Host. Run \`${loginCommand ?? `${backend} login`}\` in a Host terminal (or configure the backend API key), then check again.` : terminalMethod ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}` : loginCommand ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.` : "Authentication required on this Host. Complete CLI login in a Host terminal and retry.";
+  const isProviderFailure = lower.includes("api key") || lower.includes("provider") || lower.includes("byok");
+  const guidance = browserOpenFailed ? `Headless login cannot open a browser on this Host. Run \`${loginCommand ?? `${backend} login`}\` in a Host terminal (or configure the backend API key), then check again.` : backend === "copilot" ? isProviderFailure ? `Model provider authentication failed on this Host. Check your Copilot model provider (BYOK) configuration or run \`${loginCommand ?? "copilot login"}\` in a Host terminal and retry.` : `Authentication required on this Host. Run \`${loginCommand ?? "copilot login"}\` in a Host terminal or check your Copilot model provider (BYOK) configuration and retry.` : terminalMethod ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}` : loginCommand ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.` : "Authentication required on this Host. Complete CLI login in a Host terminal and retry.";
   return {
     authStatus: "auth_required",
     errorCode: browserOpenFailed ? "ACP_HEADLESS_BROWSER_LOGIN_FAILED" : "ACP_AUTH_REQUIRED",
@@ -116855,7 +116895,7 @@ function detectUpstreamAuthFailure(backend, errorValue, authMethods = []) {
     ...authMethods.length > 0 ? { authMethods: [...authMethods] } : {}
   };
 }
-function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, ready) {
+function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, ready, options) {
   if (lastDiagnostic) {
     return {
       ...lastDiagnostic,
@@ -116866,7 +116906,7 @@ function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, read
   const terminalMethod = authMethods.find((method) => method.type === "terminal");
   const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend];
   const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
-  if (ready) {
+  if (ready && options?.authConfirmed !== false) {
     return {
       authStatus: "authenticated",
       ...authMethods.length > 0 ? { authMethods } : {},
@@ -116876,10 +116916,10 @@ function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, read
   return {
     authStatus: "unknown",
     ...authMethods.length > 0 ? { authMethods } : {},
-    ...terminalMethod ? {
-      guidance: redactPaths(terminalMethod.description ?? `Run \`${loginCommand ?? backend}\` in a Host terminal to configure credentials.`),
-      ...loginCommand ? { loginCommand } : {}
-    } : {}
+    ...terminalMethod && !ready ? {
+      guidance: redactPaths(terminalMethod.description ?? `Run \`${loginCommand ?? backend}\` in a Host terminal to configure credentials.`)
+    } : {},
+    ...terminalMethod && loginCommand ? { loginCommand } : {}
   };
 }
 function parseAvailableCommands(update) {
@@ -116918,9 +116958,15 @@ var KNOWN_LABELS = {
   opencode: "OpenCode",
   hermes: "Hermes",
   kimi: "Kimi",
+  copilot: "Copilot",
   antigravity: "Antigravity",
   pi: "Pi"
 };
+function isDisallowedBackendMode(backend, modeId) {
+  if (backend !== "copilot") return false;
+  const normalized = modeId.trim().toLowerCase();
+  return normalized === "autopilot" || normalized.endsWith("#autopilot");
+}
 var AcpSessionModelState = class {
   constructor(backend) {
     this.backend = backend;
@@ -116937,13 +116983,13 @@ var AcpSessionModelState = class {
     if (!record11(value)) return;
     const partial2 = options.partial === true || value.sessionUpdate === "config_option_update";
     if (record11(value.modes) && Array.isArray(value.modes.availableModes)) {
-      const availableModes = value.modes.availableModes.flatMap((item) => record11(item) && typeof item.id === "string" && typeof item.name === "string" ? [{
+      const availableModes = value.modes.availableModes.flatMap((item) => record11(item) && typeof item.id === "string" && typeof item.name === "string" && !isDisallowedBackendMode(this.backend, item.id) ? [{
         id: item.id,
         name: item.name,
         ...typeof item.description === "string" ? { description: item.description } : {}
       }] : []);
       this.modes = {
-        ...typeof value.modes.currentModeId === "string" ? { currentModeId: value.modes.currentModeId } : {},
+        ...typeof value.modes.currentModeId === "string" && !isDisallowedBackendMode(this.backend, value.modes.currentModeId) ? { currentModeId: value.modes.currentModeId } : {},
         availableModes
       };
       this.modeConfigId = void 0;
@@ -116965,14 +117011,14 @@ var AcpSessionModelState = class {
       }
       const modeOption = value.configOptions.find((option) => record11(option) && (option.id === "mode" || option.category === "mode"));
       if (record11(modeOption) && typeof modeOption.id === "string" && Array.isArray(modeOption.options)) {
-        const availableModes = flattenOptions(modeOption.options).flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" ? [{
+        const availableModes = flattenOptions(modeOption.options).flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" && !isDisallowedBackendMode(this.backend, option.value) ? [{
           id: option.value,
           name: option.name,
           ...typeof option.description === "string" ? { description: option.description } : {}
         }] : []);
         if (availableModes.length > 0 && this.modes.availableModes.length === 0) {
           this.modes = {
-            ...typeof modeOption.currentValue === "string" ? { currentModeId: modeOption.currentValue } : {},
+            ...typeof modeOption.currentValue === "string" && !isDisallowedBackendMode(this.backend, modeOption.currentValue) ? { currentModeId: modeOption.currentValue } : {},
             availableModes
           };
           this.modeConfigId = modeOption.id;
@@ -116980,7 +117026,17 @@ var AcpSessionModelState = class {
           this.modes = { ...this.modes, currentModeId: modeOption.currentValue };
         }
       }
-      this.legacy = false;
+      if (!partial2 && nextModel === void 0 && record11(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === "string") {
+        this.model = {
+          id: "model",
+          current: value.models.currentModelId,
+          options: value.models.availableModels.flatMap((model) => record11(model) && typeof model.modelId === "string" && typeof model.name === "string" ? [{ id: model.modelId, name: model.name }] : [])
+        };
+        this.effort = void 0;
+        this.legacy = true;
+      } else if (!partial2 || nextModel !== void 0) {
+        this.legacy = false;
+      }
     } else if (record11(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === "string") {
       this.model = {
         id: "model",
@@ -116991,7 +117047,7 @@ var AcpSessionModelState = class {
       this.legacy = true;
     } else if (value.sessionUpdate === "current_model_update" && typeof value.currentModelId === "string" && this.model) {
       this.model.current = value.currentModelId;
-    } else if (value.sessionUpdate === "current_mode_update" && typeof value.currentModeId === "string") {
+    } else if (value.sessionUpdate === "current_mode_update" && typeof value.currentModeId === "string" && !isDisallowedBackendMode(this.backend, value.currentModeId)) {
       this.modes = { ...this.modes, currentModeId: value.currentModeId };
     }
   }
@@ -117217,6 +117273,7 @@ var ADAPTER_LABELS = Object.freeze({
   claude: "Claude",
   hermes: "Hermes",
   kimi: "Kimi",
+  copilot: "Copilot",
   antigravity: "Antigravity"
 });
 var CursorAcpError = class extends Error {
@@ -117270,6 +117327,7 @@ var CursorAcpClient = class {
   sessionCommands = /* @__PURE__ */ new Map();
   initMetadata;
   lastAuthDiagnostic;
+  authConfirmed = false;
   /** Backend that owns this process: failure codes and log lines must name it. */
   get backend() {
     return this.options.backend ?? "cursor";
@@ -117280,6 +117338,14 @@ var CursorAcpClient = class {
   code(suffix) {
     return `${this.backend.toUpperCase()}_${suffix}`;
   }
+  markAuthConfirmed() {
+    this.authConfirmed = true;
+    this.lastAuthDiagnostic = void 0;
+  }
+  recordAuthDiagnostic(diagnostic) {
+    this.authConfirmed = false;
+    this.lastAuthDiagnostic = diagnostic;
+  }
   rpc = new AcpStdioJsonRpcChannel({
     getBackend: () => this.backend,
     getLabel: () => this.adapterLabel,
@@ -117288,13 +117354,15 @@ var CursorAcpClient = class {
     getProcess: () => this.process,
     getAuthMethods: () => this.initMetadata?.authMethods,
     onAuthDiagnostic: (diagnostic) => {
-      this.lastAuthDiagnostic = diagnostic;
+      this.recordAuthDiagnostic(diagnostic);
     },
     onInbound: (inbound) => this.handleInbound(inbound),
     onProtocolFailure: (code, cause) => this.handleProcessFailure(code, cause)
   });
   diagnostics() {
-    return buildAuthDiagnosticFromMetadata(this.backend, this.initMetadata, this.lastAuthDiagnostic, this.ready);
+    return buildAuthDiagnosticFromMetadata(this.backend, this.initMetadata, this.lastAuthDiagnostic, this.ready, {
+      authConfirmed: this.authConfirmed
+    });
   }
   capabilities() {
     return this.initMetadata?.agentCapabilities ?? {};
@@ -117371,7 +117439,9 @@ var CursorAcpClient = class {
       if (this.modelBusy.has(id7)) throw new CursorAcpError("PROMPT_IN_PROGRESS", "The ACP session is busy.");
       this.modelBusy.add(id7);
       try {
-        return await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
+        const result2 = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
+        this.markAuthConfirmed();
+        return result2;
       } finally {
         this.modelBusy.delete(id7);
       }
@@ -117402,6 +117472,10 @@ var CursorAcpClient = class {
       const state2 = (method === "session/load" ? this.modelStates.get(sessionId) : void 0) ?? new AcpSessionModelState(backend);
       state2.update(result);
       this.modelStates.set(sessionId, state2);
+      this.markAuthConfirmed();
+      if (backend === "copilot" && isRecord20(result) && isRecord20(result.modes)) {
+        return { ...result, modes: state2.modesCatalog() };
+      }
     }
     return result;
   }
@@ -117426,6 +117500,7 @@ var CursorAcpClient = class {
     this.closed = true;
     this.startupAbort.abort();
     this.ready = false;
+    this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
     this.rpc.failPending(new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`));
@@ -117500,6 +117575,7 @@ var CursorAcpClient = class {
       if (this.process !== child) return;
       this.process = void 0;
       this.ready = false;
+      this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
       this.rpc.failPending(new CursorAcpError(this.code("ACP_EXITED"), `${this.adapterLabel} ACP exited unexpectedly.`));
@@ -117517,7 +117593,8 @@ var CursorAcpClient = class {
         protocolVersion: 1,
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
-          terminal: false
+          terminal: false,
+          ...this.options.clientCapabilitiesMeta !== void 0 ? { _meta: this.options.clientCapabilitiesMeta } : {}
         },
         clientInfo: {
           name: "deepseek_harness_remote",
@@ -117531,10 +117608,12 @@ var CursorAcpClient = class {
       }
       this.assertStarting(child);
       this.lastAuthDiagnostic = void 0;
+      this.authConfirmed = this.options.deferAuthConfirmation !== true;
       this.ready = true;
       this.logger?.info(`${this.adapterLabel} ACP ready`);
     } catch (error62) {
       this.ready = false;
+      this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
       if (this.process === child) this.process = void 0;
@@ -117564,6 +117643,9 @@ var CursorAcpClient = class {
     const params = inbound.params;
     if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord20(params) && typeof params.sessionId === "string") {
       this.modelStates.get(params.sessionId)?.update(params.update);
+      if (isRecord20(params.update) && params.update.sessionUpdate === "current_mode_update" && typeof params.update.currentModeId === "string" && isDisallowedBackendMode(this.options.modelBackend ?? this.backend, params.update.currentModeId)) {
+        return;
+      }
       if (isRecord20(params.update) && params.update.sessionUpdate === "available_commands_update") {
         this.sessionCommands.delete(params.sessionId);
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update));
@@ -117577,6 +117659,7 @@ var CursorAcpClient = class {
   }
   handleProcessFailure(code, cause) {
     this.ready = false;
+    this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }));
@@ -119734,11 +119817,27 @@ var MAX_LOAD_TOMBSTONES = 256;
 var MAX_HISTORY_METADATA = 64;
 var ClaudeAcpClient = class extends CursorAcpClient {
   constructor(binary = "claude-agent-acp", logger2, spawnAcp, retention = {}, backend = "claude") {
-    const config2 = { args: retention.args ?? [], cwd: retention.cwd, authenticationMethod: null, modelBackend: backend, backend };
+    const config2 = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...retention.clientCapabilitiesMeta !== void 0 ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {},
+      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}
+    };
+    const historyConfig = {
+      args: retention.args ?? [],
+      cwd: retention.cwd,
+      authenticationMethod: null,
+      modelBackend: backend,
+      backend,
+      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}
+    };
     super(binary, logger2, spawnAcp, config2);
     this.retention = retention;
     this.historyLogger = logger2;
-    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, config2);
+    this.makeClient = () => new CursorAcpClient(binary, logger2, spawnAcp, historyConfig);
     this.modelLabel = backend;
     super.onUnavailable(() => {
       this.live.clear();
@@ -120178,6 +120277,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       const result = await reader.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
       signal?.throwIfAborted();
       this.assertLoaded(result, sessionId);
+      this.markAuthConfirmed();
       if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
       const folded = accumulator.finish();
       if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
@@ -120189,6 +120289,9 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       }
       return folded.events;
     } catch (error62) {
+      if (error62 instanceof CursorAcpError && error62.authDiagnostic !== void 0) {
+        this.recordAuthDiagnostic(error62.authDiagnostic);
+      }
       signal?.throwIfAborted();
       if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
       throw error62;
@@ -120427,6 +120530,27 @@ function abortReasonError(signal) {
 function isRecord23(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+// packages/plugin/src/acp/adapters/copilot-process.ts
+var COPILOT_ACP_COMMAND = "copilot";
+var COPILOT_ACP_ARGS = ["--acp"];
+var CopilotAcpClient = class extends ClaudeAcpClient {
+  constructor(binary = COPILOT_ACP_COMMAND, logger2, spawnAcp, options = {}) {
+    const interactive = options.interactive !== false;
+    super(
+      binary,
+      logger2,
+      spawnAcp,
+      {
+        ...options,
+        args: options.args ?? [...COPILOT_ACP_ARGS],
+        deferAuthConfirmation: true,
+        ...interactive ? { clientCapabilitiesMeta: { "github.com/copilot": { interactive: true } } } : {}
+      },
+      "copilot"
+    );
+  }
+};
 
 // packages/plugin/src/acp/adapters/pi-process.ts
 var PiAcpClient = class extends IsolatedAcpClient {
@@ -123813,7 +123937,7 @@ var DETACHED_ACP_APPROVAL_METHODS = /* @__PURE__ */ new Set([
 ]);
 var BACKEND_STABLE_MS = 3e4;
 var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
-var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi"]);
+var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi", "copilot"]);
 var ACP_DIRECTORY_ENTRY_LIMIT = 500;
 var MAX_BUFFERED_ACP_FRAMES = 200;
 var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
@@ -123859,6 +123983,7 @@ var AcpRemoteGateway = class {
       if (backend.id === "claude") return new ClaudeAcpClient(binary, targetLogger, void 0, options);
       if (backend.id === "hermes") return new HermesAcpClient(binary, targetLogger, void 0, options);
       if (backend.id === "kimi") return new KimiAcpClient(binary, targetLogger, void 0, options);
+      if (backend.id === "copilot") return new CopilotAcpClient(binary, targetLogger, void 0, options);
       if (backend.id === "pi") return new PiAcpClient(binary, targetLogger, options);
       if (backend.id === "opencode") {
         return new OpencodeAcpClient(binary, targetLogger, void 0, { args: backend.args, cwd: backend.cwd });
@@ -124622,7 +124747,7 @@ var AcpRemoteGateway = class {
       const requested = typeof call.params.backend === "string" ? call.params.backend : selected ?? this.defaultBackend();
       if (selected !== void 0 && selected !== requested) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       const client = this.requireAcp(requested);
-      const supportsImages = requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true;
+      const supportsImages = requested !== "copilot" && (requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true);
       if (Array.isArray(call.params.prompt) && call.params.prompt.some((part) => isRecord28(part) && part.type === "image") && !supportsImages) {
         throw new RpcError("METHOD_NOT_ALLOWED", "This ACP backend does not accept image prompts.");
       }
@@ -126169,7 +126294,7 @@ var AcpRemoteGateway = class {
     const inst = this.backendInstances.get(actualBackend);
     const caps = inst?.client.capabilities?.() ?? {};
     const authMethods = inst?.client.authMethods?.() ?? [];
-    const supportsImage = actualBackend === "antigravity" || actualBackend === "hermes" || actualBackend === "kimi" || caps.promptCapabilities?.image === true;
+    const supportsImage = actualBackend !== "copilot" && (actualBackend === "antigravity" || actualBackend === "hermes" || actualBackend === "kimi" || caps.promptCapabilities?.image === true);
     return {
       protocolVersion: requested,
       agentInfo: {
@@ -126534,6 +126659,12 @@ function cursorBinaryCandidates(configured) {
       join18(userHome, ".kimi-code", "bin", "kimi"),
       join18(userHome, ".local", "bin", "kimi"),
       "kimi"
+    ];
+  }
+  if (configured === "copilot") {
+    return [
+      join18(userHome, ".local", "bin", "copilot"),
+      "copilot"
     ];
   }
   return [configured];
@@ -127275,7 +127406,7 @@ var PluginControlRuntime = class {
   async removeAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     const id7 = record12(payload).id;
-    if (typeof id7 !== "string" || ["codex", "cursor", "antigravity", "pi", "claude", "opencode", "hermes", "kimi"].includes(id7)) throw new ClientModeError("INVALID_MESSAGE", "Only custom ACP backends can be removed.");
+    if (typeof id7 !== "string" || ["codex", "cursor", "antigravity", "pi", "claude", "opencode", "hermes", "kimi", "copilot"].includes(id7)) throw new ClientModeError("INVALID_MESSAGE", "Only custom ACP backends can be removed.");
     const current = resolveConfig(this.settings.get());
     const backends = (current.acp?.backends ?? []).filter((item) => item.id !== id7);
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }));
@@ -127311,6 +127442,7 @@ var PluginControlRuntime = class {
       antigravity: ["acp"],
       hermes: ["acp"],
       kimi: ["acp"],
+      copilot: ["--acp"],
       opencode: ["acp"],
       pi: [],
       claude: []
@@ -127685,7 +127817,7 @@ async function backendCommandAvailableAsync(backend, command) {
   if (!command || typeof command !== "string" || command.trim().length === 0) return false;
   const trimmed = command.trim();
   if (await defaultCheckExecutableAsync(trimmed)) return true;
-  const candidates = backend === "codex" ? await codexBinaryCandidatesAsync(trimmed) : backend === "cursor" || backend === "antigravity" || backend === "opencode" || backend === "kimi" ? cursorBinaryCandidates(trimmed) : [trimmed];
+  const candidates = backend === "codex" ? await codexBinaryCandidatesAsync(trimmed) : backend === "cursor" || backend === "antigravity" || backend === "opencode" || backend === "kimi" || backend === "copilot" ? cursorBinaryCandidates(trimmed) : [trimmed];
   for (const candidate of candidates) {
     if (await defaultCheckExecutableAsync(candidate)) return true;
     if (!hasPathSeparator(candidate) && await lookupSystemPathAsync(candidate) !== void 0) return true;

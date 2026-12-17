@@ -19,6 +19,7 @@ export function isDrawerBackendAvailable(target: AgentBackend): boolean {
     case 'claude': return useAppStore.getState().claudeAvailable
     case 'hermes': return useAppStore.getState().hermesAvailable
     case 'kimi': return useAppStore.getState().kimiAvailable
+    case 'copilot': return useAppStore.getState().copilotAvailable
     default: return selectCustomAcpBackends(useAppStore.getState()).includes(target)
   }
 }
@@ -40,12 +41,13 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
   const claudeAvailable = useStoreGateSelector(useAppStore, state => state.claudeAvailable, gate)
   const hermesAvailable = useStoreGateSelector(useAppStore, state => state.hermesAvailable, gate)
   const kimiAvailable = useStoreGateSelector(useAppStore, state => state.kimiAvailable, gate)
+  const copilotAvailable = useStoreGateSelector(useAppStore, state => state.copilotAvailable, gate)
   const customAcpBackends = useStoreGateSelector(useAppStore, selectCustomAcpBackends, gate)
   const availableBackends = useStoreGateSelector(useAppStore, state => [
     'harness', state.codexAvailable && 'codex', state.cursorAvailable && 'cursor',
     state.antigravityAvailable && 'antigravity', state.piAvailable && 'pi',
     state.opencodeAvailable && 'opencode', state.claudeAvailable && 'claude',
-    state.hermesAvailable && 'hermes', state.kimiAvailable && 'kimi', ...selectCustomAcpBackends(state),
+    state.hermesAvailable && 'hermes', state.kimiAvailable && 'kimi', state.copilotAvailable && 'copilot', ...selectCustomAcpBackends(state),
   ].filter(Boolean).join(','), gate)
   const attentionItems = useStoreGateSelector(useAttentionStore, state => state.items, gate)
   const hasTrustedHost = useStoreGateSelector(useAppStore, state => state.devices.some(d => d.trusted), gate)
@@ -135,6 +137,7 @@ export function useDrawerStore(gate: StoreGate, backend: AgentBackend) {
     claudeAvailable,
     hermesAvailable,
     kimiAvailable,
+    copilotAvailable,
     customAcpBackends,
     attentionStatusBySession,
     hasTrustedHost,

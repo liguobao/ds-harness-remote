@@ -170,12 +170,13 @@ Host 启动本机支持ACP 的Agent，通过ds-harness-remote 通道传递 Promp
 - **Claude**：通过本机已授权的 `claude-agent-acp` 接入，需在设置中开启；支持文字与审批，暂不支持图片。
 - **Hermes**：通过 `hermes acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型选择。
 - **Kimi**：通过 `kimi acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型/思考强度/模式选择。
+- **Copilot**：通过 `copilot --acp` 接入，需在设置中开启；支持文字、流式输出、逐次审批与模型/推理强度/模式选择（禁用 Autopilot）。
 
-Claude、Hermes 和 Kimi 均支持直接 Files/Terminal 访问，复用 Host 的工作区路径隔离与终端权限设置。
+Claude、Hermes、Kimi 和 Copilot 均支持直接 Files/Terminal 访问，复用 Host 的工作区路径隔离与终端权限设置。
 
 配置与后端适配开发见 [Agent 工作区接入指南](acp-remote.md)。
 
-Desktop/Android 的 Cursor、Claude、Hermes、Kimi、Pi、OpenCode、AGY 模型选择使用 Host 实际模型目录，由Agent ACP决定
+Desktop/Android 的 Cursor、Claude、Hermes、Kimi、Copilot、Pi、OpenCode、AGY 模型选择使用 Host 实际模型目录，由Agent ACP决定
 
 思考强度选项以上游实际提供为准。Cursor 每个会话使用独立进程，切换模型不会影响其他会话。
 

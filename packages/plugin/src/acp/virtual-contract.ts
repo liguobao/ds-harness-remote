@@ -27,6 +27,7 @@ const SESSION_PREFIXES: Record<string, string> = {
   claude: 'claude:',
   hermes: 'hermes:',
   kimi: 'kimi:',
+  copilot: 'copilot:',
 }
 
 export type JsonRecord = Record<string, unknown>

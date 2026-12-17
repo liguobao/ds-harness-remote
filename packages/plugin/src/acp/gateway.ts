@@ -37,6 +37,7 @@ import {
 import { ClaudeAcpClient } from './adapters/claude-process.js'
 import { HermesAcpClient } from './adapters/hermes-process.js'
 import { KimiAcpClient } from './adapters/kimi-process.js'
+import { CopilotAcpClient } from './adapters/copilot-process.js'
 import { PiAcpClient } from './adapters/pi-process.js'
 import { AntigravityAcpClient, AntigravityAcpError } from './adapters/antigravity-process.js'
 import {
@@ -80,7 +81,7 @@ const DETACHED_ACP_APPROVAL_METHODS: ReadonlySet<string> = new Set([
 const BACKEND_STABLE_MS = 30_000
 
 const DEFAULT_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
-const STRICT_CATALOG_BACKENDS: ReadonlySet<string> = new Set(['pi', 'claude', 'opencode', 'hermes', 'kimi'])
+const STRICT_CATALOG_BACKENDS: ReadonlySet<string> = new Set(['pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'])
 const ACP_DIRECTORY_ENTRY_LIMIT = 500
 const MAX_BUFFERED_ACP_FRAMES = 200
 const ACP_FRAME_BUFFER_TTL_MS = 5 * 60_000
@@ -265,6 +266,7 @@ export class AcpRemoteGateway {
       if (backend.id === 'claude') return new ClaudeAcpClient(binary, targetLogger, undefined, options)
       if (backend.id === 'hermes') return new HermesAcpClient(binary, targetLogger, undefined, options)
       if (backend.id === 'kimi') return new KimiAcpClient(binary, targetLogger, undefined, options)
+      if (backend.id === 'copilot') return new CopilotAcpClient(binary, targetLogger, undefined, options)
       if (backend.id === 'pi') return new PiAcpClient(binary, targetLogger, options)
       if (backend.id === 'opencode') {
         return new OpencodeAcpClient(binary, targetLogger, undefined, { args: backend.args, cwd: backend.cwd })
@@ -1083,10 +1085,10 @@ export class AcpRemoteGateway {
       const requested = typeof call.params.backend === 'string' ? call.params.backend : selected ?? this.defaultBackend()
       if (selected !== undefined && selected !== requested) throw new RpcError('INVALID_MESSAGE', 'The ACP session backend does not match.')
       const client = this.requireAcp(requested)
-      const supportsImages = requested === 'antigravity'
+      const supportsImages = requested !== 'copilot' && (requested === 'antigravity'
         || requested === 'hermes'
         || requested === 'kimi'
-        || client.capabilities?.()?.promptCapabilities?.image === true
+        || client.capabilities?.()?.promptCapabilities?.image === true)
       if (Array.isArray(call.params.prompt) && call.params.prompt.some(part => isRecord(part) && part.type === 'image') && !supportsImages) {
         throw new RpcError('METHOD_NOT_ALLOWED', 'This ACP backend does not accept image prompts.')
       }
@@ -2876,10 +2878,10 @@ export class AcpRemoteGateway {
     const inst = this.backendInstances.get(actualBackend)
     const caps = inst?.client.capabilities?.() ?? {}
     const authMethods = inst?.client.authMethods?.() ?? []
-    const supportsImage = actualBackend === 'antigravity'
+    const supportsImage = actualBackend !== 'copilot' && (actualBackend === 'antigravity'
       || actualBackend === 'hermes'
       || actualBackend === 'kimi'
-      || caps.promptCapabilities?.image === true
+      || caps.promptCapabilities?.image === true)
     return {
       protocolVersion: requested,
       agentInfo: {
@@ -3295,6 +3297,12 @@ export function cursorBinaryCandidates(configured: string): string[] {
       join(userHome, '.kimi-code', 'bin', 'kimi'),
       join(userHome, '.local', 'bin', 'kimi'),
       'kimi',
+    ]
+  }
+  if (configured === 'copilot') {
+    return [
+      join(userHome, '.local', 'bin', 'copilot'),
+      'copilot',
     ]
   }
   return [configured]

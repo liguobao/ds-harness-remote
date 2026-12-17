@@ -40,6 +40,7 @@ export interface RemoteHostFeatures {
   claude?: boolean
   hermes?: boolean
   kimi?: boolean
+  copilot?: boolean
   acpModelLoadsSession?: boolean
   acpOpencodeArchive?: boolean
   acpSessionTools?: boolean

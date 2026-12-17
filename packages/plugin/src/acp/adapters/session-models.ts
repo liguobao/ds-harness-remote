@@ -13,8 +13,15 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   opencode: 'OpenCode',
   hermes: 'Hermes',
   kimi: 'Kimi',
+  copilot: 'Copilot',
   antigravity: 'Antigravity',
   pi: 'Pi',
+}
+
+export function isDisallowedBackendMode(backend: string, modeId: string): boolean {
+  if (backend !== 'copilot') return false
+  const normalized = modeId.trim().toLowerCase()
+  return normalized === 'autopilot' || normalized.endsWith('#autopilot')
 }
 
 /** Only configuration advertised by this session may be selected. */
@@ -34,6 +41,7 @@ export class AcpSessionModelState {
     if (record(value.modes) && Array.isArray(value.modes.availableModes)) {
       const availableModes = value.modes.availableModes.flatMap<AcpModeOption>(item => (
         record(item) && typeof item.id === 'string' && typeof item.name === 'string'
+        && !isDisallowedBackendMode(this.backend, item.id)
           ? [{
               id: item.id,
               name: item.name,
@@ -42,7 +50,9 @@ export class AcpSessionModelState {
           : []
       ))
       this.modes = {
-        ...(typeof value.modes.currentModeId === 'string' ? { currentModeId: value.modes.currentModeId } : {}),
+        ...(typeof value.modes.currentModeId === 'string' && !isDisallowedBackendMode(this.backend, value.modes.currentModeId)
+          ? { currentModeId: value.modes.currentModeId }
+          : {}),
         availableModes,
       }
       this.modeConfigId = undefined
@@ -68,6 +78,7 @@ export class AcpSessionModelState {
       if (record(modeOption) && typeof modeOption.id === 'string' && Array.isArray(modeOption.options)) {
         const availableModes = flattenOptions(modeOption.options).flatMap<AcpModeOption>(option => (
           record(option) && typeof option.value === 'string' && typeof option.name === 'string'
+          && !isDisallowedBackendMode(this.backend, option.value)
             ? [{
                 id: option.value,
                 name: option.name,
@@ -77,7 +88,9 @@ export class AcpSessionModelState {
         ))
         if (availableModes.length > 0 && this.modes.availableModes.length === 0) {
           this.modes = {
-            ...(typeof modeOption.currentValue === 'string' ? { currentModeId: modeOption.currentValue } : {}),
+            ...(typeof modeOption.currentValue === 'string' && !isDisallowedBackendMode(this.backend, modeOption.currentValue)
+              ? { currentModeId: modeOption.currentValue }
+              : {}),
             availableModes,
           }
           this.modeConfigId = modeOption.id
@@ -85,7 +98,18 @@ export class AcpSessionModelState {
           this.modes = { ...this.modes, currentModeId: modeOption.currentValue }
         }
       }
-      this.legacy = false
+      if (!partial && nextModel === undefined && record(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === 'string') {
+        this.model = {
+          id: 'model',
+          current: value.models.currentModelId,
+          options: value.models.availableModels.flatMap(model => record(model) && typeof model.modelId === 'string' && typeof model.name === 'string'
+            ? [{ id: model.modelId, name: model.name }] : []),
+        }
+        this.effort = undefined
+        this.legacy = true
+      } else if (!partial || nextModel !== undefined) {
+        this.legacy = false
+      }
     } else if (record(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === 'string') {
       this.model = {
         id: 'model',
@@ -97,7 +121,8 @@ export class AcpSessionModelState {
       this.legacy = true
     } else if (value.sessionUpdate === 'current_model_update' && typeof value.currentModelId === 'string' && this.model) {
       this.model.current = value.currentModelId
-    } else if (value.sessionUpdate === 'current_mode_update' && typeof value.currentModeId === 'string') {
+    } else if (value.sessionUpdate === 'current_mode_update' && typeof value.currentModeId === 'string'
+      && !isDisallowedBackendMode(this.backend, value.currentModeId)) {
       this.modes = { ...this.modes, currentModeId: value.currentModeId }
     }
   }

@@ -26,6 +26,7 @@ export function harnessDisplayName(value: string): string {
     case 'claude': return 'Claude'
     case 'hermes': return 'Hermes'
     case 'kimi': return 'Kimi'
+    case 'copilot': return 'Copilot'
     case 'cursor': return 'Cursor'
     case 'antigravity': return 'Antigravity'
     case 'opencode': return 'OpenCode'

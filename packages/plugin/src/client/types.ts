@@ -68,6 +68,7 @@ export interface RemoteStatus {
     claude?: boolean
     hermes?: boolean
     kimi?: boolean
+    copilot?: boolean
     workspaceTypes?: ReadonlyArray<{ id: string; name: string; capability: string; available: boolean }>
   }
   network?: RemoteNetworkDetails

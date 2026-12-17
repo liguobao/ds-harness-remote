@@ -108,6 +108,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         claudeAvailable: false,
         hermesAvailable: false,
         kimiAvailable: false,
+        copilotAvailable: false,
         workspaceCatalog: undefined,
         workspaces: sameHost ? state.workspaces : cached?.workspaces ?? [],
         sessions: sameHost ? state.sessions : cached?.sessions ?? [],
@@ -231,6 +232,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   claudeAvailable: false,
                   hermesAvailable: false,
                   kimiAvailable: false,
+                  copilotAvailable: false,
                   permissionSelecting: false,
                   modelSelecting: false,
                   agentPresetSelecting: false,
@@ -277,6 +279,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           claudeAvailable: runtime.connection.hasClaude(),
           hermesAvailable: runtime.connection.hasHermes(),
           kimiAvailable: runtime.connection.hasKimi(),
+          copilotAvailable: runtime.connection.hasCopilot(),
           customAcpBackends: runtime.connection.customAcpBackends?.() ?? [],
           connectionStage: 'ready',
           connectionNetworkDetails,
@@ -347,6 +350,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           claudeAvailable: false,
           hermesAvailable: false,
           kimiAvailable: false,
+          copilotAvailable: false,
           error: message,
         })
         return false
@@ -500,6 +504,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         claudeAvailable: false,
         hermesAvailable: false,
         kimiAvailable: false,
+        copilotAvailable: false,
         workspaceCatalog: undefined,
         workspaces: [],
         archivedSessionIds: [],
@@ -563,6 +568,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           claudeAvailable: false,
           hermesAvailable: false,
           kimiAvailable: false,
+          copilotAvailable: false,
           sessions: state.sessions.map(item =>
             (isAcpManagedBackend(item.backend) || item.backend === 'codex') && item.running ? { ...item, running: false } : item,
           ),

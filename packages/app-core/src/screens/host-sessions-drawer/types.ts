@@ -36,6 +36,7 @@ export const HARNESS_OPTIONS: HarnessOption[] = [
   { value: 'claude', name: 'Claude' },
   { value: 'hermes', name: 'Hermes' },
   { value: 'kimi', name: 'Kimi' },
+  { value: 'copilot', name: 'Copilot' },
   { value: 'cursor', name: 'Cursor' },
   { value: 'antigravity', name: 'Antigravity' },
   { value: 'opencode', name: 'OpenCode' },

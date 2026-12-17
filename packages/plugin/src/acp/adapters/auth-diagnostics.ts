@@ -26,6 +26,7 @@ const DEFAULT_LOGIN_COMMANDS: Readonly<Record<string, string>> = {
   claude: 'claude login',
   hermes: 'hermes setup',
   kimi: 'kimi login',
+  copilot: 'copilot login',
 }
 
 export function parseInitializeMetadata(result: unknown): AcpInitializeMetadata {
@@ -41,12 +42,26 @@ export function parseInitializeMetadata(result: unknown): AcpInitializeMetadata 
   const authMethods: AcpAuthMethod[] = Array.isArray(result.authMethods)
     ? result.authMethods.flatMap<AcpAuthMethod>(item => {
         if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
+        const terminalAuth = isRecord(item._meta) && isRecord(item._meta['terminal-auth'])
+          ? item._meta['terminal-auth']
+          : undefined
+        const type = typeof item.type === 'string'
+          ? item.type
+          : terminalAuth !== undefined
+            ? 'terminal'
+            : undefined
+        const rawArgs = Array.isArray(item.args)
+          ? item.args
+          : Array.isArray(terminalAuth?.args)
+            ? terminalAuth.args
+            : undefined
+        const args = rawArgs?.filter((arg): arg is string => typeof arg === 'string').slice(0, 8).map(redactPaths)
         return [{
           id: item.id,
           name: item.name,
           ...(typeof item.description === 'string' ? { description: redactPaths(item.description) } : {}),
-          ...(typeof item.type === 'string' ? { type: item.type } : {}),
-          ...(Array.isArray(item.args) ? { args: item.args.filter((arg): arg is string => typeof arg === 'string').slice(0, 8).map(redactPaths) } : {}),
+          ...(type !== undefined ? { type } : {}),
+          ...(args !== undefined ? { args } : {}),
         }]
       })
     : []
@@ -94,8 +109,12 @@ export function detectUpstreamAuthFailure(
   const combined = `${messageText} ${dataMessage}`.trim()
   const lower = combined.toLowerCase()
   const browserOpenFailed = (rpcCode === -32602 || lower.includes('browser')) && lower.includes('open browser')
+  const isByokProviderError = backend === 'copilot'
+    && lower.includes('provider')
+    && (lower.includes('auth') || lower.includes('credential') || lower.includes('token') || lower.includes('missing') || lower.includes('not configured') || lower.includes('key'))
   const isAuthError = rpcCode === -32000
     || browserOpenFailed
+    || isByokProviderError
     || lower.includes('authentication required')
     || lower.includes('not logged in')
     || lower.includes('unauthorized')
@@ -108,13 +127,18 @@ export function detectUpstreamAuthFailure(
     ?? (terminalMethod?.args?.length ? `${backend} ${terminalMethod.args.join(' ')}` : undefined)
   const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : undefined
   const loginUrl = extractSafeHttpsUrl(combined)
+  const isProviderFailure = lower.includes('api key') || lower.includes('provider') || lower.includes('byok')
   const guidance = browserOpenFailed
     ? `Headless login cannot open a browser on this Host. Run \`${loginCommand ?? `${backend} login`}\` in a Host terminal (or configure the backend API key), then check again.`
-    : terminalMethod
-      ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}`
-      : loginCommand
-        ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.`
-        : 'Authentication required on this Host. Complete CLI login in a Host terminal and retry.'
+    : backend === 'copilot'
+      ? (isProviderFailure
+        ? `Model provider authentication failed on this Host. Check your Copilot model provider (BYOK) configuration or run \`${loginCommand ?? 'copilot login'}\` in a Host terminal and retry.`
+        : `Authentication required on this Host. Run \`${loginCommand ?? 'copilot login'}\` in a Host terminal or check your Copilot model provider (BYOK) configuration and retry.`)
+      : terminalMethod
+        ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}`
+        : loginCommand
+          ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.`
+          : 'Authentication required on this Host. Complete CLI login in a Host terminal and retry.'
 
   return {
     authStatus: 'auth_required',
@@ -131,6 +155,7 @@ export function buildAuthDiagnosticFromMetadata(
   metadata: AcpInitializeMetadata | undefined,
   lastDiagnostic: AcpAuthDiagnostic | undefined,
   ready: boolean,
+  options?: { authConfirmed?: boolean },
 ): AcpAuthDiagnostic {
   if (lastDiagnostic) {
     return {
@@ -142,7 +167,7 @@ export function buildAuthDiagnosticFromMetadata(
   const terminalMethod = authMethods.find(method => method.type === 'terminal')
   const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend]
   const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : undefined
-  if (ready) {
+  if (ready && options?.authConfirmed !== false) {
     return {
       authStatus: 'authenticated',
       ...(authMethods.length > 0 ? { authMethods } : {}),
@@ -152,10 +177,10 @@ export function buildAuthDiagnosticFromMetadata(
   return {
     authStatus: 'unknown',
     ...(authMethods.length > 0 ? { authMethods } : {}),
-    ...(terminalMethod ? {
+    ...(terminalMethod && !ready ? {
       guidance: redactPaths(terminalMethod.description ?? `Run \`${loginCommand ?? backend}\` in a Host terminal to configure credentials.`),
-      ...(loginCommand ? { loginCommand } : {}),
     } : {}),
+    ...(terminalMethod && loginCommand ? { loginCommand } : {}),
   }
 }
 

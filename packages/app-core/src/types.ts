@@ -3,7 +3,7 @@ import type { CodexSubagentActivity, HarnessRemoteSession } from '@ds-harness-re
 import type { AdaptiveConnectionDetails } from '@ds-harness-remote/webrtc'
 import { strings as zhCN } from './locales/i18n'
 
-export type AgentBackend = 'harness' | 'codex' | 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | (string & {})
+export type AgentBackend = 'harness' | 'codex' | 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | 'copilot' | (string & {})
 
 export type ConnectionPhase =
   | 'disconnected'

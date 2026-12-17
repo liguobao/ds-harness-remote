@@ -5,7 +5,7 @@ import {
   parseInitializeMetadata,
   type AcpInitializeMetadata,
 } from './auth-diagnostics.js'
-import { AcpSessionModelState } from './session-models.js'
+import { AcpSessionModelState, isDisallowedBackendMode } from './session-models.js'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { canSignalChild, isPromiseLike, spawnCommandAsync } from '../windows-spawn.js'
 import { Buffer } from 'node:buffer'
@@ -48,6 +48,7 @@ export const ADAPTER_LABELS: Readonly<Record<string, string>> = Object.freeze({
   claude: 'Claude',
   hermes: 'Hermes',
   kimi: 'Kimi',
+  copilot: 'Copilot',
   antigravity: 'Antigravity',
 })
 
@@ -68,6 +69,10 @@ export interface CursorAcpOptions {
   cwd?: string
   /** null uses Host-local pre-authentication; undefined preserves Cursor login. */
   authenticationMethod?: string | null
+  /** Optional `_meta` block attached to `initialize.params.clientCapabilities`. */
+  clientCapabilitiesMeta?: Record<string, unknown>
+  /** Keep `authStatus` as `'unknown'` after `initialize` until a real session call succeeds or fails auth. */
+  deferAuthConfirmation?: boolean
 }
 
 export interface AcpHistoryMetadata {
@@ -149,11 +154,22 @@ export class CursorAcpClient implements CursorAcpLike {
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
   private initMetadata?: AcpInitializeMetadata
   private lastAuthDiagnostic?: AcpAuthDiagnostic
+  private authConfirmed = false
 
   /** Backend that owns this process: failure codes and log lines must name it. */
   private get backend(): AcpAdapterBackend { return this.options.backend ?? 'cursor' }
   private get adapterLabel(): string { return ADAPTER_LABELS[this.backend] ?? this.backend }
   private code(suffix: string): string { return `${this.backend.toUpperCase()}_${suffix}` }
+
+  protected markAuthConfirmed(): void {
+    this.authConfirmed = true
+    this.lastAuthDiagnostic = undefined
+  }
+
+  protected recordAuthDiagnostic(diagnostic: AcpAuthDiagnostic): void {
+    this.authConfirmed = false
+    this.lastAuthDiagnostic = diagnostic
+  }
 
   private readonly rpc = new AcpStdioJsonRpcChannel({
     getBackend: () => this.backend,
@@ -162,13 +178,15 @@ export class CursorAcpClient implements CursorAcpLike {
     errorCode: suffix => this.code(suffix),
     getProcess: () => this.process,
     getAuthMethods: () => this.initMetadata?.authMethods,
-    onAuthDiagnostic: diagnostic => { this.lastAuthDiagnostic = diagnostic },
+    onAuthDiagnostic: diagnostic => { this.recordAuthDiagnostic(diagnostic) },
     onInbound: inbound => this.handleInbound(inbound),
     onProtocolFailure: (code, cause) => this.handleProcessFailure(code, cause),
   })
 
   diagnostics(): AcpAuthDiagnostic {
-    return buildAuthDiagnosticFromMetadata(this.backend, this.initMetadata, this.lastAuthDiagnostic, this.ready)
+    return buildAuthDiagnosticFromMetadata(this.backend, this.initMetadata, this.lastAuthDiagnostic, this.ready, {
+      authConfirmed: this.authConfirmed,
+    })
   }
 
   capabilities(): AcpInitializeMetadata['agentCapabilities'] {
@@ -243,8 +261,11 @@ export class CursorAcpClient implements CursorAcpLike {
     if (backend && method === 'session/prompt' && id) {
       if (this.modelBusy.has(id)) throw new CursorAcpError('PROMPT_IN_PROGRESS', 'The ACP session is busy.')
       this.modelBusy.add(id)
-      try { return await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS) }
-      finally { this.modelBusy.delete(id) }
+      try {
+        const result = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS)
+        this.markAuthConfirmed()
+        return result
+      } finally { this.modelBusy.delete(id) }
     }
     if (method === 'session/cancel') {
       this.write({ jsonrpc: '2.0', method, params })
@@ -274,6 +295,10 @@ export class CursorAcpClient implements CursorAcpLike {
       const state = (method === 'session/load' ? this.modelStates.get(sessionId) : undefined) ?? new AcpSessionModelState(backend)
       state.update(result)
       this.modelStates.set(sessionId, state)
+      this.markAuthConfirmed()
+      if (backend === 'copilot' && isRecord(result) && isRecord(result.modes)) {
+        return { ...result, modes: state.modesCatalog() }
+      }
     }
     return result
   }
@@ -304,6 +329,7 @@ export class CursorAcpClient implements CursorAcpLike {
     this.closed = true
     this.startupAbort.abort()
     this.ready = false
+    this.authConfirmed = false
     this.modelStates.clear()
     this.sessionCommands.clear()
     this.rpc.failPending(new CursorAcpError(this.code('CLOSED'), `${this.adapterLabel} ACP was closed.`))
@@ -370,6 +396,7 @@ export class CursorAcpClient implements CursorAcpLike {
       if (this.process !== child) return
       this.process = undefined
       this.ready = false
+      this.authConfirmed = false
       this.modelStates.clear()
       this.sessionCommands.clear()
       this.rpc.failPending(new CursorAcpError(this.code('ACP_EXITED'), `${this.adapterLabel} ACP exited unexpectedly.`))
@@ -389,6 +416,7 @@ export class CursorAcpClient implements CursorAcpLike {
         clientCapabilities: {
           fs: { readTextFile: false, writeTextFile: false },
           terminal: false,
+          ...(this.options.clientCapabilitiesMeta !== undefined ? { _meta: this.options.clientCapabilitiesMeta } : {}),
         },
         clientInfo: {
           name: 'deepseek_harness_remote',
@@ -402,10 +430,12 @@ export class CursorAcpClient implements CursorAcpLike {
       }
       this.assertStarting(child)
       this.lastAuthDiagnostic = undefined
+      this.authConfirmed = this.options.deferAuthConfirmation !== true
       this.ready = true
       this.logger?.info(`${this.adapterLabel} ACP ready`)
     } catch (error) {
       this.ready = false
+      this.authConfirmed = false
       this.modelStates.clear()
       this.sessionCommands.clear()
       if (this.process === child) this.process = undefined
@@ -436,6 +466,10 @@ export class CursorAcpClient implements CursorAcpLike {
     const params = inbound.params
     if (inbound.kind === 'notification' && inbound.method === 'session/update' && isRecord(params) && typeof params.sessionId === 'string') {
       this.modelStates.get(params.sessionId)?.update(params.update)
+      if (isRecord(params.update) && params.update.sessionUpdate === 'current_mode_update' && typeof params.update.currentModeId === 'string'
+        && isDisallowedBackendMode(this.options.modelBackend ?? this.backend, params.update.currentModeId)) {
+        return
+      }
       if (isRecord(params.update) && params.update.sessionUpdate === 'available_commands_update') {
         this.sessionCommands.delete(params.sessionId)
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update))
@@ -450,6 +484,7 @@ export class CursorAcpClient implements CursorAcpLike {
 
   private handleProcessFailure(code: string, cause: Error): void {
     this.ready = false
+    this.authConfirmed = false
     this.modelStates.clear()
     this.sessionCommands.clear()
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }))

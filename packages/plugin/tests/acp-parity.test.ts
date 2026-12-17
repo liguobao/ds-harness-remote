@@ -229,6 +229,37 @@ describe('Issue #469 ACP parity (plugin)', () => {
     const built = buildAuthDiagnosticFromMetadata('pi', initMeta, piAuth, false)
     expect(built.authStatus).toBe('auth_required')
     expect(built.loginCommand).toBe('pi')
+
+    const copilotInitMeta = parseInitializeMetadata({
+      agentCapabilities: { loadSession: true, sessionCapabilities: { list: {}, close: {} } },
+      authMethods: [{
+        id: 'copilot-login',
+        name: 'GitHub Copilot CLI',
+        _meta: { 'terminal-auth': { command: '/Users/alice/bin/copilot', args: ['login', '--home=/Users/alice'] } },
+      }],
+    })
+    expect(copilotInitMeta.authMethods).toEqual([{
+      id: 'copilot-login',
+      name: 'GitHub Copilot CLI',
+      type: 'terminal',
+      args: ['login', '--home=<host-path>'],
+    }])
+    expect(buildAuthDiagnosticFromMetadata('copilot', copilotInitMeta, undefined, true, { authConfirmed: false })).toEqual({
+      authStatus: 'unknown',
+      authMethods: copilotInitMeta.authMethods,
+      loginCommand: 'copilot login',
+    })
+    const byokFailure = detectUpstreamAuthFailure('copilot', {
+      code: -32603,
+      message: 'Custom BYOK provider missing API key at /Users/alice/.copilot/config.json',
+    }, copilotInitMeta.authMethods)
+    expect(byokFailure).toMatchObject({
+      authStatus: 'auth_required',
+      errorCode: 'ACP_AUTH_REQUIRED',
+      loginCommand: 'copilot login',
+    })
+    expect(byokFailure?.guidance).toContain('BYOK')
+    expect(byokFailure?.guidance).not.toContain('/Users/alice')
   })
 
   it('persists ACP workspaces, delete tombstones, pinned sessions, and permission presets across store reloads', async () => {

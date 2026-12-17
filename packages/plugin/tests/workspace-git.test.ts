@@ -671,7 +671,8 @@ describe('WorkspaceGitHost', { timeout: 30_000 }, () => {
     expect(await resolver('acp:sess-2', signal)).toBe('/acp/acp:sess-2')
     expect(await resolver('cursor:sess-3', signal)).toBe('/acp/cursor:sess-3')
     expect(await resolver('kimi:k1', signal)).toBe('/acp/kimi:k1')
-    expect(acpSpy).toHaveBeenCalledTimes(4)
+    expect(await resolver('copilot:c1', signal)).toBe('/acp/copilot:c1')
+    expect(acpSpy).toHaveBeenCalledTimes(5)
 
     expect(await resolver('codex:thread-1', signal)).toBe('/codex/thread-1')
     expect(codexSpy).toHaveBeenCalledWith('thread-1')

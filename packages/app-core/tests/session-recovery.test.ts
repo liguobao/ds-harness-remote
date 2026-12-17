@@ -15,7 +15,7 @@ const { proxy, transport, storage, authenticate, acp, codex, botDispatch, networ
   proxy: { sessionHistory: vi.fn(), messageFeedbackList: vi.fn(), sessionModels: vi.fn(), sessionSelectModel: vi.fn(),
     agentPresetList: vi.fn(), agentPresetSelect: vi.fn(), agentTeamSetEnabled: vi.fn(), sessionCancel: vi.fn(),
     sessionList: vi.fn(), sessionCreate: vi.fn(), hostDescribe: vi.fn(), workspaceList: vi.fn(), workspaceArchiveSession: vi.fn(), sessionSelectPermission: vi.fn(), sessionPrompt: vi.fn(), sessionUpdateQueue: vi.fn() },
-  transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireSessionTools: vi.fn(), statsMode: 'Relay' },
+  transport: { connect: vi.fn(), close: vi.fn(), checkHealth: vi.fn(), getNetworkDetails: vi.fn(), refreshBackends: vi.fn(), hasCodex: vi.fn(), hasCursor: vi.fn(), hasAntigravity: vi.fn(), hasPi: vi.fn(), hasOpencode: vi.fn(), hasClaude: vi.fn(), hasHermes: vi.fn(), hasKimi: vi.fn(), hasCopilot: vi.fn(), requireClaude: vi.fn(), requireHermes: vi.fn(), requireKimi: vi.fn(), requireCopilot: vi.fn(), requireSessionTools: vi.fn(), statsMode: 'Relay' },
   acp: { call: vi.fn(), transferCall: vi.fn(), openStream: vi.fn(), prompt: vi.fn(), sessionModels: vi.fn(), selectModel: vi.fn(), setMode: vi.fn(), selectPermission: vi.fn(), archiveSession: vi.fn(), createSession: vi.fn() },
   storage: { saveRecentWorkspaces: vi.fn(), loadHostGateway: vi.fn(async (_key: string): Promise<string | null> => null), saveHostGateway: vi.fn(async (_key: string, _origin: string | null) => undefined), saveLastConnectedDeviceId: vi.fn(), loadCodexPermissionPresets: vi.fn(), saveCodexPermissionPreset: vi.fn() },
   codex: { request: vi.fn(), subscribe: vi.fn() },
@@ -44,6 +44,7 @@ vi.mock('../src/services/connection', async () => {
     hasClaude = transport.hasClaude
     hasHermes = transport.hasHermes
     hasKimi = transport.hasKimi
+    hasCopilot = transport.hasCopilot
     requireSessionTools = transport.requireSessionTools
     requireCursor() { return acp }
     requireAntigravity() { return acp }
@@ -52,6 +53,7 @@ vi.mock('../src/services/connection', async () => {
     requireClaude() { transport.requireClaude(); return acp }
     requireHermes() { transport.requireHermes(); return acp }
     requireKimi() { transport.requireKimi(); return acp }
+    requireCopilot() { transport.requireCopilot(); return acp }
     getNetworkDetails = transport.getNetworkDetails
     getStats() { return { mode: transport.statsMode, connected: true } }
   } }
@@ -88,6 +90,7 @@ const prepareScenario1 = () => {
   transport.hasClaude.mockReturnValue(false)
   transport.hasHermes.mockReturnValue(false)
   transport.hasKimi.mockReturnValue(false)
+  transport.hasCopilot.mockReturnValue(false)
   acp.call.mockResolvedValue([])
   acp.transferCall.mockResolvedValue({ events: [] })
   acp.prompt.mockResolvedValue({ accepted: true, stopReason: 'in_progress' })
@@ -1345,7 +1348,7 @@ describe('session restore state machine', () => {
     ], prepareScenario1)
   })
   it('restores ACP sessions once across overlapping reconnects and respects restoreSession=false', async () => {
-    const rows = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'] as const
+    const rows = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'] as const
     await runScenarios(
       rows.map((row, index) => {
         const backend = row
@@ -1376,6 +1379,7 @@ describe('session restore state machine', () => {
             transport.hasClaude.mockReturnValue(backend === 'claude')
             transport.hasHermes.mockReturnValue(backend === 'hermes')
             transport.hasKimi.mockReturnValue(backend === 'kimi')
+            transport.hasCopilot.mockReturnValue(backend === 'copilot')
             const first = useAppStore.getState().reconnect()
             const second = useAppStore.getState().reconnect()
             expect(await first).toBe(true)
@@ -1679,7 +1683,7 @@ describe('session restore state machine', () => {
   })
 
   it('marks empty Host history for every non-Cursor ACP backend so the first prompt is confirmed instead of duplicated', async () => {
-    await runScenarios((['claude', 'opencode', 'pi', 'hermes', 'kimi'] as const).map(backend => ({
+    await runScenarios((['claude', 'opencode', 'pi', 'hermes', 'kimi', 'copilot'] as const).map(backend => ({
       name: `${backend}: empty history marks the first prompt as having no predecessor`,
       run: async () => {
         const client = acp as typeof acp & Partial<Pick<AgentAcpClient, 'loadSessionDetails'>>
@@ -1877,7 +1881,7 @@ describe('session restore state machine', () => {
   })
 
   it('isolates late ACP prompt subscriptions from the new conversation', async () => {
-    const rows = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'] as const
+    const rows = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'] as const
     await runScenarios(
       rows.map((row, index) => {
         const backend = row
@@ -1998,7 +2002,7 @@ describe('session creation single flight', () => {
 
 describe('ACP session creation targets the workspace backend', () => {
   it('creates Claude, Hermes, and Kimi sessions through their own backend', async () => {
-    await runScenarios((['claude', 'hermes', 'kimi'] as const).map(backend => ({
+    await runScenarios((['claude', 'hermes', 'kimi', 'copilot'] as const).map(backend => ({
       name: backend,
       run: async () => {
         vi.resetAllMocks()
@@ -2007,6 +2011,7 @@ describe('ACP session creation targets the workspace backend', () => {
         transport.hasClaude.mockReturnValue(backend === 'claude')
         transport.hasHermes.mockReturnValue(backend === 'hermes')
         transport.hasKimi.mockReturnValue(backend === 'kimi')
+        transport.hasCopilot.mockReturnValue(backend === 'copilot')
         acp.transferCall.mockResolvedValue({ events: [] })
         acp.openStream.mockResolvedValue({ streamId: 'stream', close: async () => undefined })
         acp.createSession.mockResolvedValue({ sessionId: 'new-1' })
@@ -2031,14 +2036,22 @@ describe('ACP session creation targets the workspace backend', () => {
           expect(transport.requireHermes).toHaveBeenCalled()
           expect(transport.requireClaude).not.toHaveBeenCalled()
           expect(transport.requireKimi).not.toHaveBeenCalled()
+          expect(transport.requireCopilot).not.toHaveBeenCalled()
         } else if (backend === 'kimi') {
           expect(transport.requireKimi).toHaveBeenCalled()
           expect(transport.requireClaude).not.toHaveBeenCalled()
           expect(transport.requireHermes).not.toHaveBeenCalled()
+          expect(transport.requireCopilot).not.toHaveBeenCalled()
+        } else if (backend === 'copilot') {
+          expect(transport.requireCopilot).toHaveBeenCalled()
+          expect(transport.requireClaude).not.toHaveBeenCalled()
+          expect(transport.requireHermes).not.toHaveBeenCalled()
+          expect(transport.requireKimi).not.toHaveBeenCalled()
         } else {
           expect(transport.requireClaude).toHaveBeenCalled()
           expect(transport.requireHermes).not.toHaveBeenCalled()
           expect(transport.requireKimi).not.toHaveBeenCalled()
+          expect(transport.requireCopilot).not.toHaveBeenCalled()
         }
         expect(useAppStore.getState().sessions.some(item => item.sessionId === `${backend}:new-1`)).toBe(true)
         expect(useAppStore.getState().selectedSession?.sessionId).toBe(`${backend}:new-1`)
@@ -2987,6 +3000,7 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     transport.hasHermes.mockReturnValue(true)
     transport.hasKimi.mockReturnValue(true)
     transport.hasClaude.mockReturnValue(true)
+    transport.hasCopilot.mockReturnValue(true)
     acp.transferCall.mockResolvedValue({
       events: [{
         event: {
@@ -3050,7 +3064,7 @@ describe('Issue #468 remaining fixes (image loader, cursor blank session, ACP re
     await expect(p2).resolves.toBe(expectedUri)
     expect(acp.transferCall).toHaveBeenCalledTimes(1)
 
-    for (const backend of ['claude', 'hermes', 'kimi'] as const) {
+    for (const backend of ['claude', 'hermes', 'kimi', 'copilot'] as const) {
       const acpSession: RemoteSession = { sessionId: `${backend}:s1`, nativeId: 's1', backend, updatedAt: 1, running: false, blank: false }
       useAppStore.setState({ selectedSession: acpSession, sessions: [acpSession] })
       const loader = sessionChatImageLoader(acpSession)
@@ -3964,7 +3978,7 @@ describe('settled ephemeral approval/question pruning across Codex, ACP, and Har
           expect(useAppStore.getState().messages[codexSession.sessionId]?.some(item => item.kind === 'approval')).toBe(false)
         },
       })),
-      ...(['antigravity', 'claude', 'opencode', 'hermes', 'kimi', 'pi', 'cursor'] as const).map(backend => ({
+      ...(['antigravity', 'claude', 'opencode', 'hermes', 'kimi', 'copilot', 'pi', 'cursor'] as const).map(backend => ({
         name: `ACP ${backend} openSession reload drops settled approvals and answered questions while retaining pending`,
         run: async () => {
           if (backend === 'antigravity') transport.hasAntigravity.mockReturnValue(true)
@@ -3972,6 +3986,7 @@ describe('settled ephemeral approval/question pruning across Codex, ACP, and Har
           if (backend === 'opencode') transport.hasOpencode.mockReturnValue(true)
           if (backend === 'hermes') transport.hasHermes.mockReturnValue(true)
           if (backend === 'kimi') transport.hasKimi.mockReturnValue(true)
+          if (backend === 'copilot') transport.hasCopilot.mockReturnValue(true)
           if (backend === 'pi') transport.hasPi.mockReturnValue(true)
           if (backend === 'cursor') transport.hasCursor.mockReturnValue(true)
           const acpSession: RemoteSession = {
