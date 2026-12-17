@@ -102066,6 +102066,7 @@ var AttachmentError = class extends HarnessError {
 
 // packages/plugin/src/model-share/host.ts
 var ROUTE_SEPARATOR = "::";
+var LEGACY_REMOTE_HOST_PROVIDER_ID = "remote-host";
 var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
@@ -102124,6 +102125,47 @@ function grantAllows(policy, provider, model) {
 function allowedRoutes(policy) {
   return new Set(policy.enabled ? policy.models : []);
 }
+function restoreLegacyBorrowedSources(messages, localHostId) {
+  if (localHostId === void 0 || localHostId === "") return messages;
+  const hostPrefix = `${localHostId}${ROUTE_SEPARATOR}`;
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    if (message === null || typeof message !== "object") {
+      rewritten?.push(message);
+      continue;
+    }
+    const record15 = message;
+    if (record15.role !== "assistant") {
+      rewritten?.push(message);
+      continue;
+    }
+    const source = record15.source;
+    if (source === null || typeof source !== "object") {
+      rewritten?.push(message);
+      continue;
+    }
+    const src = source;
+    if (src.kind !== "model" || src.provider !== LEGACY_REMOTE_HOST_PROVIDER_ID || typeof src.model !== "string" || !src.model.startsWith(hostPrefix)) {
+      rewritten?.push(message);
+      continue;
+    }
+    const restored = parseRouteKey(src.model.slice(hostPrefix.length));
+    if (restored === void 0) {
+      rewritten?.push(message);
+      continue;
+    }
+    rewritten ??= messages.slice(0, index);
+    rewritten.push({
+      ...record15,
+      source: {
+        ...src,
+        provider: restored.provider,
+        model: restored.model
+      }
+    });
+  }
+  return rewritten ?? messages;
+}
 function inspectAndProjectImages(messages) {
   const retainedAttachmentIds = [];
   let rewritten;
@@ -102169,13 +102211,14 @@ function inspectAndProjectImages(messages) {
   };
 }
 var ModelShareHost = class {
-  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true) {
+  constructor(llm, store, logger2, deviceId = "", concurrency = { active: 0 }, controlAllowed = () => true, localHostId) {
     this.llm = llm;
     this.store = store;
     this.logger = logger2;
     this.deviceId = deviceId;
     this.concurrency = concurrency;
     this.controlAllowed = controlAllowed;
+    this.localHostId = localHostId;
   }
   streams = /* @__PURE__ */ new Map();
   pending = /* @__PURE__ */ new Map();
@@ -102499,10 +102542,11 @@ var ModelShareHost = class {
   async pump(active2, provider, model, request2) {
     try {
       const requestAttachments = this.buildRequestAttachments(active2);
+      const messages = restoreLegacyBorrowedSources(request2.messages, this.localHostId);
       const options = {
         provider,
         model,
-        messages: request2.messages,
+        messages,
         ...request2.system === void 0 ? {} : { system: request2.system },
         signal: active2.abort.signal,
         ...requestAttachments === void 0 ? {} : { attachments: requestAttachments },
@@ -135390,7 +135434,7 @@ var HostPluginRuntime = class {
           (event2) => send(createEvent("attention.follow.event", event2))
         ),
         context.enableLargeSecureMessages,
-        this.modelShareFactory?.(context.peerDeviceId)
+        this.modelShareFactory?.(context.peerDeviceId, this.identity?.deviceId)
       );
     }, this.logger);
     if (config2.serverUrl !== void 0) {
@@ -137438,7 +137482,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           applyLendingPolicy(next.host);
         });
       }
-      const lendingFactory = modelShareEnabled ? (deviceId) => {
+      const lendingFactory = modelShareEnabled ? (deviceId, localHostId) => {
         const llm = ctx.get("llm", false);
         if (llm === void 0) return void 0;
         const host = new ModelShareHost(
@@ -137447,7 +137491,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           logger2,
           deviceId,
           lendingConcurrency,
-          isHostControlAllowed
+          isHostControlAllowed,
+          localHostId
         );
         modelShareHosts.add(host);
         host.setClosedHook(() => {
