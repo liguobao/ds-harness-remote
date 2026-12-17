@@ -126089,6 +126089,12 @@ var AcpRemoteGateway = class {
       }
     }
     if (!this.closed && this.backendCurrent(candidate)) {
+      try {
+        this.logger.warn("ACP backend startup failed", { id: candidate.id, code: errorCode3(lastError) });
+      } catch {
+      }
+    }
+    if (!this.closed && this.backendCurrent(candidate)) {
       const code = errorCode3(lastError);
       if (isBinaryUnavailableCode(code)) {
         await this.probeCache?.recordNegative(candidate.id, fingerprint3, code);
@@ -126117,11 +126123,13 @@ var AcpRemoteGateway = class {
         }
       }
     }
-    const acp = this.createAcp(binary, this.logger, effectiveBackend);
+    const startupLogger = new CandidateStartupLogger(this.logger);
+    const acp = this.createAcp(binary, startupLogger.logger, effectiveBackend);
     this.startingClients.set(acp, backend);
     try {
       await acp.start();
       if (this.closed || !this.backendCurrent(backend)) {
+        startupLogger.discard();
         await acp.close();
         return;
       }
@@ -126130,6 +126138,7 @@ var AcpRemoteGateway = class {
       else this.backendDiagnostics.delete(id7);
       this.backendErrors.delete(id7);
     } catch (error62) {
+      startupLogger.discard();
       if (this.backendCurrent(backend)) {
         const diag = (error62 instanceof CursorAcpError ? error62.authDiagnostic : void 0) ?? acp.diagnostics?.();
         if (diag) this.backendDiagnostics.set(id7, diag);
@@ -126166,6 +126175,7 @@ var AcpRemoteGateway = class {
       unsubscribeUnavailable,
       startedAt: Date.now()
     });
+    startupLogger.release();
   }
   async handleInbound(backend, message) {
     const incomingId = readSessionId(message.params) ?? readNestedSessionId(message.params);
@@ -127193,6 +127203,42 @@ function raceCatalogWithAbort(promise2, signal) {
     );
   });
 }
+var CandidateStartupLogger = class {
+  constructor(target3) {
+    this.target = target3;
+    const record15 = (level) => (message, fields) => {
+      if (this.settled) this.target[level](message, fields);
+      else this.buffer.push([level, message, fields]);
+    };
+    this.logger = {
+      debug: record15("debug"),
+      info: record15("info"),
+      warn: record15("warn"),
+      error: record15("error")
+    };
+  }
+  logger;
+  buffer = [];
+  settled = false;
+  /** Flush buffered entries, then forward all future logs live. */
+  release() {
+    if (this.settled) return;
+    this.settled = true;
+    const pending = this.buffer;
+    this.buffer = [];
+    for (const [level, message, fields] of pending) {
+      try {
+        this.target[level](message, fields);
+      } catch {
+      }
+    }
+  }
+  /** Drop buffered entries and forward future logs live (the failed client is closed). */
+  discard() {
+    this.settled = true;
+    this.buffer = [];
+  }
+};
 
 // packages/plugin/src/control-runtime.ts
 var PluginControlRuntime = class {

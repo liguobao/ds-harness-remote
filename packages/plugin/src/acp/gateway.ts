@@ -23,7 +23,7 @@ import { acpApprovalItemId, type AttentionBackendObserver } from '../attention-t
 import { DetachedApprovalBudget } from '../detached-approval-budget.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from '../workspace-turn-diff.js'
 import type { PeerConnectionContext } from '../connection-controller.js'
-import type { SafeLogger } from '../logging.js'
+import type { LogLevel, SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
 import { readSessionUpstreamFailure } from '../session-upstream-failure.js'
@@ -2196,6 +2196,10 @@ export class AcpRemoteGateway {
       }
     }
     let lastError: unknown
+    // A failed candidate (commonly a missing preferred binary path that a later
+    // candidate resolves) must stay silent: launchBackendCandidate buffers that
+    // attempt's logs and discards them on failure, so only a backend that
+    // actually starts logs. If every candidate fails, report it once here.
     for (const binary of cursorBinaryCandidates(candidate.command)) {
       if (this.closed || !this.backendCurrent(candidate)) return
       try {
@@ -2206,6 +2210,11 @@ export class AcpRemoteGateway {
         lastError = error
         this.logger.debug?.('ACP candidate failed', { id: candidate.id, code: errorCode(error) })
       }
+    }
+    if (!this.closed && this.backendCurrent(candidate)) {
+      try {
+        this.logger.warn('ACP backend startup failed', { id: candidate.id, code: errorCode(lastError) })
+      } catch { /* a logging failure must never mask the launch failure */ }
     }
     if (!this.closed && this.backendCurrent(candidate)) {
       const code = errorCode(lastError)
@@ -2239,11 +2248,13 @@ export class AcpRemoteGateway {
         }
       }
     }
-    const acp = this.createAcp(binary, this.logger, effectiveBackend)
+    const startupLogger = new CandidateStartupLogger(this.logger)
+    const acp = this.createAcp(binary, startupLogger.logger, effectiveBackend)
     this.startingClients.set(acp, backend)
     try {
       await acp.start()
       if (this.closed || !this.backendCurrent(backend)) {
+        startupLogger.discard()
         await acp.close()
         return
       }
@@ -2252,6 +2263,7 @@ export class AcpRemoteGateway {
       else this.backendDiagnostics.delete(id)
       this.backendErrors.delete(id)
     } catch (error) {
+      startupLogger.discard()
       if (this.backendCurrent(backend)) {
         const diag = (error instanceof CursorAcpError ? error.authDiagnostic : undefined) ?? acp.diagnostics?.()
         if (diag) this.backendDiagnostics.set(id, diag)
@@ -2288,6 +2300,7 @@ export class AcpRemoteGateway {
       unsubscribeUnavailable,
       startedAt: Date.now(),
     })
+    startupLogger.release()
 
   }
 
@@ -3521,4 +3534,53 @@ function raceCatalogWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Pro
       error => { cleanup(); rejectPromise(error) },
     )
   })
+}
+
+type BufferedLogEntry = readonly [LogLevel, string, Record<string, unknown> | undefined]
+
+/**
+ * Buffers one candidate launch attempt's adapter logs until the gateway has
+ * registered the started client. A candidate that fails to start (e.g. a
+ * preferred binary path that does not exist while a later candidate works)
+ * must not surface warn/error noise, so its buffered entries are discarded;
+ * a successful candidate flushes its buffered entries and then forwards
+ * live. The wrapper delegates level filtering and redaction to the wrapped
+ * logger on flush, so flushing through it keeps the original semantics.
+ */
+class CandidateStartupLogger {
+  readonly logger: SafeLogger
+  private buffer: BufferedLogEntry[] = []
+  private settled = false
+
+  constructor(private readonly target: SafeLogger) {
+    const record = (level: LogLevel) => (message: string, fields?: Record<string, unknown>): void => {
+      if (this.settled) this.target[level](message, fields)
+      else this.buffer.push([level, message, fields])
+    }
+    // Plain forwarding object, not a SafeLogger instance: level filtering and
+    // formatting stay with the wrapped logger, on flush and live alike.
+    this.logger = {
+      debug: record('debug'),
+      info: record('info'),
+      warn: record('warn'),
+      error: record('error'),
+    } as unknown as SafeLogger
+  }
+
+  /** Flush buffered entries, then forward all future logs live. */
+  release(): void {
+    if (this.settled) return
+    this.settled = true
+    const pending = this.buffer
+    this.buffer = []
+    for (const [level, message, fields] of pending) {
+      try { this.target[level](message, fields) } catch { /* live logs already went out */ }
+    }
+  }
+
+  /** Drop buffered entries and forward future logs live (the failed client is closed). */
+  discard(): void {
+    this.settled = true
+    this.buffer = []
+  }
 }
