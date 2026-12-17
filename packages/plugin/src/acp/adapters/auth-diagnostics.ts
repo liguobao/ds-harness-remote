@@ -1,4 +1,5 @@
 import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand } from '@ds-harness-remote/protocol'
+import { isDisallowedBackendCommand } from './session-models.js'
 
 export interface AcpInitializeMetadata {
   agentInfo?: { name?: string; version?: string }
@@ -55,7 +56,9 @@ export function parseInitializeMetadata(result: unknown): AcpInitializeMetadata 
           : Array.isArray(terminalAuth?.args)
             ? terminalAuth.args
             : undefined
-        const args = rawArgs?.filter((arg): arg is string => typeof arg === 'string').slice(0, 8).map(redactPaths)
+        const args = rawArgs
+          ? redactAuthArgs(rawArgs.filter((arg): arg is string => typeof arg === 'string').slice(0, 8))
+          : undefined
         return [{
           id: item.id,
           name: item.name,
@@ -110,8 +113,21 @@ export function detectUpstreamAuthFailure(
   const lower = combined.toLowerCase()
   const browserOpenFailed = (rpcCode === -32602 || lower.includes('browser')) && lower.includes('open browser')
   const isByokProviderError = backend === 'copilot'
-    && lower.includes('provider')
-    && (lower.includes('auth') || lower.includes('credential') || lower.includes('token') || lower.includes('missing') || lower.includes('not configured') || lower.includes('key'))
+    && (lower.includes('provider') || lower.includes('byok'))
+    && (
+      lower.includes('auth')
+      || lower.includes('credential')
+      || lower.includes('api key')
+      || lower.includes('api_key')
+      || lower.includes('apikey')
+      || lower.includes('access token')
+      || lower.includes('bearer token')
+      || lower.includes('missing key')
+      || lower.includes('invalid key')
+      || lower.includes('not configured')
+      || lower.includes('unauthorized')
+      || lower.includes('forbidden')
+    )
   const isAuthError = rpcCode === -32000
     || browserOpenFailed
     || isByokProviderError
@@ -184,15 +200,17 @@ export function buildAuthDiagnosticFromMetadata(
   }
 }
 
-export function parseAvailableCommands(update: unknown): AcpAvailableCommand[] {
+export function parseAvailableCommands(update: unknown, backend?: string): AcpAvailableCommand[] {
   if (!isRecord(update) || !Array.isArray(update.availableCommands)) return []
   return update.availableCommands.flatMap<AcpAvailableCommand>(item => {
-    if (!isRecord(item) || typeof item.name !== 'string' || item.name.trim().length === 0) return []
+    if (!isRecord(item) || typeof item.name !== 'string') return []
+    const name = item.name.trim()
+    if (name.length === 0 || (backend !== undefined && isDisallowedBackendCommand(backend, name))) return []
     const input = isRecord(item.input) && typeof item.input.hint === 'string'
       ? { hint: item.input.hint }
       : undefined
     return [{
-      name: item.name.trim(),
+      name,
       ...(typeof item.description === 'string' ? { description: item.description } : {}),
       ...(input ? { input } : {}),
     }]
@@ -210,14 +228,62 @@ export function extractSafeHttpsUrl(text: string): string | undefined {
   }
 }
 
+const SECRET_FLAG_PATTERN = /^--(?:token|api[-_]?key|secret|password|auth[-_]?token)$/i
+
+export function redactAuthArg(arg: string): string {
+  return arg.replace(/^(--(?:token|api[-_]?key|secret|password|auth[-_]?token)=)(.+)$/i, '$1<redacted>')
+}
+
+export function redactAuthArgs(args: string[]): string[] {
+  const redacted: string[] = []
+  let hideNext = false
+  for (const arg of args) {
+    if (hideNext) {
+      redacted.push('<redacted>')
+      hideNext = false
+      continue
+    }
+    redacted.push(redactPaths(redactAuthArg(arg)))
+    if (SECRET_FLAG_PATTERN.test(arg.trim())) hideNext = true
+  }
+  return redacted
+}
+
+const HOST_PATH_DELIMITERS = new Set([' ', '\t', '\r', '\n', '(', '"', "'", '`', '=', ':', '[', ']', '{', '}', ',', ';'])
+
+const HOST_PATH_TOKEN_RE = new RegExp(
+  [
+    // 1. Preserve HTTP(S) URLs untouched
+    'https?:\\/\\/[^\\s"\'<>\\)\\]}]+',
+    // 2. file:// URIs
+    'file:\\/\\/[^\\s"\'<>\\)\\]}]+',
+    // 3. Quoted paths (including spaces)
+    '"(?:\\\\\\\\[^"\\r\\n]+|[A-Za-z]:[\\\\/][^"\\r\\n]*|~[\\\\/][^"\\r\\n]*|\\/(?:[^/\\r\\n"]+\\/)+[^"\\r\\n]*)"',
+    '\'(?:\\\\\\\\[^\'\\r\\n]+|[A-Za-z]:[\\\\/][^\'\\r\\n]*|~[\\\\/][^\'\\r\\n]*|\\/(?:[^/\\r\\n\']+\\/)+[^\'\\r\\n]*)\'',
+    // 4. Unquoted Windows user-profile paths with spaces in the account segment
+    '(?:^|[\\s("\'`=:\\[\\]{},;])[A-Za-z]:[\\\\/](?:Users|Documents and Settings)[\\\\/][^\\\\/\\r\\n:*?"<>|]+(?:[\\\\/][^\\s\\\\/:*?"<>|\'`]+)+',
+    // 5. Unquoted Windows UNC paths
+    '(?:^|[\\s("\'`=:\\[\\]{},;])\\\\\\\\[A-Za-z0-9._-]+\\\\[^\\s"\'<>),;\\]`{}]+',
+    // 6. Unquoted Windows drive paths (forward or backslash, any drive letter)
+    '(?:^|[\\s("\'`=:\\[\\]{},;])[A-Za-z]:[\\\\/][^\\s"\'<>),;\\]`{}]+',
+    // 7. Unquoted home-relative paths
+    '(?:^|[\\s("\'`=:\\[\\]{},;])~[\\\\/][^\\s"\'<>),;\\]`{}]+',
+    // 8. Unquoted Unix absolute paths
+    '(?:^|[\\s("\'`=:\\[\\]{},;])\\/(?:(?:Users|home|var|tmp|opt|etc|usr|srv|root|private|Volumes|Library|Applications|mnt|media|proc|sys|dev|run)(?:\\/[^\\s"\'<>),;\\]`{}]*)?|[^\\s"\'<>),;\\]`{}/]+\\/[^\\s"\'<>),;\\]`{}]+)',
+  ].join('|'),
+  'gi',
+)
+
 export function redactPaths(text: string): string {
-  return text
-    .replace(/(["'])[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\r\n"']+?(?:\\[^\\\r\n"']+)*\1/gi, quote => `${quote[0]}<host-path>${quote[0]}`)
-    .replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\r\n:*?"<>|]+(?:\\[^\s\\/:*?"<>|'`]+)+/gi, '<host-path>')
-    .replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\s\\/:*?"<>|'`]+/gi, '<host-path>')
-    .replace(/(["'])\/(?:Users|home)\/[^/\r\n"']+?(?:\/[^/\r\n"']+)*\1/g, quote => `${quote[0]}<host-path>${quote[0]}`)
-    .replace(/\/(?:Users|home)\/[^/\r\n:*?"<>|]+(?:\/[^\s/:*?"<>|'`]+)+/g, '<host-path>')
-    .replace(/\/(?:Users|home)\/[^\s/:*?"<>|'`]+/g, '<host-path>')
+  return text.replace(HOST_PATH_TOKEN_RE, token => {
+    if (/^https?:\/\//i.test(token)) return token
+    if (/^file:\/\//i.test(token)) return '<host-path>'
+    if (token.startsWith('"') && token.endsWith('"')) return '"<host-path>"'
+    if (token.startsWith("'") && token.endsWith("'")) return "'<host-path>'"
+    const first = token[0]
+    if (first !== undefined && HOST_PATH_DELIMITERS.has(first)) return `${first}<host-path>`
+    return '<host-path>'
+  })
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

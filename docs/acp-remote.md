@@ -165,9 +165,9 @@ acp:
       args: [--acp]
 ```
 
-- 认证与就绪分离：`copilot login` 或 Host BYOK 模型提供商配置由 Host 本机管理；Remote 在初始化时发送 `initialize`（主交互进程声明 `_meta["github.com/copilot"].interactive = true`，历史只读子进程不携带该标记），不发送 `authenticate`。由于 Copilot CLI 未登录时 `initialize` 与 `session/list`（返回 `[]`）仍会成功，诊断在会话创建/加载/发送成功前保持 `authStatus: "unknown"`，仅在 `session/new` / `session/load` / `session/fork` / `session/prompt` 或 `history()` 成功时确认 `authenticated`，或在鉴权/BYOK 失败时转为 `auth_required`；`_meta["terminal-auth"].args` 会经路径脱敏后上报，`command` 原始路径不上送。
-- 模型、推理强度与模式：通过 `configOptions`（`model`、`thought_level` / `reasoning_effort`、`mode`，当 `configOptions` 无模型列表时兼容 `models` 回退）提供与确认切换；`#autopilot` / `autopilot` 模式会被过滤并拒绝切换。
-- 审批与图片：通过 `session/request_permission` 做单次允许/拒绝（不开启 `allow_all` 与只读 shell 自动批准）；当前 v1 仅开放文本交互，不包含在多模态图片白名单内。
+- 认证与就绪分离：`copilot login` 或 Host BYOK 模型提供商配置由 Host 本机管理；Remote 在初始化时发送 `initialize`（主交互进程声明 `_meta["github.com/copilot"].interactive = true`，历史只读子进程不携带该标记），不发送 `authenticate`。由于 Copilot CLI 未登录时 `initialize` 与 `session/list`（返回 `[]`）仍会成功，诊断在会话创建/加载/发送成功前保持 `authStatus: "unknown"`，仅在 `session/new` / `session/load` / `session/fork` / `session/prompt` 或 `history()` 成功时确认 `authenticated`；当上游返回 JSON-RPC 鉴权/BYOK 错误时转为 `auth_required`（注意 Copilot CLI 1.0.128 若将本地 provider 报错作为普通 `agent_message_chunk` + `end_turn` 返回而非 JSON-RPC error，则不会触发 `auth_required`）。`_meta["terminal-auth"].args` 会经主机路径与凭据参数脱敏后上报，`command` 原始路径不上送。
+- 模型、推理强度与模式：通过 `configOptions`（`model`、`thought_level` / `reasoning_effort`、`mode`，当 `configOptions` 无模型列表时兼容 `models` 回退）提供与确认切换；`#autopilot` / `autopilot` 模式会被过滤并拒绝切换。若已有会话加载或分叉时处于 `#autopilot` 或 `allow_all != "off"`，主交互客户端会按 fail-closed 策略先重置为安全模式再关闭 `allow_all`，上游未确认即抛出 `COPILOT_UNSAFE_SESSION_STATE`；只读 `history()` 子进程不会修改磁盘上的会话状态。
+- 审批、斜杠命令与图片：通过 `session/request_permission` 做单次允许/拒绝（不开启 `allow_all` 与只读 shell 自动批准）；高风险斜杠命令（`autopilot`、`allow-all`、`allow_all`、`permissions`、`add-dir`、`cwd`、`sandbox`、`yolo`）会从 `available_commands_update` 菜单中过滤并在 `session/prompt` 层以 `METHOD_NOT_ALLOWED` 拦截；当前 v1 仅开放文本交互，不包含在多模态图片白名单内。
 - 直接 Files/Terminal 使用 Host 共享 ACP workspace tools，受可信 cwd、连接归属、路径隔离与终端开关约束。
 
 ## 共享运行时与投影

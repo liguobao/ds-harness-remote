@@ -38,6 +38,7 @@ import { ClaudeAcpClient } from './adapters/claude-process.js'
 import { HermesAcpClient } from './adapters/hermes-process.js'
 import { KimiAcpClient } from './adapters/kimi-process.js'
 import { CopilotAcpClient } from './adapters/copilot-process.js'
+import { findDisallowedBackendPromptCommand } from './adapters/session-models.js'
 import { PiAcpClient } from './adapters/pi-process.js'
 import { AntigravityAcpClient, AntigravityAcpError } from './adapters/antigravity-process.js'
 import {
@@ -1091,6 +1092,10 @@ export class AcpRemoteGateway {
         || client.capabilities?.()?.promptCapabilities?.image === true)
       if (Array.isArray(call.params.prompt) && call.params.prompt.some(part => isRecord(part) && part.type === 'image') && !supportsImages) {
         throw new RpcError('METHOD_NOT_ALLOWED', 'This ACP backend does not accept image prompts.')
+      }
+      const disallowedCommand = findDisallowedBackendPromptCommand(requested, call.params.prompt)
+      if (disallowedCommand) {
+        throw new RpcError('METHOD_NOT_ALLOWED', `The Copilot ACP slash command /${disallowedCommand} is disabled.`)
       }
       if (sessionId !== undefined && !this.sessionPermissions.has(sessionId)) {
         const persistedPreset = await this.workspaceStore.getSessionPermission(sessionId)

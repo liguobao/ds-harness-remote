@@ -116803,154 +116803,6 @@ var CodexRemoteDomain = class {
 // packages/plugin/src/acp/adapters/isolated-process.ts
 import { Buffer as Buffer8 } from "node:buffer";
 
-// packages/plugin/src/acp/adapters/auth-diagnostics.ts
-var DEFAULT_LOGIN_COMMANDS = {
-  cursor: "agent login",
-  antigravity: "agy acp --login",
-  pi: "pi",
-  opencode: "opencode auth login",
-  claude: "claude login",
-  hermes: "hermes setup",
-  kimi: "kimi login",
-  copilot: "copilot login"
-};
-function parseInitializeMetadata(result) {
-  if (!isRecord18(result)) {
-    return { agentCapabilities: {}, authMethods: [] };
-  }
-  const caps = isRecord18(result.agentCapabilities) ? result.agentCapabilities : {};
-  const promptCaps = isRecord18(caps.promptCapabilities) ? caps.promptCapabilities : void 0;
-  const sessionCaps = isRecord18(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord18(caps.session_capabilities) ? caps.session_capabilities : void 0;
-  const rawMeta = isRecord18(result._meta) ? result._meta : isRecord18(caps._meta) ? caps._meta : void 0;
-  const steering = isRecord18(rawMeta?.steering) && rawMeta.steering.supported === true;
-  const rawInfo = isRecord18(result.agentInfo) ? result.agentInfo : void 0;
-  const authMethods = Array.isArray(result.authMethods) ? result.authMethods.flatMap((item) => {
-    if (!isRecord18(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
-    const terminalAuth = isRecord18(item._meta) && isRecord18(item._meta["terminal-auth"]) ? item._meta["terminal-auth"] : void 0;
-    const type = typeof item.type === "string" ? item.type : terminalAuth !== void 0 ? "terminal" : void 0;
-    const rawArgs = Array.isArray(item.args) ? item.args : Array.isArray(terminalAuth?.args) ? terminalAuth.args : void 0;
-    const args = rawArgs?.filter((arg) => typeof arg === "string").slice(0, 8).map(redactPaths);
-    return [{
-      id: item.id,
-      name: item.name,
-      ...typeof item.description === "string" ? { description: redactPaths(item.description) } : {},
-      ...type !== void 0 ? { type } : {},
-      ...args !== void 0 ? { args } : {}
-    }];
-  }) : [];
-  return {
-    ...rawInfo ? {
-      agentInfo: {
-        ...typeof rawInfo.name === "string" ? { name: rawInfo.name } : {},
-        ...typeof rawInfo.version === "string" ? { version: rawInfo.version } : {}
-      }
-    } : {},
-    agentCapabilities: {
-      ...typeof caps.loadSession === "boolean" ? { loadSession: caps.loadSession } : {},
-      ...promptCaps ? {
-        promptCapabilities: {
-          ...typeof promptCaps.image === "boolean" ? { image: promptCaps.image } : {},
-          ...typeof promptCaps.audio === "boolean" ? { audio: promptCaps.audio } : {},
-          ...typeof promptCaps.embeddedContext === "boolean" ? { embeddedContext: promptCaps.embeddedContext } : {}
-        }
-      } : {},
-      ...sessionCaps ? {
-        sessionCapabilities: {
-          ...isRecord18(sessionCaps.list) || sessionCaps.list === true ? { list: true } : {},
-          ...isRecord18(sessionCaps.fork) || sessionCaps.fork === true ? { fork: true } : {},
-          ...isRecord18(sessionCaps.delete) || sessionCaps.delete === true ? { delete: true } : {},
-          ...isRecord18(sessionCaps.resume) || sessionCaps.resume === true ? { resume: true } : {},
-          ...isRecord18(sessionCaps.close) || sessionCaps.close === true ? { close: true } : {},
-          ...isRecord18(sessionCaps.additionalDirectories) || sessionCaps.additionalDirectories === true ? { additionalDirectories: true } : {}
-        }
-      } : {},
-      ...steering ? { steering: true } : {}
-    },
-    authMethods
-  };
-}
-function detectUpstreamAuthFailure(backend, errorValue, authMethods = []) {
-  if (!isRecord18(errorValue)) return void 0;
-  const rpcCode = typeof errorValue.code === "number" ? errorValue.code : void 0;
-  const messageText = typeof errorValue.message === "string" ? errorValue.message : "";
-  const dataMessage = isRecord18(errorValue.data) && typeof errorValue.data.message === "string" ? errorValue.data.message : "";
-  const combined = `${messageText} ${dataMessage}`.trim();
-  const lower = combined.toLowerCase();
-  const browserOpenFailed = (rpcCode === -32602 || lower.includes("browser")) && lower.includes("open browser");
-  const isByokProviderError = backend === "copilot" && lower.includes("provider") && (lower.includes("auth") || lower.includes("credential") || lower.includes("token") || lower.includes("missing") || lower.includes("not configured") || lower.includes("key"));
-  const isAuthError = rpcCode === -32e3 || browserOpenFailed || isByokProviderError || lower.includes("authentication required") || lower.includes("not logged in") || lower.includes("unauthorized") || lower.includes("api key") || lower.includes("auth") && lower.includes("login");
-  if (!isAuthError) return void 0;
-  const terminalMethod = authMethods.find((method) => method.type === "terminal");
-  const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend] ?? (terminalMethod?.args?.length ? `${backend} ${terminalMethod.args.join(" ")}` : void 0);
-  const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
-  const loginUrl = extractSafeHttpsUrl(combined);
-  const isProviderFailure = lower.includes("api key") || lower.includes("provider") || lower.includes("byok");
-  const guidance = browserOpenFailed ? `Headless login cannot open a browser on this Host. Run \`${loginCommand ?? `${backend} login`}\` in a Host terminal (or configure the backend API key), then check again.` : backend === "copilot" ? isProviderFailure ? `Model provider authentication failed on this Host. Check your Copilot model provider (BYOK) configuration or run \`${loginCommand ?? "copilot login"}\` in a Host terminal and retry.` : `Authentication required on this Host. Run \`${loginCommand ?? "copilot login"}\` in a Host terminal or check your Copilot model provider (BYOK) configuration and retry.` : terminalMethod ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}` : loginCommand ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.` : "Authentication required on this Host. Complete CLI login in a Host terminal and retry.";
-  return {
-    authStatus: "auth_required",
-    errorCode: browserOpenFailed ? "ACP_HEADLESS_BROWSER_LOGIN_FAILED" : "ACP_AUTH_REQUIRED",
-    guidance: redactPaths(guidance),
-    ...loginCommand ? { loginCommand } : {},
-    ...loginUrl ? { loginUrl } : {},
-    ...authMethods.length > 0 ? { authMethods: [...authMethods] } : {}
-  };
-}
-function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, ready, options) {
-  if (lastDiagnostic) {
-    return {
-      ...lastDiagnostic,
-      ...metadata?.authMethods.length && !lastDiagnostic.authMethods?.length ? { authMethods: metadata.authMethods } : {}
-    };
-  }
-  const authMethods = metadata?.authMethods ?? [];
-  const terminalMethod = authMethods.find((method) => method.type === "terminal");
-  const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend];
-  const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
-  if (ready && options?.authConfirmed !== false) {
-    return {
-      authStatus: "authenticated",
-      ...authMethods.length > 0 ? { authMethods } : {},
-      ...terminalMethod && loginCommand ? { loginCommand } : {}
-    };
-  }
-  return {
-    authStatus: "unknown",
-    ...authMethods.length > 0 ? { authMethods } : {},
-    ...terminalMethod && !ready ? {
-      guidance: redactPaths(terminalMethod.description ?? `Run \`${loginCommand ?? backend}\` in a Host terminal to configure credentials.`)
-    } : {},
-    ...terminalMethod && loginCommand ? { loginCommand } : {}
-  };
-}
-function parseAvailableCommands(update) {
-  if (!isRecord18(update) || !Array.isArray(update.availableCommands)) return [];
-  return update.availableCommands.flatMap((item) => {
-    if (!isRecord18(item) || typeof item.name !== "string" || item.name.trim().length === 0) return [];
-    const input4 = isRecord18(item.input) && typeof item.input.hint === "string" ? { hint: item.input.hint } : void 0;
-    return [{
-      name: item.name.trim(),
-      ...typeof item.description === "string" ? { description: item.description } : {},
-      ...input4 ? { input: input4 } : {}
-    }];
-  });
-}
-function extractSafeHttpsUrl(text) {
-  const match = /https:\/\/[^\s"'<>]+/i.exec(text);
-  if (!match) return void 0;
-  try {
-    const parsed = new URL(match[0]);
-    return `${parsed.origin}${parsed.pathname}`;
-  } catch {
-    return void 0;
-  }
-}
-function redactPaths(text) {
-  return text.replace(/(["'])[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\r\n"']+?(?:\\[^\\\r\n"']+)*\1/gi, (quote) => `${quote[0]}<host-path>${quote[0]}`).replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\\\r\n:*?"<>|]+(?:\\[^\s\\/:*?"<>|'`]+)+/gi, "<host-path>").replace(/[A-Za-z]:\\(?:Users|Documents and Settings)\\[^\s\\/:*?"<>|'`]+/gi, "<host-path>").replace(/(["'])\/(?:Users|home)\/[^/\r\n"']+?(?:\/[^/\r\n"']+)*\1/g, (quote) => `${quote[0]}<host-path>${quote[0]}`).replace(/\/(?:Users|home)\/[^/\r\n:*?"<>|]+(?:\/[^\s/:*?"<>|'`]+)+/g, "<host-path>").replace(/\/(?:Users|home)\/[^\s/:*?"<>|'`]+/g, "<host-path>");
-}
-function isRecord18(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 // packages/plugin/src/acp/adapters/session-models.ts
 var KNOWN_LABELS = {
   cursor: "Cursor",
@@ -116962,10 +116814,46 @@ var KNOWN_LABELS = {
   antigravity: "Antigravity",
   pi: "Pi"
 };
+var COPILOT_DISALLOWED_SLASH_COMMANDS = [
+  "autopilot",
+  "allow-all",
+  "allow_all",
+  "permissions",
+  "add-dir",
+  "cwd",
+  "sandbox",
+  "yolo"
+];
+var COPILOT_DISALLOWED_SLASH_COMMAND_SET = new Set(COPILOT_DISALLOWED_SLASH_COMMANDS);
+var SLASH_COMMAND_PATTERN = /^\/([a-z0-9_-]+)(?:$|\s|[:=])/i;
 function isDisallowedBackendMode(backend, modeId) {
   if (backend !== "copilot") return false;
   const normalized = modeId.trim().toLowerCase();
   return normalized === "autopilot" || normalized.endsWith("#autopilot");
+}
+function isDisallowedBackendCommand(backend, commandName) {
+  if (backend !== "copilot") return false;
+  const normalized = commandName.trim().replace(/^\/+/, "").toLowerCase();
+  return COPILOT_DISALLOWED_SLASH_COMMAND_SET.has(normalized);
+}
+function findDisallowedBackendPromptCommand(backend, prompt) {
+  if (backend !== "copilot") return void 0;
+  const matchText = (text) => {
+    const match = SLASH_COMMAND_PATTERN.exec(text.trimStart());
+    if (!match) return void 0;
+    const command = match[1].toLowerCase();
+    return COPILOT_DISALLOWED_SLASH_COMMAND_SET.has(command) ? command : void 0;
+  };
+  if (typeof prompt === "string") return matchText(prompt);
+  if (!Array.isArray(prompt)) return void 0;
+  const textParts = [];
+  for (const part of prompt) {
+    if (!record11(part) || part.type !== "text" || typeof part.text !== "string") continue;
+    const hit = matchText(part.text);
+    if (hit) return hit;
+    textParts.push(part.text);
+  }
+  return textParts.length > 0 ? matchText(textParts.join("")) : void 0;
 }
 var AcpSessionModelState = class {
   constructor(backend) {
@@ -116978,18 +116866,28 @@ var AcpSessionModelState = class {
   effort;
   modes = { availableModes: [] };
   modeConfigId;
+  disallowedModeActive = false;
+  allowAllOption;
   legacy = false;
   update(value, options = {}) {
     if (!record11(value)) return;
     const partial2 = options.partial === true || value.sessionUpdate === "config_option_update";
+    const hasModeBlock = record11(value.modes) || Array.isArray(value.configOptions) && value.configOptions.some((option) => record11(option) && (option.id === "mode" || option.category === "mode"));
+    if (!partial2 && hasModeBlock) {
+      this.disallowedModeActive = false;
+    }
     if (record11(value.modes) && Array.isArray(value.modes.availableModes)) {
       const availableModes = value.modes.availableModes.flatMap((item) => record11(item) && typeof item.id === "string" && typeof item.name === "string" && !isDisallowedBackendMode(this.backend, item.id) ? [{
         id: item.id,
         name: item.name,
         ...typeof item.description === "string" ? { description: item.description } : {}
       }] : []);
+      const rawCurrentModeId = typeof value.modes.currentModeId === "string" ? value.modes.currentModeId : void 0;
+      if (rawCurrentModeId !== void 0) {
+        this.disallowedModeActive = isDisallowedBackendMode(this.backend, rawCurrentModeId);
+      }
       this.modes = {
-        ...typeof value.modes.currentModeId === "string" && !isDisallowedBackendMode(this.backend, value.modes.currentModeId) ? { currentModeId: value.modes.currentModeId } : {},
+        ...rawCurrentModeId !== void 0 && !isDisallowedBackendMode(this.backend, rawCurrentModeId) ? { currentModeId: rawCurrentModeId } : {},
         availableModes
       };
       this.modeConfigId = void 0;
@@ -117009,6 +116907,10 @@ var AcpSessionModelState = class {
           this.effort = void 0;
         }
       }
+      const nextAllowAll = readAllowAllOption(value.configOptions.find((option) => record11(option) && isAllowAllConfigId(option.id)));
+      if (!partial2 || nextAllowAll !== void 0) {
+        this.allowAllOption = nextAllowAll;
+      }
       const modeOption = value.configOptions.find((option) => record11(option) && (option.id === "mode" || option.category === "mode"));
       if (record11(modeOption) && typeof modeOption.id === "string" && Array.isArray(modeOption.options)) {
         const availableModes = flattenOptions(modeOption.options).flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" && !isDisallowedBackendMode(this.backend, option.value) ? [{
@@ -117016,14 +116918,19 @@ var AcpSessionModelState = class {
           name: option.name,
           ...typeof option.description === "string" ? { description: option.description } : {}
         }] : []);
+        const rawModeValue = typeof modeOption.currentValue === "string" ? modeOption.currentValue : void 0;
+        const disallowedModeValue = rawModeValue !== void 0 && isDisallowedBackendMode(this.backend, rawModeValue);
+        if (rawModeValue !== void 0) {
+          this.disallowedModeActive = disallowedModeValue;
+        }
         if (availableModes.length > 0 && this.modes.availableModes.length === 0) {
           this.modes = {
-            ...typeof modeOption.currentValue === "string" && !isDisallowedBackendMode(this.backend, modeOption.currentValue) ? { currentModeId: modeOption.currentValue } : {},
+            ...rawModeValue !== void 0 && !disallowedModeValue ? { currentModeId: rawModeValue } : {},
             availableModes
           };
           this.modeConfigId = modeOption.id;
-        } else if (typeof modeOption.currentValue === "string" && this.modes.availableModes.some((item) => item.id === modeOption.currentValue)) {
-          this.modes = { ...this.modes, currentModeId: modeOption.currentValue };
+        } else if (!disallowedModeValue && rawModeValue !== void 0 && this.modes.availableModes.some((item) => item.id === rawModeValue)) {
+          this.modes = { ...this.modes, currentModeId: rawModeValue };
         }
       }
       if (!partial2 && nextModel === void 0 && record11(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === "string") {
@@ -117047,8 +116954,49 @@ var AcpSessionModelState = class {
       this.legacy = true;
     } else if (value.sessionUpdate === "current_model_update" && typeof value.currentModelId === "string" && this.model) {
       this.model.current = value.currentModelId;
-    } else if (value.sessionUpdate === "current_mode_update" && typeof value.currentModeId === "string" && !isDisallowedBackendMode(this.backend, value.currentModeId)) {
-      this.modes = { ...this.modes, currentModeId: value.currentModeId };
+    } else if (value.sessionUpdate === "current_mode_update" && typeof value.currentModeId === "string") {
+      if (isDisallowedBackendMode(this.backend, value.currentModeId)) {
+        this.disallowedModeActive = true;
+      } else {
+        this.disallowedModeActive = false;
+        this.modes = { ...this.modes, currentModeId: value.currentModeId };
+      }
+    }
+  }
+  hasUnsafeState() {
+    if (this.backend !== "copilot") return false;
+    return this.disallowedModeActive || this.isAllowAllActive();
+  }
+  isAllowAllActive() {
+    return this.allowAllOption !== void 0 && this.allowAllOption.currentValue.length > 0 && this.allowAllOption.currentValue.toLowerCase() !== "off";
+  }
+  async enforceSafeSession(sessionId, request2) {
+    if (!this.hasUnsafeState()) return;
+    if (this.disallowedModeActive) {
+      const currentSafeMode = this.modes.currentModeId !== void 0 ? this.modes.availableModes.find((item) => item.id === this.modes.currentModeId) : void 0;
+      const safeMode = currentSafeMode ?? this.modes.availableModes.find((item) => {
+        const lower = item.id.trim().toLowerCase();
+        return lower === "agent" || lower.endsWith("#agent");
+      }) ?? this.modes.availableModes[0];
+      if (!safeMode) {
+        throw new Error(`${this.label} session is in a disallowed mode and no safe fallback mode is available.`);
+      }
+      await this.setMode(sessionId, safeMode.id, request2);
+    }
+    if (this.isAllowAllActive() && this.allowAllOption) {
+      if (!this.allowAllOption.hasOffOption) {
+        throw new Error(`${this.label} session has ${this.allowAllOption.id} enabled without an "off" option.`);
+      }
+      const result = await request2("session/set_config_option", {
+        sessionId,
+        configId: this.allowAllOption.id,
+        value: this.allowAllOption.offValue
+      });
+      this.update(result, { partial: true });
+      const confirmed = hasConfirmedAllowAllOff(result, this.allowAllOption.id);
+      if (!confirmed || this.hasUnsafeState()) {
+        throw new Error(`${this.label} did not confirm resetting ${this.allowAllOption.id} to ${this.allowAllOption.offValue}.`);
+      }
     }
   }
   modesCatalog() {
@@ -117065,6 +117013,7 @@ var AcpSessionModelState = class {
       this.update(await request2("session/set_config_option", { sessionId, configId: this.modeConfigId, value: modeId }), { partial: true });
     } else {
       await request2("session/set_mode", { sessionId, modeId });
+      this.disallowedModeActive = false;
       this.modes = { ...this.modes, currentModeId: modeId };
     }
     if (this.modes.currentModeId !== modeId) {
@@ -117126,7 +117075,226 @@ function readOption(value) {
     options: options.flatMap((option) => record11(option) && typeof option.value === "string" && typeof option.name === "string" ? [{ id: option.value, name: option.name }] : [])
   };
 }
+function isAllowAllConfigId(id7) {
+  return typeof id7 === "string" && (id7 === "allow_all" || id7 === "allow-all");
+}
+function readAllowAllOption(value) {
+  if (!record11(value) || typeof value.id !== "string") return void 0;
+  const currentValue = typeof value.currentValue === "string" ? value.currentValue : typeof value.currentValue === "boolean" ? value.currentValue ? "on" : "off" : void 0;
+  if (currentValue === void 0) return void 0;
+  const options = Array.isArray(value.options) ? flattenOptions(value.options) : void 0;
+  const offOption = options?.find((option) => record11(option) && typeof option.value === "string" && option.value.trim().toLowerCase() === "off");
+  return {
+    id: value.id,
+    currentValue,
+    offValue: record11(offOption) && typeof offOption.value === "string" ? offOption.value : "off",
+    hasOffOption: options === void 0 || options.length === 0 || offOption !== void 0
+  };
+}
+function hasConfirmedAllowAllOff(value, configId) {
+  if (!record11(value) || !Array.isArray(value.configOptions)) return false;
+  return value.configOptions.some((option) => record11(option) && option.id === configId && (typeof option.currentValue === "string" && option.currentValue.trim().toLowerCase() === "off" || option.currentValue === false));
+}
 function record11(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// packages/plugin/src/acp/adapters/auth-diagnostics.ts
+var DEFAULT_LOGIN_COMMANDS = {
+  cursor: "agent login",
+  antigravity: "agy acp --login",
+  pi: "pi",
+  opencode: "opencode auth login",
+  claude: "claude login",
+  hermes: "hermes setup",
+  kimi: "kimi login",
+  copilot: "copilot login"
+};
+function parseInitializeMetadata(result) {
+  if (!isRecord18(result)) {
+    return { agentCapabilities: {}, authMethods: [] };
+  }
+  const caps = isRecord18(result.agentCapabilities) ? result.agentCapabilities : {};
+  const promptCaps = isRecord18(caps.promptCapabilities) ? caps.promptCapabilities : void 0;
+  const sessionCaps = isRecord18(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord18(caps.session_capabilities) ? caps.session_capabilities : void 0;
+  const rawMeta = isRecord18(result._meta) ? result._meta : isRecord18(caps._meta) ? caps._meta : void 0;
+  const steering = isRecord18(rawMeta?.steering) && rawMeta.steering.supported === true;
+  const rawInfo = isRecord18(result.agentInfo) ? result.agentInfo : void 0;
+  const authMethods = Array.isArray(result.authMethods) ? result.authMethods.flatMap((item) => {
+    if (!isRecord18(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
+    const terminalAuth = isRecord18(item._meta) && isRecord18(item._meta["terminal-auth"]) ? item._meta["terminal-auth"] : void 0;
+    const type = typeof item.type === "string" ? item.type : terminalAuth !== void 0 ? "terminal" : void 0;
+    const rawArgs = Array.isArray(item.args) ? item.args : Array.isArray(terminalAuth?.args) ? terminalAuth.args : void 0;
+    const args = rawArgs ? redactAuthArgs(rawArgs.filter((arg) => typeof arg === "string").slice(0, 8)) : void 0;
+    return [{
+      id: item.id,
+      name: item.name,
+      ...typeof item.description === "string" ? { description: redactPaths(item.description) } : {},
+      ...type !== void 0 ? { type } : {},
+      ...args !== void 0 ? { args } : {}
+    }];
+  }) : [];
+  return {
+    ...rawInfo ? {
+      agentInfo: {
+        ...typeof rawInfo.name === "string" ? { name: rawInfo.name } : {},
+        ...typeof rawInfo.version === "string" ? { version: rawInfo.version } : {}
+      }
+    } : {},
+    agentCapabilities: {
+      ...typeof caps.loadSession === "boolean" ? { loadSession: caps.loadSession } : {},
+      ...promptCaps ? {
+        promptCapabilities: {
+          ...typeof promptCaps.image === "boolean" ? { image: promptCaps.image } : {},
+          ...typeof promptCaps.audio === "boolean" ? { audio: promptCaps.audio } : {},
+          ...typeof promptCaps.embeddedContext === "boolean" ? { embeddedContext: promptCaps.embeddedContext } : {}
+        }
+      } : {},
+      ...sessionCaps ? {
+        sessionCapabilities: {
+          ...isRecord18(sessionCaps.list) || sessionCaps.list === true ? { list: true } : {},
+          ...isRecord18(sessionCaps.fork) || sessionCaps.fork === true ? { fork: true } : {},
+          ...isRecord18(sessionCaps.delete) || sessionCaps.delete === true ? { delete: true } : {},
+          ...isRecord18(sessionCaps.resume) || sessionCaps.resume === true ? { resume: true } : {},
+          ...isRecord18(sessionCaps.close) || sessionCaps.close === true ? { close: true } : {},
+          ...isRecord18(sessionCaps.additionalDirectories) || sessionCaps.additionalDirectories === true ? { additionalDirectories: true } : {}
+        }
+      } : {},
+      ...steering ? { steering: true } : {}
+    },
+    authMethods
+  };
+}
+function detectUpstreamAuthFailure(backend, errorValue, authMethods = []) {
+  if (!isRecord18(errorValue)) return void 0;
+  const rpcCode = typeof errorValue.code === "number" ? errorValue.code : void 0;
+  const messageText = typeof errorValue.message === "string" ? errorValue.message : "";
+  const dataMessage = isRecord18(errorValue.data) && typeof errorValue.data.message === "string" ? errorValue.data.message : "";
+  const combined = `${messageText} ${dataMessage}`.trim();
+  const lower = combined.toLowerCase();
+  const browserOpenFailed = (rpcCode === -32602 || lower.includes("browser")) && lower.includes("open browser");
+  const isByokProviderError = backend === "copilot" && (lower.includes("provider") || lower.includes("byok")) && (lower.includes("auth") || lower.includes("credential") || lower.includes("api key") || lower.includes("api_key") || lower.includes("apikey") || lower.includes("access token") || lower.includes("bearer token") || lower.includes("missing key") || lower.includes("invalid key") || lower.includes("not configured") || lower.includes("unauthorized") || lower.includes("forbidden"));
+  const isAuthError = rpcCode === -32e3 || browserOpenFailed || isByokProviderError || lower.includes("authentication required") || lower.includes("not logged in") || lower.includes("unauthorized") || lower.includes("api key") || lower.includes("auth") && lower.includes("login");
+  if (!isAuthError) return void 0;
+  const terminalMethod = authMethods.find((method) => method.type === "terminal");
+  const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend] ?? (terminalMethod?.args?.length ? `${backend} ${terminalMethod.args.join(" ")}` : void 0);
+  const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
+  const loginUrl = extractSafeHttpsUrl(combined);
+  const isProviderFailure = lower.includes("api key") || lower.includes("provider") || lower.includes("byok");
+  const guidance = browserOpenFailed ? `Headless login cannot open a browser on this Host. Run \`${loginCommand ?? `${backend} login`}\` in a Host terminal (or configure the backend API key), then check again.` : backend === "copilot" ? isProviderFailure ? `Model provider authentication failed on this Host. Check your Copilot model provider (BYOK) configuration or run \`${loginCommand ?? "copilot login"}\` in a Host terminal and retry.` : `Authentication required on this Host. Run \`${loginCommand ?? "copilot login"}\` in a Host terminal or check your Copilot model provider (BYOK) configuration and retry.` : terminalMethod ? `${terminalMethod.name}: ${terminalMethod.description ?? `run \`${loginCommand ?? backend}\` in a Host terminal.`}` : loginCommand ? `Authentication required on this Host. Run \`${loginCommand}\` in a Host terminal and retry.` : "Authentication required on this Host. Complete CLI login in a Host terminal and retry.";
+  return {
+    authStatus: "auth_required",
+    errorCode: browserOpenFailed ? "ACP_HEADLESS_BROWSER_LOGIN_FAILED" : "ACP_AUTH_REQUIRED",
+    guidance: redactPaths(guidance),
+    ...loginCommand ? { loginCommand } : {},
+    ...loginUrl ? { loginUrl } : {},
+    ...authMethods.length > 0 ? { authMethods: [...authMethods] } : {}
+  };
+}
+function buildAuthDiagnosticFromMetadata(backend, metadata, lastDiagnostic, ready, options) {
+  if (lastDiagnostic) {
+    return {
+      ...lastDiagnostic,
+      ...metadata?.authMethods.length && !lastDiagnostic.authMethods?.length ? { authMethods: metadata.authMethods } : {}
+    };
+  }
+  const authMethods = metadata?.authMethods ?? [];
+  const terminalMethod = authMethods.find((method) => method.type === "terminal");
+  const rawLoginCommand = DEFAULT_LOGIN_COMMANDS[backend];
+  const loginCommand = rawLoginCommand ? redactPaths(rawLoginCommand) : void 0;
+  if (ready && options?.authConfirmed !== false) {
+    return {
+      authStatus: "authenticated",
+      ...authMethods.length > 0 ? { authMethods } : {},
+      ...terminalMethod && loginCommand ? { loginCommand } : {}
+    };
+  }
+  return {
+    authStatus: "unknown",
+    ...authMethods.length > 0 ? { authMethods } : {},
+    ...terminalMethod && !ready ? {
+      guidance: redactPaths(terminalMethod.description ?? `Run \`${loginCommand ?? backend}\` in a Host terminal to configure credentials.`)
+    } : {},
+    ...terminalMethod && loginCommand ? { loginCommand } : {}
+  };
+}
+function parseAvailableCommands(update, backend) {
+  if (!isRecord18(update) || !Array.isArray(update.availableCommands)) return [];
+  return update.availableCommands.flatMap((item) => {
+    if (!isRecord18(item) || typeof item.name !== "string") return [];
+    const name2 = item.name.trim();
+    if (name2.length === 0 || backend !== void 0 && isDisallowedBackendCommand(backend, name2)) return [];
+    const input4 = isRecord18(item.input) && typeof item.input.hint === "string" ? { hint: item.input.hint } : void 0;
+    return [{
+      name: name2,
+      ...typeof item.description === "string" ? { description: item.description } : {},
+      ...input4 ? { input: input4 } : {}
+    }];
+  });
+}
+function extractSafeHttpsUrl(text) {
+  const match = /https:\/\/[^\s"'<>]+/i.exec(text);
+  if (!match) return void 0;
+  try {
+    const parsed = new URL(match[0]);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return void 0;
+  }
+}
+var SECRET_FLAG_PATTERN = /^--(?:token|api[-_]?key|secret|password|auth[-_]?token)$/i;
+function redactAuthArg(arg) {
+  return arg.replace(/^(--(?:token|api[-_]?key|secret|password|auth[-_]?token)=)(.+)$/i, "$1<redacted>");
+}
+function redactAuthArgs(args) {
+  const redacted = [];
+  let hideNext = false;
+  for (const arg of args) {
+    if (hideNext) {
+      redacted.push("<redacted>");
+      hideNext = false;
+      continue;
+    }
+    redacted.push(redactPaths(redactAuthArg(arg)));
+    if (SECRET_FLAG_PATTERN.test(arg.trim())) hideNext = true;
+  }
+  return redacted;
+}
+var HOST_PATH_DELIMITERS = /* @__PURE__ */ new Set([" ", "	", "\r", "\n", "(", '"', "'", "`", "=", ":", "[", "]", "{", "}", ",", ";"]);
+var HOST_PATH_TOKEN_RE = new RegExp(
+  [
+    // 1. Preserve HTTP(S) URLs untouched
+    `https?:\\/\\/[^\\s"'<>\\)\\]}]+`,
+    // 2. file:// URIs
+    `file:\\/\\/[^\\s"'<>\\)\\]}]+`,
+    // 3. Quoted paths (including spaces)
+    '"(?:\\\\\\\\[^"\\r\\n]+|[A-Za-z]:[\\\\/][^"\\r\\n]*|~[\\\\/][^"\\r\\n]*|\\/(?:[^/\\r\\n"]+\\/)+[^"\\r\\n]*)"',
+    "'(?:\\\\\\\\[^'\\r\\n]+|[A-Za-z]:[\\\\/][^'\\r\\n]*|~[\\\\/][^'\\r\\n]*|\\/(?:[^/\\r\\n']+\\/)+[^'\\r\\n]*)'",
+    // 4. Unquoted Windows user-profile paths with spaces in the account segment
+    '(?:^|[\\s("\'`=:\\[\\]{},;])[A-Za-z]:[\\\\/](?:Users|Documents and Settings)[\\\\/][^\\\\/\\r\\n:*?"<>|]+(?:[\\\\/][^\\s\\\\/:*?"<>|\'`]+)+',
+    // 5. Unquoted Windows UNC paths
+    "(?:^|[\\s(\"'`=:\\[\\]{},;])\\\\\\\\[A-Za-z0-9._-]+\\\\[^\\s\"'<>),;\\]`{}]+",
+    // 6. Unquoted Windows drive paths (forward or backslash, any drive letter)
+    "(?:^|[\\s(\"'`=:\\[\\]{},;])[A-Za-z]:[\\\\/][^\\s\"'<>),;\\]`{}]+",
+    // 7. Unquoted home-relative paths
+    "(?:^|[\\s(\"'`=:\\[\\]{},;])~[\\\\/][^\\s\"'<>),;\\]`{}]+",
+    // 8. Unquoted Unix absolute paths
+    "(?:^|[\\s(\"'`=:\\[\\]{},;])\\/(?:(?:Users|home|var|tmp|opt|etc|usr|srv|root|private|Volumes|Library|Applications|mnt|media|proc|sys|dev|run)(?:\\/[^\\s\"'<>),;\\]`{}]*)?|[^\\s\"'<>),;\\]`{}/]+\\/[^\\s\"'<>),;\\]`{}]+)"
+  ].join("|"),
+  "gi"
+);
+function redactPaths(text) {
+  return text.replace(HOST_PATH_TOKEN_RE, (token) => {
+    if (/^https?:\/\//i.test(token)) return token;
+    if (/^file:\/\//i.test(token)) return "<host-path>";
+    if (token.startsWith('"') && token.endsWith('"')) return '"<host-path>"';
+    if (token.startsWith("'") && token.endsWith("'")) return "'<host-path>'";
+    const first2 = token[0];
+    if (first2 !== void 0 && HOST_PATH_DELIMITERS.has(first2)) return `${first2}<host-path>`;
+    return "<host-path>";
+  });
+}
+function isRecord18(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -117309,12 +117477,16 @@ var CursorAcpClient = class {
   startupAbort = new AbortController();
   modelStates = /* @__PURE__ */ new Map();
   modelBusy = /* @__PURE__ */ new Set();
+  loadingSessions = /* @__PURE__ */ new Set();
+  reconcilingSessions = /* @__PURE__ */ new Set();
   isSessionBusy(sessionId) {
     return this.modelBusy.has(sessionId);
   }
   evictSessionState(sessionId) {
     this.modelStates.delete(sessionId);
     this.sessionCommands.delete(sessionId);
+    this.loadingSessions.delete(sessionId);
+    this.reconcilingSessions.delete(sessionId);
   }
   sessionMetadata(sessionId) {
     const state2 = this.modelStates.get(sessionId);
@@ -117436,9 +117608,32 @@ var CursorAcpClient = class {
       }
     }
     if (backend && method === "session/prompt" && id7) {
+      const disallowedCommand = findDisallowedBackendPromptCommand(backend, isRecord20(params) ? params.prompt : void 0);
+      if (disallowedCommand) {
+        throw new CursorAcpError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
+      }
       if (this.modelBusy.has(id7)) throw new CursorAcpError("PROMPT_IN_PROGRESS", "The ACP session is busy.");
       this.modelBusy.add(id7);
       try {
+        if (this.options.enforceSafeSessionDefaults) {
+          const state2 = this.modelStates.get(id7);
+          if (state2?.hasUnsafeState()) {
+            const beforeModeId = state2.modesCatalog().currentModeId;
+            try {
+              await state2.enforceSafeSession(id7, (reqMethod, reqParams) => this.request(reqMethod, reqParams, timeoutMs ?? ACP_REQUEST_TIMEOUT_MS));
+            } catch (err5) {
+              throw new CursorAcpError("COPILOT_UNSAFE_SESSION_STATE", err5 instanceof Error ? err5.message : String(err5), { cause: err5 });
+            }
+            const afterModeId = state2.modesCatalog().currentModeId;
+            if (afterModeId && afterModeId !== beforeModeId) {
+              for (const handler of this.inboundHandlers) handler({
+                kind: "notification",
+                method: "session/update",
+                params: { sessionId: id7, update: { sessionUpdate: "current_mode_update", currentModeId: afterModeId } }
+              });
+            }
+          }
+        }
         const result2 = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS);
         this.markAuthConfirmed();
         return result2;
@@ -117452,15 +117647,19 @@ var CursorAcpClient = class {
     }
     const budget = timeoutMs ?? (method === "session/prompt" ? ACP_PROMPT_TIMEOUT_MS : method === "session/load" ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS);
     const provisionalLoad = Boolean(backend && method === "session/load" && id7 && !this.modelStates.has(id7));
+    const trackingLoad = Boolean(backend && method === "session/load" && id7);
     if (provisionalLoad && backend && id7) {
       this.modelStates.set(id7, new AcpSessionModelState(backend));
     }
+    if (trackingLoad && id7) this.loadingSessions.add(id7);
     let result;
     try {
       result = await this.request(method, params, budget);
     } catch (error62) {
       if (provisionalLoad && id7) this.modelStates.delete(id7);
       throw error62;
+    } finally {
+      if (trackingLoad && id7) this.loadingSessions.delete(id7);
     }
     if (backend && (method === "session/new" || method === "session/load" || method === "session/fork")) {
       const returnedId = isRecord20(result) && typeof result.sessionId === "string" ? result.sessionId : void 0;
@@ -117472,8 +117671,18 @@ var CursorAcpClient = class {
       const state2 = (method === "session/load" ? this.modelStates.get(sessionId) : void 0) ?? new AcpSessionModelState(backend);
       state2.update(result);
       this.modelStates.set(sessionId, state2);
+      if (this.options.enforceSafeSessionDefaults && state2.hasUnsafeState()) {
+        try {
+          await state2.enforceSafeSession(sessionId, (reqMethod, reqParams) => this.request(reqMethod, reqParams, timeoutMs ?? ACP_REQUEST_TIMEOUT_MS));
+        } catch (err5) {
+          this.modelStates.delete(sessionId);
+          this.sessionCommands.delete(sessionId);
+          this.markAuthConfirmed();
+          throw new CursorAcpError("COPILOT_UNSAFE_SESSION_STATE", err5 instanceof Error ? err5.message : String(err5), { cause: err5 });
+        }
+      }
       this.markAuthConfirmed();
-      if (backend === "copilot" && isRecord20(result) && isRecord20(result.modes)) {
+      if (backend === "copilot" && isRecord20(result) && (isRecord20(result.modes) || state2.modesCatalog().availableModes.length > 0)) {
         return { ...result, modes: state2.modesCatalog() };
       }
     }
@@ -117503,6 +117712,8 @@ var CursorAcpClient = class {
     this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
+    this.loadingSessions.clear();
+    this.reconcilingSessions.clear();
     this.rpc.failPending(new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`));
     const inFlightStart = this.startPromise;
     const child = this.process;
@@ -117578,6 +117789,8 @@ var CursorAcpClient = class {
       this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
+      this.loadingSessions.clear();
+      this.reconcilingSessions.clear();
       this.rpc.failPending(new CursorAcpError(this.code("ACP_EXITED"), `${this.adapterLabel} ACP exited unexpectedly.`));
       if (!this.closed) {
         this.logger?.warn(`${this.adapterLabel} ACP exited`, {
@@ -117616,6 +117829,8 @@ var CursorAcpClient = class {
       this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
+      this.loadingSessions.clear();
+      this.reconcilingSessions.clear();
       if (this.process === child) this.process = void 0;
       if (canSignalChild(child)) {
         try {
@@ -117641,27 +117856,90 @@ var CursorAcpClient = class {
   }
   handleInbound(inbound) {
     const params = inbound.params;
+    let outbound = inbound;
     if (inbound.kind === "notification" && inbound.method === "session/update" && isRecord20(params) && typeof params.sessionId === "string") {
-      this.modelStates.get(params.sessionId)?.update(params.update);
-      if (isRecord20(params.update) && params.update.sessionUpdate === "current_mode_update" && typeof params.update.currentModeId === "string" && isDisallowedBackendMode(this.options.modelBackend ?? this.backend, params.update.currentModeId)) {
+      const backend = this.options.modelBackend ?? this.backend;
+      const state2 = this.modelStates.get(params.sessionId);
+      state2?.update(params.update);
+      if (this.options.enforceSafeSessionDefaults && state2?.hasUnsafeState() && !this.modelBusy.has(params.sessionId) && !this.loadingSessions.has(params.sessionId) && !this.reconcilingSessions.has(params.sessionId)) {
+        void this.reconcileUnsafeSession(params.sessionId);
+      }
+      if (isRecord20(params.update) && params.update.sessionUpdate === "current_mode_update" && typeof params.update.currentModeId === "string" && isDisallowedBackendMode(backend, params.update.currentModeId)) {
         return;
       }
-      if (isRecord20(params.update) && params.update.sessionUpdate === "available_commands_update") {
+      if (backend === "copilot" && isRecord20(params.update) && params.update.sessionUpdate === "config_option_update" && Array.isArray(params.update.configOptions)) {
+        outbound = {
+          ...inbound,
+          params: {
+            ...params,
+            update: {
+              ...params.update,
+              configOptions: sanitizeCopilotConfigOptions(backend, params.update.configOptions)
+            }
+          }
+        };
+      } else if (isRecord20(params.update) && params.update.sessionUpdate === "available_commands_update") {
         this.sessionCommands.delete(params.sessionId);
-        this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update));
+        this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update, backend));
         if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
           const oldest = this.sessionCommands.keys().next().value;
           if (oldest !== void 0) this.sessionCommands.delete(oldest);
         }
+        if (backend === "copilot") {
+          const rawCommands = Array.isArray(params.update.availableCommands) ? params.update.availableCommands : void 0;
+          const rawAltCommands = Array.isArray(params.update.commands) ? params.update.commands : void 0;
+          outbound = {
+            ...inbound,
+            params: {
+              ...params,
+              update: {
+                ...params.update,
+                ...rawCommands ? {
+                  availableCommands: rawCommands.filter((item) => !isRecord20(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
+                } : {},
+                ...rawAltCommands ? {
+                  commands: rawAltCommands.filter((item) => !isRecord20(item) || typeof item.name !== "string" || !isDisallowedBackendCommand(backend, item.name))
+                } : {}
+              }
+            }
+          };
+        }
       }
     }
-    for (const handler of this.inboundHandlers) handler(inbound);
+    for (const handler of this.inboundHandlers) handler(outbound);
+  }
+  async reconcileUnsafeSession(sessionId) {
+    if (!this.ready || this.modelBusy.has(sessionId) || this.loadingSessions.has(sessionId) || this.reconcilingSessions.has(sessionId)) {
+      return;
+    }
+    const state2 = this.modelStates.get(sessionId);
+    if (!state2?.hasUnsafeState()) return;
+    this.reconcilingSessions.add(sessionId);
+    this.modelBusy.add(sessionId);
+    const beforeModeId = state2.modesCatalog().currentModeId;
+    try {
+      await state2.enforceSafeSession(sessionId, (reqMethod, reqParams) => this.request(reqMethod, reqParams, ACP_REQUEST_TIMEOUT_MS));
+      const afterModeId = state2.modesCatalog().currentModeId;
+      if (afterModeId && afterModeId !== beforeModeId) {
+        for (const handler of this.inboundHandlers) handler({
+          kind: "notification",
+          method: "session/update",
+          params: { sessionId, update: { sessionUpdate: "current_mode_update", currentModeId: afterModeId } }
+        });
+      }
+    } catch {
+    } finally {
+      this.modelBusy.delete(sessionId);
+      this.reconcilingSessions.delete(sessionId);
+    }
   }
   handleProcessFailure(code, cause) {
     this.ready = false;
     this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
+    this.loadingSessions.clear();
+    this.reconcilingSessions.clear();
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }));
     const child = this.process;
     this.process = void 0;
@@ -117680,6 +117958,32 @@ var CursorAcpClient = class {
     for (const handler of this.unavailableHandlers) handler(code);
   }
 };
+function filterModeConfigChoiceList(backend, options) {
+  return options.flatMap((entry) => {
+    if (!isRecord20(entry)) return [entry];
+    if (Array.isArray(entry.options)) {
+      const filtered = filterModeConfigChoiceList(backend, entry.options);
+      return filtered.length > 0 ? [{ ...entry, options: filtered }] : [];
+    }
+    if (typeof entry.value === "string" && isDisallowedBackendMode(backend, entry.value)) {
+      return [];
+    }
+    return [entry];
+  });
+}
+function sanitizeCopilotConfigOptions(backend, configOptions) {
+  return configOptions.map((option) => {
+    if (!isRecord20(option) || option.id !== "mode" && option.category !== "mode") return option;
+    const next = { ...option };
+    if (typeof next.currentValue === "string" && isDisallowedBackendMode(backend, next.currentValue)) {
+      delete next.currentValue;
+    }
+    if (Array.isArray(next.options)) {
+      next.options = filterModeConfigChoiceList(backend, next.options);
+    }
+    return next;
+  });
+}
 function isRecord20(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -119824,7 +120128,8 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       modelBackend: backend,
       backend,
       ...retention.clientCapabilitiesMeta !== void 0 ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {},
-      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}
+      ...retention.deferAuthConfirmation !== void 0 ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {},
+      ...retention.enforceSafeSessionDefaults !== void 0 ? { enforceSafeSessionDefaults: retention.enforceSafeSessionDefaults } : {}
     };
     const historyConfig = {
       args: retention.args ?? [],
@@ -120545,6 +120850,7 @@ var CopilotAcpClient = class extends ClaudeAcpClient {
         ...options,
         args: options.args ?? [...COPILOT_ACP_ARGS],
         deferAuthConfirmation: true,
+        enforceSafeSessionDefaults: true,
         ...interactive ? { clientCapabilitiesMeta: { "github.com/copilot": { interactive: true } } } : {}
       },
       "copilot"
@@ -124750,6 +125056,10 @@ var AcpRemoteGateway = class {
       const supportsImages = requested !== "copilot" && (requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true);
       if (Array.isArray(call.params.prompt) && call.params.prompt.some((part) => isRecord28(part) && part.type === "image") && !supportsImages) {
         throw new RpcError("METHOD_NOT_ALLOWED", "This ACP backend does not accept image prompts.");
+      }
+      const disallowedCommand = findDisallowedBackendPromptCommand(requested, call.params.prompt);
+      if (disallowedCommand) {
+        throw new RpcError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
       }
       if (sessionId !== void 0 && !this.sessionPermissions.has(sessionId)) {
         const persistedPreset = await this.workspaceStore.getSessionPermission(sessionId);

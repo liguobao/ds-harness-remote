@@ -47,7 +47,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
   private readonly historyLogger?: SafeLogger
 
   constructor(binary = 'claude-agent-acp', logger?: SafeLogger, spawnAcp?: SpawnCursorAcp,
-    private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd' | 'clientCapabilitiesMeta' | 'deferAuthConfirmation'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
+    private readonly retention: Pick<CursorAcpOptions, 'args' | 'cwd' | 'clientCapabilitiesMeta' | 'deferAuthConfirmation' | 'enforceSafeSessionDefaults'> & AcpSessionRetentionOptions = {}, backend: string = 'claude') {
     const config: CursorAcpOptions = {
       args: retention.args ?? [],
       cwd: retention.cwd,
@@ -56,6 +56,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
       backend,
       ...(retention.clientCapabilitiesMeta !== undefined ? { clientCapabilitiesMeta: retention.clientCapabilitiesMeta } : {}),
       ...(retention.deferAuthConfirmation !== undefined ? { deferAuthConfirmation: retention.deferAuthConfirmation } : {}),
+      ...(retention.enforceSafeSessionDefaults !== undefined ? { enforceSafeSessionDefaults: retention.enforceSafeSessionDefaults } : {}),
     }
     const historyConfig: CursorAcpOptions = {
       args: retention.args ?? [],

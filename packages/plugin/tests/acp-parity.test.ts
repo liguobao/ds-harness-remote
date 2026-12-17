@@ -10,6 +10,7 @@ import {
   buildAuthDiagnosticFromMetadata,
   detectUpstreamAuthFailure,
   parseInitializeMetadata,
+  redactAuthArg,
   redactPaths,
 } from '../src/acp/adapters/auth-diagnostics.js'
 import { CursorAcpClient, CursorAcpError } from '../src/acp/adapters/cursor-process.js'
@@ -485,6 +486,30 @@ describe('Issue #469 ACP parity (plugin)', () => {
       { id: 'term', name: 'CLI', type: 'terminal', args: ['login', '--file', '/Users/Alice/.token'] },
     ])
     expect(authDiag?.loginCommand).toBe('my-custom login --file <host-path>')
+
+    expect(redactPaths('Failed at C:/Users/Alice Bob/.copilot/config.json and /root/.copilot/token')).toBe(
+      'Failed at <host-path> and <host-path>',
+    )
+    expect(redactPaths('/opt/homebrew/lib/node_modules/@github/copilot/npm-loader.js')).toBe('<host-path>')
+    expect(redactPaths('--config-dir=/root/.copilot')).toBe('--config-dir=<host-path>')
+    expect(redactPaths('/usr/local/bin/copilot /var/tmp/x /tmp/x ~/.copilot/config.json')).toBe(
+      '<host-path> <host-path> <host-path> <host-path>',
+    )
+    expect(redactPaths('D:\\npm-global\\copilot and \\\\fileserver\\share\\copilot.exe and C:/Users/alice/.copilot')).toBe(
+      '<host-path> and <host-path> and <host-path>',
+    )
+    expect(redactPaths('Visit https://github.com/login/device to sign in')).toBe(
+      'Visit https://github.com/login/device to sign in',
+    )
+    expect(redactAuthArg('--token=secret-value')).toBe('--token=<redacted>')
+    expect(redactAuthArg('--api-key=abc123')).toBe('--api-key=<redacted>')
+    const tokenArgMeta = parseInitializeMetadata({
+      authMethods: [{ id: 'copilot-login', name: 'Copilot', type: 'terminal', args: ['login', '--token=supersecret', '--token', 'secret-val', '--config=C:/Users/Alice/.cfg'] }],
+    })
+    expect(tokenArgMeta.authMethods[0]?.args).toEqual(['login', '--token=<redacted>', '--token', '<redacted>', '--config=<host-path>'])
+    expect(detectUpstreamAuthFailure('copilot', { code: -32603, message: 'Provider token limit exceeded' }, [])).toBeUndefined()
+    expect(detectUpstreamAuthFailure('copilot', { code: -32603, message: 'Provider cache key mismatch' }, [])).toBeUndefined()
+    expect(detectUpstreamAuthFailure('copilot', { code: -32603, message: 'Custom BYOK provider API key missing' }, [])?.authStatus).toBe('auth_required')
 
     const root = await mkdtemp(join(tmpdir(), 'dsh-acp-store-fail-'))
     const storeFile = join(root, 'acp-state.json')

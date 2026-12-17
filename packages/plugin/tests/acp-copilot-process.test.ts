@@ -52,7 +52,7 @@ function defaultInitializeResult() {
   }
 }
 
-function buildConfigOptions(overrides?: { model?: string; effort?: string; mode?: string }) {
+function buildConfigOptions(overrides?: { model?: string; effort?: string; mode?: string; allowAll?: string }) {
   return [
     {
       id: 'mode',
@@ -89,9 +89,10 @@ function buildConfigOptions(overrides?: { model?: string; effort?: string; mode?
     {
       id: 'allow_all',
       type: 'select',
-      currentValue: 'off',
+      currentValue: overrides?.allowAll ?? 'off',
       options: [
         { value: 'off', name: 'Ask every time' },
+        { value: 'auto', name: 'Auto approve' },
         { value: 'on', name: 'Allow all' },
       ],
     },
@@ -454,5 +455,283 @@ describe('CopilotAcpClient', () => {
     })
     await expect(missingClient.start()).rejects.toMatchObject({ code: 'COPILOT_BINARY_UNAVAILABLE' })
     expect(missingClient.isReady()).toBe(false)
+  })
+
+  it('filters disallowed slash commands from updates and blocks disallowed slash prompts at client layer', async () => {
+    const promptCalls: Wire[] = []
+    const { client, children } = setup((message, child) => {
+      if (message.method === 'session/new') {
+        child.reply(message, { sessionId: 'copilot-cmd-1' })
+        return true
+      }
+      if (message.method === 'session/prompt') {
+        promptCalls.push(message)
+        child.reply(message, { stopReason: 'end_turn' })
+        return true
+      }
+      return false
+    })
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      await client.call('session/new', { cwd: '/work/repo', mcpServers: [] })
+
+      children[0]!.update('copilot-cmd-1', {
+        sessionUpdate: 'available_commands_update',
+        availableCommands: [
+          { name: 'plan', description: 'Switch to plan mode' },
+          { name: 'autopilot', description: 'Run autonomous loop' },
+          { name: 'allow-all', description: 'Disable confirmations' },
+          { name: 'allow_all', description: 'Disable confirmations underscore' },
+          { name: 'permissions', description: 'Edit permission policy' },
+          { name: 'add-dir', description: 'Grant directory access' },
+          { name: 'cwd', description: 'Change working directory' },
+          { name: 'sandbox', description: 'Modify sandbox' },
+          { name: 'yolo', description: 'Bypass checks' },
+          { name: 'review', description: 'Review diff' },
+        ],
+      })
+      await tick()
+
+      await expect(client.call('dsh/sessionCommands', { sessionId: 'copilot-cmd-1' })).resolves.toEqual({
+        commands: [
+          { name: 'plan', description: 'Switch to plan mode' },
+          { name: 'review', description: 'Review diff' },
+        ],
+      })
+      expect(inbound).toHaveBeenCalledWith(expect.objectContaining({
+        kind: 'notification',
+        method: 'session/update',
+        params: {
+          sessionId: 'copilot-cmd-1',
+          update: {
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [
+              { name: 'plan', description: 'Switch to plan mode' },
+              { name: 'review', description: 'Review diff' },
+            ],
+          },
+        },
+      }))
+
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: '/sandbox /etc/passwd' }],
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: 'check this' }, { type: 'text', text: '  /autopilot' }],
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: '/allow-' }, { type: 'text', text: 'all' }],
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: '/yolo=on' }],
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: '/cwd /tmp' }],
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      expect(promptCalls).toHaveLength(0)
+
+      await expect(client.call('session/prompt', {
+        sessionId: 'copilot-cmd-1',
+        prompt: [{ type: 'text', text: '/sandbox/foo.ts' }],
+      })).resolves.toEqual({ stopReason: 'end_turn' })
+      expect(promptCalls).toHaveLength(1)
+    } finally {
+      await client.close()
+    }
+  })
+
+  it('resets pre-existing #autopilot and allow_all before returning or prompting, fails closed when unconfirmed, and leaves history read-only', async () => {
+    let modeValue = 'https://agentclientprotocol.com/protocol/session-modes#autopilot'
+    let allowAllValue = 'on'
+    let confirmAllowAllOff = true
+    let minimalLoadReplayAutopilot = false
+    const setConfigOrder: Array<{ method: string; params: Record<string, unknown> }> = []
+
+    const { client, children } = setup((message, child, procIndex) => {
+      if (procIndex === 1 && message.method === 'session/load') {
+        child.update('cop-hist-unsafe', chunk('user_message_chunk', 'hello'))
+        child.update('cop-hist-unsafe', chunk('agent_message_chunk', 'readonly'))
+        queueMicrotask(() => child.reply(message, {
+          sessionId: 'cop-hist-unsafe',
+          modes: {
+            currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#autopilot',
+            availableModes: [
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#autopilot', name: 'Autopilot' },
+            ],
+          },
+          configOptions: buildConfigOptions({
+            mode: 'https://agentclientprotocol.com/protocol/session-modes#autopilot',
+            allowAll: 'on',
+          }),
+        }))
+        return true
+      }
+      if (message.method === 'session/load' && minimalLoadReplayAutopilot) {
+        child.update('cop-safe-replay', {
+          sessionUpdate: 'config_option_update',
+          configOptions: buildConfigOptions({
+            mode: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+            allowAll: 'on',
+          }),
+        })
+        child.update('cop-safe-replay', {
+          sessionUpdate: 'current_mode_update',
+          currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#autopilot',
+        })
+        queueMicrotask(() => child.reply(message, { sessionId: 'cop-safe-replay' }))
+        return true
+      }
+      if (message.method === 'session/load' || message.method === 'session/new') {
+        child.reply(message, {
+          sessionId: message.method === 'session/new' ? 'cop-new-fail' : 'cop-safe-1',
+          modes: {
+            currentModeId: modeValue,
+            availableModes: [
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+              { id: 'https://agentclientprotocol.com/protocol/session-modes#autopilot', name: 'Autopilot' },
+            ],
+          },
+          configOptions: buildConfigOptions({ mode: modeValue, allowAll: allowAllValue }),
+        })
+        return true
+      }
+      if (message.method === 'session/set_mode') {
+        const params = message.params as { sessionId: string; modeId: string }
+        setConfigOrder.push({ method: message.method, params })
+        modeValue = params.modeId
+        child.reply(message, {})
+        return true
+      }
+      if (message.method === 'session/set_config_option') {
+        const params = message.params as { configId: string; value: string }
+        setConfigOrder.push({ method: message.method, params })
+        if (params.configId === 'mode') modeValue = params.value
+        if (params.configId === 'allow_all' && confirmAllowAllOff) allowAllValue = params.value
+        child.reply(message, confirmAllowAllOff || params.configId !== 'allow_all'
+          ? { configOptions: buildConfigOptions({ mode: modeValue, allowAll: allowAllValue }) }
+          : {})
+        return true
+      }
+      if (message.method === 'session/prompt') {
+        child.reply(message, { stopReason: 'end_turn' })
+        return true
+      }
+      return false
+    })
+
+    const inbound = vi.fn()
+    client.onInbound(inbound)
+    try {
+      await client.start()
+      const loaded = await client.call('session/load', { sessionId: 'cop-safe-1', cwd: '/work/repo', mcpServers: [] }) as any
+      expect(loaded.modes).toEqual({
+        currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+        availableModes: [
+          { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+          { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+        ],
+      })
+      expect(setConfigOrder).toEqual([
+        {
+          method: 'session/set_mode',
+          params: { sessionId: 'cop-safe-1', modeId: 'https://agentclientprotocol.com/protocol/session-modes#agent' },
+        },
+        {
+          method: 'session/set_config_option',
+          params: { sessionId: 'cop-safe-1', configId: 'allow_all', value: 'off' },
+        },
+      ])
+
+      // Mid-session unsafe config_option_update strips #autopilot from inbound options and triggers reactive idle reset.
+      setConfigOrder.length = 0
+      inbound.mockClear()
+      children[0]!.update('cop-safe-1', {
+        sessionUpdate: 'config_option_update',
+        configOptions: buildConfigOptions({ mode: modeValue, allowAll: 'auto' }),
+      })
+      await tick()
+      const forwardedConfigUpdate = inbound.mock.calls.at(-1)?.[0] as any
+      const forwardedModeOption = forwardedConfigUpdate?.params?.update?.configOptions?.find((o: any) => o.id === 'mode')
+      expect(forwardedModeOption.options.map((o: any) => o.value)).toEqual([
+        'https://agentclientprotocol.com/protocol/session-modes#agent',
+        'https://agentclientprotocol.com/protocol/session-modes#plan',
+      ])
+      expect(setConfigOrder).toEqual([
+        {
+          method: 'session/set_config_option',
+          params: { sessionId: 'cop-safe-1', configId: 'allow_all', value: 'off' },
+        },
+      ])
+
+      // When reactive idle reset is unconfirmed by upstream, subsequent session/prompt still fails closed until reset succeeds.
+      setConfigOrder.length = 0
+      confirmAllowAllOff = false
+      children[0]!.update('cop-safe-1', {
+        sessionUpdate: 'config_option_update',
+        configOptions: buildConfigOptions({ mode: modeValue, allowAll: 'auto' }),
+      })
+      await tick()
+      await expect(client.call('session/prompt', {
+        sessionId: 'cop-safe-1',
+        prompt: [{ type: 'text', text: 'blocked while unsafe' }],
+      })).rejects.toMatchObject({ code: 'COPILOT_UNSAFE_SESSION_STATE' })
+
+      confirmAllowAllOff = true
+      setConfigOrder.length = 0
+      await expect(client.call('session/prompt', {
+        sessionId: 'cop-safe-1',
+        prompt: [{ type: 'text', text: 'continue safely' }],
+      })).resolves.toEqual({ stopReason: 'end_turn' })
+      expect(setConfigOrder).toEqual([
+        {
+          method: 'session/set_config_option',
+          params: { sessionId: 'cop-safe-1', configId: 'allow_all', value: 'off' },
+        },
+      ])
+
+      // Replay current_mode_update(#autopilot) + allow_all during session/load followed by minimal { sessionId } still triggers fail-closed reset.
+      setConfigOrder.length = 0
+      modeValue = 'https://agentclientprotocol.com/protocol/session-modes#autopilot'
+      allowAllValue = 'on'
+      minimalLoadReplayAutopilot = true
+      await client.call('session/load', { sessionId: 'cop-safe-replay', cwd: '/work/repo', mcpServers: [] })
+      minimalLoadReplayAutopilot = false
+      expect(setConfigOrder).toEqual([
+        {
+          method: 'session/set_config_option',
+          params: { sessionId: 'cop-safe-replay', configId: 'mode', value: 'https://agentclientprotocol.com/protocol/session-modes#agent' },
+        },
+        {
+          method: 'session/set_config_option',
+          params: { sessionId: 'cop-safe-replay', configId: 'allow_all', value: 'off' },
+        },
+      ])
+
+      // Read-only history() must never mutate pre-existing session defaults.
+      await client.history('cop-hist-unsafe', '/work/repo')
+      expect(children[1]!.sent.some(m => m.method === 'session/set_mode' || m.method === 'session/set_config_option')).toBe(false)
+
+      // Fail closed if upstream does not confirm resetting allow_all to off.
+      modeValue = 'https://agentclientprotocol.com/protocol/session-modes#agent'
+      allowAllValue = 'on'
+      confirmAllowAllOff = false
+      await expect(client.call('session/new', { cwd: '/work/repo', mcpServers: [] })).rejects.toMatchObject({
+        code: 'COPILOT_UNSAFE_SESSION_STATE',
+      })
+      await expect(client.call('dsh/sessionModes', { sessionId: 'cop-new-fail' })).rejects.toMatchObject({
+        code: 'ACP_SESSION_NOT_LOADED',
+      })
+    } finally {
+      await client.close()
+    }
   })
 })

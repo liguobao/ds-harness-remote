@@ -129,7 +129,7 @@ function formatCustomAdapterLabel(raw: string): string {
 /**
  * Resolves a single canonical brand identity (label, short glyph, accent colors,
  * and filter key) across DeepSeek Harness, Codex, Antigravity, Hermes, Kimi, Cursor,
- * Claude, OpenCode, Pi, DS-Bot, and custom ACP adapters.
+ * Claude, OpenCode, Pi, Copilot, DS-Bot, and custom ACP adapters.
  */
 export function resolveAttentionBackendIdentity(
   item: Pick<AttentionItem, 'backend' | 'acpAdapter'>,

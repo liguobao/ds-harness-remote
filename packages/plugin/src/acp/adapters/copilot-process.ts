@@ -37,6 +37,7 @@ export class CopilotAcpClient extends ClaudeAcpClient {
         ...options,
         args: options.args ?? [...COPILOT_ACP_ARGS],
         deferAuthConfirmation: true,
+        enforceSafeSessionDefaults: true,
         ...(interactive ? { clientCapabilitiesMeta: { 'github.com/copilot': { interactive: true } } } : {}),
       },
       'copilot',

@@ -3802,6 +3802,30 @@ describe('AcpRemoteGateway', () => {
           }],
         },
       })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox /etc/passwd' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/cwd /tmp' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox/foo.ts' }],
+        },
+      })).resolves.toMatchObject({ accepted: true, stopReason: 'in_progress' })
     } finally {
       await fixture.gateway.close()
     }

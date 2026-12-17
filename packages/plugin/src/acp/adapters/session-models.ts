@@ -18,10 +18,57 @@ const KNOWN_LABELS: Readonly<Record<string, string>> = {
   pi: 'Pi',
 }
 
+export const COPILOT_DISALLOWED_SLASH_COMMANDS: readonly string[] = [
+  'autopilot',
+  'allow-all',
+  'allow_all',
+  'permissions',
+  'add-dir',
+  'cwd',
+  'sandbox',
+  'yolo',
+]
+
+const COPILOT_DISALLOWED_SLASH_COMMAND_SET = new Set(COPILOT_DISALLOWED_SLASH_COMMANDS)
+const SLASH_COMMAND_PATTERN = /^\/([a-z0-9_-]+)(?:$|\s|[:=])/i
+
 export function isDisallowedBackendMode(backend: string, modeId: string): boolean {
   if (backend !== 'copilot') return false
   const normalized = modeId.trim().toLowerCase()
   return normalized === 'autopilot' || normalized.endsWith('#autopilot')
+}
+
+export function isDisallowedBackendCommand(backend: string, commandName: string): boolean {
+  if (backend !== 'copilot') return false
+  const normalized = commandName.trim().replace(/^\/+/, '').toLowerCase()
+  return COPILOT_DISALLOWED_SLASH_COMMAND_SET.has(normalized)
+}
+
+export function findDisallowedBackendPromptCommand(backend: string, prompt: unknown): string | undefined {
+  if (backend !== 'copilot') return undefined
+  const matchText = (text: string): string | undefined => {
+    const match = SLASH_COMMAND_PATTERN.exec(text.trimStart())
+    if (!match) return undefined
+    const command = match[1].toLowerCase()
+    return COPILOT_DISALLOWED_SLASH_COMMAND_SET.has(command) ? command : undefined
+  }
+  if (typeof prompt === 'string') return matchText(prompt)
+  if (!Array.isArray(prompt)) return undefined
+  const textParts: string[] = []
+  for (const part of prompt) {
+    if (!record(part) || part.type !== 'text' || typeof part.text !== 'string') continue
+    const hit = matchText(part.text)
+    if (hit) return hit
+    textParts.push(part.text)
+  }
+  return textParts.length > 0 ? matchText(textParts.join('')) : undefined
+}
+
+interface AllowAllOption {
+  id: string
+  currentValue: string
+  offValue: string
+  hasOffOption: boolean
 }
 
 /** Only configuration advertised by this session may be selected. */
@@ -33,11 +80,18 @@ export class AcpSessionModelState {
   private effort?: SelectOption
   private modes: AcpSessionModes = { availableModes: [] }
   private modeConfigId?: string
+  private disallowedModeActive = false
+  private allowAllOption?: AllowAllOption
   private legacy = false
 
   update(value: unknown, options: { partial?: boolean } = {}): void {
     if (!record(value)) return
     const partial = options.partial === true || value.sessionUpdate === 'config_option_update'
+    const hasModeBlock = record(value.modes) || (Array.isArray(value.configOptions)
+      && value.configOptions.some(option => record(option) && (option.id === 'mode' || option.category === 'mode')))
+    if (!partial && hasModeBlock) {
+      this.disallowedModeActive = false
+    }
     if (record(value.modes) && Array.isArray(value.modes.availableModes)) {
       const availableModes = value.modes.availableModes.flatMap<AcpModeOption>(item => (
         record(item) && typeof item.id === 'string' && typeof item.name === 'string'
@@ -49,9 +103,13 @@ export class AcpSessionModelState {
             }]
           : []
       ))
+      const rawCurrentModeId = typeof value.modes.currentModeId === 'string' ? value.modes.currentModeId : undefined
+      if (rawCurrentModeId !== undefined) {
+        this.disallowedModeActive = isDisallowedBackendMode(this.backend, rawCurrentModeId)
+      }
       this.modes = {
-        ...(typeof value.modes.currentModeId === 'string' && !isDisallowedBackendMode(this.backend, value.modes.currentModeId)
-          ? { currentModeId: value.modes.currentModeId }
+        ...(rawCurrentModeId !== undefined && !isDisallowedBackendMode(this.backend, rawCurrentModeId)
+          ? { currentModeId: rawCurrentModeId }
           : {}),
         availableModes,
       }
@@ -74,6 +132,10 @@ export class AcpSessionModelState {
           this.effort = undefined
         }
       }
+      const nextAllowAll = readAllowAllOption(value.configOptions.find(option => record(option) && isAllowAllConfigId(option.id)))
+      if (!partial || nextAllowAll !== undefined) {
+        this.allowAllOption = nextAllowAll
+      }
       const modeOption = value.configOptions.find(option => record(option) && (option.id === 'mode' || option.category === 'mode'))
       if (record(modeOption) && typeof modeOption.id === 'string' && Array.isArray(modeOption.options)) {
         const availableModes = flattenOptions(modeOption.options).flatMap<AcpModeOption>(option => (
@@ -86,16 +148,21 @@ export class AcpSessionModelState {
               }]
             : []
         ))
+        const rawModeValue = typeof modeOption.currentValue === 'string' ? modeOption.currentValue : undefined
+        const disallowedModeValue = rawModeValue !== undefined && isDisallowedBackendMode(this.backend, rawModeValue)
+        if (rawModeValue !== undefined) {
+          this.disallowedModeActive = disallowedModeValue
+        }
         if (availableModes.length > 0 && this.modes.availableModes.length === 0) {
           this.modes = {
-            ...(typeof modeOption.currentValue === 'string' && !isDisallowedBackendMode(this.backend, modeOption.currentValue)
-              ? { currentModeId: modeOption.currentValue }
+            ...(rawModeValue !== undefined && !disallowedModeValue
+              ? { currentModeId: rawModeValue }
               : {}),
             availableModes,
           }
           this.modeConfigId = modeOption.id
-        } else if (typeof modeOption.currentValue === 'string' && this.modes.availableModes.some(item => item.id === modeOption.currentValue)) {
-          this.modes = { ...this.modes, currentModeId: modeOption.currentValue }
+        } else if (!disallowedModeValue && rawModeValue !== undefined && this.modes.availableModes.some(item => item.id === rawModeValue)) {
+          this.modes = { ...this.modes, currentModeId: rawModeValue }
         }
       }
       if (!partial && nextModel === undefined && record(value.models) && Array.isArray(value.models.availableModels) && typeof value.models.currentModelId === 'string') {
@@ -121,9 +188,56 @@ export class AcpSessionModelState {
       this.legacy = true
     } else if (value.sessionUpdate === 'current_model_update' && typeof value.currentModelId === 'string' && this.model) {
       this.model.current = value.currentModelId
-    } else if (value.sessionUpdate === 'current_mode_update' && typeof value.currentModeId === 'string'
-      && !isDisallowedBackendMode(this.backend, value.currentModeId)) {
-      this.modes = { ...this.modes, currentModeId: value.currentModeId }
+    } else if (value.sessionUpdate === 'current_mode_update' && typeof value.currentModeId === 'string') {
+      if (isDisallowedBackendMode(this.backend, value.currentModeId)) {
+        this.disallowedModeActive = true
+      } else {
+        this.disallowedModeActive = false
+        this.modes = { ...this.modes, currentModeId: value.currentModeId }
+      }
+    }
+  }
+
+  hasUnsafeState(): boolean {
+    if (this.backend !== 'copilot') return false
+    return this.disallowedModeActive || this.isAllowAllActive()
+  }
+
+  private isAllowAllActive(): boolean {
+    return this.allowAllOption !== undefined
+      && this.allowAllOption.currentValue.length > 0
+      && this.allowAllOption.currentValue.toLowerCase() !== 'off'
+  }
+
+  async enforceSafeSession(sessionId: string, request: (method: string, params: unknown) => Promise<unknown>): Promise<void> {
+    if (!this.hasUnsafeState()) return
+    if (this.disallowedModeActive) {
+      const currentSafeMode = this.modes.currentModeId !== undefined
+        ? this.modes.availableModes.find(item => item.id === this.modes.currentModeId)
+        : undefined
+      const safeMode = currentSafeMode ?? this.modes.availableModes.find(item => {
+        const lower = item.id.trim().toLowerCase()
+        return lower === 'agent' || lower.endsWith('#agent')
+      }) ?? this.modes.availableModes[0]
+      if (!safeMode) {
+        throw new Error(`${this.label} session is in a disallowed mode and no safe fallback mode is available.`)
+      }
+      await this.setMode(sessionId, safeMode.id, request)
+    }
+    if (this.isAllowAllActive() && this.allowAllOption) {
+      if (!this.allowAllOption.hasOffOption) {
+        throw new Error(`${this.label} session has ${this.allowAllOption.id} enabled without an "off" option.`)
+      }
+      const result = await request('session/set_config_option', {
+        sessionId,
+        configId: this.allowAllOption.id,
+        value: this.allowAllOption.offValue,
+      })
+      this.update(result, { partial: true })
+      const confirmed = hasConfirmedAllowAllOff(result, this.allowAllOption.id)
+      if (!confirmed || this.hasUnsafeState()) {
+        throw new Error(`${this.label} did not confirm resetting ${this.allowAllOption.id} to ${this.allowAllOption.offValue}.`)
+      }
     }
   }
 
@@ -142,6 +256,7 @@ export class AcpSessionModelState {
       this.update(await request('session/set_config_option', { sessionId, configId: this.modeConfigId, value: modeId }), { partial: true })
     } else {
       await request('session/set_mode', { sessionId, modeId })
+      this.disallowedModeActive = false
       this.modes = { ...this.modes, currentModeId: modeId }
     }
     if (this.modes.currentModeId !== modeId) {
@@ -208,6 +323,40 @@ function readOption(value: unknown): SelectOption | undefined {
     options: options.flatMap(option => record(option) && typeof option.value === 'string' && typeof option.name === 'string'
       ? [{ id: option.value, name: option.name }] : []),
   }
+}
+
+function isAllowAllConfigId(id: unknown): boolean {
+  return typeof id === 'string' && (id === 'allow_all' || id === 'allow-all')
+}
+
+function readAllowAllOption(value: unknown): AllowAllOption | undefined {
+  if (!record(value) || typeof value.id !== 'string') return undefined
+  const currentValue = typeof value.currentValue === 'string'
+    ? value.currentValue
+    : typeof value.currentValue === 'boolean'
+      ? (value.currentValue ? 'on' : 'off')
+      : undefined
+  if (currentValue === undefined) return undefined
+  const options = Array.isArray(value.options) ? flattenOptions(value.options) : undefined
+  const offOption = options?.find(option => record(option) && typeof option.value === 'string' && option.value.trim().toLowerCase() === 'off')
+  return {
+    id: value.id,
+    currentValue,
+    offValue: record(offOption) && typeof offOption.value === 'string' ? offOption.value : 'off',
+    hasOffOption: options === undefined || options.length === 0 || offOption !== undefined,
+  }
+}
+
+function hasConfirmedAllowAllOff(value: unknown, configId: string): boolean {
+  if (!record(value) || !Array.isArray(value.configOptions)) return false
+  return value.configOptions.some(option => (
+    record(option)
+    && option.id === configId
+    && (
+      (typeof option.currentValue === 'string' && option.currentValue.trim().toLowerCase() === 'off')
+      || option.currentValue === false
+    )
+  ))
 }
 
 function record(value: unknown): value is Record<string, unknown> {
