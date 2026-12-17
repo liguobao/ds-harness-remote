@@ -767,7 +767,7 @@ describe('model-share end-to-end integration', () => {
         ...(assembler.replayState === undefined ? {} : { replayState: assembler.replayState }),
       })
 
-      // Turn 2: Borrower sends turn-1 assistant message + a foreign-host message + tool result.
+      // Turn 2: Borrower sends turn-1 assistant message + a foreign-host message + a bare-route message + tool result.
       const foreignAssistant = {
         role: 'assistant' as const,
         id: 'foreign-msg' as never,
@@ -779,12 +779,24 @@ describe('model-share end-to-end integration', () => {
         },
         content: [{ type: 'text' as const, text: 'from another host' }],
       }
+      const bareRouteAssistant = {
+        role: 'assistant' as const,
+        id: 'bare-route-msg' as never,
+        source: {
+          kind: 'model' as const,
+          provider: REMOTE_HOST_PROVIDER_ID,
+          model: 'lab::m-think',
+          replayState: foreignEnvelope,
+        },
+        content: [{ type: 'text' as const, text: 'missing host prefix' }],
+      }
       for await (const _chunk of borrowerLlm.stream({
         provider: REMOTE_HOST_PROVIDER_ID,
         model: qualifiedModel,
         messages: [
           { role: 'user', content: [{ type: 'text', text: 'check repo' }] },
           foreignAssistant,
+          bareRouteAssistant,
           assistantTurn1,
           { role: 'tool', id: 'tool-msg-1' as never, toolCallId: 'call-1' as never, source: { kind: 'tool', callId: 'call-1' as never }, content: [{ type: 'text', text: 'ok' }] },
         ],
@@ -793,7 +805,8 @@ describe('model-share end-to-end integration', () => {
       expect(hostObservedCalls).toHaveLength(2)
       const turn2Messages = hostObservedCalls[1]!.messages
       const receivedForeign = turn2Messages[1] as { source: Record<string, unknown> }
-      const receivedSameHost = turn2Messages[2] as { source: Record<string, unknown> }
+      const receivedBareRoute = turn2Messages[2] as { source: Record<string, unknown> }
+      const receivedSameHost = turn2Messages[3] as { source: Record<string, unknown> }
       // Same-Host assistant message reaches Host adapter with native provider/model and intact replayState.
       expect(receivedSameHost.source).toEqual({
         kind: 'model',
@@ -801,11 +814,13 @@ describe('model-share end-to-end integration', () => {
         model: 'm-think',
         replayState: replayEnvelope,
       })
-      // Foreign-Host assistant message has replayState stripped before reaching Host adapter.
+      // Foreign-Host and bare-route assistant messages have replayState stripped before reaching Host adapter.
       expect(receivedForeign.source.replayState).toBeUndefined()
+      expect(receivedBareRoute.source.replayState).toBeUndefined()
 
       // Legacy borrower compatibility: raw `remote-host` sources sent directly over `model.share.open`
-      // still survive Host's real `LlmRuntime.forAdapter()` for this Host, and get stripped for other Hosts.
+      // still survive Host's real `LlmRuntime.forAdapter()` for this Host, while foreign-Host and
+      // bare-route sources without a Host prefix fail closed and get stripped.
       const transport = clientRuntime.createModelShareTransport('host-replay', 'Host Replay')
       try {
         await transport.open({
@@ -814,6 +829,7 @@ describe('model-share end-to-end integration', () => {
           messages: [
             { role: 'user', content: [{ type: 'text', text: 'legacy turn' }] },
             foreignAssistant,
+            bareRouteAssistant,
             assistantTurn1,
           ],
         })
@@ -827,13 +843,14 @@ describe('model-share end-to-end integration', () => {
 
       expect(hostObservedCalls).toHaveLength(3)
       const legacyMessages = hostObservedCalls[2]!.messages
-      expect((legacyMessages[2] as { source: Record<string, unknown> }).source).toEqual({
+      expect((legacyMessages[3] as { source: Record<string, unknown> }).source).toEqual({
         kind: 'model',
         provider: 'lab',
         model: 'm-think',
         replayState: replayEnvelope,
       })
       expect((legacyMessages[1] as { source: Record<string, unknown> }).source.replayState).toBeUndefined()
+      expect((legacyMessages[2] as { source: Record<string, unknown> }).source.replayState).toBeUndefined()
     } finally {
       coordinator.close()
       await clientRuntime.close()

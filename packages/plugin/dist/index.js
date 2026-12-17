@@ -101773,14 +101773,7 @@ function unwrapHostPrefixedRoute(modelId, hostId) {
   if (!modelId.startsWith(prefix)) return void 0;
   return parseRouteKey(modelId.slice(prefix.length));
 }
-function replayEnvelopeMatchesRoute(replayState, provider, model) {
-  if (replayState === null || typeof replayState !== "object") return false;
-  const response = replayState.response;
-  if (response === null || typeof response !== "object") return false;
-  const record15 = response;
-  return record15.provider === provider && record15.model === model;
-}
-function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRoute) {
+function projectBorrowerMessagesForHost(messages, targetHostId) {
   let rewritten;
   for (const [index, message] of messages.entries()) {
     const hit = asAssistantModelSource(message);
@@ -101798,10 +101791,7 @@ function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRou
       }
       continue;
     }
-    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId) ?? (() => {
-      const resolved = resolveSourceRoute(source.model);
-      return resolved !== void 0 && resolved.hostId === targetHostId ? { provider: resolved.provider, model: resolved.model } : void 0;
-    })();
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId);
     if (unwrapped !== void 0) {
       rewritten ??= messages.slice(0, index);
       rewritten.push({
@@ -101823,7 +101813,7 @@ function projectBorrowerMessagesForHost(messages, targetHostId, resolveSourceRou
   }
   return rewritten ?? messages;
 }
-function restoreLegacyBorrowedSources(messages, targetProvider, targetModel, localHostId) {
+function restoreLegacyBorrowedSources(messages, localHostId) {
   if (localHostId === void 0 || localHostId === "") return messages;
   let rewritten;
   for (const [index, message] of messages.entries()) {
@@ -101833,10 +101823,7 @@ function restoreLegacyBorrowedSources(messages, targetProvider, targetModel, loc
       continue;
     }
     const { message: record15, source } = hit;
-    let restored = unwrapHostPrefixedRoute(source.model, localHostId);
-    if (restored === void 0 && source.replayState !== void 0 && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel) && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)) {
-      restored = { provider: targetProvider, model: targetModel };
-    }
+    const restored = unwrapHostPrefixedRoute(source.model, localHostId);
     if (restored !== void 0) {
       rewritten ??= messages.slice(0, index);
       rewritten.push({
@@ -102278,7 +102265,7 @@ var ModelShareHost = class {
   async pump(active2, provider, model, request2) {
     try {
       const requestAttachments = this.buildRequestAttachments(active2);
-      const messages = restoreLegacyBorrowedSources(request2.messages, provider, model, this.localHostId);
+      const messages = restoreLegacyBorrowedSources(request2.messages, this.localHostId);
       const options = {
         provider,
         model,
@@ -102915,23 +102902,7 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
-      const projectedMessages = projectBorrowerMessagesForHost(
-        messages,
-        transport.hostId,
-        (modelId) => {
-          const hit = this.findQualified(modelId);
-          if (hit !== void 0) {
-            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model };
-          }
-          if (modelId === options.model) {
-            const parsed = parseRouteKey(route);
-            if (parsed !== void 0) {
-              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model };
-            }
-          }
-          return void 0;
-        }
-      );
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId);
       await transport.open({
         modelId: route,
         streamId,

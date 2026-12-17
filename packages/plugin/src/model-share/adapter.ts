@@ -512,23 +512,7 @@ export class RemoteModelAdapter extends LlmAdapter {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
-      const projectedMessages = projectBorrowerMessagesForHost(
-        messages,
-        transport.hostId,
-        modelId => {
-          const hit = this.findQualified(modelId)
-          if (hit !== undefined) {
-            return { hostId: hit.source.hostId, provider: hit.entry.provider, model: hit.entry.model }
-          }
-          if (modelId === options.model) {
-            const parsed = parseRouteKey(route)
-            if (parsed !== undefined) {
-              return { hostId: transport.hostId, provider: parsed.provider, model: parsed.model }
-            }
-          }
-          return undefined
-        },
-      )
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId)
       await transport.open({
         modelId: route,
         streamId,

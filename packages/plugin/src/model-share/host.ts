@@ -626,7 +626,7 @@ export class ModelShareHost {
   private async pump(active: ActiveStream, provider: string, model: string, request: OpenRequest): Promise<void> {
     try {
       const requestAttachments = this.buildRequestAttachments(active)
-      const messages = restoreLegacyBorrowedSources(request.messages, provider, model, this.localHostId)
+      const messages = restoreLegacyBorrowedSources(request.messages, this.localHostId)
       const options: Record<string, unknown> = {
         provider,
         model,

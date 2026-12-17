@@ -86,16 +86,16 @@ function unwrapHostPrefixedRoute(
   return parseRouteKey(modelId.slice(prefix.length))
 }
 
-function replayEnvelopeMatchesRoute(replayState: unknown, provider: string, model: string): boolean {
-  if (replayState === null || typeof replayState !== 'object') return false
-  const response = (replayState as { response?: unknown }).response
-  if (response === null || typeof response !== 'object') return false
-  const record = response as { provider?: unknown; model?: unknown }
-  return record.provider === provider && record.model === model
-}
-
 /**
  * Project borrower messages for `targetHostId` before `model.share.open`.
+ *
+ * Only assistant messages explicitly prefixed with `${targetHostId}::` under
+ * `remote-host` are unwrapped to the Host's native provider/model so
+ * `replayState` survives Host-side `LlmRuntime.forAdapter()`. Bare-route
+ * `remote-host` history (whose origin Host cannot be proven), messages from
+ * another Host, and messages from borrower-local adapters have `replayState`
+ * stripped so unverified or foreign adapter state never crosses to
+ * `targetHostId`.
  *
  * Copy-on-write: returns the input array unchanged when nothing needs rewriting
  * and never mutates frozen messages.
@@ -103,7 +103,6 @@ function replayEnvelopeMatchesRoute(replayState: unknown, provider: string, mode
 export function projectBorrowerMessagesForHost(
   messages: unknown[],
   targetHostId: string,
-  resolveSourceRoute: (modelId: string) => { hostId: string; provider: string; model: string } | undefined,
 ): unknown[] {
   let rewritten: unknown[] | undefined
   for (const [index, message] of messages.entries()) {
@@ -124,12 +123,6 @@ export function projectBorrowerMessagesForHost(
     }
 
     const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId)
-      ?? (() => {
-        const resolved = resolveSourceRoute(source.model)
-        return resolved !== undefined && resolved.hostId === targetHostId
-          ? { provider: resolved.provider, model: resolved.model }
-          : undefined
-      })()
 
     if (unwrapped !== undefined) {
       rewritten ??= messages.slice(0, index)
@@ -159,18 +152,16 @@ export function projectBorrowerMessagesForHost(
  * Restore Host-native `source.provider` / `source.model` on assistant messages
  * sent by older borrowers that still label borrowed history with `remote-host`.
  *
- * Fails closed when `localHostId` is unavailable: without knowing this Host's
- * own device id, a `<otherHostId>::<provider>::<model>` message from another
- * Host offering the same model cannot be distinguished from this Host's own
- * history, so `source.provider` stays `remote-host` and Host-side
- * `LlmRuntime.forAdapter()` strips its `replayState`.
+ * Fails closed whenever Host ownership cannot be proven:
+ * - If `localHostId` is unavailable, no `remote-host` source is rewritten.
+ * - Only `${localHostId}::` prefixed routes are unwrapped; bare routes and
+ *   foreign-Host routes stay `remote-host` so Host-side
+ *   `LlmRuntime.forAdapter()` strips their `replayState`.
  *
  * Copy-on-write: returns the input array unchanged when nothing needs rewriting.
  */
 export function restoreLegacyBorrowedSources(
   messages: unknown[],
-  targetProvider: string,
-  targetModel: string,
   localHostId?: string,
 ): unknown[] {
   if (localHostId === undefined || localHostId === '') return messages
@@ -182,15 +173,7 @@ export function restoreLegacyBorrowedSources(
       continue
     }
     const { message: record, source } = hit
-    let restored = unwrapHostPrefixedRoute(source.model, localHostId)
-    if (
-      restored === undefined
-      && source.replayState !== undefined
-      && (source.model === routeKey(targetProvider, targetModel) || source.model === targetModel)
-      && replayEnvelopeMatchesRoute(source.replayState, targetProvider, targetModel)
-    ) {
-      restored = { provider: targetProvider, model: targetModel }
-    }
+    const restored = unwrapHostPrefixedRoute(source.model, localHostId)
 
     if (restored !== undefined) {
       rewritten ??= messages.slice(0, index)
