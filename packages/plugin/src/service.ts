@@ -259,7 +259,7 @@ export class HostPluginRuntime {
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
-              () => this.codex.hasWorkspacePeer(context.connectionId) && codexExternalReadEnabled?.() === true,
+              threadId => this.codex.canReadOutsideWorkspace(context.connectionId, threadId, codexExternalReadEnabled),
             ),
             workspaceUploadRootResolver(
               peerGateway,

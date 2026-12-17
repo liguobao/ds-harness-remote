@@ -531,16 +531,21 @@ describe('CodexRemoteDomain', () => {
             approvalPolicy: mode === 'workspace-write' ? 'on-request' : 'never',
             sandboxPolicy: { type: mode === 'workspace-write' ? 'workspaceWrite' : 'dangerFullAccess' },
           } })
-          expect(domain.hasWorkspacePeer('web')).toBe(true)
+          const canRead = (fallback: boolean) => domain.canReadOutsideWorkspace('web', threadId, () => fallback)
+          expect(canRead(false)).toBe(mode === 'danger-full-access')
+          expect(canRead(true)).toBe(mode !== 'workspace-write')
+          expect(domain.canReadOutsideWorkspace('other', threadId, () => true)).toBe(false)
           await peer.closeStream({ streamId: 'first' })
           await peer.closeStream({ streamId: 'second' })
           await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+          expect(canRead(false)).toBe(false)
+          expect(canRead(true)).toBe(true)
           await peer.openStream({ streamId: 'reopened', threadId })
           await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
           expect(frames).toHaveLength(known ? 2 : 0)
           expect(app.calls.some(call => ['thread/resume', 'thread/settings/update'].includes(call.method))).toBe(false)
           await peer.closeAll()
-          expect(domain.hasWorkspacePeer('web')).toBe(false)
+          expect(canRead(true)).toBe(false)
         } finally {
           await domain.close()
         }

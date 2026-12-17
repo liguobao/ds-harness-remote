@@ -76144,7 +76144,7 @@ function parseIpv6(value) {
 }
 
 // packages/plugin/src/version.ts
-var PLUGIN_VERSION = "0.6.12";
+var PLUGIN_VERSION = "0.6.13";
 
 // packages/plugin/src/server-api.ts
 var TERMINAL_CONTROL_CHARACTERS = /[\u0000-\u001f\u007f-\u009f]/u;
@@ -116139,8 +116139,10 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
     }
   }
-  hasWorkspacePeer(connectionId) {
-    return this.isAvailable() && this.peers.has(connectionId);
+  canReadOutsideWorkspace(connectionId, threadId, hostDefault) {
+    if (!this.isAvailable() || !this.peers.has(connectionId)) return false;
+    const preset = this.permissionPresets.get(threadId);
+    return preset === void 0 ? hostDefault?.() === true : preset === "danger-full-access";
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
@@ -135280,7 +135282,7 @@ var HostPluginRuntime = class {
           () => this.terminalEnabled,
           this.codexWorkspaceState,
           this.terminalSpawner,
-          () => this.codex.hasWorkspacePeer(context.connectionId) && codexExternalReadEnabled2?.() === true
+          (threadId) => this.codex.canReadOutsideWorkspace(context.connectionId, threadId, codexExternalReadEnabled2)
         ),
         workspaceUploadRootResolver(
           peerGateway,

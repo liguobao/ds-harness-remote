@@ -216,8 +216,10 @@ export class CodexRemoteDomain {
     }
   }
 
-  hasWorkspacePeer(connectionId: string): boolean {
-    return this.isAvailable() && this.peers.has(connectionId)
+  canReadOutsideWorkspace(connectionId: string, threadId: string, hostDefault?: () => boolean): boolean {
+    if (!this.isAvailable() || !this.peers.has(connectionId)) return false
+    const preset = this.permissionPresets.get(threadId)
+    return preset === undefined ? hostDefault?.() === true : preset === 'danger-full-access'
   }
 
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */

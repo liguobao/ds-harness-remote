@@ -104,9 +104,8 @@ Web 与 Desktop Remote 的审批模式按 Thread 显示 Host 已确认的设置�
 历史事件缓存不重放旧权限。线程卸载或 Host 重启后，尚未再次获知的模式回到未知状态。
 若用户手动切换权限时上游拒绝设置和恢复，Remote 返回错误，不会将请求值显示成生效权限。
 
-Codex 的文件读取和线程执行权限独立。Host 默认权限预设的 sandbox 为 `danger-full-access` 时，
-已授权且有有效工作区的远程连接可按绝对路径读取工作区外的普通文件，即便线程权限未知或为 Workspace Write。
-每个分块都重新检查 Host 设置。关闭后只保留工作区和原有 POSIX 临时文件读取，禁止外部列目录和符号链接跳转。
+Host 优先使用已确认的 Codex 线程权限。Full access 允许按绝对路径读取工作区外普通文件，Workspace Write 拒绝。仅在线程权限未知时回退到 Host 的 `permissionPresets.defaultPreset`，其 sandbox 必须为 `danger-full-access`。
+已授权连接的每个分块都重新检查权限。拒绝时只保留工作区和原有 POSIX 临时文件读取，禁止外部列目录和符号链接跳转。
 受保护路径、写入和终端规则不变。
 
 Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图片选择器提供的 PNG、JPEG、WebP、
