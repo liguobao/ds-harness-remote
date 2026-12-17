@@ -21,7 +21,6 @@ import {
   extractThread,
   extractTurnId,
   isRecord,
-  isUnpersistedThreadError,
   mapAppServerError,
   optionalInteger,
   sanitizeAccount,
@@ -165,6 +164,7 @@ async function handleSessionHistory(
     diagnosticScope.authorized = true
   })
   assertCurrent()
+  if (isRecord(thread.status) && thread.status.type === 'notLoaded') ctx.rememberPermission(threadId, undefined)
   if (watermark !== undefined) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
   let page: ReturnType<typeof paginateCodexNativeHistory>
   try {
@@ -301,8 +301,11 @@ async function handleThreadRead(
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : undefined
   const result = await ctx.callUpstream('thread/read', params)
   assertCurrent()
+  const thread = extractThread(result)
+  if (thread?.id === threadId && isRecord(thread.status) && thread.status.type === 'notLoaded') {
+    ctx.rememberPermission(threadId, undefined)
+  }
   if (watermark !== undefined) {
-    const thread = extractThread(result)
     if (thread !== undefined && thread.id === threadId) {
       ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
     }
@@ -380,31 +383,17 @@ async function changeThreadPermission(
     await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
     assertCanMutate()
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
-  } catch (error) {
+  } catch {
     assertCanMutate()
-    // Threads created in this App Server process may not be persisted yet;
-    // the resume contract rejects them even though the thread is usable.
-    // Treating that as a loaded thread keeps new-session permission changes
-    // working while genuine upstream failures still fail closed.
-    if (isUnpersistedThreadError(error)) {
-      return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
-    }
-    // Unloaded threads and older App Servers still use the resume contract.
-    try {
-      result = await ctx.callUpstream('thread/resume', {
-        ...permission.params,
-        ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
-        ...codexThreadPermissionParams(permission),
-        excludeTurns: true,
-      })
-      assertCanMutate()
-    } catch (resumeError) {
-      assertCanMutate()
-      if (isUnpersistedThreadError(resumeError)) {
-        return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
-      }
-      throw resumeError
-    }
+    // An unpersisted draft can reject both calls. Only a successful upstream
+    // operation can confirm a policy, even before the first turn.
+    result = await ctx.callUpstream('thread/resume', {
+      ...permission.params,
+      ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true,
+    })
+    assertCanMutate()
     await ctx.workspaceAuthority.assertResultThreadAllowed(result)
     assertCanMutate()
     if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {

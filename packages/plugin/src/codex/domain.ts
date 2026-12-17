@@ -113,6 +113,7 @@ export class CodexRemoteDomain {
         || this.approvalsAndTurns.hasPendingApprovalForThread(threadId),
       threadId => this.callUpstream('thread/unsubscribe', { threadId }),
       threadId => {
+        this.permissionPresets.delete(threadId)
         this.threadGoals.delete(threadId)
         for (const threads of this.peerThreads.values()) threads.delete(threadId)
       },
@@ -292,13 +293,25 @@ export class CodexRemoteDomain {
   }
 
   /** Replay buffered real-time frames missed while no stream was subscribed. */
-  replayBufferedFrames(
+  async replayBufferedFrames(
     connectionId: string,
     streamId: string,
     threadId: string,
   ): Promise<{ count: number; truncated: boolean }> {
     const peer = this.peers.get(connectionId)
-    if (peer === undefined) return Promise.resolve({ count: 0, truncated: false })
+    if (peer === undefined) return { count: 0, truncated: false }
+    // Settings are current state, not replayable history. Each authorized stream
+    // receives its own baseline; newer live events queue while the stream opens.
+    const permission = this.permissionPresets.get(threadId)
+    if (permission) {
+      const threadSettings = permission === 'danger-full-access'
+        ? { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } }
+        : { approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }
+      await peer.publishReplayFrame(streamId, {
+        method: 'thread/settings/updated',
+        params: { threadId, threadSettings },
+      })
+    }
     return this.frameBuffer.replayBufferedFrames(threadId, frame => peer.publishReplayFrame(streamId, frame))
   }
 
@@ -726,11 +739,14 @@ export class CodexRemoteDomain {
     if (message.method === 'thread/settings/updated' && threadId !== undefined) {
       this.rememberPermission(threadId, message.params)
     }
+    if (message.method === 'thread/status/changed' && threadId !== undefined
+      && isRecord(message.params) && isRecord(message.params.status) && message.params.status.type === 'notLoaded') {
+      this.permissionPresets.delete(threadId)
+    }
     if (message.method === 'thread/closed' && threadId !== undefined) {
       this.pendingTaskNames.delete(threadId)
       this.threadMeta.delete(threadId)
       const releasing = this.threadLifecycle.isReleasing(threadId)
-      this.permissionPresets.delete(threadId)
       this.approvalsAndTurns.clearTurnOwner(threadId)
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId)
       this.threadLifecycle.closed(threadId)

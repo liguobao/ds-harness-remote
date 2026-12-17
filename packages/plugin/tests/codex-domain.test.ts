@@ -493,6 +493,59 @@ describe('CodexRemoteDomain', () => {
     )
   }, 10000)
 
+  it('sends only confirmed live permissions on each stream open without resuming', async () => {
+    await runScenarios(['danger-full-access', 'workspace-write', 'notLoaded', 'unknown'].map(mode => ({
+      name: mode,
+      run: async () => {
+        const { root } = await directories()
+        const app = new FakeAppServer(root)
+        const threadId = 'allowed-thread'
+        const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+        await domain.start()
+        const frames: unknown[] = []
+        const peer = domain.createPeer({ connectionId: 'web', peerDeviceId: 'device' }, async (event, data) => {
+          if (event === 'codex.app.frame' && isRecord(data) && isRecord(data.frame)
+            && data.frame.method === 'thread/settings/updated') frames.push(data.frame.params)
+        })!
+        const history = { method: 'dsh/sessionHistory', params: { threadId } }
+        try {
+          if (mode !== 'unknown') {
+            await peer.call({ method: 'thread/resume', params: {
+              threadId, permissionPreset: mode === 'notLoaded' ? 'danger-full-access' : mode,
+            } })
+          }
+          if (mode === 'notLoaded') {
+            const upstream = app.call.bind(app)
+            vi.spyOn(app, 'call').mockImplementation(async (method, params) => method === 'thread/read'
+              ? { thread: { id: threadId, cwd: root, status: { type: 'notLoaded' } } }
+              : upstream(method, params))
+          }
+          app.calls.length = 0
+          const known = mode !== 'notLoaded' && mode !== 'unknown'
+          for (const streamId of ['first', 'second']) {
+            await peer.openStream({ streamId, threadId })
+            await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: known ? mode : null })
+          }
+          expect(frames).toHaveLength(known ? 2 : 0)
+          if (known) expect(frames[1]).toMatchObject({ threadId, threadSettings: {
+            approvalPolicy: mode === 'workspace-write' ? 'on-request' : 'never',
+            sandboxPolicy: { type: mode === 'workspace-write' ? 'workspaceWrite' : 'dangerFullAccess' },
+          } })
+          expect(domain.hasFullWorkspaceAccess('web', threadId)).toBe(mode === 'danger-full-access')
+          await peer.closeStream({ streamId: 'first' })
+          await peer.closeStream({ streamId: 'second' })
+          expect(domain.hasFullWorkspaceAccess('web', threadId)).toBe(false)
+          await peer.openStream({ streamId: 'reopened', threadId })
+          await expect(peer.call(history)).resolves.toMatchObject({ permissionPreset: null })
+          expect(frames).toHaveLength(known ? 2 : 0)
+          expect(app.calls.some(call => ['thread/resume', 'thread/settings/update'].includes(call.method))).toBe(false)
+        } finally {
+          await domain.close()
+        }
+      },
+    })), cleanupScenario1)
+  })
+
   it('confirms permission changes and fails closed on rejected updates', async () => {
     await runScenarios(
       [
@@ -621,7 +674,7 @@ describe('CodexRemoteDomain', () => {
           },
         },
         {
-          name: 'keeps new-session permission changes working before the App Server persists the thread',
+          name: 'does not report Full access when an unpersisted thread rejects both operations',
           run: async () => {
             const { root } = await directories()
             const app = new FakeAppServer(root)
@@ -634,21 +687,15 @@ describe('CodexRemoteDomain', () => {
             )
             await domain.start()
 
-            // Regression: ChatGPT.app codex 0.162 rejects thread/resume with
-            // "no rollout found" for threads created in this process, which
-            // surfaced as "Codex App Server rejected the request." on the
-            // Remote client during new-session permission changes.
             await expect(
               domain.call('connection-1', {
                 method: 'thread/resume',
                 params: { threadId: 'allowed-thread', permissionPreset: 'danger-full-access' },
               }),
-            ).resolves.toMatchObject({
-              thread: { id: 'allowed-thread', cwd: root },
-              approvalPolicy: 'never',
-              sandbox: { type: 'dangerFullAccess' },
-            })
-            expect(app.calls.some((call) => call.method === 'thread/settings/updated')).toBe(false)
+            ).rejects.toMatchObject({ code: 'CODEX_UPSTREAM_ERROR' })
+            await expect(domain.call('connection-1', {
+              method: 'dsh/sessionHistory', params: { threadId: 'allowed-thread' },
+            })).resolves.toMatchObject({ permissionPreset: null })
             await domain.close()
           },
         },

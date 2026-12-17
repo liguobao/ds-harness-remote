@@ -100,7 +100,9 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 Web 与 Desktop Remote 的审批模式按 Thread 显示 Host 已确认的设置。尚未获知时显示沿用 Host
 设置，不把 `workspace-write` 误报为已有会话的当前值。显式切换需 Host 成功确认，并同步观察者；
 普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取 Host 的
-内存快照，不恢复会话；Host 重启后，尚未再次获知的模式回到未知状态。
+内存快照，不恢复会话。每个新订阅通过工作区校验后，Host 主动发送已确认的当前权限；
+历史事件缓存不重放旧权限。线程卸载或 Host 重启后，尚未再次获知的模式回到未知状态。
+若用户手动切换权限时上游拒绝设置和恢复，Remote 返回错误，不会将请求值显示成生效权限。
 
 Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图片选择器提供的 PNG、JPEG、WebP、
 GIF 图片 Prompt。图片走受限的加密分块传输。Desktop 普通文件通过专用工作区上传通道写入当前

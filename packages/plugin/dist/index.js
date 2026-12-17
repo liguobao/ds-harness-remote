@@ -109678,9 +109678,6 @@ function maskId(value) {
 function isActiveWriterMessage(message) {
   return message.toLowerCase().includes("active writer");
 }
-function isUnpersistedThreadError(error62) {
-  return error62 instanceof RpcError && error62.code === "CODEX_UPSTREAM_ERROR" && error62.message.toLowerCase().includes("not persisted yet");
-}
 function extractFrameTurnId(params) {
   if (!isRecord16(params)) return void 0;
   if (typeof params.turnId === "string" && params.turnId.length > 0) return params.turnId;
@@ -110277,7 +110274,6 @@ var CODEX_FRAME_BUFFER_TTL_MS = 5 * 6e4;
 var MAX_STREAM_ID_PROBE = "x".repeat(128);
 var THREAD_METADATA_METHODS = /* @__PURE__ */ new Set([
   "thread/name/updated",
-  "thread/settings/updated",
   "dsh/goalStatus",
   "thread/status/changed",
   "thread/archived",
@@ -115470,6 +115466,7 @@ async function handleSessionHistory(ctx, connectionId, params, assertCurrent, di
     diagnosticScope.authorized = true;
   });
   assertCurrent();
+  if (isRecord16(thread.status) && thread.status.type === "notLoaded") ctx.rememberPermission(threadId, void 0);
   if (watermark !== void 0) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
   let page;
   try {
@@ -115565,8 +115562,11 @@ async function handleThreadRead(ctx, connectionId, params, assertCurrent, diagno
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : void 0;
   const result = await ctx.callUpstream("thread/read", params);
   assertCurrent();
+  const thread = extractThread(result);
+  if (thread?.id === threadId && isRecord16(thread.status) && thread.status.type === "notLoaded") {
+    ctx.rememberPermission(threadId, void 0);
+  }
   if (watermark !== void 0) {
-    const thread = extractThread(result);
     if (thread !== void 0 && thread.id === threadId) {
       ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark);
     }
@@ -115620,26 +115620,15 @@ async function changeThreadPermission(ctx, connectionId, threadId, params, allow
     await ctx.callUpstream("thread/settings/update", { threadId, ...settings });
     assertCanMutate();
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
-  } catch (error62) {
+  } catch {
     assertCanMutate();
-    if (isUnpersistedThreadError(error62)) {
-      return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
-    }
-    try {
-      result = await ctx.callUpstream("thread/resume", {
-        ...permission.params,
-        ...allowed.cwd === void 0 ? {} : { cwd: allowed.cwd },
-        ...codexThreadPermissionParams(permission),
-        excludeTurns: true
-      });
-      assertCanMutate();
-    } catch (resumeError) {
-      assertCanMutate();
-      if (isUnpersistedThreadError(resumeError)) {
-        return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy };
-      }
-      throw resumeError;
-    }
+    result = await ctx.callUpstream("thread/resume", {
+      ...permission.params,
+      ...allowed.cwd === void 0 ? {} : { cwd: allowed.cwd },
+      ...codexThreadPermissionParams(permission),
+      excludeTurns: true
+    });
+    assertCanMutate();
     await ctx.workspaceAuthority.assertResultThreadAllowed(result);
     assertCanMutate();
     if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
@@ -116024,6 +116013,7 @@ var CodexRemoteDomain = class {
       (threadId) => this.hasSubscriber(threadId) || this.threadGoals.get(threadId)?.active === true || this.approvalsAndTurns.hasPendingApprovalForThread(threadId),
       (threadId) => this.callUpstream("thread/unsubscribe", { threadId }),
       (threadId) => {
+        this.permissionPresets.delete(threadId);
         this.threadGoals.delete(threadId);
         for (const threads of this.peerThreads.values()) threads.delete(threadId);
       },
@@ -116217,9 +116207,17 @@ var CodexRemoteDomain = class {
     return this.approvalsAndTurns.deliverPendingApprovals(connectionId, streamId, threadId);
   }
   /** Replay buffered real-time frames missed while no stream was subscribed. */
-  replayBufferedFrames(connectionId, streamId, threadId) {
+  async replayBufferedFrames(connectionId, streamId, threadId) {
     const peer = this.peers.get(connectionId);
-    if (peer === void 0) return Promise.resolve({ count: 0, truncated: false });
+    if (peer === void 0) return { count: 0, truncated: false };
+    const permission = this.permissionPresets.get(threadId);
+    if (permission) {
+      const threadSettings = permission === "danger-full-access" ? { approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } } : { approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite" } };
+      await peer.publishReplayFrame(streamId, {
+        method: "thread/settings/updated",
+        params: { threadId, threadSettings }
+      });
+    }
     return this.frameBuffer.replayBufferedFrames(threadId, (frame) => peer.publishReplayFrame(streamId, frame));
   }
   rebufferOpeningFrames(threadId, frames, truncated) {
@@ -116598,11 +116596,13 @@ var CodexRemoteDomain = class {
     if (message.method === "thread/settings/updated" && threadId !== void 0) {
       this.rememberPermission(threadId, message.params);
     }
+    if (message.method === "thread/status/changed" && threadId !== void 0 && isRecord16(message.params) && isRecord16(message.params.status) && message.params.status.type === "notLoaded") {
+      this.permissionPresets.delete(threadId);
+    }
     if (message.method === "thread/closed" && threadId !== void 0) {
       this.pendingTaskNames.delete(threadId);
       this.threadMeta.delete(threadId);
       const releasing = this.threadLifecycle.isReleasing(threadId);
-      this.permissionPresets.delete(threadId);
       this.approvalsAndTurns.clearTurnOwner(threadId);
       this.approvalsAndTurns.declineApprovalsForThreadSync(threadId);
       this.threadLifecycle.closed(threadId);
