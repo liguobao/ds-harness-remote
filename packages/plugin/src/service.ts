@@ -143,6 +143,7 @@ export class HostPluginRuntime {
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
+    codexExternalReadEnabled?: () => boolean,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -258,8 +259,7 @@ export class HostPluginRuntime {
               () => this.terminalEnabled,
               this.codexWorkspaceState,
               this.terminalSpawner,
-              threadId => fullAccessPresetEnabled?.() === true
-                && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId),
+              () => this.codex.hasWorkspacePeer(context.connectionId) && codexExternalReadEnabled?.() === true,
             ),
             workspaceUploadRootResolver(
               peerGateway,

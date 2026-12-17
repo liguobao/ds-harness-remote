@@ -1401,7 +1401,7 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 
 对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX /tmp 内的文件；
 该映射不改变 Harness Session 的既有工作区权限。CodeX 终端同样按 thread 建立独立 context。
-ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。CodeX 同样仅在 Host 已从 App Server 确认当前 Thread 为该预设时允许读取。
+ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。CodeX 工作区外普通文件的绝对路径读取由 Host 的 `permissionPresets.defaultPreset` 决定。仅在该预设解析出的 sandbox 为 `danger-full-access` 时开放，与 Thread 审批状态无关。预设缺失或查询失败时拒绝。
 Host 每次读取和分块下载都重查会话权限，目录列表、变更订阅和终端仍使用会话工作区。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
@@ -2223,7 +2223,7 @@ resolved by the Host; they are never looked up as Harness agents. The Host obtai
 the current CodeX thread `cwd`, creates an independent workspace-file scope and
 terminal context per thread, and applies the same path normalization, realpath,
 symlink, size, terminal ownership, and Remote settings checks as Harness sessions.
-A CodeX scope cannot access paths outside that thread's `cwd`; invalid, ended, or
+CodeX directory and terminal scopes stay within the thread workspace. File reads also support POSIX temporary files and explicit absolute regular files when the Host default sandbox grants full access. Invalid, ended, or
 cwd-less threads return stable `CODEX_SESSION_INVALID`, `CODEX_THREAD_UNAVAILABLE`,
 or `CODEX_WORKSPACE_UNAVAILABLE` errors. Server transport only forwards encrypted
 RPC and does not perform this mapping or authorization.

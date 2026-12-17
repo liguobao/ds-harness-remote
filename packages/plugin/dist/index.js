@@ -116139,8 +116139,8 @@ var CodexRemoteDomain = class {
       throw new RpcError("CODEX_THREAD_UNAVAILABLE", "The CodeX thread is not available.");
     }
   }
-  hasFullWorkspaceAccess(connectionId, threadId) {
-    return this.isAvailable() && this.peers.has(connectionId) && this.permissionPresets.get(threadId) === "danger-full-access";
+  hasWorkspacePeer(connectionId) {
+    return this.isAvailable() && this.peers.has(connectionId);
   }
   /** Host-level workspace lookup (independent of a specific peer connection) for turn-diff capture. */
   async resolveThreadWorkspaceForHost(threadId) {
@@ -135135,6 +135135,15 @@ function errorText(error62) {
 }
 
 // packages/plugin/src/codex-workspace-bridge.ts
+function codexExternalReadEnabled(service) {
+  const presets = service;
+  try {
+    const name2 = presets?.defaultPreset;
+    return typeof name2 === "string" && name2.length > 0 && presets?.resolve?.(name2)?.sandbox === "danger-full-access";
+  } catch {
+    return false;
+  }
+}
 var CodexWorkspaceBridge = class extends WorkspaceBridge {
   constructor(resolveCwd, terminalEnabled, state2 = new WorkspaceBridgeState(), spawnTerminal = pipeTerminalSpawner(), canReadOutside) {
     super(resolveCwd, terminalEnabled, state2, spawnTerminal, {
@@ -135158,7 +135167,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
-  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, modelShareFactory, readArchivedSessionIds) {
+  constructor(config2, identities, logger2, localGateway, _reserved, terminalSpawner, pluginRoutes, schedule, transferServices, resolveDshWeb, codexStartupGraceMs = CODEX_STARTUP_GRACE_MS, attachmentHostPath, fullAccessPresetEnabled, modelShareFactory, readArchivedSessionIds, codexExternalReadEnabled2) {
     this.config = config2;
     this.identities = identities;
     this.logger = logger2;
@@ -135271,7 +135280,7 @@ var HostPluginRuntime = class {
           () => this.terminalEnabled,
           this.codexWorkspaceState,
           this.terminalSpawner,
-          (threadId) => fullAccessPresetEnabled?.() === true && this.codex.hasFullWorkspaceAccess(context.connectionId, threadId)
+          () => this.codex.hasWorkspacePeer(context.connectionId) && codexExternalReadEnabled2?.() === true
         ),
         workspaceUploadRootResolver(
           peerGateway,
@@ -137469,7 +137478,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
           } catch {
             return void 0;
           }
-        }
+        },
+        () => codexExternalReadEnabled(safeGetService2(ctx, "permissionPresets") ?? safeGetService2(rootContext(ctx), "permissionPresets"))
       );
       let nextClientRuntime;
       if (nextConfig.serverUrl !== void 0 && connection !== void 0) {

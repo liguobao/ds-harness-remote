@@ -4,6 +4,17 @@ export * from './workspace-bridge.js'
 export { WorkspaceBridgeState as CodexWorkspaceState }
 export type CodexCwdResolver = WorkspaceCwdResolver
 
+/** Resolve the active Host default, not just the presence of a built-in option. */
+export function codexExternalReadEnabled(service: unknown): boolean {
+  const presets = service as { defaultPreset?: string; resolve?(name: string): { sandbox?: string } } | undefined
+  try {
+    const name = presets?.defaultPreset
+    return typeof name === 'string' && name.length > 0 && presets?.resolve?.(name)?.sandbox === 'danger-full-access'
+  } catch {
+    return false
+  }
+}
+
 /** CodeX supplies thread authority to the shared workspace implementation. */
 export class CodexWorkspaceBridge extends WorkspaceBridge {
   constructor(resolveCwd: WorkspaceCwdResolver, terminalEnabled: () => boolean,

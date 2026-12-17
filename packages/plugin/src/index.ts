@@ -40,7 +40,7 @@ import type { ScheduleCreateService } from './harness-remote-bridge.js'
 import { ClientServerApi } from './server-api.js'
 import { ServerCredentialStore } from './server-credentials.js'
 import type { LocalTypertGateway, TypertGatewayLike } from './typert-gateway-contract.js'
-import { subprocessTerminalSpawner, type HostSubprocessLike } from './codex-workspace-bridge.js'
+import { codexExternalReadEnabled, subprocessTerminalSpawner, type HostSubprocessLike } from './codex-workspace-bridge.js'
 import { TypertGatewaySwitch } from './typert-gateway-switch.js'
 import { createPluginRouteDispatcher, type PluginRouteConnectionLike } from './plugin-route-dispatcher.js'
 import { installRemoteDiscoveryTools } from './remote-tools.js'
@@ -531,6 +531,7 @@ async function activate(
             return undefined
           }
         },
+        () => codexExternalReadEnabled(safeGetService(ctx, 'permissionPresets') ?? safeGetService(rootContext(ctx), 'permissionPresets')),
       )
 
       let nextClientRuntime: ClientModeRuntime | undefined
