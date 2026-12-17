@@ -1746,6 +1746,76 @@ describe('HostAttentionTracker', () => {
     await tracker.close()
   })
 
+  it('tracks desktop turns without a client and reconciles running sessions on control reconnect', async () => {
+    const manual = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: manual.stream })
+    const turnDiff = { onTurnStarting: vi.fn(), onTurnStarted: vi.fn(), onTurnEnded: vi.fn() }
+    const tracker = new HostAttentionTracker({ localGateway: gateway.rootGateway, logger: silentLogger(), turnDiff })
+    const states = () => Object.fromEntries(tracker.list().items.map(item => [item.sessionId, item.status]))
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+      manual.push({ type: 'baseline', value: { projections: {
+        history: { values: { status: 'idle' } },
+        oldFailure: { values: { turnState: 'failed' } },
+        desktop: { values: { status: 'running', turnState: 'running' } },
+        removed: { values: { turnState: 'running' } },
+      } } })
+      await vi.waitFor(() => expect(states()).toEqual({ desktop: 'running', removed: 'running' }))
+      expect(turnDiff.onTurnStarted).not.toHaveBeenCalled()
+      tracker.onHarnessEventStreamOpened()
+      tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/status', args: ['removed', true] })
+      tracker.onHarnessEventStreamClosed()
+      expect(states()).toEqual({ desktop: 'running', removed: 'running' })
+
+      manual.push({ type: 'projection', sessionId: 'new', changes: [{ key: 'status', val: 'running' }] })
+      manual.push({ type: 'projection', sessionId: 'new', key: 'status', value: 'idle' })
+      manual.push({ type: 'baseline', value: { projections: {
+        desktop: { values: { status: 'idle' } },
+        new: { values: { status: 'idle' } },
+      } } })
+      await vi.waitFor(() => expect(states()).toEqual({ desktop: 'completed_unread', new: 'completed_unread' }))
+      expect(turnDiff.onTurnStarted).toHaveBeenCalledTimes(1)
+      expect(turnDiff.onTurnStarted).toHaveBeenCalledWith('removed')
+      expect(turnDiff.onTurnEnded).toHaveBeenCalledWith('removed', 'stopped')
+    } finally {
+      await tracker.close()
+    }
+  })
+
+  it('preserves a live failure when control reports idle and accepts the next offline turn', async () => {
+    const manual = createManualEventStream()
+    const gateway = createRealisticGateway({ controlStream: manual.stream })
+    const tracker = new HostAttentionTracker({ localGateway: gateway.rootGateway, logger: silentLogger() })
+    try {
+      tracker.start('0.2.2')
+      await vi.waitFor(() => expect(gateway.openedEndpoints).toHaveLength(1))
+      const project = (value: string) => manual.push({ type: 'projection', sessionId: 's', key: 'turnState', value })
+      project('running')
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('running'))
+      tracker.onHarnessEventStreamOpened()
+      tracker.observeHarnessEventFrame({ type: 'emit', event: 'api-session/error', args: ['s', 'failed'] })
+      tracker.onHarnessEventStreamClosed()
+      project('idle')
+      manual.push({ type: 'projection', sessionId: 's', key: 'title', value: 'After idle' })
+      await vi.waitFor(() => expect(tracker.list().items[0]).toMatchObject({
+        status: 'failed_unread', sessionTitle: 'After idle',
+      }))
+      project('running')
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('running'))
+      project('failed')
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('failed_unread'))
+
+      project('running')
+      project('idle')
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('completed_unread'))
+      project('failed')
+      await vi.waitFor(() => expect(tracker.list().items[0]?.status).toBe('failed_unread'))
+    } finally {
+      await tracker.close()
+    }
+  })
+
   it('triggers onHarnessSessionCatalogChanged on session set changes, catalog metadata, and status/turnState transitions while bounding control history', async () => {
     const manual = createManualEventStream()
     const realistic = createRealisticGateway({ controlStream: manual.stream })

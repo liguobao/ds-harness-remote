@@ -54,14 +54,15 @@ interface HarnessObserverHost {
   updateRunningItemUpdatedAt: (key: string, updatedAt: number) => void
   hasTurnStarted: (key: string) => boolean
   deleteTurnStarted: (key: string) => void
-  deleteHarnessTurnStarted: () => void
+  deleteHarnessTurnStarted: (keep: ReadonlySet<string>) => void
   rememberMeta: (key: string, info: AttentionSessionInfo) => void
   /** Whether a harness session already has a learned title (roster never overwrites it). */
   hasSessionMetaTitle?: (sessionId: string) => boolean
   /** Whether a harness attention item already exists for the session. */
   hasHarnessAttentionItem?: (sessionId: string) => boolean
-  onSessionRunning: (info: AttentionSessionInfo) => void
+  onSessionRunning: (info: AttentionSessionInfo, source?: 'control') => void
   onSessionCompleted: (info: AttentionSessionInfo & { failed?: boolean; durationMs?: number }) => void
+  onHarnessTurnCancelled: (sessionId: string) => void
   onSessionRemoved: (backend: AttentionBackend, sessionId: string, acpAdapter?: string) => void
   onInteractionPending: (info: AttentionInteractionInfo) => void
   onInteractionResolved: (itemId: string) => void
@@ -88,6 +89,7 @@ export class HarnessObserver {
   private readonly projectedHarnessQuestionIds = new Map<string, Set<string>>()
   private readonly harnessQuestionProjectionSeqs = new Map<string, number>()
   private readonly harnessQuestionEventToItemId = new Map<string, string>()
+  private readonly controlRunning = new Set<string>()
   private readonly observedControlSessionIds = new Set<string>()
   private readonly observedControlSessionStates = new Map<string, { status?: string; turnState?: string }>()
 
@@ -134,6 +136,7 @@ export class HarnessObserver {
     this.harnessQuestionEventToItemId.clear()
     this.observedControlSessionIds.clear()
     this.observedControlSessionStates.clear()
+    this.controlRunning.clear()
     this.hasControlBaseline = false
     this.activeHarnessEventStreams = 0
   }
@@ -144,6 +147,7 @@ export class HarnessObserver {
 
   clearHarnessSessionState(sessionId: string): void {
     this.harnessTurnFailed.delete(sessionId)
+    this.controlRunning.delete(sessionId)
     this.projectedHarnessQuestionIds.delete(sessionId)
     this.harnessQuestionProjectionSeqs.delete(sessionId)
   }
@@ -196,11 +200,12 @@ export class HarnessObserver {
 
     this.harnessQuestionEventToItemId.clear()
     this.harnessTurnFailed.clear()
-    this.host.deleteHarnessTurnStarted()
+    const keep = new Set(Array.from(this.controlRunning, id => sessionItemId('harness', id)))
+    this.host.deleteHarnessTurnStarted(keep)
     const staleIds: string[] = []
     for (const item of this.host.getItems().values()) {
       if (item.backend !== 'harness') continue
-      if (item.status === 'waiting_approval' || item.status === 'running') {
+      if (item.status === 'waiting_approval' || (item.status === 'running' && !keep.has(item.id))) {
         staleIds.push(item.id)
       } else if (item.status === 'waiting_question' && !this.isProjectedHarnessQuestion(item.id)) {
         staleIds.push(item.id)
@@ -304,6 +309,9 @@ export class HarnessObserver {
     }
     this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions)
     this.reconcileBaselineCatalog(nextIds, baselineStates)
+    for (const id of this.controlRunning) {
+      if (!Object.hasOwn(projections, id)) this.forgetControlTurn(id)
+    }
   }
 
   private applyBaselineProjectionBlock(
@@ -328,6 +336,7 @@ export class HarnessObserver {
       sessionsWithUserQuestions.add(sessionId)
       this.applyHarnessControlProjection(sessionId, 'userQuestions', block.values.userQuestions, seq)
     }
+    this.observeControlTurn(sessionId, block.values.status, block.values.turnState)
     if (Object.hasOwn(block.values, 'status')) {
       baselineStates.push([sessionId, 'status', block.values.status])
     }
@@ -388,12 +397,15 @@ export class HarnessObserver {
         catalogChanged = true
       }
       this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq)
+      if (frame.key === 'status' || frame.key === 'turnState') this.observeControlTurn(sessionId, frame.value)
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged()
   }
 
   private applyProjectionChangeList(sessionId: string, changes: readonly unknown[], seq?: number): boolean {
     let catalogChanged = false
+    let status: unknown
+    let turnState: unknown
     const deferredOwnTitles = new Map<string, unknown>()
     for (const change of changes) {
       if (!isRecord(change) || typeof change.key !== 'string') continue
@@ -403,6 +415,8 @@ export class HarnessObserver {
       } else if (change.key === 'subagentCatalog' || change.key === 'agentTeam') {
         this.applyHarnessControlProjection(sessionId, change.key, change.val, seq)
       }
+      if (change.key === 'status') status = change.val
+      if (change.key === 'turnState') turnState = change.val
       if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
         catalogChanged = true
       }
@@ -418,7 +432,44 @@ export class HarnessObserver {
         this.applyHarnessControlProjection(sessionId, 'userQuestions', change.val, seq)
       }
     }
+    this.observeControlTurn(sessionId, status, turnState)
     return catalogChanged
+  }
+
+  // Resolve both fields once per frame. Historical idle sessions are not unread.
+  private observeControlTurn(sessionId: string, status: unknown, turnState?: unknown): void {
+    const failed = status === 'failed' || turnState === 'failed'
+    if (!failed && (status === 'running' || turnState === 'running')) {
+      if (this.controlRunning.has(sessionId)) return
+      if (this.controlRunning.size >= MAX_TRACKED_TITLES) {
+        const oldest = this.controlRunning.values().next().value
+        if (oldest !== undefined) this.forgetControlTurn(oldest)
+      }
+      this.controlRunning.add(sessionId)
+      if (!this.host.hasTurnStarted(sessionItemId('harness', sessionId))) {
+        this.host.onSessionRunning({ backend: 'harness', mode: 'agent', sessionId }, 'control')
+      }
+      return
+    }
+    if (!failed && status !== 'idle' && turnState !== 'idle') return
+    const wasRunning = this.controlRunning.delete(sessionId)
+    const key = sessionItemId('harness', sessionId)
+    // A live stop or a separate idle projection can precede the failure.
+    // Only upgrade an unread result, never resurrect acknowledged history.
+    if (failed && this.host.getItems().get(key)?.status === 'completed_unread') {
+      this.host.onSessionCompleted({ backend: 'harness', mode: 'agent', sessionId, failed: true })
+      return
+    }
+    if (!wasRunning) return
+    if (failed && this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId)
+    this.handleHarnessSessionStatusEmit(sessionId, false)
+  }
+
+  private forgetControlTurn(sessionId: string): void {
+    this.controlRunning.delete(sessionId)
+    if (this.host.hasTurnStarted(sessionItemId('harness', sessionId))) {
+      this.host.onHarnessTurnCancelled(sessionId)
+    }
   }
 
   private checkCatalogProjectionChange(sessionId: string, key: string, value: unknown): boolean {
