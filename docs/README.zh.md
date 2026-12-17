@@ -160,12 +160,14 @@ Harness 主机无需开放公网监听端口。只要能够访问互联网，就
 
 Host 启动本机支持ACP 的Agent，通过ds-harness-remote 通道传递 Prompt、流式回复和审批。所有Agent都使用自身工作区和会话，只做DSH 会话翻译转换，不写入 Harness 存储。
 
+所有 Agent 后端默认关闭，使用前需在 Host 的 Remote 设置中逐项开启。
+
 当前已支持：
 
 - **Codex**：通过 App Server 接入，使用统一工作区入口。
 - **Cursor**：通过 CLI 的 ACP 接口接入。
 - **Antigravity（AGY）**：通过 CLI 的 stream-json 接口适配接入。
-- **Pi Agent（实验性）**：安装并配置 Pi 与 `pi-acp` 后自动检测，可在设置中关闭；工具按主机用户权限执行，默认无逐工具确认。
+- **Pi Agent（实验性）**：在设置中开启后检测已安装并配置的 Pi 与 `pi-acp`；工具按主机用户权限执行，默认无逐工具确认。
 - **OpenCode**：通过 `opencode acp` 接入，支持工作区与历史；会话归档需版本提供认证 API，暂不支持恢复归档。
 - **Claude**：通过本机已授权的 `claude-agent-acp` 接入，需在设置中开启；支持文字与审批，暂不支持图片。
 - **Hermes**：通过 `hermes acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型选择。

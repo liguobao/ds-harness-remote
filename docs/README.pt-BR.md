@@ -158,12 +158,14 @@ Você também pode editar as configurações do Harness e dos plugins no host re
 
 O Host executa localmente Agents compatíveis com ACP e encaminha prompts, respostas em streaming e aprovações pelo ds-harness-remote. Cada Agent mantém seus próprios workspaces e sessões; o Remote só traduz as sessões para o DSH, sem gravar nada no armazenamento do Harness.
 
+Todos os backends de Agent começam desativados. Ative cada backend nas configurações do Remote no Host antes de usar.
+
 Backends suportados:
 
 - **Codex**: conecta pelo App Server, usando a entrada de workspace compartilhada.
 - **Cursor**: conecta pela interface ACP da CLI.
 - **Antigravity (AGY)**: conecta por um adaptador para a CLI stream-json dele.
-- **Pi Agent (experimental)**: detectado automaticamente depois que o Pi e o `pi-acp` estão instalados e configurados; dá para desativar nas configurações. As ferramentas rodam com as permissões do usuário do Host e, por padrão, sem pedir confirmação a cada uso.
+- **Pi Agent (experimental)**: detecta o Pi e o `pi-acp` depois que você o ativa nas configurações. As ferramentas rodam com as permissões do usuário do Host e, por padrão, sem pedir confirmação a cada uso.
 - **OpenCode**: conecta via `opencode acp`, com workspaces e histórico. Arquivar sessões exige uma build com a API autenticada; desarquivar ainda não está disponível.
 - **Claude**: conecta por um `claude-agent-acp` autorizado localmente; ative nas configurações. Suporta texto e aprovações; imagens ainda não são suportadas.
 - **Hermes**: conecta via `hermes acp`; ative nas configurações. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo.
