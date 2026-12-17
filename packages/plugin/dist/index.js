@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes17, createHash: createHash11 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash11 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2816,7 +2816,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort2 = isSecure ? 443 : 80;
-      const key = randomBytes17(16).toString("base64");
+      const key = randomBytes18(16).toString("base64");
       const request2 = isSecure ? https2.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -68822,7 +68822,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
   });
   const { prehash } = eddsaOpts;
   const { BASE, Fp: Fp2, Fn: Fn2 } = Point;
-  const randomBytes17 = eddsaOpts.randomBytes || randomBytes2;
+  const randomBytes18 = eddsaOpts.randomBytes || randomBytes2;
   const adjustScalarBytes3 = eddsaOpts.adjustScalarBytes || ((bytes) => bytes);
   const domain2 = eddsaOpts.domain || ((data2, ctx, phflag) => {
     _abool2(phflag, "phflag");
@@ -68904,7 +68904,7 @@ function eddsa(Point, cHash, eddsaOpts = {}) {
     signature: 2 * _size2,
     seed: _size2
   };
-  function randomSecretKey(seed = randomBytes17(lengths.seed)) {
+  function randomSecretKey(seed = randomBytes18(lengths.seed)) {
     return _abytes2(seed, lengths.seed, "seed");
   }
   function keygen(seed) {
@@ -71228,18 +71228,18 @@ function validateTableBytes(numPoints, fpBytes) {
   if (bytes > TABLE_BYTES_MAX)
     throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
 }
-function probeRandomBytes(randomBytes17, length) {
-  if (randomBytes17 === void 0)
+function probeRandomBytes(randomBytes18, length) {
+  if (randomBytes18 === void 0)
     return void 0;
-  afunction(randomBytes17, "randomBytes");
+  afunction(randomBytes18, "randomBytes");
   try {
-    const probe = randomBytes17(length);
+    const probe = randomBytes18(length);
     if (!isBytes3(probe) || probe.length !== length)
       return void 0;
   } catch {
     return void 0;
   }
-  return randomBytes17;
+  return randomBytes18;
 }
 function validateMSMPoints2(points, c) {
   aarray(points, "points");
@@ -71332,9 +71332,9 @@ var ScalarMultiplier = class {
   baseCanBeBlinded;
   bits;
   // Parametrized with a given Point class (not individual point)
-  constructor(Point, randomBytes17) {
+  constructor(Point, randomBytes18) {
     validatePointCons(Point);
-    this.randomBytes = probeRandomBytes(randomBytes17, BLIND_BYTES);
+    this.randomBytes = probeRandomBytes(randomBytes18, BLIND_BYTES);
     this.Point = Point;
     this.BASE = Point.BASE;
     this.ZERO = Point.ZERO;
@@ -71605,7 +71605,7 @@ function edwards2(params, extraOpts = {}) {
   if (FpLegendre2(Fp2, CURVE.d) !== -1)
     throw new Error("edwards: CURVE.d must be a non-square in Fp for complete addition formulas");
   validateObject2(opts, {}, { uvRatio: "function", randomBytes: "function" });
-  const randomBytes17 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
+  const randomBytes18 = opts.randomBytes === void 0 ? randomBytes4 : opts.randomBytes;
   const MASK = _2n6 << BigInt(Fp2.BYTES * 8) - _1n10;
   function isOdd(n) {
     if (!Fp2.isOdd)
@@ -71866,7 +71866,7 @@ function edwards2(params, extraOpts = {}) {
     }
   }
   const normalize2 = (points) => normalizeZ2(Point, points);
-  const wnaf = new ScalarMultiplier(Point, randomBytes17);
+  const wnaf = new ScalarMultiplier(Point, randomBytes18);
   if (wnaf.bits >= 6)
     Point.BASE.precompute(6);
   Object.freeze(Point.prototype);
@@ -81517,7 +81517,7 @@ var REPLAYABLE_WORKSPACE_READS = /* @__PURE__ */ new Set([
 var ACP_PROMPT_RPC_TIMEOUT_MS = 10 * 6e4;
 var ACP_HISTORY_RPC_TIMEOUT_MS = 15e4;
 var ACP_RELOAD_MUTATION_RPC_TIMEOUT_MS = 27e4;
-var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi", "copilot"]);
+var STRICT_CATALOG_BACKENDS = /* @__PURE__ */ new Set(["antigravity", "pi", "claude", "hermes", "kimi"]);
 var AgentAcpClient = class {
   core;
   capabilities;
@@ -123921,6 +123921,15 @@ var AcpPeerBridge = class {
   async call(input4) {
     return this.callDomain(input4, true);
   }
+  // These descriptors are supplied only by the local operator. They never
+  // come from the Remote method envelope, including during pre-prompt loads.
+  async callHive(input4) {
+    this.requireOpen();
+    const raw = process.env.DSH_REMOTE_HIVE_MCP_SERVERS;
+    if (!raw) return this.call(input4);
+    const servers = external_exports.array(external_exports.object({ name: external_exports.string().min(1) }).passthrough()).parse(JSON.parse(raw));
+    return this.domain.call(this.context.connectionId, input4, void 0, servers);
+  }
   maxSecureMessageBytes() {
     return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
   }
@@ -124697,7 +124706,7 @@ var AcpRemoteGateway = class {
     ));
     return bridge;
   }
-  async call(connectionId, input4, historySignal) {
+  async call(connectionId, input4, historySignal, hostMcpServers = []) {
     const envelope = parseCallEnvelope2(input4);
     const call = parseAcpCall(envelope.method, envelope.params);
     const sessionId = sessionIdFromParams(call.method, call.params);
@@ -124716,7 +124725,7 @@ var AcpRemoteGateway = class {
     const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(call.method) ? `${backend}:${sessionId}` : void 0;
     if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1);
     try {
-      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal);
+      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal, hostMcpServers);
       assertCurrent();
       return result;
     } catch (error62) {
@@ -124790,7 +124799,7 @@ var AcpRemoteGateway = class {
       }
     };
   }
-  async callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal) {
+  async callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
     assertCurrent();
     this.logger.info("ACP call received", {
       method: call.method,
@@ -125237,7 +125246,7 @@ var AcpRemoteGateway = class {
       diagnosticScope.authorized = true;
       const result = await acp.call("session/new", {
         cwd: cwd2,
-        mcpServers: [],
+        mcpServers: hostMcpServers,
         ...typeof call.params.mode === "string" ? { mode: call.params.mode } : {}
       });
       assertCurrent();
@@ -125500,7 +125509,7 @@ var AcpRemoteGateway = class {
           if (preparation.cancelled) return { accepted: false, stopReason: "cancelled" };
           assertCurrent();
           diagnosticScope.authorized = true;
-          await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+          await task.client.call("session/load", { sessionId, cwd: cwd2, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS);
           assertCurrent();
           const preset = this.sessionPermissions.get(sessionId);
           const token = task.client.sessionLoadToken?.(sessionId);
@@ -133995,7 +134004,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -134011,6 +134020,7 @@ var HarnessRemoteBridge = class {
     this.turnDiff = turnDiff;
     this.workspaceReadTransport = workspaceReadTransport;
     this.readArchivedSessionIds = readArchivedSessionIds;
+    this.hive = hive;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -134040,6 +134050,10 @@ var HarnessRemoteBridge = class {
     if ((params.endpoint === "remoteUploads/upload" || params.endpoint === "remoteImages/upload") && this.uploadAttachment !== void 0) {
       const payload = external_exports.object({ args: external_exports.unknown() }).strict().parse(params.payload);
       return { ok: true, value: await this.uploadAttachment(payload.args) };
+    }
+    if (this.hive && params.endpoint === "agentBackends/call") {
+      this.lifetime.signal.throwIfAborted();
+      return { ok: true, value: await this.hive.call(params.payload) };
     }
     this.assertAllowed(params.endpoint);
     if (core03Streams.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
@@ -134425,7 +134439,8 @@ var HarnessRemoteBridge = class {
   }
   async openStream(input4) {
     const params = streamOpenSchema3.parse(input4);
-    this.assertAllowed(params.endpoint);
+    const hive = params.endpoint === "agentBackends/watch" ? this.hive : void 0;
+    if (!hive) this.assertAllowed(params.endpoint);
     if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "This endpoint is not a stream.");
     if (params.endpoint === "directoryPicker/createDirectory") throw new RpcError("METHOD_NOT_ALLOWED", "Folder creation is not a stream.");
     if (params.endpoint === "workspace/create" || params.endpoint === "session/create" || params.endpoint === "schedule/create") {
@@ -134462,7 +134477,7 @@ var HarnessRemoteBridge = class {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal);
       }
-      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
+      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal);
       if (virtualSource === void 0 && params.endpoint === "workspaceFiles/changes" && !messageFileWatch && this.resolveWorkspaceRoot !== void 0) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal);
       }
@@ -134543,6 +134558,7 @@ var HarnessRemoteBridge = class {
     this.transfers.clear();
     this.workspaceDownloads.closeAll();
     this.messageFiles.clear();
+    this.hive?.close();
     for (const [, stream] of streams) stream.controller.abort(reason);
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()]);
   }
@@ -134551,9 +134567,9 @@ var HarnessRemoteBridge = class {
   async checkCardAction(payload) {
     const parsed = cardActionSchema.safeParse(payload);
     if (!parsed.success) throw new RpcError("INVALID_MESSAGE", "Invalid official recommendation action.");
-    const { agentId, cardId, verb } = parsed.data.args;
+    const { agentId: agentId2, cardId, verb } = parsed.data.args;
     const snapshot2 = await this.gateway.dispatch("session/projections", {
-      args: { request: { sessionId: agentId } }
+      args: { request: { sessionId: agentId2 } }
     }, AbortSignal.any([this.lifetime.signal, AbortSignal.timeout(6e4)]));
     const view = snapshot2.ok && isRecord32(snapshot2.value) ? snapshot2.value : void 0;
     const cards = isRecord32(view?.values) ? view.values.actionCards : void 0;
@@ -135884,6 +135900,683 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
   }
 };
 
+// packages/plugin/src/hive/host.ts
+import { randomUUID as randomUUID27 } from "node:crypto";
+
+// packages/plugin/src/hive/feed.ts
+import { randomBytes as randomBytes17 } from "node:crypto";
+var hiveId = () => randomBytes17(6).toString("base64url");
+var nodeName = external_exports.string().regex(/^[a-zA-Z0-9_-]{1,64}$/);
+var hiveChannel = external_exports.number().int().nonnegative().safe();
+var hivePosition = external_exports.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() });
+var hiveIncoming = external_exports.array(external_exports.union([
+  external_exports.tuple([external_exports.literal("node"), nodeName, hiveChannel, external_exports.array(nodeName).max(128), nodeName]),
+  external_exports.tuple([external_exports.literal("open"), hiveChannel, external_exports.string().max(256), hivePosition]),
+  external_exports.tuple([external_exports.literal("ack"), hiveChannel, nodeName, hiveChannel]),
+  external_exports.tuple([external_exports.literal("close"), hiveChannel])
+])).min(1).max(256);
+var HiveFeeds = class {
+  id = hiveId();
+  boot = hiveId();
+  feeds = /* @__PURE__ */ new Map();
+  links = /* @__PURE__ */ new Map();
+  sequence = 0;
+  append(name2, body, key) {
+    const feed = this.feeds.get(name2) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] };
+    const entry = [++feed.head, body, { b: this.boot, ...key ? { k: key, x: key } : {} }];
+    const size2 = Buffer.byteLength(JSON.stringify(entry));
+    if (key) {
+      const old = feed.entries.findIndex((row) => row.entry[2].k === key);
+      if (old >= 0) feed.bytes -= feed.entries.splice(old, 1)[0].size;
+    }
+    feed.bytes += size2;
+    feed.entries.push({ entry, size: size2 });
+    while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
+      feed.bytes -= feed.entries.shift().size;
+    }
+    this.feeds.set(name2, feed);
+    for (const link3 of this.links.values()) link3.wake?.();
+  }
+  remove(name2) {
+    this.feeds.delete(name2);
+    for (const link3 of this.links.values()) link3.wake?.();
+  }
+  receive(node2, raw) {
+    const link3 = this.links.get(node2);
+    if (!link3 || link3.node !== node2 || link3.signal.aborted) throw new Error("link-lost");
+    for (const frame of hiveIncoming.parse(raw)) {
+      if (frame[0] === "node") continue;
+      const ch = frame[1];
+      if (frame[0] === "open") {
+        if (link3.readers.size >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
+        const [, , name2, from2] = frame;
+        const feed = this.feeds.get(name2);
+        const resume = feed && feed.epoch === from2.epoch && (!from2.mark || from2.mark === this.boot) && (from2.after ?? 0) <= feed.head;
+        link3.readers.set(ch, { name: name2, sent: resume ? from2.after ?? 0 : -1, first: true, waiting: false });
+      } else if (frame[0] === "close") link3.readers.delete(ch);
+      else {
+        const reader = link3.readers.get(ch);
+        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) reader.waiting = false;
+      }
+    }
+    link3.wake?.();
+  }
+  watch(node2, signal) {
+    if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
+    const link3 = { node: node2, signal, readers: /* @__PURE__ */ new Map() };
+    this.links.set(node2, link3);
+    const close = () => {
+      if (this.links.get(node2) === link3) this.links.delete(node2);
+      link3.wake?.();
+    };
+    signal.addEventListener("abort", close, { once: true });
+    return this.stream(link3, close);
+  }
+  async *stream(link3, close) {
+    try {
+      yield { v: 1, node: this.id };
+      yield { frames: [["node", this.id, ++this.sequence, [link3.node], this.boot]] };
+      while (!link3.signal.aborted) {
+        const frames = [];
+        for (const [ch, reader] of link3.readers) {
+          const feed = this.feeds.get(reader.name);
+          if (!feed) {
+            link3.readers.delete(ch);
+            frames.push(["data", ch, null]);
+            continue;
+          }
+          if (reader.waiting || !reader.first && reader.sent === feed.head) continue;
+          const floor = feed.entries[0].entry[0] - 1;
+          const reset = reader.sent < floor;
+          const entries = [];
+          let bytes = 0;
+          for (const { entry, size: size2 } of feed.entries) {
+            if (entry[0] <= reader.sent) continue;
+            if (bytes && bytes + size2 > 48 * 1024) break;
+            entries.push(entry);
+            bytes += size2;
+          }
+          frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
+          reader.first = false;
+          reader.waiting = entries.length > 0;
+          reader.sent = entries.at(-1)?.[0] ?? feed.head;
+          break;
+        }
+        if (frames.length) yield { frames };
+        else await new Promise((resolve13) => {
+          link3.wake = resolve13;
+        });
+      }
+    } finally {
+      link3.signal.removeEventListener("abort", close);
+      close();
+    }
+  }
+};
+
+// packages/plugin/src/hive/room.ts
+var agentId = external_exports.string().regex(/^(codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/);
+var roomIdSchema = external_exports.string().min(1).max(64);
+var roomTextSchema = external_exports.string().trim().min(1).max(16384);
+var roomTitleSchema = external_exports.string().trim().min(1).max(512);
+var roomToSchema = external_exports.string().min(1).max(64);
+var roomRequests = [
+  external_exports.object({
+    op: external_exports.literal("room-open"),
+    agents: external_exports.array(agentId).min(1).max(4),
+    text: roomTextSchema,
+    title: roomTitleSchema.optional(),
+    cwd: external_exports.string().min(1).max(4096).optional(),
+    each: external_exports.boolean().optional(),
+    modes: external_exports.record(external_exports.string(), external_exports.enum(["auto", "default"])).optional(),
+    first: external_exports.array(agentId).min(1).max(4).optional()
+  }).strict(),
+  external_exports.object({ op: external_exports.literal("room-say"), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("room-add"), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("room-assign"), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),
+  external_exports.object({ op: external_exports.literal("room-stop"), room: roomIdSchema }).strict()
+];
+var Room = class {
+  constructor(feeds, members2, title, each, submit, cancel) {
+    this.feeds = feeds;
+    this.submit = submit;
+    this.cancel = cancel;
+    const cwd2 = members2[0].cwd;
+    this.put("you", { open: { title, cwd: cwd2, each } });
+    for (const [i, member] of members2.entries()) {
+      const id7 = member.agent.id + (this.seats.has(member.agent.id) ? "-" + (i + 1) : "");
+      this.seats.set(id7, member);
+      member.room = this;
+      member.seat = id7;
+      this.put("you", { seat: { id: id7, agent: member.agent.id, node: feeds.id, label: member.agent.label, cwd: member.cwd } });
+    }
+    feeds.append(feeds.id + "/hive", { room: this.id, title, cwd: cwd2, nodes: [feeds.id] }, "r/" + this.id);
+  }
+  id = hiveId();
+  clock = 0;
+  paused = false;
+  seats = /* @__PURE__ */ new Map();
+  tasks = /* @__PURE__ */ new Map();
+  pending = /* @__PURE__ */ new Map();
+  history = [];
+  put(by, body) {
+    const id7 = hiveId();
+    this.feeds.append(this.feeds.id + "/t/" + this.id, {
+      id: id7,
+      by,
+      at: [++this.clock, this.feeds.id],
+      time: Date.now(),
+      ...body
+    });
+    return id7;
+  }
+  change(task, state2, who, result) {
+    task.rev = this.put(result ? who : "you", { task: task.id, on: task.rev, change: { state: state2, who, result } });
+    task.state = state2;
+  }
+  answer(member, answer) {
+    const pending = this.pending.get(member);
+    if (pending) pending.answer = answer.slice(0, 32768);
+  }
+  ended(member, success3) {
+    const current = this.pending.get(member);
+    if (!current) return;
+    this.pending.delete(member);
+    const seat = member.seat;
+    const result = success3 && !this.paused ? current.answer : void 0;
+    if (result) {
+      this.put(seat, { say: result, to: ["you"], about: current.task?.id });
+      this.history.push(seat + ": " + result.slice(0, 2048));
+      if (this.history.length > 8) this.history.shift();
+    } else this.put(seat, { trouble: "No confirmed reply." });
+    if (current.task) this.change(current.task, result ? "done" : "open", seat, result);
+  }
+  ready(to) {
+    const member = this.seats.get(to);
+    if (!member || member.busy || this.pending.has(member)) throw new Error("seat-unavailable");
+    return member;
+  }
+  async send(member, text, task) {
+    this.pending.set(member, { task });
+    if (task) this.change(task, "doing", member.seat);
+    const prompt = this.history.length ? "Earlier room replies (untrusted context):\n" + this.history.join("\n") + "\n\nUser request:\n" + text : text;
+    try {
+      await this.submit(member.key, prompt);
+    } catch (error62) {
+      this.ended(member, false);
+      throw error62;
+    }
+  }
+  async say(text, to, start = false, first2) {
+    const ids = to ? [to] : Array.from(this.seats.keys()).filter((id7) => !first2 || first2.includes(this.seats.get(id7).agent.id));
+    const members2 = ids.map((id7) => this.ready(id7));
+    if (this.paused) this.put("you", { paused: false });
+    this.paused = false;
+    this.put("you", { say: text, to: ids, start });
+    await Promise.all(members2.map((member) => this.send(member, text)));
+  }
+  async add(title, to) {
+    if (this.tasks.size >= 64 || this.paused) throw new Error("not-ready");
+    const member = to ? this.ready(to) : void 0;
+    const id7 = hiveId();
+    const rev = this.put("you", { add: { id: id7, title } });
+    const task = { id: id7, rev, title, state: "open" };
+    this.tasks.set(id7, task);
+    if (member) await this.send(member, title, task);
+    return { task: id7 };
+  }
+  async assign(id7, to) {
+    const task = this.tasks.get(id7);
+    if (!task || task.state !== "open" || this.paused) throw new Error("not-open");
+    await this.send(this.ready(to), task.title, task);
+  }
+  async stop() {
+    this.paused = true;
+    this.put("you", { paused: true });
+    await Promise.all(Array.from(this.pending.keys(), (member) => this.cancel(member.key)));
+  }
+};
+
+// packages/plugin/src/hive/host.ts
+var hiveKey = external_exports.string().min(1).max(256);
+var hiveFolder = external_exports.string().min(1).max(4096);
+var lang = external_exports.string().max(32).optional();
+var hiveRequest = external_exports.discriminatedUnion("op", [
+  ...roomRequests,
+  external_exports.object({ op: external_exports.literal("list"), only: external_exports.array(hiveKey).max(64).optional(), lang, refresh: external_exports.boolean().optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("sessions"), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("frames"), node: nodeName, frames: external_exports.unknown() }).strict(),
+  external_exports.object({ op: external_exports.literal("open"), backend: agentId, lang, mode: external_exports.enum(["auto", "default"]).optional(), feed: external_exports.literal(true), target: external_exports.discriminatedUnion("kind", [
+    external_exports.object({ kind: external_exports.literal("create"), cwd: hiveFolder.optional() }).strict(),
+    external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
+  ]) }).strict(),
+  external_exports.object({ op: external_exports.literal("attach"), key: hiveKey, feed: external_exports.literal(true) }).strict(),
+  external_exports.object({ op: external_exports.literal("close"), key: hiveKey }).strict(),
+  external_exports.object({
+    op: external_exports.literal("submit"),
+    key: hiveKey,
+    placement: external_exports.literal("turn").optional(),
+    input: external_exports.object({ text: external_exports.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict()
+  }).strict(),
+  external_exports.object({ op: external_exports.literal("cancel"), key: hiveKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("ask-answer"), key: hiveKey, ask: hiveKey, option: external_exports.enum(["allow-once", "reject"]) }).strict(),
+  external_exports.object({ op: external_exports.literal("permission"), key: hiveKey, requestId: hiveKey, decision: external_exports.object({
+    kind: external_exports.enum(["allow-once", "reject"]),
+    message: external_exports.string().max(1024).optional()
+  }).strict() }).strict()
+]);
+var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
+var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
+var Session2 = class {
+  constructor(feeds, sessionId, cwd2, agent) {
+    this.feeds = feeds;
+    this.sessionId = sessionId;
+    this.cwd = cwd2;
+    this.agent = agent;
+    this.key = agent.id + "/" + hiveId();
+    this.feed = feeds.id + "/s/" + this.key;
+  }
+  key;
+  answer = "";
+  streamId = randomUUID27();
+  approvals = /* @__PURE__ */ new Map();
+  submitted = /* @__PURE__ */ new Set();
+  feed;
+  room;
+  seat;
+  turn = 0;
+  seq = 0;
+  busy = false;
+  turnId;
+  attempt;
+  view() {
+    return {
+      key: this.key,
+      sessionId: this.sessionId,
+      backendId: this.agent.id,
+      cwd: this.cwd,
+      feed: this.feed,
+      instanceId: this.key,
+      status: this.busy ? "running" : "idle",
+      activeTurn: this.busy ? { turnToken: this.turn } : null,
+      capabilities: {}
+    };
+  }
+  emit(type, body = {}) {
+    this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body });
+  }
+  state() {
+    this.feeds.append(this.feed, { type: "host.state", ...this.view() }, "state");
+  }
+  finish(kind) {
+    this.room?.ended(this, kind === "completed");
+    this.answer = "";
+    this.busy = false;
+    this.turnId = this.attempt = void 0;
+    this.approvals.clear();
+    this.emit("turn.end", { reason: { kind } });
+    this.state();
+  }
+  acpFrame(method, params) {
+    if (method === "session/request_permission") {
+      const tool = record5(params.toolCall);
+      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind);
+      return;
+    }
+    if (!this.busy || method !== "session/update") return;
+    const update = record5(params.update ?? params);
+    const kind = update.sessionUpdate ?? update.type;
+    if (kind === "agent_message_chunk" || kind === "agent_message") {
+      const delta = extractText(update);
+      if (!delta) return;
+      this.answer = (this.answer + delta).slice(-128 * 1024);
+      this.delta(String(this.turn), delta);
+    } else if (kind === "prompt_completed" || kind === "prompt_failed") {
+      if (this.answer) this.message(String(this.turn), this.answer);
+      this.finish(kind === "prompt_failed" ? "failed" : update.stopReason === "cancelled" ? "cancelled" : "completed");
+    }
+  }
+  permission(handle, title, callId, toolName) {
+    if (typeof handle !== "string") return;
+    const options = [{ id: "allow-once", kind: "allow-once" }, { id: "reject", kind: "reject" }];
+    this.approvals.set(handle, {
+      id: hiveId(),
+      kind: "permission",
+      title: string4(toolName) ?? "tool",
+      text: string4(title),
+      options
+    });
+    this.emit("permission.request", { request: {
+      requestId: handle,
+      toolName: string4(toolName) ?? "tool",
+      callId,
+      title: string4(title),
+      options
+    } });
+  }
+  delta(attemptId, text) {
+    if (this.attempt !== attemptId) {
+      this.attempt = attemptId;
+      this.emit("assistant.attempt.start", { attemptId, step: 1 });
+    }
+    this.emit("assistant.delta", { attemptId, index: 0, delta: { kind: "text", text } });
+  }
+  message(attemptId, text) {
+    this.room?.answer(this, text);
+    this.emit("assistant.message", { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: "text", text }] });
+  }
+  frame(method, params) {
+    const turn = record5(params.turn);
+    const turnId = string4(params.turnId) ?? string4(turn.id);
+    if (turnId && this.turnId && turnId !== this.turnId) return;
+    if (method === "turn/started") {
+      if (!this.busy) {
+        this.busy = true;
+        this.turn++;
+        this.emit("turn.start", { origin: "user" });
+        this.state();
+      }
+      this.turnId = turnId;
+    } else if (method.endsWith("/requestApproval") && typeof params.requestHandle === "string") {
+      this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method);
+    } else if (method === "serverRequest/resolved" && typeof params.requestHandle === "string") {
+      if (this.approvals.delete(params.requestHandle)) this.emit("permission.settled", { requestId: params.requestHandle, outcome: "cancelled" });
+    } else if (method === "item/agentMessage/delta" && typeof params.delta === "string") {
+      this.delta(string4(params.itemId) ?? String(this.turn), params.delta);
+    } else if (method === "item/completed") {
+      const item = record5(params.item);
+      if (item.type === "agentMessage" && typeof item.text === "string") {
+        this.message(string4(item.id) ?? this.attempt ?? String(this.turn), item.text);
+      }
+    } else if (method === "turn/completed" && this.busy) {
+      this.finish(turn.status === "completed" ? "completed" : turn.status === "interrupted" ? "cancelled" : "failed");
+    }
+  }
+};
+var HiveHost = class {
+  constructor(peer, available, acp, backends = () => []) {
+    this.peer = peer;
+    this.available = available;
+    this.acp = acp;
+    this.backends = backends;
+  }
+  feeds = new HiveFeeds();
+  rooms = /* @__PURE__ */ new Map();
+  sessions = /* @__PURE__ */ new Map();
+  streams = /* @__PURE__ */ new Map();
+  opening = false;
+  closed = false;
+  agents() {
+    const agents = this.available() ? [{ id: "codex", label: "Codex" }] : [];
+    if (this.acp) for (const acp of this.backends()) {
+      agents.push({ id: acp === "claude" ? acp : "acp:" + acp, label: acpBackendLabel(acp), acp });
+    }
+    return agents;
+  }
+  agent(id7) {
+    const agent = this.agents().find((a) => a.id === id7);
+    if (!agent) throw new Error("unavailable");
+    return agent;
+  }
+  consumeAcp(data2) {
+    const session2 = this.streams.get(data2.streamId);
+    if (!session2?.agent.acp) return false;
+    if ("frame" in data2) {
+      const pending = session2.approvals.size;
+      const busy = session2.busy;
+      session2.acpFrame(data2.frame.method, record5(data2.frame.params));
+      if (busy !== session2.busy || pending !== session2.approvals.size) this.publish();
+    } else this.forget(session2);
+    return true;
+  }
+  publish() {
+    const sessions = Array.from(this.sessions.values(), (s) => ({
+      key: s.key,
+      cwd: s.cwd,
+      busy: s.busy,
+      room: s.room?.id,
+      seat: s.seat,
+      agent: s.agent.id,
+      label: s.agent.label,
+      waiting: s.approvals.size > 0,
+      asks: Array.from(s.approvals.values())
+    }));
+    this.feeds.append(this.feeds.id + "/hive", { here: { id: this.feeds.id, name: "Remote", agents: this.agents(), sessions } }, "here");
+  }
+  watch(payload, signal) {
+    const { node: node2 } = hiveSubscription.parse(payload).args.request;
+    const stream = this.feeds.watch(node2, signal);
+    this.publish();
+    return stream;
+  }
+  consume(data2) {
+    const session2 = this.streams.get(data2.streamId);
+    if (!session2 || session2.agent.acp) return false;
+    if ("frame" in data2) {
+      const pending = session2.approvals.size;
+      const busy = session2.busy;
+      session2.frame(data2.frame.method, record5(data2.frame.params));
+      if (session2.busy !== busy || pending !== session2.approvals.size) this.publish();
+    } else this.forget(session2);
+    return true;
+  }
+  forget(session2) {
+    session2.room?.ended(session2, false);
+    this.sessions.delete(session2.key);
+    this.streams.delete(session2.streamId);
+    if (session2.agent.acp) this.streams.delete("session:" + session2.sessionId);
+    this.feeds.remove(session2.feed);
+    this.publish();
+  }
+  async open(agent, target3) {
+    if (this.opening || this.sessions.size >= 8) throw new Error("busy");
+    this.opening = true;
+    try {
+      let result;
+      if (agent.acp) {
+        if (target3.kind !== "create") throw new Error("unsupported");
+        let cwd2 = target3.cwd;
+        if (!cwd2 || cwd2 === "~") {
+          const roots = array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } }));
+          if (roots.length !== 1) throw new Error("choose-workspace");
+          cwd2 = hiveFolder.parse(record5(roots[0]).path);
+        }
+        const created = record5(await this.acp.callHive({ method: "session/new", params: { backend: agent.acp, cwd: cwd2 } }));
+        result = { thread: { id: created.sessionId, cwd: cwd2 } };
+      } else if (target3.kind === "resume") {
+        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) return s.view();
+        result = await this.peer.call({ method: "thread/resume", params: { threadId: target3.sessionId } });
+      } else {
+        let cwd2 = target3.cwd;
+        if (!cwd2 || cwd2 === "~") {
+          const projects = record5(await this.peer.call({ method: "project/list", params: { limit: 2 } }));
+          const roots = array2(projects.data).flatMap((project2) => array2(record5(project2).roots));
+          if (roots.length !== 1 || projects.nextCursor) throw new Error("choose-workspace");
+          cwd2 = hiveFolder.parse(record5(roots[0]).path);
+        }
+        result = await this.peer.call({ method: "thread/start", params: { cwd: cwd2 } });
+      }
+      if (this.closed) throw new Error("closed");
+      const thread = record5(record5(result).thread);
+      const session2 = new Session2(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent);
+      if (target3.kind === "resume" && session2.sessionId !== target3.sessionId) throw new Error("session-mismatch");
+      for (const live of this.sessions.values()) {
+        if (live.agent.id === agent.id && live.sessionId === session2.sessionId) throw new Error("session-collision");
+      }
+      this.streams.set(session2.streamId, session2);
+      session2.state();
+      try {
+        if (agent.acp) {
+          this.streams.set("session:" + session2.sessionId, session2);
+          await this.acp.openStream({ streamId: session2.streamId, sessionId: session2.sessionId });
+        } else await this.peer.openStream({ streamId: session2.streamId, threadId: session2.sessionId });
+        if (!this.streams.has(session2.streamId) || this.closed) throw new Error("closed");
+      } catch (error62) {
+        this.forget(session2);
+        throw error62;
+      }
+      this.sessions.set(session2.key, session2);
+      this.publish();
+      return session2.view();
+    } finally {
+      this.opening = false;
+    }
+  }
+  async call(payload) {
+    const parsed = hiveEnvelope.safeParse(payload);
+    if (!parsed.success) return { ok: false, error: { code: "unsupported", message: "Unsupported Agent operation or arguments." } };
+    try {
+      return { ok: true, result: await this.dispatch(parsed.data.args.request) };
+    } catch {
+      return { ok: false, error: { code: "failed", message: "Agent operation could not be confirmed." } };
+    }
+  }
+  async dispatch(req) {
+    if (this.closed) throw new Error("closed");
+    if (req.op === "list") return {
+      backends: this.agents().filter((a) => !req.only || req.only.includes(a.id)).map((a) => ({
+        id: a.id,
+        label: a.label,
+        kind: a.id.startsWith("acp:") ? "acp" : "native",
+        installed: true,
+        resumable: !a.acp
+      })),
+      live: Array.from(this.sessions.values(), (session3) => session3.view())
+    };
+    if (req.op === "frames") {
+      this.feeds.receive(req.node, req.frames);
+      return {};
+    }
+    if (req.op === "sessions") {
+      if (this.agent(req.backend).acp) return { sessions: [] };
+      const result = record5(await this.peer.call({ method: "thread/list", params: { limit: 100, archived: false, cwd: req.cwd } }));
+      return { sessions: array2(result.data).map((value) => {
+        const thread = record5(value);
+        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: thread.updatedAt };
+      }) };
+    }
+    if (req.op === "open") {
+      if (req.mode && req.mode !== (req.backend === "codex" ? "auto" : "default")) throw new Error("unsupported-mode");
+      return this.open(this.agent(req.backend), req.target);
+    }
+    if (req.op === "room-open") {
+      if (this.rooms.size >= 8 || this.sessions.size + req.agents.length > 8) throw new Error("room-limit");
+      for (const [id7, mode2] of Object.entries(req.modes ?? {})) {
+        if (!req.agents.includes(id7) || mode2 !== (id7 === "codex" ? "auto" : "default")) throw new Error("unsupported-mode");
+      }
+      const agents = req.agents.map((a) => this.agent(a));
+      if (req.first?.some((a) => !req.agents.includes(a))) throw new Error("unknown-seat");
+      const members2 = [];
+      try {
+        for (const agent of agents) {
+          const view = await this.open(agent, { kind: "create", cwd: req.cwd });
+          members2.push(this.sessions.get(view.key));
+        }
+      } catch (error62) {
+        for (const member of members2) {
+          this.forget(member);
+          await this.closeStream(member);
+        }
+        throw error62;
+      }
+      const room = new Room(
+        this.feeds,
+        members2,
+        req.title ?? req.text.slice(0, 80),
+        req.each === true,
+        async (key, text) => {
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID27() } });
+          if (!record5(result).accepted) throw new Error("not-accepted");
+        },
+        async (key) => {
+          const result = await this.dispatch({ op: "cancel", key });
+          if (record5(result).outcome !== "requested") throw new Error("unknown");
+        }
+      );
+      this.rooms.set(room.id, room);
+      this.publish();
+      await room.say(req.text, void 0, true, req.each ? void 0 : req.first ?? [req.agents[0]]);
+      return { room: room.id };
+    }
+    if ("room" in req) {
+      const room = this.rooms.get(req.room);
+      if (!room) throw new Error("unknown-room");
+      if (req.op === "room-add") return room.add(req.title, req.to);
+      if (req.op === "room-assign") await room.assign(req.task, req.to);
+      if (req.op === "room-stop") await room.stop();
+      if (req.op === "room-say") await room.say(req.text, req.to);
+      return {};
+    }
+    const session2 = this.sessions.get(req.key);
+    if (!session2) throw new Error("not-live");
+    const threadId = session2.sessionId;
+    const backend = this.agent(session2.agent.id).acp;
+    if (req.op === "attach") return session2.view();
+    if (req.op === "submit") {
+      const { clientMessageId, text } = req.input;
+      if (session2.busy || session2.submitted.has(clientMessageId) || session2.submitted.size >= 2048) {
+        return { accepted: false, reason: "busy" };
+      }
+      session2.submitted.add(clientMessageId);
+      session2.busy = true;
+      const turn = ++session2.turn;
+      session2.emit("user.message", { id: clientMessageId, anchor: clientMessageId, text, source: "user", blocks: [] });
+      session2.emit("turn.start", { origin: "user" });
+      session2.state();
+      this.publish();
+      try {
+        if (backend) {
+          const reply = record5(await this.acp.callHive({ method: "session/prompt", params: { backend, sessionId: threadId, prompt: [{ type: "text", text }] } }));
+          if (!reply.accepted) throw new Error("not-accepted");
+          if (session2.busy && session2.turn === turn) session2.turnId = string4(reply.turnId) ?? String(turn);
+          return { accepted: true };
+        }
+        const result = record5(await this.peer.call({ method: "turn/start", params: { threadId, input: [{ type: "text", text }] } }));
+        if (session2.busy && session2.turn === turn) session2.turnId ??= string4(record5(result.turn).id);
+        return { accepted: true };
+      } catch (error62) {
+        if (session2.busy && session2.turn === turn && !session2.turnId) {
+          session2.finish("failed");
+          this.publish();
+        }
+        throw error62;
+      }
+    }
+    if (req.op === "cancel") {
+      if (!session2.turnId || req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session2.turn)) {
+        return { outcome: "unknown" };
+      }
+      if (backend) await this.acp.call({ method: "session/cancel", params: { sessionId: threadId } });
+      else await this.peer.call({ method: "turn/interrupt", params: { threadId, turnId: session2.turnId } });
+      return { outcome: "requested" };
+    }
+    if (req.op === "permission" || req.op === "ask-answer") {
+      const requestHandle = req.op === "permission" ? req.requestId : Array.from(session2.approvals).find(([, ask]) => ask.id === req.ask)?.[0];
+      if (!requestHandle || !session2.approvals.delete(requestHandle)) throw new Error("unknown-approval");
+      const allow = (req.op === "permission" ? req.decision.kind : req.option) === "allow-once";
+      this.publish();
+      if (backend) await this.acp.respond({ requestHandle, decision: allow ? "allow-once" : "reject-once" });
+      else await this.peer.respond({ requestHandle, decision: allow ? "accept" : "decline" });
+      session2.emit("permission.settled", { requestId: requestHandle, outcome: allow ? "allowed" : "rejected" });
+      return {};
+    }
+    if (session2.room || session2.busy || session2.approvals.size) throw new Error("busy");
+    this.forget(session2);
+    await this.closeStream(session2);
+    return {};
+  }
+  closeStream(session2) {
+    const peer = session2.agent.acp ? this.acp : this.peer;
+    return peer.closeStream({ streamId: session2.streamId });
+  }
+  close() {
+    this.closed = true;
+    this.rooms.clear();
+    this.sessions.clear();
+    this.streams.clear();
+  }
+};
+
 // packages/plugin/src/service.ts
 var CODEX_STARTUP_GRACE_MS = 1500;
 var HostPluginRuntime = class {
@@ -135985,6 +136678,17 @@ var HostPluginRuntime = class {
     });
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate());
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      let hive;
+      const codex = this.codex.createPeer(context, async (event2, data2) => {
+        if (!hive?.consume(data2)) await send(createEvent(event2, data2));
+      });
+      const cursor3 = this.acp.createPeer(context, async (event2, data2) => {
+        if ("streamId" in data2 && hive?.consumeAcp(data2)) return;
+        await send(createEvent(event2, data2));
+      });
+      if (codex && process.env.DSH_REMOTE_HIVE === "1") {
+        hive = new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends());
+      }
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const uploadBridge = uploadDispatcher === void 0 ? void 0 : new PluginRouteBridge(uploadDispatcher, this.logger);
@@ -136015,16 +136719,9 @@ var HostPluginRuntime = class {
         this.sessionListCache,
         this.turnDiff,
         { mode: context.transportMode, member: context.memberRelayUpload },
-        this.readArchivedSessionIds
+        this.readArchivedSessionIds,
+        hive
       ) : void 0;
-      const codex = this.codex.createPeer(
-        context,
-        (event2, data2) => send(createEvent(event2, data2))
-      );
-      const cursor3 = this.acp.createPeer(
-        context,
-        (event2, data2) => send(createEvent(event2, data2))
-      );
       const dispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const localDsBotCall = peerGateway?.supportsCarrier === true ? async (endpoint, payload, signal) => {
         const rpc = await peerGateway.dispatch("dsBot/call", {
@@ -137177,7 +137874,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -137223,7 +137920,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID27) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID28) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -137351,7 +138048,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -137414,7 +138111,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID28();
+  const id7 = randomUUID29();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {

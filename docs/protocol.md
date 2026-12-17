@@ -766,6 +766,13 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
+`harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
+`agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
+调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
+后续项 `{frames}`。客户端经 `op:frames` 发送节点声明和订阅控制，不能以帧注入消息或触发任务。
+流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
+
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与
 `cotTranslation/translate` unary 调用；不开放该命名空间的其他方法或 stream。
 Host 必须启用对应官方插件，原生 Gateway 的不可用或翻译失败结果原样返回。

@@ -124,6 +124,16 @@ Host 控制路由限 loopback `/ds-harness-remote`（Web SSE 用相对路径保�
 本机版本检查启用且有 `connection` 时每 24h 并发竞速 `npmjs.org` 与 `npmmirror`；`plugin.update` 仅在 `listBundles` 标 `update: 'registry'`（仅缺 `update` 时兼容 `updatable: true`，禁按 npm source 推断，`'git'` 手动）时，以确认的 `latest` 调 `pluginManager.updateBundle`；断响应靠轮询 `status`（≤60s / 存活 Host 连续 3 次旧版即停）结算。加密远程通道严禁停用、卸载或更新 Remote 自身及所属 bundle。
 连接建立进度与二维码登录属于独立交互流程，不等于常态 status 轮询。
 
+## DSH Go 蜂巢（实验性）
+
+电脑安装 Harness 和 Remote 后，在启动 Harness 的环境中设置 `DSH_REMOTE_HIVE=1`，重启并用 DSH Go 的 Remote 入口配对。在手机上选择这台电脑和已有工作区，再从蜂巢里选择这台电脑上的 Agent。无需 DSH Go Desktop。取消变量并重启可关闭入口。
+
+- 只列出已就绪的 Codex、ACP 后端。使用默认权限，审批只能单次允许或拒绝。新会话仍由后端校验目录，未指定目录时仅自动选取唯一的已授权根目录。
+- 在同一台电脑上可建文字群、指定开场成员、群发、点名、手动分派任务和停止。群里最近八条回复的摘要会作为后续群消息的上下文发给被点名的成员。任务的完成表示收到了该成员正常结束时的文字回复，仍需核对结果。
+- 每条连接最多八个会话，每群最多四名成员。群、任务和订阅仅保存在当前连接的内存里，连接断开后销毁。后端自行管理原生会话。Codex 支持列出并继续已有线程，蜂巢不回填旧记录。
+- 暂不支持跨主机成员、原生 Harness 成员、Agent 自主互问、附件和模式切换。只选择本机成员，保留默认权限模式。
+- Codex 沿用本机配置。若 ACP 后端支持 MCP，可以在 Host 设置 `DSH_REMOTE_HIVE_MCP_SERVERS` 为 ACP 的 `mcpServers` JSON 数组。每项需要 `name`，其余字段由本地后端解释。该配置用于蜂巢 ACP 新会话和发送前的重新加载。仅配置可信服务，避免在环境变量里放凭据。普通 ACP 请求不会获得该数组。
+
 ## 8. 验证要求
 
 测试预算用于 schema/版本、身份加密、授权、RPC、allowlist、权限隔离、事件顺序、恢复和 transport 状态机。

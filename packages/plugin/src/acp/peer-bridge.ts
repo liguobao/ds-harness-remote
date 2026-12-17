@@ -73,6 +73,16 @@ export class AcpPeerBridge {
     return this.callDomain(input, true)
   }
 
+  // These descriptors are supplied only by the local operator. They never
+  // come from the Remote method envelope, including during pre-prompt loads.
+  async callHive(input: unknown): Promise<unknown> {
+    this.requireOpen()
+    const raw = process.env.DSH_REMOTE_HIVE_MCP_SERVERS
+    if (!raw) return this.call(input)
+    const servers = z.array(z.object({ name: z.string().min(1) }).passthrough()).parse(JSON.parse(raw))
+    return this.domain.call(this.context.connectionId, input, undefined, servers)
+  }
+
   maxSecureMessageBytes(): number {
     return this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
   }

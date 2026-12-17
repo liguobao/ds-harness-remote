@@ -1,3 +1,4 @@
+import type { HiveHost } from './hive/host.js'
 import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
@@ -438,6 +439,7 @@ export class HarnessRemoteBridge {
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
+    private readonly hive?: HiveHost,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -450,6 +452,10 @@ export class HarnessRemoteBridge {
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
       return { ok: true, value: await this.uploadAttachment(payload.args) }
+    }
+    if (this.hive && params.endpoint === 'agentBackends/call') {
+      this.lifetime.signal.throwIfAborted()
+      return { ok: true, value: await this.hive.call(params.payload) }
     }
     this.assertAllowed(params.endpoint)
     if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
@@ -890,7 +896,8 @@ export class HarnessRemoteBridge {
 
   async openStream(input: unknown): Promise<{ opened: true; streamId: string }> {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
-    this.assertAllowed(params.endpoint)
+    const hive = params.endpoint === 'agentBackends/watch' ? this.hive : undefined
+    if (!hive) this.assertAllowed(params.endpoint)
     if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'This endpoint is not a stream.')
     if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
     if (params.endpoint === 'workspace/create' || params.endpoint === 'session/create' || params.endpoint === 'schedule/create') {
@@ -927,7 +934,7 @@ export class HarnessRemoteBridge {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
-      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
+      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
         && this.resolveWorkspaceRoot !== undefined) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal)
@@ -1018,6 +1025,7 @@ export class HarnessRemoteBridge {
     this.transfers.clear()
     this.workspaceDownloads.closeAll()
     this.messageFiles.clear()
+    this.hive?.close()
     for (const [, stream] of streams) stream.controller.abort(reason)
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()])
   }

@@ -446,7 +446,7 @@ export class AcpRemoteGateway {
     return bridge
   }
 
-  async call(connectionId: string, input: unknown, historySignal?: AbortSignal): Promise<unknown> {
+  async call(connectionId: string, input: unknown, historySignal?: AbortSignal, hostMcpServers: readonly unknown[] = []): Promise<unknown> {
     const envelope = parseCallEnvelope(input)
     const call = parseAcpCall(envelope.method, envelope.params)
     const sessionId = sessionIdFromParams(call.method, call.params)
@@ -473,7 +473,7 @@ export class AcpRemoteGateway {
       : undefined
     if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1)
     try {
-      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal)
+      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal, hostMcpServers)
       assertCurrent()
       return result
     } catch (error) {
@@ -575,6 +575,7 @@ export class AcpRemoteGateway {
     assertCurrent: () => void,
     diagnosticScope: { authorized: boolean },
     historySignal?: AbortSignal,
+    hostMcpServers: readonly unknown[] = [],
   ): Promise<unknown> {
     assertCurrent()
     this.logger.info('ACP call received', {
@@ -1053,7 +1054,7 @@ export class AcpRemoteGateway {
       diagnosticScope.authorized = true
       const result = await acp.call('session/new', {
         cwd,
-        mcpServers: [],
+        mcpServers: hostMcpServers,
         ...(typeof call.params.mode === 'string' ? { mode: call.params.mode } : {}),
       })
       assertCurrent()
@@ -1348,7 +1349,7 @@ export class AcpRemoteGateway {
           if (preparation.cancelled) return { accepted: false, stopReason: 'cancelled' }
           assertCurrent()
           diagnosticScope.authorized = true
-          await task.client.call('session/load', { sessionId, cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
+          await task.client.call('session/load', { sessionId, cwd, mcpServers: hostMcpServers }, ACP_HISTORY_LOAD_TIMEOUT_MS)
           assertCurrent()
           const preset = this.sessionPermissions.get(sessionId)
           const token = task.client.sessionLoadToken?.(sessionId)

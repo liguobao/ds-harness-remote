@@ -1,3 +1,4 @@
+import { HiveHost } from '../src/hive/host.js'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -42,6 +43,37 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('keeps Hive text turns inside workspace authority and rejects duplicate or cross-peer commands', async () => {
+    const { base, root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const makeHost = (connectionId: string) => {
+      const peer = domain.createPeer({ connectionId, peerDeviceId: connectionId } as never, async (_, data) => {
+        host.consume(data)
+      })!
+      const host = new HiveHost(peer, () => domain.isAvailable())
+      return (request: unknown) => host.call({ args: { request } })
+    }
+    try {
+      const run = makeHost('owner')
+      const open = (cwd: string) => run({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd } })
+      expect(await open(join(base, 'missing'))).toMatchObject({ ok: false })
+      const created = await open(root)
+      expect(created).toMatchObject({ ok: true, result: { sessionId: 'new-thread' } })
+      const { key } = created.result as { key: string }
+      const submit = { op: 'submit', key, input: { clientMessageId: 'first', text: 'sample' } }
+      expect(await makeHost('other')(submit)).toMatchObject({ ok: false })
+      expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+      expect(await run(submit)).toMatchObject({ result: { accepted: false } })
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+      expect(await run({ op: 'cancel', key, target: { instanceId: key, turnToken: 0 } })).toMatchObject({ result: { outcome: 'unknown' } })
+      expect(app.calls.some(call => call.method === 'turn/interrupt')).toBe(false)
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('enables and disables CodeX live without replacing authenticated peers', async () => {
     const app = new FakeAppServer('/unused')
     const domain = new CodexRemoteDomain({ enabled: false, binary: 'codex' }, logger(), () => app)

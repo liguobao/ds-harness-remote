@@ -1,0 +1,433 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import type { AgentAcpFrameData, AgentAcpStreamClosedData, CodexAppFrameData, CodexAppStreamClosedData } from '@ds-harness-remote/protocol'
+import type { AcpPeerBridge } from '../acp/peer-bridge.js'
+import { acpBackendLabel } from '../acp/virtual-catalog.js'
+import { extractText } from '../acp/virtual-contract.js'
+import type { CodexPeerBridge } from '../codex/peer-bridge.js'
+import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
+import { HiveFeeds, hiveId, nodeName } from './feed.js'
+import { Room, agentId, roomRequests } from './room.js'
+
+const hiveKey = z.string().min(1).max(256)
+const hiveFolder = z.string().min(1).max(4096)
+const lang = z.string().max(32).optional()
+const hiveRequest = z.discriminatedUnion('op', [
+  ...roomRequests,
+  z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional() }).strict(),
+  z.object({ op: z.literal('sessions'), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
+  z.object({ op: z.literal('frames'), node: nodeName, frames: z.unknown() }).strict(),
+  z.object({ op: z.literal('open'), backend: agentId, lang, mode: z.enum(['auto', 'default']).optional(), feed: z.literal(true), target: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('create'), cwd: hiveFolder.optional() }).strict(),
+    z.object({ kind: z.literal('resume'), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict(),
+  ]) }).strict(),
+  z.object({ op: z.literal('attach'), key: hiveKey, feed: z.literal(true) }).strict(),
+  z.object({ op: z.literal('close'), key: hiveKey }).strict(),
+  z.object({ op: z.literal('submit'), key: hiveKey, placement: z.literal('turn').optional(),
+    input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
+  z.object({ op: z.literal('cancel'), key: hiveKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
+  z.object({ op: z.literal('ask-answer'), key: hiveKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']) }).strict(),
+  z.object({ op: z.literal('permission'), key: hiveKey, requestId: hiveKey, decision: z.object({
+    kind: z.enum(['allow-once', 'reject']), message: z.string().max(1024).optional(),
+  }).strict() }).strict(),
+])
+const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
+const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: nodeName }).strict() }).strict() }).strict()
+type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
+type AcpPeer = Pick<AcpPeerBridge, 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
+interface Agent { id: string; label: string; acp?: string }
+
+class Session {
+  readonly key: string
+  private answer = ''
+  readonly streamId = randomUUID()
+  readonly approvals = new Map<string, JsonRecord>()
+  readonly submitted = new Set<string>()
+  readonly feed: string
+  room?: Room
+  seat?: string
+  turn = 0
+  seq = 0
+  busy = false
+  turnId?: string
+  attempt?: string
+
+  constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
+    this.key = agent.id + '/' + hiveId()
+    this.feed = feeds.id + '/s/' + this.key
+  }
+
+  view() {
+    return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
+      instanceId: this.key, status: this.busy ? 'running' : 'idle',
+      activeTurn: this.busy ? { turnToken: this.turn } : null, capabilities: {} }
+  }
+
+  emit(type: string, body: JsonRecord = {}) {
+    this.feeds.append(this.feed, { type, time: Date.now(), seq: ++this.seq, turn: this.turn, ...body })
+  }
+
+  state() { this.feeds.append(this.feed, { type: 'host.state', ...this.view() }, 'state') }
+
+  finish(kind: string) {
+    this.room?.ended(this, kind === 'completed')
+    this.answer = ''
+    this.busy = false
+    this.turnId = this.attempt = undefined
+    this.approvals.clear()
+    this.emit('turn.end', { reason: { kind } })
+    this.state()
+  }
+
+  acpFrame(method: string, params: JsonRecord) {
+    if (method === 'session/request_permission') {
+      const tool = record(params.toolCall)
+      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind)
+      return
+    }
+    if (!this.busy || method !== 'session/update') return
+    const update = record(params.update ?? params)
+    const kind = update.sessionUpdate ?? update.type
+    if (kind === 'agent_message_chunk' || kind === 'agent_message') {
+      const delta = extractText(update)
+      if (!delta) return
+      this.answer = (this.answer + delta).slice(-128 * 1024)
+      this.delta(String(this.turn), delta)
+    } else if (kind === 'prompt_completed' || kind === 'prompt_failed') {
+      if (this.answer) this.message(String(this.turn), this.answer)
+      this.finish(kind === 'prompt_failed' ? 'failed' : update.stopReason === 'cancelled' ? 'cancelled' : 'completed')
+    }
+  }
+
+  private permission(handle: unknown, title: unknown, callId: unknown, toolName: unknown) {
+    if (typeof handle !== 'string') return
+    const options = [{ id: 'allow-once', kind: 'allow-once' }, { id: 'reject', kind: 'reject' }]
+    this.approvals.set(handle, {
+      id: hiveId(), kind: 'permission', title: string(toolName) ?? 'tool', text: string(title), options,
+    })
+    this.emit('permission.request', { request: { requestId: handle, toolName: string(toolName) ?? 'tool',
+      callId, title: string(title), options } })
+  }
+
+  private delta(attemptId: string, text: string) {
+    if (this.attempt !== attemptId) {
+      this.attempt = attemptId
+      this.emit('assistant.attempt.start', { attemptId, step: 1 })
+    }
+    this.emit('assistant.delta', { attemptId, index: 0, delta: { kind: 'text', text } })
+  }
+
+  private message(attemptId: string, text: string) {
+    this.room?.answer(this, text)
+    this.emit('assistant.message', { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: 'text', text }] })
+  }
+
+  frame(method: string, params: JsonRecord) {
+    const turn = record(params.turn)
+    const turnId = string(params.turnId) ?? string(turn.id)
+    if (turnId && this.turnId && turnId !== this.turnId) return
+    if (method === 'turn/started') {
+      if (!this.busy) {
+        this.busy = true
+        this.turn++
+        this.emit('turn.start', { origin: 'user' })
+        this.state()
+      }
+      this.turnId = turnId
+    } else if (method.endsWith('/requestApproval') && typeof params.requestHandle === 'string') {
+      this.permission(params.requestHandle, params.command ?? params.path ?? params.reason, params.itemId, method)
+    } else if (method === 'serverRequest/resolved' && typeof params.requestHandle === 'string') {
+      if (this.approvals.delete(params.requestHandle)) this.emit('permission.settled', { requestId: params.requestHandle, outcome: 'cancelled' })
+    } else if (method === 'item/agentMessage/delta' && typeof params.delta === 'string') {
+      this.delta(string(params.itemId) ?? String(this.turn), params.delta)
+    } else if (method === 'item/completed') {
+      const item = record(params.item)
+      if (item.type === 'agentMessage' && typeof item.text === 'string') {
+        this.message(string(item.id) ?? this.attempt ?? String(this.turn), item.text)
+      }
+    } else if (method === 'turn/completed' && this.busy) {
+      this.finish(turn.status === 'completed' ? 'completed' : turn.status === 'interrupted' ? 'cancelled' : 'failed')
+    }
+  }
+}
+
+// Only projects the authenticated peer's Codex and ACP sessions. No parallel App Server,
+// shell, credential store, or Harness session is created here.
+export class HiveHost {
+  private readonly feeds = new HiveFeeds()
+  private readonly rooms = new Map<string, Room>()
+  private readonly sessions = new Map<string, Session>()
+  private readonly streams = new Map<string, Session>()
+  private opening = false
+  private closed = false
+  constructor(
+    private readonly peer: Peer,
+    private readonly available: () => boolean,
+    private readonly acp?: AcpPeer,
+    private readonly backends: () => string[] = () => [],
+  ) {}
+
+  private agents(): Agent[] {
+    const agents: Agent[] = this.available() ? [{ id: 'codex', label: 'Codex' }] : []
+    if (this.acp) for (const acp of this.backends()) {
+      agents.push({ id: acp === 'claude' ? acp : 'acp:' + acp, label: acpBackendLabel(acp), acp })
+    }
+    return agents
+  }
+
+  private agent(id: string) {
+    const agent = this.agents().find(a => a.id === id)
+    if (!agent) throw new Error('unavailable')
+    return agent
+  }
+
+  consumeAcp(data: AgentAcpFrameData | AgentAcpStreamClosedData): boolean {
+    // ACP uses session-scoped frame ids and the original stream id on close.
+    const session = this.streams.get(data.streamId)
+    if (!session?.agent.acp) return false
+    if ('frame' in data) {
+      const pending = session.approvals.size
+      const busy = session.busy
+      session.acpFrame(data.frame.method, record(data.frame.params))
+      if (busy !== session.busy || pending !== session.approvals.size) this.publish()
+    } else this.forget(session)
+    return true
+  }
+
+  private publish() {
+    const sessions = Array.from(this.sessions.values(), s => ({
+      key: s.key, cwd: s.cwd, busy: s.busy, room: s.room?.id, seat: s.seat, agent: s.agent.id, label: s.agent.label,
+      waiting: s.approvals.size > 0, asks: Array.from(s.approvals.values()),
+    }))
+    this.feeds.append(this.feeds.id + '/hive', { here: { id: this.feeds.id, name: 'Remote', agents: this.agents(), sessions } }, 'here')
+  }
+
+  watch(payload: unknown, signal: AbortSignal) {
+    const { node } = hiveSubscription.parse(payload).args.request
+    const stream = this.feeds.watch(node, signal)
+    this.publish()
+    return stream
+  }
+
+  consume(data: CodexAppFrameData | CodexAppStreamClosedData): boolean {
+    const session = this.streams.get(data.streamId)
+    if (!session || session.agent.acp) return false
+    if ('frame' in data) {
+      const pending = session.approvals.size
+      const busy = session.busy
+      session.frame(data.frame.method, record(data.frame.params))
+      if (session.busy !== busy || pending !== session.approvals.size) this.publish()
+    } else this.forget(session)
+    return true
+  }
+
+  private forget(session: Session) {
+    session.room?.ended(session, false)
+    this.sessions.delete(session.key)
+    this.streams.delete(session.streamId)
+    if (session.agent.acp) this.streams.delete('session:' + session.sessionId)
+    this.feeds.remove(session.feed)
+    this.publish()
+  }
+
+  private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target']) {
+    if (this.opening || this.sessions.size >= 8) throw new Error('busy')
+    this.opening = true
+    try {
+      let result: unknown
+      if (agent.acp) {
+        if (target.kind !== 'create') throw new Error('unsupported')
+        let cwd = target.cwd
+        if (!cwd || cwd === '~') {
+          const roots = array(await this.acp!.call({ method: 'dsh/workspaceList', params: { backend: agent.acp } }))
+          if (roots.length !== 1) throw new Error('choose-workspace')
+          cwd = hiveFolder.parse(record(roots[0]).path)
+        }
+        const created = record(await this.acp!.callHive({ method: 'session/new', params: { backend: agent.acp, cwd } }))
+        result = { thread: { id: created.sessionId, cwd } }
+      } else if (target.kind === 'resume') {
+        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) return s.view()
+        result = await this.peer.call({ method: 'thread/resume', params: { threadId: target.sessionId } })
+      } else {
+        let cwd = target.cwd
+        if (!cwd || cwd === '~') {
+          const projects = record(await this.peer.call({ method: 'project/list', params: { limit: 2 } }))
+          const roots = array(projects.data).flatMap(project => array(record(project).roots))
+          if (roots.length !== 1 || projects.nextCursor) throw new Error('choose-workspace')
+          cwd = hiveFolder.parse(record(roots[0]).path)
+        }
+        result = await this.peer.call({ method: 'thread/start', params: { cwd } })
+      }
+      if (this.closed) throw new Error('closed')
+      const thread = record(record(result).thread)
+      const session = new Session(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent)
+      if (target.kind === 'resume' && session.sessionId !== target.sessionId) throw new Error('session-mismatch')
+      for (const live of this.sessions.values()) {
+        if (live.agent.id === agent.id && live.sessionId === session.sessionId) throw new Error('session-collision')
+      }
+      this.streams.set(session.streamId, session)
+      session.state()
+      try {
+        if (agent.acp) {
+          this.streams.set('session:' + session.sessionId, session)
+          await this.acp!.openStream({ streamId: session.streamId, sessionId: session.sessionId })
+        } else await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
+        if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
+      } catch (error) {
+        this.forget(session)
+        throw error
+      }
+      this.sessions.set(session.key, session)
+      this.publish()
+      return session.view()
+    } finally { this.opening = false }
+  }
+
+  async call(payload: unknown) {
+    const parsed = hiveEnvelope.safeParse(payload)
+    if (!parsed.success) return { ok: false, error: { code: 'unsupported', message: 'Unsupported Agent operation or arguments.' } }
+    try {
+      return { ok: true, result: await this.dispatch(parsed.data.args.request) }
+    } catch {
+      return { ok: false, error: { code: 'failed', message: 'Agent operation could not be confirmed.' } }
+    }
+  }
+
+  private async dispatch(req: z.infer<typeof hiveRequest>): Promise<unknown> {
+    if (this.closed) throw new Error('closed')
+    if (req.op === 'list') return {
+      backends: this.agents().filter(a => !req.only || req.only.includes(a.id)).map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
+        installed: true, resumable: !a.acp })),
+      live: Array.from(this.sessions.values(), session => session.view()),
+    }
+    if (req.op === 'frames') {
+      this.feeds.receive(req.node, req.frames)
+      return {}
+    }
+    if (req.op === 'sessions') {
+      if (this.agent(req.backend).acp) return { sessions: [] }
+      const result = record(await this.peer.call({ method: 'thread/list', params: { limit: 100, archived: false, cwd: req.cwd } }))
+      return { sessions: array(result.data).map(value => {
+        const thread = record(value)
+        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: thread.updatedAt }
+      }) }
+    }
+    if (req.op === 'open') {
+      if (req.mode && req.mode !== (req.backend === 'codex' ? 'auto' : 'default')) throw new Error('unsupported-mode')
+      return this.open(this.agent(req.backend), req.target)
+    }
+    if (req.op === 'room-open') {
+      if (this.rooms.size >= 8 || this.sessions.size + req.agents.length > 8) throw new Error('room-limit')
+      for (const [id, mode] of Object.entries(req.modes ?? {})) {
+        if (!req.agents.includes(id) || mode !== (id === 'codex' ? 'auto' : 'default')) throw new Error('unsupported-mode')
+      }
+      const agents = req.agents.map(a => this.agent(a))
+      if (req.first?.some(a => !req.agents.includes(a))) throw new Error('unknown-seat')
+      const members: Session[] = []
+      try {
+        for (const agent of agents) {
+          const view = await this.open(agent, { kind: 'create', cwd: req.cwd })
+          members.push(this.sessions.get(view.key)!)
+        }
+      } catch (error) {
+        for (const member of members) {
+          this.forget(member)
+          await this.closeStream(member)
+        }
+        throw error
+      }
+      const room = new Room(this.feeds, members, req.title ?? req.text.slice(0, 80), req.each === true,
+        async (key, text) => {
+          const result = await this.dispatch({ op: 'submit', key, input: { text, clientMessageId: randomUUID() } })
+          if (!record(result).accepted) throw new Error('not-accepted')
+        },
+        async key => {
+          const result = await this.dispatch({ op: 'cancel', key })
+          if (record(result).outcome !== 'requested') throw new Error('unknown')
+        })
+      this.rooms.set(room.id, room)
+      this.publish()
+      await room.say(req.text, undefined, true, req.each ? undefined : req.first ?? [req.agents[0]!])
+      return { room: room.id }
+    }
+    if ('room' in req) {
+      const room = this.rooms.get(req.room)
+      if (!room) throw new Error('unknown-room')
+      if (req.op === 'room-add') return room.add(req.title, req.to)
+      if (req.op === 'room-assign') await room.assign(req.task, req.to)
+      if (req.op === 'room-stop') await room.stop()
+      if (req.op === 'room-say') await room.say(req.text, req.to)
+      return {}
+    }
+    const session = this.sessions.get(req.key)
+    if (!session) throw new Error('not-live')
+    const threadId = session.sessionId
+    const backend = this.agent(session.agent.id).acp
+    if (req.op === 'attach') return session.view()
+    if (req.op === 'submit') {
+      const { clientMessageId, text } = req.input
+      if (session.busy || session.submitted.has(clientMessageId) || session.submitted.size >= 2048) {
+        return { accepted: false, reason: 'busy' }
+      }
+      session.submitted.add(clientMessageId)
+      session.busy = true
+      const turn = ++session.turn
+      session.emit('user.message', { id: clientMessageId, anchor: clientMessageId, text, source: 'user', blocks: [] })
+      session.emit('turn.start', { origin: 'user' })
+      session.state()
+      this.publish()
+      try {
+        if (backend) {
+          const reply = record(await this.acp!.callHive({ method: 'session/prompt', params: { backend, sessionId: threadId, prompt: [{ type: 'text', text }] } }))
+          if (!reply.accepted) throw new Error('not-accepted')
+          if (session.busy && session.turn === turn) session.turnId = string(reply.turnId) ?? String(turn)
+          return { accepted: true }
+        }
+        const result = record(await this.peer.call({ method: 'turn/start', params: { threadId, input: [{ type: 'text', text }] } }))
+        if (session.busy && session.turn === turn) session.turnId ??= string(record(result.turn).id)
+        return { accepted: true }
+      } catch (error) {
+        if (session.busy && session.turn === turn && !session.turnId) {
+          session.finish('failed')
+          this.publish()
+        }
+        throw error
+      }
+    }
+    if (req.op === 'cancel') {
+      if (!session.turnId || (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session.turn))) {
+        return { outcome: 'unknown' }
+      }
+      if (backend) await this.acp!.call({ method: 'session/cancel', params: { sessionId: threadId } })
+      else await this.peer.call({ method: 'turn/interrupt', params: { threadId, turnId: session.turnId } })
+      return { outcome: 'requested' }
+    }
+    if (req.op === 'permission' || req.op === 'ask-answer') {
+      const requestHandle = req.op === 'permission' ? req.requestId
+        : Array.from(session.approvals).find(([, ask]) => ask.id === req.ask)?.[0]
+      if (!requestHandle || !session.approvals.delete(requestHandle)) throw new Error('unknown-approval')
+      const allow = (req.op === 'permission' ? req.decision.kind : req.option) === 'allow-once'
+      this.publish()
+      if (backend) await this.acp!.respond({ requestHandle, decision: allow ? 'allow-once' : 'reject-once' })
+      else await this.peer.respond({ requestHandle, decision: allow ? 'accept' : 'decline' })
+      session.emit('permission.settled', { requestId: requestHandle, outcome: allow ? 'allowed' : 'rejected' })
+      return {}
+    }
+    if (session.room || session.busy || session.approvals.size) throw new Error('busy')
+    this.forget(session)
+    await this.closeStream(session)
+    return {}
+  }
+
+  private closeStream(session: Session) {
+    const peer = session.agent.acp ? this.acp! : this.peer
+    return peer.closeStream({ streamId: session.streamId })
+  }
+
+  close() {
+    this.closed = true
+    this.rooms.clear()
+    this.sessions.clear()
+    this.streams.clear()
+  }
+}

@@ -61,6 +61,7 @@ import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
+import { HiveHost } from './hive/host.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -241,6 +242,17 @@ export class HostPluginRuntime {
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      let hive: HiveHost | undefined
+      const codex = this.codex.createPeer(context, async (event, data) => {
+        if (!hive?.consume(data)) await send(createEvent(event, data))
+      })
+      const cursor = this.acp.createPeer(context, async (event, data) => {
+        if ('streamId' in data && hive?.consumeAcp(data)) return
+        await send(createEvent(event, data))
+      })
+      if (codex && process.env.DSH_REMOTE_HIVE === '1') {
+        hive = new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends())
+      }
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const uploadBridge = uploadDispatcher === undefined ? undefined : new PluginRouteBridge(uploadDispatcher, this.logger)
@@ -273,16 +285,9 @@ export class HostPluginRuntime {
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
             this.readArchivedSessionIds,
+            hive,
           )
         : undefined
-      const codex = this.codex.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
-      const cursor = this.acp.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
       // The dispatcher must resolve inside the callback: the DSH connection
       // service (and its shared fetch handler) may become ready after this
       // plugin is activated.

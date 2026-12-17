@@ -1,0 +1,138 @@
+import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
+
+export const hiveId = () => randomBytes(6).toString('base64url')
+export const nodeName = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
+const hiveChannel = z.number().int().nonnegative().safe()
+const hivePosition = z.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() })
+const hiveIncoming = z.array(z.union([
+  z.tuple([z.literal('node'), nodeName, hiveChannel, z.array(nodeName).max(128), nodeName]),
+  z.tuple([z.literal('open'), hiveChannel, z.string().max(256), hivePosition]),
+  z.tuple([z.literal('ack'), hiveChannel, nodeName, hiveChannel]),
+  z.tuple([z.literal('close'), hiveChannel]),
+])).min(1).max(256)
+
+type Entry = [number, unknown, { b: string; k?: string; x?: string }]
+interface Feed {
+  epoch: string
+  head: number
+  bytes: number
+  entries: { entry: Entry; size: number }[]
+}
+interface Reader {
+  name: string
+  sent: number
+  first: boolean
+  waiting: boolean
+}
+
+interface Link {
+  node: string
+  readers: Map<number, Reader>
+  wake?: () => void
+  signal: AbortSignal
+}
+
+// One authenticated connection owns the node and all of its readers. Never resolve
+// a subscription against a global map or treat a peer's node card as authority.
+export class HiveFeeds {
+  readonly id = hiveId()
+  private readonly boot = hiveId()
+  private readonly feeds = new Map<string, Feed>()
+  private readonly links = new Map<string, Link>()
+  private sequence = 0
+
+  append(name: string, body: unknown, key?: string): void {
+    const feed = this.feeds.get(name) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] }
+    const entry: Entry = [++feed.head, body, { b: this.boot, ...(key ? { k: key, x: key } : {}) }]
+    const size = Buffer.byteLength(JSON.stringify(entry))
+    if (key) {
+      const old = feed.entries.findIndex(row => row.entry[2].k === key)
+      if (old >= 0) feed.bytes -= feed.entries.splice(old, 1)[0]!.size
+    }
+    feed.bytes += size
+    feed.entries.push({ entry, size })
+    while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
+      feed.bytes -= feed.entries.shift()!.size
+    }
+    this.feeds.set(name, feed)
+    for (const link of this.links.values()) link.wake?.()
+  }
+
+  remove(name: string): void {
+    this.feeds.delete(name)
+    for (const link of this.links.values()) link.wake?.()
+  }
+
+  receive(node: string, raw: unknown): void {
+    const link = this.links.get(node)
+    if (!link || link.node !== node || link.signal.aborted) throw new Error('link-lost')
+    for (const frame of hiveIncoming.parse(raw)) {
+      if (frame[0] === 'node') continue // leaf node, no routes through this Host
+      const ch = frame[1]
+      if (frame[0] === 'open') {
+        if (link.readers.size >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
+        const [, , name, from] = frame
+        const feed = this.feeds.get(name)
+        const resume = feed && feed.epoch === from.epoch && (!from.mark || from.mark === this.boot) && (from.after ?? 0) <= feed.head
+        link.readers.set(ch, { name, sent: resume ? from.after ?? 0 : -1, first: true, waiting: false })
+      } else if (frame[0] === 'close') link.readers.delete(ch)
+      else {
+        const reader = link.readers.get(ch)
+        if (reader && frame[2] === this.feeds.get(reader.name)?.epoch && frame[3] === reader.sent) reader.waiting = false
+      }
+    }
+    link.wake?.()
+  }
+
+  watch(node: string, signal: AbortSignal): AsyncIterable<unknown> {
+    if (this.links.has(node) || this.links.size >= 8 || node === this.id) throw new Error('already-linked')
+    const link: Link = { node, signal, readers: new Map() }
+    this.links.set(node, link)
+    const close = () => {
+      if (this.links.get(node) === link) this.links.delete(node)
+      link.wake?.()
+    }
+    signal.addEventListener('abort', close, { once: true })
+    return this.stream(link, close)
+  }
+
+  private async *stream(link: Link, close: () => void) {
+    try {
+      yield { v: 1, node: this.id }
+      yield { frames: [['node', this.id, ++this.sequence, [link.node], this.boot]] }
+      while (!link.signal.aborted) {
+        const frames: unknown[] = []
+        for (const [ch, reader] of link.readers) {
+          const feed = this.feeds.get(reader.name)
+          if (!feed) {
+            link.readers.delete(ch)
+            frames.push(['data', ch, null])
+            continue
+          }
+          if (reader.waiting || (!reader.first && reader.sent === feed.head)) continue
+          const floor = feed.entries[0]!.entry[0] - 1
+          const reset = reader.sent < floor
+          const entries: Entry[] = []
+          let bytes = 0
+          for (const { entry, size } of feed.entries) {
+            if (entry[0] <= reader.sent) continue
+            if (bytes && bytes + size > 48 * 1024) break
+            entries.push(entry)
+            bytes += size
+          }
+          frames.push(['data', ch, entries, { head: feed.head, ...(reset ? { epoch: feed.epoch, floor } : {}) }])
+          reader.first = false
+          reader.waiting = entries.length > 0
+          reader.sent = entries.at(-1)?.[0] ?? feed.head
+          break
+        }
+        if (frames.length) yield { frames }
+        else await new Promise<void>(resolve => { link.wake = resolve })
+      }
+    } finally {
+      link.signal.removeEventListener('abort', close)
+      close()
+    }
+  }
+}
