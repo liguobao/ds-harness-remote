@@ -9,7 +9,7 @@ Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi、Copilot 使用�
 3. 开启所需后端并保存。配置热生效，仅更新变化的后端，无需重启整个 DSH；CLI 可发现不代表已登录或协议就绪。
 4. 在 Client 登录同账号，选择在线 Host，再选择已就绪的后端工作区。Desktop 与 Android 使用现有工作区/会话界面。
 
-Codex 默认开启，Cursor 默认关闭；AGY 以 Host 配置为准。未就绪的后端不能自动替换为其他后端。
+Codex、AGY、Kimi、Copilot 默认开启，Cursor、Hermes 默认关闭。未就绪的后端不能自动替换为其他后端。
 工作目录须在 Host 上已存在；Codex 新增 Project 仅注册真实目录，不创建目录或写入 Harness 存储。
 
 | 后端 | Host 接入 | 使用范围 |
@@ -127,7 +127,7 @@ acp:
 
 ### Kimi Code（Moonshot AI）
 
-Host 注册后端 ID 为 `kimi`，默认**关闭**（未安装 Kimi Code 的 Host 不会被触发拉起），默认命令 `kimi`、参数 `["acp"]`（探测 `~/.kimi-code/bin/kimi`、`~/.local/bin/kimi` 等安装路径与系统 `PATH`）。
+Host 注册后端 ID 为 `kimi`，默认**开启**（未安装 Kimi Code 的 Host 仅标记为不可用，不影响其他后端拉起），默认命令 `kimi`、参数 `["acp"]`（探测 `~/.kimi-code/bin/kimi`、`~/.local/bin/kimi` 等安装路径与系统 `PATH`）。
 
 在 Host 的 **Remote 设置 → 更多 Coding Agent → Kimi** 中点击 **安装配置**，会先扫描本机已有 CLI。找不到时通过 npm 全局安装官方包 `@moonshot-ai/kimi-code`，找到可执行文件后保存其绝对路径并启用后端。
 
@@ -150,7 +150,7 @@ acp:
 
 ### GitHub Copilot CLI
 
-Host 注册后端 ID 为 `copilot`，默认**关闭**（未安装 GitHub Copilot CLI 的 Host 不会被触发拉起），默认命令 `copilot`、参数 `["--acp"]`（探测 `~/.local/bin/copilot`、npm 全局路径、`WinGet` 常见路径与系统 `PATH`）。
+Host 注册后端 ID 为 `copilot`，默认**开启**（未安装 GitHub Copilot CLI 的 Host 仅标记为不可用，不影响其他后端拉起），默认命令 `copilot`、参数 `["--acp"]`（探测 `~/.local/bin/copilot`、npm 全局路径、`WinGet` 常见路径与系统 `PATH`）。
 
 在 Host 的 **Remote 设置 → 更多 Coding Agent → Copilot** 中点击 **安装配置**，会先扫描本机已有 CLI。找不到时通过 npm 全局安装官方包 `@github/copilot`，找到可执行文件后保存其绝对路径并启用后端。
 

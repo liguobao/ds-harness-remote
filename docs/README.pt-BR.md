@@ -162,13 +162,13 @@ Backends suportados:
 
 - **Codex**: conecta pelo App Server, usando a entrada de workspace compartilhada.
 - **Cursor**: conecta pela interface ACP da CLI.
-- **Antigravity (AGY)**: conecta por um adaptador para a CLI stream-json dele.
+- **Antigravity (AGY)**: conecta por um adaptador para a CLI stream-json dele; ativado por padrão.
 - **Pi Agent (experimental)**: detectado automaticamente depois que o Pi e o `pi-acp` estão instalados e configurados; dá para desativar nas configurações. As ferramentas rodam com as permissões do usuário do Host e, por padrão, sem pedir confirmação a cada uso.
 - **OpenCode**: conecta via `opencode acp`, com workspaces e histórico. Arquivar sessões exige uma build com a API autenticada; desarquivar ainda não está disponível.
 - **Claude**: conecta por um `claude-agent-acp` autorizado localmente; ative nas configurações. Suporta texto e aprovações; imagens ainda não são suportadas.
 - **Hermes**: conecta via `hermes acp`; ative nas configurações. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo.
-- **Kimi**: conecta via `kimi acp`; ative nas configurações. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo, thinking e modo.
-- **Copilot**: conecta via `copilot --acp`; ative nas configurações. Suporta texto, saída em streaming, aprovação por ação e escolha de modelo, esforço de raciocínio e modo (sem Autopilot).
+- **Kimi**: conecta via `kimi acp`; ativado por padrão. Suporta texto, imagens, saída em streaming, aprovações e escolha de modelo, thinking e modo.
+- **Copilot**: conecta via `copilot --acp`; ativado por padrão. Suporta texto, saída em streaming, aprovação por ação e escolha de modelo, esforço de raciocínio e modo (sem Autopilot).
 
 Claude, Hermes, Kimi e Copilot também permitem acesso direto a arquivos e ao terminal, respeitando os limites de workspace e as configurações de terminal do Host.
 

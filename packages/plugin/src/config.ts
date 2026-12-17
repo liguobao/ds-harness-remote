@@ -294,9 +294,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         return {
           id,
           enabled: configured?.enabled ?? legacy?.enabled
-            // Hermes, Kimi, and Copilot opt in explicitly: a Host without them installed must not spawn them by default.
-            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'pi' ? true : id === 'claude' ? true
-              : id === 'opencode' ? true : id === 'hermes' || id === 'kimi' || id === 'copilot' ? false : parsed.acp !== undefined),
+            // Hermes opts in explicitly: a Host without it installed must not spawn it by default.
+            // Kimi, Copilot, and AGY are on by default like Codex/Pi/Claude/OpenCode; a missing
+            // binary fails closed as unavailable without affecting the other backends.
+            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'hermes' ? false : true),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
             ?? (id === 'pi' || id === 'claude' ? [] : id === 'copilot' ? ['--acp'] : ['acp']),
