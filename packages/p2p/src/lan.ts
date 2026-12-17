@@ -129,11 +129,22 @@ export async function connectLan(options: ConnectOptions): Promise<Peer> {
       })
       transport = rtc
       unsubscribe.push(rtc.onError(fail), rtc.onClose(() => fail(new Error('LAN peer closed.'))))
-      void authenticate(rtc, key, negotiation, auth.signal, true).then(() => {
+      void authenticate(rtc, key, negotiation, auth.signal, true, queued => {
         if (done) return
         const peer = asPeer(rtc)
-        if (options.onMessage) peer.onMessage(options.onMessage)
-        if (options.onText) peer.onText(options.onText)
+        const { onMessage, onText } = options
+        if (onMessage || onText) {
+          const decoder = new TextDecoder()
+          const deliver = (bytes: Uint8Array) => {
+            onMessage?.(bytes)
+            onText?.(decoder.decode(bytes))
+          }
+          peer.onMessage(deliver)
+          for (const bytes of queued) {
+            if (done) return
+            deliver(bytes)
+          }
+        }
         finish(undefined, peer)
       }).catch(fail)
     }

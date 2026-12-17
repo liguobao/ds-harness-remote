@@ -46,12 +46,51 @@ describe('mobile automatic Relay upgrades', () => {
         if (outcome === 'route change') expect(policy.check({ preferLan: false })).toBe(initial)
         finish(outcome === 'LAN success')
         await initial
-        expect(promote).toHaveBeenCalledTimes(outcome === 'LAN failure' ? 2 : 1)
-        if (outcome === 'route change') {
-          await policy.check()
-          expect(promote).toHaveBeenLastCalledWith({ preferLan: false })
-        }
+        const fullIce = outcome === 'LAN failure' || outcome === 'route change'
+        expect(promote).toHaveBeenCalledTimes(fullIce ? 2 : 1)
+        if (fullIce) expect(promote).toHaveBeenLastCalledWith({ preferLan: false })
       },
     })))
+  })
+
+  it('coalesces handoffs and checks the latest Wi-Fi route after an in-flight promotion', async () => {
+    await runScenarios((['TURN', 'P2P', 'LAN'] as const).map(mode => ({
+      name: mode,
+      run: async () => {
+        let finish!: () => void
+        const promote = vi.fn(async (_options?: { preferLan?: boolean }) => true)
+          .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(true) }))
+        const upgrader: { currentMode: 'Relay' | typeof mode; promote: typeof promote } = { currentMode: 'Relay', promote }
+        const policy = new RelayUpgrade(upgrader, { preferLan: false }, () => true, true)
+        const first = policy.check()
+        for (const preferLan of [true, false, true]) expect(policy.check({ preferLan })).toBe(first)
+        expect(promote).toHaveBeenCalledOnce()
+        upgrader.currentMode = mode
+        finish()
+        await first
+        const expected = mode === 'LAN' ? [false] : [false, true]
+        expect(promote.mock.calls.map(([options]) => options?.preferLan)).toEqual(expected)
+        await policy.check()
+        expect(promote).toHaveBeenCalledTimes(expected.length)
+      },
+    })))
+  })
+
+  it('skips cellular P2P probes and preserves a pending LAN check across background and cooldown', async () => {
+    let active = true
+    const promote = vi.fn(async () => true)
+    const policy = new RelayUpgrade({ currentMode: 'P2P', promote }, { preferLan: false }, () => active, true)
+    await policy.check({ preferLan: false })
+    await policy.check({ preferLan: true, cooldownUntil: Date.now() + 30_000 })
+    expect(promote).not.toHaveBeenCalled()
+    active = false
+    vi.advanceTimersByTime(30_000)
+    await policy.check()
+    expect(promote).not.toHaveBeenCalled()
+    active = true
+    await policy.check()
+    await policy.check()
+    expect(promote).toHaveBeenCalledOnce()
+    expect(promote).toHaveBeenCalledWith({ preferLan: true })
   })
 })

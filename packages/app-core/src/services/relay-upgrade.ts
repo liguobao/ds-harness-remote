@@ -16,6 +16,7 @@ export class RelayUpgrade {
   private flight?: Promise<boolean>
   private route: UpgradeRoute
   private paused = false
+  private routePending = false
 
   constructor(
     private readonly upgrader: Pick<ClientLiveTransportUpgrader, 'promote' | 'currentMode'>,
@@ -33,24 +34,43 @@ export class RelayUpgrade {
   /** Route changes reset failure backoff, but respect the destination's cooldown. */
   check(route?: UpgradeRoute): Promise<boolean> {
     if (route && route.preferLan !== this.route.preferLan) {
-      this.route = route
+      this.route = { ...route }
+      this.routePending = true
       this.failures = 0
       this.nextAttempt = route.cooldownUntil ?? 0
       connectionLog('upgrade-probe', { phase: 'route-change', preferLan: route.preferLan, delayMs: Math.max(0, this.nextAttempt - Date.now()) })
     }
     if (this.flight) return this.flight
     const mode = this.upgrader.currentMode
-    // After a successful upgrade, only an explicit route/resume check may
-    // request a higher tier (e.g. P2P -> LAN). Never poll an active direct leg.
-    if (mode === 'LAN' || (!route && mode !== 'Relay') || Date.now() < this.nextAttempt) return Promise.resolve(false)
+    if (mode === 'LAN' || (mode === 'P2P' && !this.route.preferLan)) {
+      this.routePending = false
+      return Promise.resolve(false)
+    }
+    // Preserve a changed route through cooldown/background, even if the
+    // previous attempt has already promoted Relay to TURN or P2P.
+    if ((!route && !this.routePending && mode !== 'Relay') || Date.now() < this.nextAttempt) return Promise.resolve(false)
     if (!this.canAttempt()) {
       if (!this.paused) connectionLog('upgrade-probe', { phase: 'paused' })
       this.paused = true
       return Promise.resolve(false)
     }
     this.paused = false
-    this.flight = this.run(this.route).finally(() => { this.flight = undefined })
+    this.routePending = false
+    this.flight = this.runAndFollowRoute(this.route)
     return this.flight
+  }
+
+  private async runAndFollowRoute(route: UpgradeRoute): Promise<boolean> {
+    let promoted: boolean
+    try {
+      promoted = await this.run(route)
+    } finally {
+      this.flight = undefined
+    }
+    // Multiple handoffs during negotiation coalesce to the latest route.
+    if (!this.routePending) return promoted
+    const followUp = await this.check()
+    return followUp || promoted
   }
 
   private async run(route: UpgradeRoute): Promise<boolean> {
