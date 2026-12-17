@@ -47,6 +47,7 @@
     "packages/plugin/bin/ds-harness-remote.js",
     "packages/plugin/public.d.ts",
     "packages/plugin/LICENSE",
+    "packages/plugin/package.json",
     "dsh-plugin.json",
     "cordis.patch.yml",
     "locale/",
