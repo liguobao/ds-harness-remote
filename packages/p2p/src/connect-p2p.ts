@@ -3,6 +3,8 @@ import { RtcConnectError, RtcDataChannelTransport, type RtcSignal } from './rtc-
 import { authenticate, pairingKey, type Negotiation } from './shared-key.js'
 
 export interface ConnectOptions {
+  /** Node-only LAN discovery, or server signaling (default). */
+  mode?: 'lan' | 'server'
   /** Override the public signaling server at wss://share.r2049.cn/ws/v1/p2p. */
   host?: string
   /** 32 cryptographically random bytes, raw or unpadded Base64URL. Supply your own or use generatePairKey(). */
@@ -67,7 +69,7 @@ function stunServers(input: unknown): RtcIceServer[] {
 
 // Record the exact descriptions at each end for the authenticated transcript.
 // ICE can arrive before SDP. A second offer/answer or a relay is never expected.
-function checkSignal(session: Negotiation, frame: RtcSignal, outgoing: boolean): void {
+export function checkSignal(session: Negotiation, frame: RtcSignal, outgoing: boolean): void {
   if (frame.type === 'ice') {
     const candidate = frame.candidate?.candidate
     if (typeof candidate !== 'string' || candidate.length > 1024 || /\btyp\s+relay\b/i.test(candidate)) throw invalidSignal()
@@ -101,6 +103,7 @@ function waitForRetry(ms: number, signal?: AbortSignal): Promise<void> {
 /** Match two key holders and authenticate their direct WebRTC channel before use. */
 export async function connect(options: ConnectOptions): Promise<Peer> {
   const { host, signal, timeoutMs = DEFAULT_TIMEOUT_MS, factory, onMessage, onText } = options
+  if (options.mode !== undefined && options.mode !== 'server') throw new TypeError('LAN mode requires the Node.js entry point.')
   const url = signalingUrl(host)
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0 || timeoutMs > 2_147_483_647) {
     throw new RangeError('Invalid P2P connection timeout.')

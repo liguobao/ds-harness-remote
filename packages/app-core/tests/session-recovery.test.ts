@@ -833,6 +833,7 @@ describe('session restore state machine', () => {
       expect(await useAppStore.getState().connectDevice({ deviceId: 'host' } as never)).toBe(true)
       const options = transport.connect.mock.calls[0]![5]
       expect(options.forceRelay).toBe(row.force)
+      expect(Boolean(options.deferredUpgrade)).toBe(row.force && row.preference === 'auto')
       expect(options.preferredTransports).toEqual(row.force ? ['relay'] : row.preferred)
     } })), prepareScenario1)
   })
@@ -852,6 +853,7 @@ describe('session restore state machine', () => {
     const second = transport.connect.mock.calls[1]![5]
     // A Wi-Fi-learned downgrade must survive into the next Wi-Fi reconnect.
     expect(second.forceRelay).toBe(true)
+    expect(second.deferredUpgrade).toEqual({ after: useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']?.until, preferLan: true })
     expect(second.preferredTransports).toEqual(['relay'])
     expect(useAppStore.getState().relayDowngrades?.['lan+p2p+turn+relay']?.until).toBeGreaterThan(Date.now())
   })
@@ -1230,6 +1232,24 @@ describe('session restore state machine', () => {
       await useAppStore.getState().disconnect()
     }
   })
+  it('probes a handoff before reconnecting and ignores superseded checks', async () => {
+    await runScenarios(['healthy', 'dead', 'superseded'].map(outcome => ({ name: outcome, run: async () => {
+      useAppStore.setState({ config: { baseUrl: 'https://example.invalid' } as never, identity: {} as never })
+      let finish!: (healthy: boolean) => void
+      transport.checkHealth.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      const previous = useAppStore.getState().resumeConnection('route-change')
+      expect(transport.checkHealth).toHaveBeenCalledWith(2_000, { fresh: true })
+      expect(transport.connect).not.toHaveBeenCalled()
+      if (outcome === 'superseded') await useAppStore.getState().resumeConnection('route-change')
+      if (outcome === 'dead') transport.checkHealth.mockResolvedValueOnce(false)
+      finish(outcome === 'healthy')
+      await previous
+      expect(transport.connect).toHaveBeenCalledTimes(outcome === 'dead' ? 1 : 0)
+      expect(transport.checkHealth).toHaveBeenCalledTimes(outcome === 'healthy' ? 1 : 2)
+      expect(proxy.sessionPrompt).not.toHaveBeenCalled()
+    } })), prepareScenario1)
+  })
+
   it('retains healthy carriers on resume and restores half-open connections without reviving a disconnected Host', async () => {
     await runScenarios([
       {

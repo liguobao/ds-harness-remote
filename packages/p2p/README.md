@@ -97,6 +97,23 @@ export async function connectDevice(pairKey) {
 
 `connect()` 接受 32 字节的 `Uint8Array` 或同一密钥的无填充 Base64URL 字符串（43 个字符）。SDK 生成方法直接返回字符串。请勿把密钥放进源码、URL 或日志。
 
+## Node.js 局域网直连
+
+两台 Node.js 设备按上面的方式安装并启动，在同一局域网内使用相同的密钥，各调用一次：
+
+```js
+const peer = await dsHarnessRemote.connect({
+  mode: 'lan',
+  pairKey: process.env.P2P_KEY,
+  onText: console.log,
+})
+await peer.send('Hello from LAN')
+```
+
+此模式使用默认组播网卡，要求双方有可互访的 RFC1918 私网 IPv4 地址，并允许 UDP 组播（239.255.42.99:45872，TTL 1）和 WebRTC 直连。访客网络隔离、VPN 或组播过滤可能导致超时。浏览器不支持此模式。不能同时指定 `host`。
+
+双方从密钥派生 AES-256-GCM 密钥，加密发现消息、SDP 和 ICE 候选。每次连接使用新的随机标识，互相确认后再启动 WebRTC，并沿用数据通道双向认证。局域网内仍可观察到组播流量和源地址。配对结束后关闭组播套接字。无需信令服务器、STUN 或 TURN，超时不会回退到共享服务。断开后双方重新调用 `connect()`。
+
 ## 共享与自托管服务
 
 两端使用相同的信令服务。信令服务器负责匹配设备、交换连接信息，能看到配对标识、SDP 和 ICE 候选，收不到原始密钥。认证完成后信令连接关闭，消息在设备间直接传输。
@@ -165,6 +182,7 @@ try {
 | `onMessage` | `(bytes: Uint8Array) => void`，保留每条消息的原始字节 |
 | `timeoutMs` | 默认 `60000` 毫秒。设为 `0` 持续等待对端上线 |
 | `signal` | `AbortSignal`，取消等待或协商。连接成功后使用 `peer.close()` |
+| `mode` | 默认 `server`，Node.js 双端可选 `lan` |
 | `host` | 信令服务地址，支持 WSS 或 HTTPS。路径留空或使用 `/ws/v1/p2p`，不带查询参数。仅回环地址允许明文 WS |
 | `factory` | 自定义 `RtcPeerConnectionFactory`，覆盖默认 WebRTC 实现 |
 
