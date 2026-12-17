@@ -28,6 +28,7 @@ describe('acp-backend-installer candidate paths & safety', () => {
   it('validates builtin backends whitelist', () => {
     expect(isBuiltinAcpBackend('hermes')).toBe(true)
     expect(isBuiltinAcpBackend('kimi')).toBe(true)
+    expect(isBuiltinAcpBackend('copilot')).toBe(true)
     expect(isBuiltinAcpBackend('cursor')).toBe(true)
     expect(isBuiltinAcpBackend('claude')).toBe(true)
     expect(isBuiltinAcpBackend('codex')).toBe(true)
@@ -97,6 +98,14 @@ describe('acp-backend-installer candidate paths & safety', () => {
     })
     expect(kimiCandidates).toContain('/mock-env/custom-npm/bin/kimi')
     expect(kimiCandidates).toContain('/mock-env/fixture-user/.kimi-code/bin/kimi')
+
+    const copilotCandidates = candidateBinaryPaths('copilot', {
+      platform: 'darwin',
+      homedir: '/mock-env/fixture-user',
+      npmPrefix: '/mock-env/custom-npm',
+    })
+    expect(copilotCandidates).toContain('/mock-env/custom-npm/bin/copilot')
+    expect(copilotCandidates).toContain('/mock-env/fixture-user/.local/bin/copilot')
   })
 })
 
@@ -230,6 +239,7 @@ describe('settings.acp.installOrConfigure endpoint & workflow', () => {
   it.each([
     ['pi', 'pi-acp', 'pi-acp.cmd'],
     ['kimi', '@moonshot-ai/kimi-code', 'kimi.cmd'],
+    ['copilot', '@github/copilot', 'copilot.cmd'],
   ])('installs the official npm package and resolves its Windows shim for %s', async (backend, npmPackage, shim) => {
     let installed = false
     const mockExec = vi.fn(async () => {

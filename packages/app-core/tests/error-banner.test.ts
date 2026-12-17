@@ -271,6 +271,7 @@ const mocks = vi.hoisted(() => {
     claudeAvailable: false,
     hermesAvailable: false,
     kimiAvailable: false,
+    copilotAvailable: false,
     customAcpBackends: [],
     workspaceCatalog: undefined,
     selectedSession: undefined,

@@ -175,6 +175,7 @@ export function CreateWorkspaceModal({
   claudeAvailable,
   hermesAvailable,
   kimiAvailable,
+  copilotAvailable,
   customAcpBackends = EMPTY_STRINGS,
   initialBackend,
   busy,
@@ -191,6 +192,7 @@ export function CreateWorkspaceModal({
   claudeAvailable: boolean
   hermesAvailable: boolean
   kimiAvailable: boolean
+  copilotAvailable: boolean
   customAcpBackends?: readonly string[]
   initialBackend: AgentBackend
   busy: boolean
@@ -225,9 +227,10 @@ export function CreateWorkspaceModal({
     else if (initialBackend === 'claude' && claudeAvailable) setBackend('claude')
     else if (initialBackend === 'hermes' && hermesAvailable) setBackend('hermes')
     else if (initialBackend === 'kimi' && kimiAvailable) setBackend('kimi')
+    else if (initialBackend === 'copilot' && copilotAvailable) setBackend('copilot')
     else if (customAcpBackends.includes(initialBackend)) setBackend(initialBackend)
     else setBackend('harness')
-  }, [codexAvailable, cursorAvailable, antigravityAvailable, piAvailable, opencodeAvailable, claudeAvailable, hermesAvailable, kimiAvailable, customAcpBackends, initialBackend, visible])
+  }, [codexAvailable, cursorAvailable, antigravityAvailable, piAvailable, opencodeAvailable, claudeAvailable, hermesAvailable, kimiAvailable, copilotAvailable, customAcpBackends, initialBackend, visible])
 
   const dismissModal = () => {
     requestEpochRef.current += 1
@@ -264,6 +267,7 @@ export function CreateWorkspaceModal({
     ...(claudeAvailable ? [{ value: 'claude' as const, label: strings.workspaces.claude, detail: 'Anthropic Claude', icon: Sparkles }] : []),
     ...(hermesAvailable ? [{ value: 'hermes' as const, label: strings.workspaces.hermes, detail: 'Nous Research Hermes', icon: Sparkles }] : []),
     ...(kimiAvailable ? [{ value: 'kimi' as const, label: strings.workspaces.kimi, detail: 'Moonshot Kimi Code', icon: Sparkles }] : []),
+    ...(copilotAvailable ? [{ value: 'copilot' as const, label: strings.workspaces.copilot, detail: 'GitHub Copilot CLI', icon: Sparkles }] : []),
     ...(cursorAvailable ? [{ value: 'cursor' as const, label: strings.workspaces.cursor, detail: 'Cursor ACP', icon: Sparkles }] : []),
     ...(antigravityAvailable ? [{ value: 'antigravity' as const, label: strings.workspaces.antigravity, detail: 'Antigravity ACP', icon: Sparkles }] : []),
     ...(opencodeAvailable ? [{ value: 'opencode' as const, label: strings.workspaces.opencode, detail: 'OpenCode ACP', icon: Sparkles }] : []),
@@ -287,7 +291,9 @@ export function CreateWorkspaceModal({
                 ? strings.workspaces.hermesDirectoryHint
                 : backend === 'kimi'
                   ? strings.workspaces.kimiDirectoryHint
-                  : strings.workspaces.directoryHint
+                  : backend === 'copilot'
+                    ? strings.workspaces.copilotDirectoryHint
+                    : strings.workspaces.directoryHint
 
   const HostIcon = selectedDevice ? platformIcon(selectedDevice.platform) : FolderOpen
   const hostOnline = connectionPhase === 'connected'

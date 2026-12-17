@@ -36,9 +36,11 @@ const { proxy, transport, storage, authenticate, acp, codex } = vi.hoisted(() =>
     hasClaude: vi.fn(),
     hasHermes: vi.fn(),
     hasKimi: vi.fn(),
+    hasCopilot: vi.fn(),
     requireClaude: vi.fn(),
     requireHermes: vi.fn(),
     requireKimi: vi.fn(),
+    requireCopilot: vi.fn(),
   },
   acp: {
     call: vi.fn(),
@@ -83,6 +85,7 @@ vi.mock('../src/services/connection', () => ({
     hasClaude = transport.hasClaude
     hasHermes = transport.hasHermes
     hasKimi = transport.hasKimi
+    hasCopilot = transport.hasCopilot
     requireCursor() { return acp }
     requireAntigravity() { return acp }
     requirePi() { return acp }
@@ -90,6 +93,7 @@ vi.mock('../src/services/connection', () => ({
     requireClaude() { transport.requireClaude(); return acp }
     requireHermes() { transport.requireHermes(); return acp }
     requireKimi() { transport.requireKimi(); return acp }
+    requireCopilot() { transport.requireCopilot(); return acp }
     getNetworkDetails() { return Promise.resolve(undefined) }
     getStats() { return { mode: 'Relay', connected: true } }
   },

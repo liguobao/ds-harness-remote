@@ -69,6 +69,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   claudeAvailable: false,
   hermesAvailable: false,
   kimiAvailable: false,
+  copilotAvailable: false,
   customAcpBackends: [],
   workspaceCatalog: undefined,
   workspaces: [],

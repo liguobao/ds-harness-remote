@@ -945,7 +945,7 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it.each(['antigravity', 'kimi', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
+  it.each(['antigravity', 'kimi', 'copilot', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
     const cwd = await realpath(process.cwd())
     const ids = ['shared', 'skipped', 'reopened']
     const activeReads: Array<{ sessionId: string; signal?: AbortSignal; finish: (events: unknown[]) => void }> = []
@@ -3730,6 +3730,104 @@ describe('AcpRemoteGateway', () => {
       })).resolves.toMatchObject({ accepted: true })
     } finally {
       await gateway.close()
+    }
+  })
+
+  it('reports separated Copilot diagnostics, maps one-time approvals only, and leaves allow_all/#autopilot untouched', async () => {
+    const fixture = await approvalFixture('copilot')
+    const setConfigCalls: unknown[] = []
+    let diagState = {
+      authStatus: 'unknown' as 'unknown' | 'authenticated' | 'auth_required',
+      loginCommand: 'copilot login',
+    }
+    fixture.acp.capabilities = () => ({ loadSession: true, promptCapabilities: { image: true } })
+    fixture.acp.diagnostics = () => ({ ...diagState })
+    const baseCall = fixture.acp.call
+    fixture.acp.call = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'session/set_config_option') setConfigCalls.push(params)
+      if (method === 'dsh/sessionModes') {
+        return {
+          currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+          availableModes: [
+            { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+            { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+          ],
+        }
+      }
+      if (method === 'session/load') return { sessionId: 'session' }
+      return baseCall(method, params)
+    })
+    try {
+      expect(fixture.gateway.diagnostics().copilot).toMatchObject({
+        state: 'ready',
+        auth: { authStatus: 'unknown', loginCommand: 'copilot login' },
+      })
+
+      diagState = { authStatus: 'auth_required', loginCommand: 'copilot login' }
+      expect(fixture.gateway.diagnostics().copilot).toMatchObject({
+        state: 'ready',
+        auth: { authStatus: 'auth_required', loginCommand: 'copilot login' },
+      })
+
+      const handle = await fixture.request()
+      await fixture.peer.respond({ requestHandle: handle, decision: 'allow-once' })
+      expect(fixture.acp.respond).toHaveBeenCalledWith(7, { outcome: { outcome: 'selected', optionId: 'real-allow' } })
+
+      await expect(fixture.gateway.call('owner', {
+        method: 'dsh/selectPermission',
+        params: { backend: 'copilot', sessionId: 'session', preset: 'danger-full-access' },
+      })).resolves.toEqual({ preset: 'danger-full-access' })
+      expect(setConfigCalls).toEqual([])
+      expect(fixture.acp.call).not.toHaveBeenCalledWith('session/set_mode', expect.objectContaining({
+        modeId: expect.stringContaining('autopilot'),
+      }))
+
+      // Copilot stays text-only in v1 even if upstream advertises promptCapabilities.image: true.
+      await expect(fixture.gateway.call('owner', {
+        method: 'initialize',
+        params: { protocolVersion: 1, backend: 'copilot' },
+      })).resolves.toMatchObject({
+        backend: 'copilot',
+        capabilities: { promptTypes: ['text'] },
+      })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{
+            type: 'image',
+            mimeType: 'image/png',
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+          }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox /etc/passwd' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/cwd /tmp' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox/foo.ts' }],
+        },
+      })).resolves.toMatchObject({ accepted: true, stopReason: 'in_progress' })
+    } finally {
+      await fixture.gateway.close()
     }
   })
 })

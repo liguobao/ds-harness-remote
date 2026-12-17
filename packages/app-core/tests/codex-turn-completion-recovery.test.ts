@@ -89,6 +89,7 @@ vi.mock('../src/services/remote-runtime', () => {
       hasClaude() { return false }
       hasHermes() { return false }
       hasKimi() { return false }
+      hasCopilot() { return false }
       hasAcpBackend() { return false }
       customAcpBackends() { return [] }
       hasAttentionInbox() { return false }
@@ -155,6 +156,7 @@ function createHarness() {
         claudeAvailable: false,
         hermesAvailable: false,
         kimiAvailable: false,
+        copilotAvailable: false,
         requireReauth: async () => undefined,
         sendMessage: async () => 'sent',
       } as unknown as AppState),

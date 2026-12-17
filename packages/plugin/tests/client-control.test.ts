@@ -183,6 +183,7 @@ describe('ClientControl', () => {
       ['claude', 'Claude'],
       ['hermes', 'Hermes'],
       ['kimi', 'kimi'],
+      ['copilot', 'Copilot'],
       ['custom-agent_1', 'custom-agent_1'],
     ]
 

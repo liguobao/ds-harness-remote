@@ -65,6 +65,7 @@ const BACKEND_DISPLAY_LABELS: ReadonlyMap<string, string> = new Map([
   ['opencode', 'OpenCode'],
   ['claude', 'Claude'],
   ['hermes', 'Hermes'],
+  ['copilot', 'Copilot'],
 ])
 
 async function probeRemoteCodexSupport(context: ClientControlContext, local: boolean): Promise<boolean> {

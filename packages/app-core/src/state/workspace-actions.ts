@@ -196,6 +196,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             claudeAvailable: connection.hasClaude(),
             hermesAvailable: connection.hasHermes(),
             kimiAvailable: connection.hasKimi(),
+            copilotAvailable: connection.hasCopilot(),
             customAcpBackends: connection.customAcpBackends?.() ?? [],
             workspaces: [...state.workspaces.filter(item => (item.backend ?? 'harness') !== backend), ...catalog.workspaces],
             sessions: backend === 'harness'
@@ -488,7 +489,13 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
                   ? 'create-opencode-workspace'
                   : backend === 'claude'
                     ? 'create-claude-workspace'
-                    : backend === 'hermes' ? 'create-hermes-workspace' : backend === 'kimi' ? 'create-kimi-workspace' : 'create-workspace',
+                    : backend === 'hermes'
+                      ? 'create-hermes-workspace'
+                      : backend === 'kimi'
+                        ? 'create-kimi-workspace'
+                        : backend === 'copilot'
+                          ? 'create-copilot-workspace'
+                          : 'create-workspace',
         error: undefined,
       })
       const scope = beginMutation()

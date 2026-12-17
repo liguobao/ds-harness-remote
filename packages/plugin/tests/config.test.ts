@@ -78,6 +78,17 @@ describe('plugin config', () => {
     })
   })
 
+  it('registers the Copilot backend as an explicitly enabled standard ACP backend without duplicate entries', () => {
+    const off = resolveConfig({}, {})
+    expect(off.acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: false, command: 'copilot', args: ['--acp'] })
+    const on = resolveConfig({ acp: { enabled: true, backends: [{ id: 'copilot', enabled: true }] } }, {})
+    expect(on.acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: true, command: 'copilot', args: ['--acp'] })
+    const custom = resolveConfig({ acp: { enabled: true, backends: [{ id: 'copilot', enabled: true, command: '/opt/copilot/bin/copilot', args: ['--acp', '--stdio'], cwd: '/srv/repo' }] } }, {})
+    expect(custom.acp?.backends.filter(item => item.id === 'copilot')).toEqual([{
+      id: 'copilot', enabled: true, command: '/opt/copilot/bin/copilot', args: ['--acp', '--stdio'], cwd: '/srv/repo',
+    }])
+  })
+
   it('allows HTTP on private networks while rejecting insecure public servers and embedded credentials', () => {
     expect(() => resolveConfig({ serverUrl: 'http://remote.example.com' })).toThrow(/HTTPS/)
     expect(() => resolveConfig({ serverUrl: 'http://100.128.0.1:8080' })).toThrow(/HTTPS/)

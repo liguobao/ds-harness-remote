@@ -54,6 +54,7 @@ const ACP_BACKENDS: readonly AcpManagedBackend[] = [
   'claude',
   'hermes',
   'kimi',
+  'copilot',
 ]
 
 const ALL_BACKENDS = ['harness', 'codex', ...ACP_BACKENDS] as const
@@ -136,6 +137,7 @@ function createStoreHarness(
     hasClaude: () => true,
     hasHermes: () => true,
     hasKimi: () => true,
+    hasCopilot: () => true,
     requireCursor: () => acpClient,
     requireAntigravity: () => acpClient,
     requirePi: () => acpClient,
@@ -143,6 +145,7 @@ function createStoreHarness(
     requireClaude: () => acpClient,
     requireHermes: () => acpClient,
     requireKimi: () => acpClient,
+    requireCopilot: () => acpClient,
     requireProxy: () => ({
       workspaceCreate: vi.fn(),
       workspaceRename: vi.fn(),
@@ -217,6 +220,8 @@ describe('Issue #447 ACP workspace management and persistence', () => {
     expect(modules.cursor.createAcpWorkspace('hermes', '/srv/ws-hermes').title).toBe('ws-hermes')
     expect(modules.cursor.createAcpWorkspace('kimi', 'D:\\proj\\my-kimi-app').title).toBe('my-kimi-app')
     expect(modules.cursor.createAcpWorkspace('kimi', '/srv/ws-kimi').title).toBe('ws-kimi')
+    expect(modules.cursor.createAcpWorkspace('copilot', 'D:\\proj\\my-copilot-app').title).toBe('my-copilot-app')
+    expect(modules.cursor.createAcpWorkspace('copilot', '/srv/ws-copilot').title).toBe('ws-copilot')
   }, 30_000)
 
   it('persists ACP favorites and recent shortcuts across storage reloads', async () => {
@@ -311,7 +316,7 @@ describe('Issue #447 ACP workspace management and persistence', () => {
           expect(harness.get().workspaces.some(item => item.backend === backend && item.path === targetPath)).toBe(false)
           expect(harness.get().sessions.some(item => item.backend === backend)).toBe(false)
 
-          if (backend === 'antigravity' || backend === 'pi' || backend === 'opencode' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') {
+          if (backend === 'antigravity' || backend === 'pi' || backend === 'opencode' || backend === 'claude' || backend === 'hermes' || backend === 'kimi' || backend === 'copilot') {
             const methodMap = {
               antigravity: 'refreshAntigravityCatalog',
               pi: 'refreshPiCatalog',
@@ -319,6 +324,7 @@ describe('Issue #447 ACP workspace management and persistence', () => {
               claude: 'refreshClaudeCatalog',
               hermes: 'refreshHermesCatalog',
               kimi: 'refreshKimiCatalog',
+              copilot: 'refreshCopilotCatalog',
             } as const
             const method = methodMap[backend as keyof typeof methodMap]
             await harness.runtime[method]()

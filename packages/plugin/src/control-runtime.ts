@@ -760,7 +760,7 @@ export class PluginControlRuntime {
   private async removeAcp(payload: unknown): Promise<PluginSettingsView> {
     if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     const id = record(payload).id
-    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
+    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
     const current = resolveConfig(this.settings.get())
     const backends = (current.acp?.backends ?? []).filter(item => item.id !== id)
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }))
@@ -797,6 +797,7 @@ export class PluginControlRuntime {
       antigravity: ['acp'],
       hermes: ['acp'],
       kimi: ['acp'],
+      copilot: ['--acp'],
       opencode: ['acp'],
       pi: [],
       claude: [],
@@ -1235,7 +1236,7 @@ async function backendCommandAvailableAsync(backend: string, command: string): P
   const trimmed = command.trim()
   if (await defaultCheckExecutableAsync(trimmed)) return true
   const candidates = backend === 'codex' ? await codexBinaryCandidatesAsync(trimmed)
-    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' ? cursorBinaryCandidates(trimmed) : [trimmed]
+    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' || backend === 'copilot' ? cursorBinaryCandidates(trimmed) : [trimmed]
   for (const candidate of candidates) {
     if (await defaultCheckExecutableAsync(candidate)) return true
     if (!hasPathSeparator(candidate) && await lookupSystemPathAsync(candidate) !== undefined) return true

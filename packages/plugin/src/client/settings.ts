@@ -62,6 +62,7 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
   opencode: { name: 'OpenCode', implementation: 'OpenCode CLI (opencode acp)' },
   hermes: { name: 'Hermes', implementation: 'Hermes Agent (hermes acp)' },
   kimi: { name: 'Kimi', implementation: 'Kimi Code CLI (kimi acp)' },
+  copilot: { name: 'Copilot', implementation: 'GitHub Copilot CLI (copilot --acp)' },
 }
 
 const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
@@ -699,7 +700,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         const view = await props.control<PluginSettingsView>('settings.acp.installOrConfigure', { backend })
         applyView(view)
         if (view.acpInstallResult?.action === 'download_required' && view.acpInstallResult.downloadUrl) {
-          const name = backend === 'cursor' ? 'Cursor' : backend === 'antigravity' ? 'Antigravity' : backend === 'hermes' ? 'Hermes' : backend === 'kimi' ? 'Kimi' : backend
+          const name = backend === 'cursor' ? 'Cursor' : backend === 'antigravity' ? 'Antigravity' : backend === 'hermes' ? 'Hermes' : backend === 'kimi' ? 'Kimi' : backend === 'copilot' ? 'Copilot' : backend
           setNotice({
             key: 'acpDownloadRequired',
             params: { backend: name, url: view.acpInstallResult.downloadUrl },
