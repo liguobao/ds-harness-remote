@@ -129491,15 +129491,9 @@ var ConnectionController = class {
       await channel.close("SECURE_CHANNEL_FAILED");
       throw new ConnectionRejectedError("SECURE_CHANNEL_FAILED", "The connection id is already bound to another peer.");
     }
-    const replaced = [...this.active.values()].filter((connection2) => connection2.channel.peerDeviceId === channel.peerDeviceId || connection2.channel.security.connectionId === connectionId);
-    if (replaced.length > 0) {
-      this.logger?.warn("replacing active peer connection", {
-        peerDeviceId: shortId2(channel.peerDeviceId),
-        replacedCount: replaced.length,
-        replacedPeerDeviceIds: replaced.map((connection2) => shortId2(connection2.channel.peerDeviceId))
-      });
+    if (connectionConflict !== void 0) {
+      await this.disconnect(connectionConflict, "CONNECTION_REPLACED");
     }
-    await Promise.all(replaced.map((connection2) => this.disconnect(connection2, "CONNECTION_REPLACED")));
     if (this.closeEpoch !== epoch) {
       await channel.close("CONNECTION_CLOSED");
       throw new ConnectionRejectedError("CONNECTION_CLOSED", "The connection controller was closed.");

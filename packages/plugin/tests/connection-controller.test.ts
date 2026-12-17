@@ -74,7 +74,7 @@ describe('ConnectionController', () => {
         },
       },
       {
-        name: 'replaces only the previous connection from the same Client device',
+        name: 'keeps browser tabs independent and revokes all channels of one device',
         run: async () => {
           const routers = new Map<
             string,
@@ -98,20 +98,26 @@ describe('ConnectionController', () => {
           await controller.accept(desktop)
           await controller.accept(nextPhone)
 
-          expect(firstPhone.close).toHaveBeenCalledWith('CONNECTION_REPLACED')
-          expect(routers.get('connection-phone-1')!.closePeerStreams).toHaveBeenCalledOnce()
+          expect(firstPhone.close).not.toHaveBeenCalled()
+          expect(routers.get('connection-phone-1')!.closePeerStreams).not.toHaveBeenCalled()
           expect(desktop.close).not.toHaveBeenCalled()
           expect(routers.get('connection-desktop')!.closePeerStreams).not.toHaveBeenCalled()
           expect(nextPhone.close).not.toHaveBeenCalled()
-          expect(controller.connectionCount()).toBe(2)
-          expect(controller.peerDeviceIds()).toEqual(['client-desktop', 'client-phone'])
+          expect(controller.connectionCount()).toBe(3)
+          expect(controller.peerDeviceIds()).toEqual(['client-phone', 'client-desktop'])
 
+          firstPhone.push(createRpcRequest('harness.api.call', { method: 'session.list' }))
           desktop.push(createRpcRequest('harness.api.call', { method: 'session.list' }))
           nextPhone.push(createRpcRequest('harness.api.call', { method: 'session.list' }))
           await vi.waitFor(() => {
+            expect(firstPhone.send).toHaveBeenCalledOnce()
             expect(desktop.send).toHaveBeenCalledOnce()
             expect(nextPhone.send).toHaveBeenCalledOnce()
           })
+          await controller.revoke('client-phone')
+          expect(firstPhone.close).toHaveBeenCalledWith('DEVICE_REVOKED')
+          expect(nextPhone.close).toHaveBeenCalledWith('DEVICE_REVOKED')
+          expect(controller.peerDeviceIds()).toEqual(['client-desktop'])
         },
       },
       {
@@ -295,7 +301,7 @@ describe('ConnectionController', () => {
       )
 
       const conn1 = fakeChannel('connection-1', 'client-1')
-      const conn2 = fakeChannel('connection-2', 'client-1')
+      const conn2 = fakeChannel('connection-1', 'client-1')
       await controller.accept(conn1)
       expect(controller.connectionCount()).toBe(1)
 
@@ -333,7 +339,7 @@ describe('ConnectionController', () => {
       const createRouter = vi.fn((context: { connectionId: string }) => ({
         handle: vi.fn(),
         closePeerStreams: vi.fn(async () => {
-          if (context.connectionId === 'conn-a-1') {
+          if (context.connectionId === 'conn-a-1' && !releaseSlowDisconnect) {
             markSlowDisconnectStarted?.()
             await new Promise<void>(resolve => { releaseSlowDisconnect = resolve })
           }
@@ -346,7 +352,7 @@ describe('ConnectionController', () => {
       )
 
       const connA1 = fakeChannel('conn-a-1', 'client-a')
-      const connA2 = fakeChannel('conn-a-2', 'client-a')
+      const connA2 = fakeChannel('conn-a-1', 'client-a')
       const connB = fakeChannel('conn-b-1', 'client-b')
       await controller.accept(connA1)
 
@@ -399,7 +405,7 @@ describe('ConnectionController', () => {
       )
 
       const conn1 = fakeChannel('conn-1', 'client-1')
-      const conn2 = fakeChannel('conn-2', 'client-1')
+      const conn2 = fakeChannel('conn-1', 'client-1')
       const conn3 = fakeChannel('conn-3', 'client-2')
       await controller.accept(conn1)
 

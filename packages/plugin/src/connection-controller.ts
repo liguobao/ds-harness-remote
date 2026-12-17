@@ -88,18 +88,10 @@ export class ConnectionController {
       throw new ConnectionRejectedError('SECURE_CHANNEL_FAILED', 'The connection id is already bound to another peer.')
     }
 
-    const replaced = [...this.active.values()].filter(connection => (
-      connection.channel.peerDeviceId === channel.peerDeviceId
-      || connection.channel.security.connectionId === connectionId
-    ))
-    if (replaced.length > 0) {
-      this.logger?.warn('replacing active peer connection', {
-        peerDeviceId: shortId(channel.peerDeviceId),
-        replacedCount: replaced.length,
-        replacedPeerDeviceIds: replaced.map(connection => shortId(connection.channel.peerDeviceId)),
-      })
+    // Browser tabs share a trusted device identity but own independent channels.
+    if (connectionConflict !== undefined) {
+      await this.disconnect(connectionConflict, 'CONNECTION_REPLACED')
     }
-    await Promise.all(replaced.map(connection => this.disconnect(connection, 'CONNECTION_REPLACED')))
     if (this.closeEpoch !== epoch) {
       await channel.close('CONNECTION_CLOSED')
       throw new ConnectionRejectedError('CONNECTION_CLOSED', 'The connection controller was closed.')
