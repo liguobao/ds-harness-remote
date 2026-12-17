@@ -108229,6 +108229,7 @@ var HarnessObserver = class {
   projectedHarnessQuestionIds = /* @__PURE__ */ new Map();
   harnessQuestionProjectionSeqs = /* @__PURE__ */ new Map();
   harnessQuestionEventToItemId = /* @__PURE__ */ new Map();
+  controlRunning = /* @__PURE__ */ new Set();
   observedControlSessionIds = /* @__PURE__ */ new Set();
   observedControlSessionStates = /* @__PURE__ */ new Map();
   isStarted() {
@@ -108264,6 +108265,7 @@ var HarnessObserver = class {
     this.harnessQuestionEventToItemId.clear();
     this.observedControlSessionIds.clear();
     this.observedControlSessionStates.clear();
+    this.controlRunning.clear();
     this.hasControlBaseline = false;
     this.activeHarnessEventStreams = 0;
   }
@@ -108272,6 +108274,7 @@ var HarnessObserver = class {
   }
   clearHarnessSessionState(sessionId) {
     this.harnessTurnFailed.delete(sessionId);
+    this.controlRunning.delete(sessionId);
     this.projectedHarnessQuestionIds.delete(sessionId);
     this.harnessQuestionProjectionSeqs.delete(sessionId);
   }
@@ -108315,11 +108318,12 @@ var HarnessObserver = class {
     if (this.activeHarnessEventStreams > 0) return;
     this.harnessQuestionEventToItemId.clear();
     this.harnessTurnFailed.clear();
-    this.host.deleteHarnessTurnStarted();
+    const keep = new Set(Array.from(this.controlRunning, (id7) => sessionItemId("harness", id7)));
+    this.host.deleteHarnessTurnStarted(keep);
     const staleIds = [];
     for (const item of this.host.getItems().values()) {
       if (item.backend !== "harness") continue;
-      if (item.status === "waiting_approval" || item.status === "running") {
+      if (item.status === "waiting_approval" || item.status === "running" && !keep.has(item.id)) {
         staleIds.push(item.id);
       } else if (item.status === "waiting_question" && !this.isProjectedHarnessQuestion(item.id)) {
         staleIds.push(item.id);
@@ -108409,6 +108413,9 @@ var HarnessObserver = class {
     }
     this.resolveRemovedBaselineQuestions(sessionsWithUserQuestions);
     this.reconcileBaselineCatalog(nextIds, baselineStates);
+    for (const id7 of this.controlRunning) {
+      if (!Object.hasOwn(projections, id7)) this.forgetControlTurn(id7);
+    }
   }
   applyBaselineProjectionBlock(sessionId, block, sessionsWithUserQuestions, baselineStates) {
     if (!isRecord15(block) || !isRecord15(block.values)) return;
@@ -108425,6 +108432,7 @@ var HarnessObserver = class {
       sessionsWithUserQuestions.add(sessionId);
       this.applyHarnessControlProjection(sessionId, "userQuestions", block.values.userQuestions, seq);
     }
+    this.observeControlTurn(sessionId, block.values.status, block.values.turnState);
     if (Object.hasOwn(block.values, "status")) {
       baselineStates.push([sessionId, "status", block.values.status]);
     }
@@ -108482,11 +108490,14 @@ var HarnessObserver = class {
         catalogChanged = true;
       }
       this.applyHarnessControlProjection(sessionId, frame.key, frame.value, seq);
+      if (frame.key === "status" || frame.key === "turnState") this.observeControlTurn(sessionId, frame.value);
     }
     if (catalogChanged) this.notifyHarnessSessionCatalogChanged();
   }
   applyProjectionChangeList(sessionId, changes, seq) {
     let catalogChanged = false;
+    let status2;
+    let turnState;
     const deferredOwnTitles = /* @__PURE__ */ new Map();
     for (const change of changes) {
       if (!isRecord15(change) || typeof change.key !== "string") continue;
@@ -108495,6 +108506,8 @@ var HarnessObserver = class {
       } else if (change.key === "subagentCatalog" || change.key === "agentTeam") {
         this.applyHarnessControlProjection(sessionId, change.key, change.val, seq);
       }
+      if (change.key === "status") status2 = change.val;
+      if (change.key === "turnState") turnState = change.val;
       if (this.checkCatalogProjectionChange(sessionId, change.key, change.val)) {
         catalogChanged = true;
       }
@@ -108509,7 +108522,40 @@ var HarnessObserver = class {
         this.applyHarnessControlProjection(sessionId, "userQuestions", change.val, seq);
       }
     }
+    this.observeControlTurn(sessionId, status2, turnState);
     return catalogChanged;
+  }
+  // Resolve both fields once per frame. Historical idle sessions are not unread.
+  observeControlTurn(sessionId, status2, turnState) {
+    const failed = status2 === "failed" || turnState === "failed";
+    if (!failed && (status2 === "running" || turnState === "running")) {
+      if (this.controlRunning.has(sessionId)) return;
+      if (this.controlRunning.size >= MAX_TRACKED_TITLES) {
+        const oldest = this.controlRunning.values().next().value;
+        if (oldest !== void 0) this.forgetControlTurn(oldest);
+      }
+      this.controlRunning.add(sessionId);
+      if (!this.host.hasTurnStarted(sessionItemId("harness", sessionId))) {
+        this.host.onSessionRunning({ backend: "harness", mode: "agent", sessionId }, "control");
+      }
+      return;
+    }
+    if (!failed && status2 !== "idle" && turnState !== "idle") return;
+    const wasRunning = this.controlRunning.delete(sessionId);
+    const key = sessionItemId("harness", sessionId);
+    if (failed && this.host.getItems().get(key)?.status === "completed_unread") {
+      this.host.onSessionCompleted({ backend: "harness", mode: "agent", sessionId, failed: true });
+      return;
+    }
+    if (!wasRunning) return;
+    if (failed && this.host.hasTurnStarted(key)) this.harnessTurnFailed.add(sessionId);
+    this.handleHarnessSessionStatusEmit(sessionId, false);
+  }
+  forgetControlTurn(sessionId) {
+    this.controlRunning.delete(sessionId);
+    if (this.host.hasTurnStarted(sessionItemId("harness", sessionId))) {
+      this.host.onHarnessTurnCancelled(sessionId);
+    }
   }
   checkCatalogProjectionChange(sessionId, key, value) {
     if (SESSION_CATALOG_PROJECTION_KEYS.has(key)) return true;
@@ -108865,12 +108911,13 @@ var HostAttentionTracker = class {
       deleteTurnStarted: (key) => {
         this.turnStartedAt.delete(key);
       },
-      deleteHarnessTurnStarted: () => this.deleteHarnessTurnStarted(),
+      deleteHarnessTurnStarted: (keep) => this.deleteHarnessTurnStarted(keep),
       rememberMeta: (key, info) => this.rememberMeta(key, info),
       hasSessionMetaTitle: (sessionId) => this.sessionMeta.get(sessionItemId("harness", sessionId))?.sessionTitle !== void 0,
       hasHarnessAttentionItem: (sessionId) => [...this.items.values()].some((item) => item.backend === "harness" && item.sessionId === sessionId),
-      onSessionRunning: (info) => this.onSessionRunning(info),
+      onSessionRunning: (info, source) => this.recordSessionRunning(info, source),
       onSessionCompleted: (info) => this.onSessionCompleted(info),
+      onHarnessTurnCancelled: (sessionId) => this.onSessionCancelled("harness", sessionId),
       onSessionRemoved: (backend, sessionId, acpAdapter) => this.onSessionRemoved(backend, sessionId, acpAdapter),
       onInteractionPending: (info) => this.onInteractionPending(info),
       onInteractionResolved: (itemId) => this.onInteractionResolved(itemId),
@@ -109056,9 +109103,12 @@ var HostAttentionTracker = class {
     this.rememberMeta(sessionItemId(info.backend, info.sessionId, info.acpAdapter), info);
   }
   onSessionRunning(info) {
+    this.recordSessionRunning(info);
+  }
+  recordSessionRunning(info, source) {
     if (this.closed) return;
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return;
-    if (info.backend === "harness") {
+    if (info.backend === "harness" && source !== "control") {
       this.options.turnDiff?.onTurnStarted(info.sessionId);
     }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter);
@@ -109210,9 +109260,9 @@ var HostAttentionTracker = class {
     if (existing === void 0 || existing.status !== "running" || updatedAt <= existing.updatedAt) return;
     this.items.set(key, { ...existing, updatedAt: Math.floor(updatedAt) });
   }
-  deleteHarnessTurnStarted() {
+  deleteHarnessTurnStarted(keep) {
     for (const key of [...this.turnStartedAt.keys()]) {
-      if (key.startsWith("harness:")) this.turnStartedAt.delete(key);
+      if (key.startsWith("harness:") && !keep.has(key)) this.turnStartedAt.delete(key);
     }
   }
   rememberMeta(key, info) {

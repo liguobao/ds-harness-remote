@@ -160,12 +160,13 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: key => this.turnStartedAt.has(key),
       deleteTurnStarted: key => { this.turnStartedAt.delete(key) },
-      deleteHarnessTurnStarted: () => this.deleteHarnessTurnStarted(),
+      deleteHarnessTurnStarted: keep => this.deleteHarnessTurnStarted(keep),
       rememberMeta: (key, info) => this.rememberMeta(key, info),
       hasSessionMetaTitle: sessionId => this.sessionMeta.get(sessionItemId('harness', sessionId))?.sessionTitle !== undefined,
       hasHarnessAttentionItem: sessionId => [...this.items.values()].some(item => item.backend === 'harness' && item.sessionId === sessionId),
-      onSessionRunning: info => this.onSessionRunning(info),
+      onSessionRunning: (info, source) => this.recordSessionRunning(info, source),
       onSessionCompleted: info => this.onSessionCompleted(info),
+      onHarnessTurnCancelled: sessionId => this.onSessionCancelled('harness', sessionId),
       onSessionRemoved: (backend, sessionId, acpAdapter) => this.onSessionRemoved(backend, sessionId, acpAdapter),
       onInteractionPending: info => this.onInteractionPending(info),
       onInteractionResolved: itemId => this.onInteractionResolved(itemId),
@@ -358,11 +359,16 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   }
 
   onSessionRunning(info: AttentionSessionInfo): void {
+    this.recordSessionRunning(info)
+  }
+
+  private recordSessionRunning(info: AttentionSessionInfo, source?: 'control'): void {
     if (this.closed) return
     // DS-Bot owns reporting for its sessions: a harness-side duplicate would
     // surface as a second notification titled with the raw fallback label.
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return
-    if (info.backend === 'harness') {
+    // Passive inbox observation must not trigger workspace discovery (session/list).
+    if (info.backend === 'harness' && source !== 'control') {
       this.options.turnDiff?.onTurnStarted(info.sessionId)
     }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
@@ -544,9 +550,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.items.set(key, { ...existing, updatedAt: Math.floor(updatedAt) })
   }
 
-  private deleteHarnessTurnStarted(): void {
+  private deleteHarnessTurnStarted(keep: ReadonlySet<string>): void {
     for (const key of [...this.turnStartedAt.keys()]) {
-      if (key.startsWith('harness:')) this.turnStartedAt.delete(key)
+      if (key.startsWith('harness:') && !keep.has(key)) this.turnStartedAt.delete(key)
     }
   }
 
