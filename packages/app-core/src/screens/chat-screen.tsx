@@ -1563,6 +1563,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
   }, [openFileLinkRef, openWorkspaceFile])
 
+  const modelRetry = useAppStore(state => session === undefined || (session.backend ?? 'harness') !== 'harness'
+    ? undefined : state.sessionLifecycles[session.sessionId]?.modelRetry)
   const hasActiveChatItem = visibleMessages.some(isActiveChatItem)
   const replyActive = connected && (busy === 'send-message' || busy === 'stop-session' || (session?.running ?? false) || hasActiveChatItem)
 
@@ -2677,6 +2679,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             <ReplyStatusBanner
               label={stopping
                 ? strings.chat.stopping
+                : modelRetry !== undefined ? strings.chat.modelRetry(modelRetry)
                 : strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).generating]}
               stopping={stopping}
             />

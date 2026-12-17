@@ -1,7 +1,7 @@
 vi.mock('expo', () => ({ requireOptionalNativeModule: () => undefined }))
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState, StoreAccess } from '../src/state/store-state'
-import type { RemoteSession, WorkspaceView } from '../src/types'
+import type { HistoryEntry, RemoteSession, WorkspaceView } from '../src/types'
 
 const mocks = vi.hoisted(() => ({
   storage: Object.fromEntries([
@@ -59,6 +59,7 @@ import { SessionRuntime } from '../src/state/session-runtime'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { createSessionActions } from '../src/state/session-actions'
 import { shouldPollSessionStatus } from '../src/state/session-catalog-commands'
+import { latestHistoryLifecycle } from '../src/state/session-state'
 
 const session = (id: string, overrides: Partial<RemoteSession> = {}): RemoteSession => ({
   sessionId: id,
@@ -105,6 +106,35 @@ function setupStore(overrides: Partial<AppState> = {}) {
 }
 
 describe('session catalog event sync', () => {
+  it('tracks model retries for the active turn in live frames and history without adding messages', () => {
+    const s1 = session('s1')
+    const { get } = setupStore({ sessions: [s1, session('s2')], selectedSession: s1 })
+    const events: HistoryEntry[] = []
+    function send(type: string, data: Record<string, unknown>, expected?: string) {
+      const event = { type, seq: events.length + 1, time: 100, data: { turn: 1, ...data } }
+      events.push({ event })
+      get().handleMuxFrame({ rpcId: '', payload: { type: 'session/event', sessionId: 's1', event } })
+      expect(get().sessionLifecycles.s1?.modelRetry).toBe(expected)
+      expect(latestHistoryLifecycle(events)?.modelRetry).toBe(expected)
+    }
+    send('turn/start', {})
+    send('llm/retry', { retry: 1, maxRetries: 5 }, '1/5')
+    get().handleMuxFrame({ rpcId: '', payload: { type: 'session/status', sessionId: 's1', running: true } })
+    expect(get().sessionLifecycles.s1?.modelRetry).toBe('1/5')
+    get().handleMuxFrame({ rpcId: '', payload: { type: 'session/status', sessionId: 's2', running: true } })
+    expect(get().sessionLifecycles.s2?.modelRetry).toBeUndefined()
+    send('llm/retry-started', { retry: 1 }, '1/5')
+    send('llm/retry', { retry: 2, maxRetries: 5 }, '2/5')
+    send('llm/retry', { turn: 0, retry: 3 }, '2/5')
+    expect(get().messages.s1 ?? []).toHaveLength(0)
+    expect(get().selectedSession?.running).toBe(true)
+    send('assistant/message', { message: { id: 'reply', content: [{ type: 'text', text: 'ok' }] } })
+    send('llm/retry', { retry: 1, mode: 'always' }, '1')
+    send('turn/end', { reason: { kind: 'error', error: { message: 'failed' } } })
+    expect(get().selectedSession?.running).toBe(false)
+    send('llm/retry', { retry: 2 })
+  })
+
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
 

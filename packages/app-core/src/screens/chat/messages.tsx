@@ -393,13 +393,16 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   const hasGroupRelayReplies = segments.some(segment => segment.kind === 'botReplies' && segment.groupRelay)
   const hasToolSummary = segments.some(segment => segment.kind === 'activity'
     && segment.items.some(item => item.kind === 'tool'))
-  const label = end?.reason === 'stopped' ? zhCN.chatProcess.stopped
+  const harnessFailed = end?.reason === 'failed' && (backend ?? 'harness') === 'harness'
+  const label = harnessFailed ? zhCN.chat.turnFailed
+    : end?.reason === 'stopped' ? zhCN.chatProcess.stopped
     : end?.reason === 'failed' ? zhCN.chat.failed : zhCN.chat.completed
   // The failure detail is the evidence users report upstream, so it must be
   // long-press selectable/copyable like message prose, not plain Text (#985).
   const rawEndDetail = end?.reason !== 'completed' ? end?.detail : undefined
   const endDetail = rawEndDetail !== undefined && rawEndDetail.trim().length > 0 ? rawEndDetail : undefined
-  const endLabelText = endDetail ? `${label} · ${endDetail}` : label
+  const endLabel = harnessFailed ? <Text style={{ color: colors.danger }}>{label}</Text> : label
+  const endSuffix = endDetail ? ` · ${endDetail}` : ''
   const onFilePress = useWorkspaceFilePress()
   const editedFiles = useMemo(
     () => (hiddenResponseItemId !== undefined ? [] : collectEditedFiles(items)),
@@ -432,9 +435,9 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
   return <View style={styles.processGroup}>
     {end !== undefined && !(end.reason === 'completed' && (hasGroupRelayReplies || hasToolSummary)) && <View style={styles.turnProcessHeader}>
       {endDetail ? (
-        <SelectableText selectionText={endLabelText} style={styles.turnProcessLabel}>{endLabelText}</SelectableText>
+        <SelectableText selectionText={label + endSuffix} style={styles.turnProcessLabel}>{endLabel}{endSuffix}</SelectableText>
       ) : (
-        <Text style={styles.turnProcessLabel}>{label}</Text>
+        <Text style={styles.turnProcessLabel}>{endLabel}</Text>
       )}
     </View>}
     {segments.map((segment, index) => {

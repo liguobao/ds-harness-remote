@@ -16,7 +16,7 @@ import { applyMuxFrameToMessages, sessionRunningForMuxFrame, settleOrphanedQueue
 import { inboxRpcIds, reconcileUserQuestionsProjection } from './message-helpers'
 import { isAcpActiveUpdateKind, type SessionAccess } from './session-runtime'
 import { acpUnavailableMessage } from './acp-backend-helpers'
-import { isHarnessPromptStarted, isRecord, record, stringValue } from './session-state'
+import { isHarnessPromptStarted, isRecord, record, stringValue, withModelRetry } from './session-state'
 import type { AppState } from './store-state'
 
 /** SessionEvent actions use the store's single connection/session runtime. */
@@ -178,8 +178,9 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           const entry = state.sessionLifecycles[sessionId]
           const nextLifecycle = {
             seq: entry?.seq ?? -1,
-            turn: entry?.turn,
+            turn: running && !entry?.running ? undefined : entry?.turn,
             startedAt: running && entry?.running ? entry.startedAt : undefined,
+            modelRetry: running ? entry?.modelRetry : undefined,
             running,
             ...(running
               ? { finished: undefined }
@@ -379,6 +380,12 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         const seq = frame.payload.event?.seq
         const previousLifecycle = sessionId === undefined ? undefined : state.sessionLifecycles[sessionId]
         if (running !== undefined && seq !== undefined && previousLifecycle !== undefined && seq < previousLifecycle.seq) return {}
+        // A live retry can arrive before the initial history read resolves.
+        const event = frame.payload.type === 'session/event' ? frame.payload.event : undefined
+        const retryBase = previousLifecycle ?? (event?.type === 'llm/retry' && state.selectedSession?.sessionId === sessionId
+          && state.selectedSession?.running ? { running: true, seq: -1 } : undefined)
+        const retryLifecycle = retryBase !== undefined && running === undefined && event !== undefined
+          ? withModelRetry(retryBase, event) : retryBase
         const releasePrompt = state.busyAction === 'send-message'
           && sessionId !== undefined
           && state.selectedSession?.sessionId === sessionId
@@ -418,6 +425,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
         }
         return {
           messages: nextMessages,
+          ...(sessionId !== undefined && retryLifecycle !== undefined && retryLifecycle !== retryBase
+            ? { sessionLifecycles: { ...state.sessionLifecycles, [sessionId]: retryLifecycle } } : {}),
           ...(sessionId === undefined || running === undefined ? {} : {
             sessions: state.sessions.map(updateRunning),
             selectedSession: state.selectedSession === undefined ? undefined : updateRunning(state.selectedSession),
