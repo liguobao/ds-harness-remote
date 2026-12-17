@@ -20,7 +20,12 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import type { SafeLogger } from '../logging.js'
 import { ClientModeError } from '../client-runtime-contract.js'
-import { parseRouteKey } from './host.js'
+import {
+  REMOTE_HOST_PROVIDER_ID,
+  parseRouteKey,
+  projectBorrowerMessagesForHost,
+  qualifiedModelId,
+} from './replay-source.js'
 import {
   explainHostRejection,
   explainModelGone,
@@ -40,25 +45,7 @@ import { MODEL_SHARE_FAILURE_CODES, MODEL_SHARE_ATTACH_MAX_TOTAL_BYTES, type Mod
  */
 export const REMOTE_HOST_PROVIDER_NAME = 'Remote Host'
 
-/**
- * Provider id every borrowed model is registered under.
- *
- * DSH allows exactly one adapter per provider id, so aggregating N devices
- * means one registration — not N registrations that happen to share a label.
- */
-export const REMOTE_HOST_PROVIDER_ID = 'remote-host'
-
-/**
- * Build the borrower-facing id for one lent model.
- *
- * A single provider means ids must be unique across *all* devices, and two
- * machines can genuinely offer the same provider, model and even device name.
- * Prefixing the Host id makes the id collision-free by construction while the
- * display label stays free-form.
- */
-export function qualifiedModelId(hostId: string, routeId: string): string {
-  return `${hostId}::${routeId}`
-}
+export { REMOTE_HOST_PROVIDER_ID, qualifiedModelId }
 
 /** How the adapter reaches the lending Host. Supplied by the borrower runtime. */
 export interface BorrowTransport {
@@ -525,10 +512,11 @@ export class RemoteModelAdapter extends LlmAdapter {
         yield { type: 'finish', reason: { kind: 'aborted', failure: { code: 'ABORTED', message: 'The call was cancelled by the borrower.' } } }
         return
       }
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId)
       await transport.open({
         modelId: route,
         streamId,
-        messages,
+        messages: projectedMessages,
         ...(options.system === undefined ? {} : { system: options.system }),
         ...(options.tools === undefined ? {} : { tools: options.tools as unknown[] }),
         ...(options.temperature === undefined ? {} : { temperature: options.temperature }),

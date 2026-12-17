@@ -102073,9 +102073,114 @@ var AttachmentError = class extends HarnessError {
   }
 };
 
-// packages/plugin/src/model-share/host.ts
+// packages/plugin/src/model-share/replay-source.ts
 var ROUTE_SEPARATOR = "::";
-var LEGACY_REMOTE_HOST_PROVIDER_ID = "remote-host";
+var REMOTE_HOST_PROVIDER_ID = "remote-host";
+function routeKey(provider, model) {
+  return `${provider}${ROUTE_SEPARATOR}${model}`;
+}
+function parseRouteKey(key) {
+  const index = key.indexOf(ROUTE_SEPARATOR);
+  if (index <= 0) return void 0;
+  const provider = key.slice(0, index);
+  const model = key.slice(index + ROUTE_SEPARATOR.length);
+  if (provider === "" || model === "") return void 0;
+  return { provider, model };
+}
+function qualifiedModelId(hostId, routeId) {
+  return `${hostId}${ROUTE_SEPARATOR}${routeId}`;
+}
+function asAssistantModelSource(message) {
+  if (message === null || typeof message !== "object") return void 0;
+  const record15 = message;
+  if (record15.role !== "assistant") return void 0;
+  const source = record15.source;
+  if (source === null || typeof source !== "object") return void 0;
+  const src = source;
+  if (src.kind !== "model" || typeof src.provider !== "string" || typeof src.model !== "string") {
+    return void 0;
+  }
+  return { message: record15, source: src };
+}
+function stripReplayState(source) {
+  const { replayState: _dropped, ...rest } = source;
+  return rest;
+}
+function unwrapHostPrefixedRoute(modelId, hostId) {
+  if (hostId === "") return void 0;
+  const prefix = `${hostId}${ROUTE_SEPARATOR}`;
+  if (!modelId.startsWith(prefix)) return void 0;
+  return parseRouteKey(modelId.slice(prefix.length));
+}
+function projectBorrowerMessagesForHost(messages, targetHostId) {
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message);
+    if (hit === void 0) {
+      rewritten?.push(message);
+      continue;
+    }
+    const { message: record15, source } = hit;
+    if (source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      if (source.replayState !== void 0) {
+        rewritten ??= messages.slice(0, index);
+        rewritten.push({ ...record15, source: stripReplayState(source) });
+      } else {
+        rewritten?.push(message);
+      }
+      continue;
+    }
+    const unwrapped = unwrapHostPrefixedRoute(source.model, targetHostId);
+    if (unwrapped !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({
+        ...record15,
+        source: {
+          ...source,
+          provider: unwrapped.provider,
+          model: unwrapped.model
+        }
+      });
+      continue;
+    }
+    if (source.replayState !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({ ...record15, source: stripReplayState(source) });
+      continue;
+    }
+    rewritten?.push(message);
+  }
+  return rewritten ?? messages;
+}
+function restoreLegacyBorrowedSources(messages, localHostId) {
+  if (localHostId === void 0 || localHostId === "") return messages;
+  let rewritten;
+  for (const [index, message] of messages.entries()) {
+    const hit = asAssistantModelSource(message);
+    if (hit === void 0 || hit.source.provider !== REMOTE_HOST_PROVIDER_ID) {
+      rewritten?.push(message);
+      continue;
+    }
+    const { message: record15, source } = hit;
+    const restored = unwrapHostPrefixedRoute(source.model, localHostId);
+    if (restored !== void 0) {
+      rewritten ??= messages.slice(0, index);
+      rewritten.push({
+        ...record15,
+        source: {
+          ...source,
+          provider: restored.provider,
+          model: restored.model
+        }
+      });
+    } else {
+      rewritten?.push(message);
+    }
+  }
+  return rewritten ?? messages;
+}
+
+// packages/plugin/src/model-share/host.ts
 var MAX_BUFFERED_BYTES = 512 * 1024;
 var MAX_BUFFERED_CHUNKS = 512;
 var MAX_RETAINED_STREAMS = 32;
@@ -102117,63 +102222,11 @@ function thrownProviderFailure(error62) {
   const merged = failure4 === void 0 ? error62 : { ...record15, ...failure4, message: error62 instanceof Error ? error62.message : record15.message };
   return providerFailure(merged);
 }
-function routeKey(provider, model) {
-  return `${provider}${ROUTE_SEPARATOR}${model}`;
-}
-function parseRouteKey(key) {
-  const index = key.indexOf(ROUTE_SEPARATOR);
-  if (index <= 0) return void 0;
-  const provider = key.slice(0, index);
-  const model = key.slice(index + ROUTE_SEPARATOR.length);
-  if (provider === "" || model === "") return void 0;
-  return { provider, model };
-}
 function grantAllows(policy, provider, model) {
   return policy.enabled && policy.models.includes(`${provider}::${model}`);
 }
 function allowedRoutes(policy) {
   return new Set(policy.enabled ? policy.models : []);
-}
-function restoreLegacyBorrowedSources(messages, localHostId) {
-  if (localHostId === void 0 || localHostId === "") return messages;
-  const hostPrefix = `${localHostId}${ROUTE_SEPARATOR}`;
-  let rewritten;
-  for (const [index, message] of messages.entries()) {
-    if (message === null || typeof message !== "object") {
-      rewritten?.push(message);
-      continue;
-    }
-    const record15 = message;
-    if (record15.role !== "assistant") {
-      rewritten?.push(message);
-      continue;
-    }
-    const source = record15.source;
-    if (source === null || typeof source !== "object") {
-      rewritten?.push(message);
-      continue;
-    }
-    const src = source;
-    if (src.kind !== "model" || src.provider !== LEGACY_REMOTE_HOST_PROVIDER_ID || typeof src.model !== "string" || !src.model.startsWith(hostPrefix)) {
-      rewritten?.push(message);
-      continue;
-    }
-    const restored = parseRouteKey(src.model.slice(hostPrefix.length));
-    if (restored === void 0) {
-      rewritten?.push(message);
-      continue;
-    }
-    rewritten ??= messages.slice(0, index);
-    rewritten.push({
-      ...record15,
-      source: {
-        ...src,
-        provider: restored.provider,
-        model: restored.model
-      }
-    });
-  }
-  return rewritten ?? messages;
 }
 function inspectAndProjectImages(messages) {
   const retainedAttachmentIds = [];
@@ -102888,10 +102941,6 @@ function explainModelGone(hostName, hostId, modelId) {
 
 // packages/plugin/src/model-share/adapter.ts
 var REMOTE_HOST_PROVIDER_NAME = "Remote Host";
-var REMOTE_HOST_PROVIDER_ID = "remote-host";
-function qualifiedModelId(hostId, routeId) {
-  return `${hostId}::${routeId}`;
-}
 function hasRetainedImage(message) {
   if (message === null || typeof message !== "object") return false;
   const content = message.content;
@@ -103192,10 +103241,11 @@ var RemoteModelAdapter = class extends LlmAdapter {
         yield { type: "finish", reason: { kind: "aborted", failure: { code: "ABORTED", message: "The call was cancelled by the borrower." } } };
         return;
       }
+      const projectedMessages = projectBorrowerMessagesForHost(messages, transport.hostId);
       await transport.open({
         modelId: route,
         streamId,
-        messages,
+        messages: projectedMessages,
         ...options.system === void 0 ? {} : { system: options.system },
         ...options.tools === void 0 ? {} : { tools: options.tools },
         ...options.temperature === void 0 ? {} : { temperature: options.temperature },

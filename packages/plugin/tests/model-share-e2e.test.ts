@@ -683,9 +683,9 @@ describe('model-share end-to-end integration', () => {
     }
   }, 15_000)
 
-  it('restores legacy remote-host replayState on Host across tool-call turns while stripping foreign Hosts and bare routes', async () => {
-    const hostDir = await mkdtemp(join(tmpdir(), 'dsh-ms-host-replay-host-'))
-    const borrowerDir = await mkdtemp(join(tmpdir(), 'dsh-ms-host-replay-borrower-'))
+  it('preserves replayState across tool-call turns through real borrower and Host LlmRuntimes (including legacy borrowers)', async () => {
+    const hostDir = await mkdtemp(join(tmpdir(), 'dsh-ms-replay-host-'))
+    const borrowerDir = await mkdtemp(join(tmpdir(), 'dsh-ms-replay-borrower-'))
     tempDirs.push(hostDir, borrowerDir)
 
     const replayEnvelope = {
@@ -734,7 +734,6 @@ describe('model-share end-to-end integration', () => {
     )
     vi.spyOn((clientRuntime as unknown as { connection: { connect: (...args: unknown[]) => Promise<unknown> } }).connection, 'connect')
       .mockImplementation(async () => await tunnel.start())
-
     const coordinator = new BorrowerCoordinator({
       llm: borrowerLlm as never,
       store: borrowerStore,
@@ -768,8 +767,7 @@ describe('model-share end-to-end integration', () => {
         ...(assembler.replayState === undefined ? {} : { replayState: assembler.replayState }),
       })
 
-      // Turn 2: Legacy borrower sends raw `remote-host` sources; Host restores its own prefix
-      // while Host's real `LlmRuntime.forAdapter()` strips foreign-host and bare-route replayState.
+      // Turn 2: Borrower sends turn-1 assistant message + a foreign-host message + a bare-route message + tool result.
       const foreignAssistant = {
         role: 'assistant' as const,
         id: 'foreign-msg' as never,
@@ -783,14 +781,14 @@ describe('model-share end-to-end integration', () => {
       }
       const bareRouteAssistant = {
         role: 'assistant' as const,
-        id: 'bare-msg' as never,
+        id: 'bare-route-msg' as never,
         source: {
           kind: 'model' as const,
           provider: REMOTE_HOST_PROVIDER_ID,
           model: 'lab::m-think',
           replayState: foreignEnvelope,
         },
-        content: [{ type: 'text' as const, text: 'unattributed bare route' }],
+        content: [{ type: 'text' as const, text: 'missing host prefix' }],
       }
       for await (const _chunk of borrowerLlm.stream({
         provider: REMOTE_HOST_PROVIDER_ID,
@@ -807,16 +805,52 @@ describe('model-share end-to-end integration', () => {
       expect(hostObservedCalls).toHaveLength(2)
       const turn2Messages = hostObservedCalls[1]!.messages
       const receivedForeign = turn2Messages[1] as { source: Record<string, unknown> }
-      const receivedBare = turn2Messages[2] as { source: Record<string, unknown> }
+      const receivedBareRoute = turn2Messages[2] as { source: Record<string, unknown> }
       const receivedSameHost = turn2Messages[3] as { source: Record<string, unknown> }
+      // Same-Host assistant message reaches Host adapter with native provider/model and intact replayState.
       expect(receivedSameHost.source).toEqual({
         kind: 'model',
         provider: 'lab',
         model: 'm-think',
         replayState: replayEnvelope,
       })
+      // Foreign-Host and bare-route assistant messages have replayState stripped before reaching Host adapter.
       expect(receivedForeign.source.replayState).toBeUndefined()
-      expect(receivedBare.source.replayState).toBeUndefined()
+      expect(receivedBareRoute.source.replayState).toBeUndefined()
+
+      // Legacy borrower compatibility: raw `remote-host` sources sent directly over `model.share.open`
+      // still survive Host's real `LlmRuntime.forAdapter()` for this Host, while foreign-Host and
+      // bare-route sources without a Host prefix fail closed and get stripped.
+      const transport = clientRuntime.createModelShareTransport('host-replay', 'Host Replay')
+      try {
+        await transport.open({
+          modelId: 'lab::m-think',
+          streamId: 'ms-legacy-borrower',
+          messages: [
+            { role: 'user', content: [{ type: 'text', text: 'legacy turn' }] },
+            foreignAssistant,
+            bareRouteAssistant,
+            assistantTurn1,
+          ],
+        })
+        for (;;) {
+          const batch = await transport.drain('ms-legacy-borrower', 1_000)
+          if (batch.done || batch.finished !== undefined) break
+        }
+      } finally {
+        transport.release?.()
+      }
+
+      expect(hostObservedCalls).toHaveLength(3)
+      const legacyMessages = hostObservedCalls[2]!.messages
+      expect((legacyMessages[3] as { source: Record<string, unknown> }).source).toEqual({
+        kind: 'model',
+        provider: 'lab',
+        model: 'm-think',
+        replayState: replayEnvelope,
+      })
+      expect((legacyMessages[1] as { source: Record<string, unknown> }).source.replayState).toBeUndefined()
+      expect((legacyMessages[2] as { source: Record<string, unknown> }).source.replayState).toBeUndefined()
     } finally {
       coordinator.close()
       await clientRuntime.close()

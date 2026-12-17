@@ -29,6 +29,12 @@ import {
   type SharedModel,
 } from './protocol.js'
 import type { HostLendingPolicy, ModelShareStoreFile } from './settings-store.js'
+import {
+  ROUTE_SEPARATOR,
+  parseRouteKey,
+  restoreLegacyBorrowedSources,
+  routeKey,
+} from './replay-source.js'
 
 /** One image buffered in memory for a single borrowed request. */
 export interface StagedImage {
@@ -134,8 +140,6 @@ interface ActiveStream {
   imagesReleased: boolean
 }
 
-const ROUTE_SEPARATOR = '::'
-const LEGACY_REMOTE_HOST_PROVIDER_ID = 'remote-host'
 const MAX_BUFFERED_BYTES = 512 * 1024
 const MAX_BUFFERED_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
@@ -185,18 +189,7 @@ function thrownProviderFailure(error: unknown): ModelShareFailure {
   return providerFailure(merged)
 }
 
-export function routeKey(provider: string, model: string): string {
-  return `${provider}${ROUTE_SEPARATOR}${model}`
-}
-
-export function parseRouteKey(key: string): { provider: string; model: string } | undefined {
-  const index = key.indexOf(ROUTE_SEPARATOR)
-  if (index <= 0) return undefined
-  const provider = key.slice(0, index)
-  const model = key.slice(index + ROUTE_SEPARATOR.length)
-  if (provider === '' || model === '') return undefined
-  return { provider, model }
-}
+export { parseRouteKey, routeKey }
 
 /** Decide whether `provider/model` is shared. */
 export function grantAllows(policy: HostLendingPolicy, provider: string, model: string): boolean {
@@ -206,69 +199,6 @@ export function grantAllows(policy: HostLendingPolicy, provider: string, model: 
 /** Model routes shared by this Host. */
 export function allowedRoutes(policy: HostLendingPolicy): Set<string> {
   return new Set(policy.enabled ? policy.models : [])
-}
-
-/**
- * Restore Host-native `source.provider` / `source.model` on assistant messages
- * sent by older borrowers (`<= 0.6.11`) that did not unwrap `remote-host`
- * history before `model.share.open`.
- *
- * Fails closed unless `localHostId` is known and `source.model` explicitly
- * starts with `${localHostId}::` followed by a valid `<provider>::<model>`
- * route key: bare routes and other Hosts' prefixes remain under `remote-host`
- * so Host-side `LlmRuntime.forAdapter()` strips their `replayState`.
- *
- * Copy-on-write: returns the input array unchanged when nothing needs
- * rewriting and never mutates frozen input messages.
- */
-function restoreLegacyBorrowedSources(
-  messages: unknown[],
-  localHostId?: string,
-): unknown[] {
-  if (localHostId === undefined || localHostId === '') return messages
-  const hostPrefix = `${localHostId}${ROUTE_SEPARATOR}`
-  let rewritten: unknown[] | undefined
-  for (const [index, message] of messages.entries()) {
-    if (message === null || typeof message !== 'object') {
-      rewritten?.push(message)
-      continue
-    }
-    const record = message as Record<string, unknown>
-    if (record.role !== 'assistant') {
-      rewritten?.push(message)
-      continue
-    }
-    const source = record.source
-    if (source === null || typeof source !== 'object') {
-      rewritten?.push(message)
-      continue
-    }
-    const src = source as Record<string, unknown>
-    if (
-      src.kind !== 'model'
-      || src.provider !== LEGACY_REMOTE_HOST_PROVIDER_ID
-      || typeof src.model !== 'string'
-      || !src.model.startsWith(hostPrefix)
-    ) {
-      rewritten?.push(message)
-      continue
-    }
-    const restored = parseRouteKey(src.model.slice(hostPrefix.length))
-    if (restored === undefined) {
-      rewritten?.push(message)
-      continue
-    }
-    rewritten ??= messages.slice(0, index)
-    rewritten.push({
-      ...record,
-      source: {
-        ...src,
-        provider: restored.provider,
-        model: restored.model,
-      },
-    })
-  }
-  return rewritten ?? messages
 }
 
 /** Collect retained (non-offloaded) image attachment ids and replace offloaded image blocks with Host-safe placeholders. */
