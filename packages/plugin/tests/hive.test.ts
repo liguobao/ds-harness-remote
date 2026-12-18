@@ -16,7 +16,7 @@ function fixture(enabled = true) {
   }
   const publish = vi.fn(async (_event: string, _data: unknown) => {})
   const codex = { call: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
-  const acp = { call: vi.fn(), callHive: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
+  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn(), callHive: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
   const hive = new HiveHost(codex, () => true, acp, () => ['claude'])
   const bridge = new HarnessRemoteBridge(gateway, publish, undefined, undefined, undefined,
     undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
@@ -190,6 +190,92 @@ describe('DSH Go Hive', () => {
     } }]])
     expect(codex.closeStream).toHaveBeenCalledOnce()
     hive.close()
+  })
+
+  it('restores Go ACP history as text and submits only new input to the selected backend', async () => {
+    await runScenarios(['pi', 'antigravity', 'claude'].map(id => ({ name: id, run: async () => {
+      const { acp, codex } = fixture()
+      const host = new HiveHost(codex, () => true, acp, () => [id])
+      const send = (request: unknown) => host.call(envelope(request))
+      const backend = id === 'claude' ? id : 'acp:' + id
+      const sessionId = 's'.repeat(256)
+      const cwd = '/project'
+      const key = backend + '/' + sessionId
+      const updatedAt = 1794000000000
+      const event = (seq: number, type: string, data: unknown) => ({ type: 'event', event: { type, seq, time: 0, data } })
+      acp.call.mockImplementation(async ({ method }) => {
+        if (method === 'dsh/sessionList') return { items: [
+          { conversationId: sessionId, title: 'saved', cwd, updatedAt }, { conversationId: 'other', cwd: '/other' },
+        ] }
+        if (method === 'dsh/sessionHistory') return { running: false, hasMore: true, events: [
+          event(10, 'turn/start', { turn: 4 }),
+          event(11, 'user/message', { content: [{ type: 'text', text: 'question' }] }),
+          event(12, 'tool/result', { text: 'hidden' }),
+          event(13, 'assistant/message', { message: { content: [{ type: 'thinking', text: 'hidden' }, { type: 'text', text: 'reply' }] } }),
+          event(14, 'turn/end', { reason: { kind: 'completed' } }),
+        ] }
+        if (method === 'session/load') return {}
+        throw new Error('unexpected')
+      })
+      expect(await send({ op: 'list', only: [backend] })).toMatchObject({ result: { backends: [{ id: backend, resumable: true }] } })
+      expect(await send({ op: 'sessions', backend, cwd })).toEqual({ ok: true, result: { sessions: [
+        { id: sessionId, title: 'saved', cwd, updatedAt },
+      ] } })
+      const attach = { op: 'attach', key, feed: true }
+      expect(await send(attach)).toMatchObject({ error: { code: 'not-live' } })
+      const preview = await send({ op: 'preview', backend, sessionId, limit: 250 })
+      expect(preview).toMatchObject({ result: { hasEarlier: true, events: [
+        { type: 'turn.start', turn: 4 }, { type: 'user.message', text: 'question' },
+        { type: 'assistant.message', blocks: [{ type: 'text', text: 'reply' }] }, { type: 'turn.end', seq: 15 },
+      ] } })
+      expect(JSON.stringify(preview)).not.toContain('hidden')
+      expect(acp.call).toHaveBeenLastCalledWith({ method: 'dsh/sessionHistory', params: {
+        backend: id, sessionId: id + ':' + sessionId, workspacePath: cwd, maxMessages: 200,
+      } })
+      expect(acp.openStream).not.toHaveBeenCalled()
+      acp.callHive.mockResolvedValueOnce({})
+      const resume = { op: 'open', backend, feed: true, target: { kind: 'resume', sessionId, cwd } }
+      const opened = await send(resume)
+      expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle', cwd } })
+      expect(await send(attach)).toEqual(opened)
+      expect(await send(resume)).toEqual(opened)
+      expect(acp.call.mock.calls.filter(([r]) => r.method === 'session/load')).toEqual([
+        [{ method: 'session/load', params: { backend: id, sessionId } }],
+      ])
+      expect(acp.openStream).toHaveBeenCalledOnce()
+      expect(acp.callHive.mock.calls.map(([r]) => r.method)).toEqual(['dsh/sessionModes'])
+      acp.callHive.mockResolvedValueOnce({ accepted: true })
+      expect(await send({ op: 'submit', key, input: { clientMessageId: 'next', text: 'continue' } }))
+        .toMatchObject({ result: { accepted: true } })
+      expect(acp.callHive).toHaveBeenLastCalledWith({ method: 'session/prompt', params: {
+        backend: id, sessionId, prompt: [{ type: 'text', text: 'continue' }],
+      } })
+      expect(acp.respond).not.toHaveBeenCalled()
+      expect(codex.call).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('never replaces or takes over unavailable ACP sessions', async () => {
+    await runScenarios(['workspace', 'running', 'subscribed', 'invalid', 'mismatch', 'owned'].map(name => ({ name, run: async () => {
+      const { hive, acp } = fixture()
+      acp.hasStreamFor.mockReturnValue(name === 'subscribed')
+      if (name === 'workspace') acp.call.mockRejectedValueOnce(new Error('workspace-mismatch'))
+      else acp.call.mockResolvedValueOnce({ events: name === 'invalid' ? [{}] : [], running: name === 'running', hasMore: false })
+      if (name === 'mismatch') acp.call.mockResolvedValueOnce({ sessionId: 'different' })
+      if (name === 'owned') acp.call.mockRejectedValueOnce(new Error('owned'))
+      const result = await hive.call(envelope({ op: 'open', backend: 'claude', feed: true,
+        target: { kind: 'resume', cwd: '/project', sessionId: 'saved' } }))
+      expect(result.ok).toBe(false)
+      expect(acp.call).toHaveBeenNthCalledWith(1, { method: 'dsh/sessionHistory', params: {
+        backend: 'claude', workspacePath: '/project', sessionId: 'claude:saved', maxMessages: 100,
+      } })
+      expect(acp.call).toHaveBeenCalledTimes(['mismatch', 'owned'].includes(name) ? 2 : 1)
+      expect(acp.callHive).not.toHaveBeenCalled()
+      expect(acp.openStream).not.toHaveBeenCalled()
+      expect(acp.closeStream).not.toHaveBeenCalled()
+      hive.close()
+    } })))
   })
 
   it('uses only the selected ACP session catalog and requires the adapter to confirm the mode', async () => {

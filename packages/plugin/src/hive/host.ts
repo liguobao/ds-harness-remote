@@ -8,7 +8,7 @@ import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
-import { goCodexHistory } from './codex-history.js'
+import { goAcpHistory, goCodexHistory } from './history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
@@ -16,6 +16,8 @@ import { Room, agentId, maxRoomMembers, roomRequests, type Guest } from './room.
 
 const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
+// ACP native ids can occupy all 256 characters before Go adds the backend.
+const hiveSessionKey = z.union([hiveKey, z.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)])
 const hiveFolder = z.string().min(1).max(4096)
 const lang = z.string().max(32).optional()
 // Go echoes the option id from permission.request. Older clients send only
@@ -28,27 +30,27 @@ const hiveRequest = z.discriminatedUnion('op', [
   ...roomRequests,
   z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('sessions'), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
-  z.object({ op: z.literal('preview'), backend: z.literal('codex'), sessionId: hiveKey, cwd: hiveFolder.optional(),
+  z.object({ op: z.literal('preview'), backend: agentId, sessionId: hiveKey, cwd: hiveFolder.optional(),
     limit: z.number().int().positive().optional() }).strict(),
   z.object({ op: z.literal('frames'), node: nodeName, frames: z.unknown() }).strict(),
   z.object({ op: z.literal('open'), backend: agentId, lang, mode: directMode.optional(), feed: z.literal(true), target: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('create'), cwd: hiveFolder.optional() }).strict(),
     z.object({ kind: z.literal('resume'), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict(),
   ]) }).strict(),
-  z.object({ op: z.literal('mode'), key: hiveKey, mode: directMode }).strict(),
-  z.object({ op: z.literal('attach'), key: hiveKey, feed: z.literal(true) }).strict(),
-  z.object({ op: z.literal('close'), key: hiveKey }).strict(),
-  z.object({ op: z.literal('submit'), key: hiveKey, placement: z.literal('turn').optional(),
+  z.object({ op: z.literal('mode'), key: hiveSessionKey, mode: directMode }).strict(),
+  z.object({ op: z.literal('attach'), key: hiveSessionKey, feed: z.literal(true) }).strict(),
+  z.object({ op: z.literal('close'), key: hiveSessionKey }).strict(),
+  z.object({ op: z.literal('submit'), key: hiveSessionKey, placement: z.literal('turn').optional(),
     input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
-  z.object({ op: z.literal('cancel'), key: hiveKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
-  z.object({ op: z.literal('ask-answer'), key: hiveKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
+  z.object({ op: z.literal('cancel'), key: hiveSessionKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
+  z.object({ op: z.literal('ask-answer'), key: hiveSessionKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
     text: z.string().max(1024).optional() }).strict(),
-  z.object({ op: z.literal('permission'), key: hiveKey, requestId: hiveKey, decision: onceDecision }).strict(),
+  z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
 const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: nodeName }).strict() }).strict() }).strict()
 type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
-type AcpPeer = Pick<AcpPeerBridge, 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
+type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
 
 // Never echo a peer-supplied operation, unknown key, map index or Zod message.
@@ -125,10 +127,10 @@ class Session {
   attempt?: string
 
   constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
-    // Go addresses a saved Codex thread by backend/sessionId. Keep each
+    // Go addresses a saved conversation by backend/sessionId. Keep each
     // live incarnation distinct for feed subscriptions and cancellation.
-    this.key = hiveKey.parse(agent.id + '/' + (agent.acp ? hiveId() : sessionId))
-    this.instanceId = agent.id === 'codex' ? 'codex/' + hiveId() : this.key
+    this.key = hiveSessionKey.parse(agent.id + '/' + sessionId)
+    this.instanceId = agent.id === 'dsh' ? this.key : agent.id + '/' + hiveId()
     this.feed = feeds.id + '/s/' + this.instanceId
   }
 
@@ -441,6 +443,36 @@ export class HiveHost {
     }
   }
 
+  private async acpSessions(backend: string, cwd?: string) {
+    const path = cwd && cwd !== '~' ? cwd : ''
+    const page = record(await this.acp!.call({ method: 'dsh/sessionList', params: {
+      backend, path, offset: 0, limit: 100, prewarm: false,
+    } }))
+    if (this.closed || !Array.isArray(page.items)) throw new Error('unavailable')
+    return page.items.flatMap(value => {
+      const item = record(value)
+      const id = string(item.conversationId)
+      const folder = string(item.cwd)
+      if (!id || !folder || (path && folder !== path)) return []
+      // The ACP gateway already normalizes native dates to Unix milliseconds.
+      const updatedAt = [item.updatedAt, item.createdAt].find((date): date is number =>
+        typeof date === 'number' && Number.isSafeInteger(date) && date > 0)
+      return [{ id, cwd: folder, title: string(item.title), updatedAt }]
+    })
+  }
+
+  private async acpHistory(backend: string, sessionId: string, cwd?: string, limit = 100) {
+    const workspacePath = cwd && cwd !== '~' ? cwd :
+      (await this.acpSessions(backend)).find(item => item.id === sessionId)?.cwd
+    if (!workspacePath) throw new Error('choose-workspace')
+    // The gateway verifies the backend and canonical directory against its own catalog.
+    const page = await this.acp!.call({ method: 'dsh/sessionHistory', params: {
+      backend, sessionId: backend + ':' + sessionId, workspacePath, maxMessages: Math.min(limit, 200),
+    } })
+    if (this.closed) throw new Error('closed')
+    return goAcpHistory(page, workspacePath)
+  }
+
   private async codexHistory(threadId: string, cwd?: string, limit = 100) {
     const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
     if (this.closed) throw new Error('closed')
@@ -455,13 +487,31 @@ export class HiveHost {
     this.opening = true
     try {
       let result: unknown
-      let history: ReturnType<typeof goCodexHistory> | undefined
-      if (agent.id === 'dsh') {
-        if (target.kind !== 'create') throw new Error('unsupported')
+      let history: ReturnType<typeof goCodexHistory | typeof goAcpHistory> | undefined
+      if (target.kind === 'resume') {
+        if (agent.id === 'dsh') throw new Error('unsupported')
+        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
+          if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
+          if (s.room && mode) throw new ModeUnavailable()
+          if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
+          return s
+        }
+        const { sessionId } = target
+        if (agent.acp) {
+          const page = await this.acpHistory(agent.acp, sessionId, target.cwd)
+          if (this.closed || page.running || this.acp!.hasStreamFor(sessionId) ||
+            this.streams.has('session:' + sessionId)) throw new Error('busy')
+          history = page
+          const loaded = record(await this.acp!.call({ method: 'session/load', params: { backend: agent.acp, sessionId } }))
+          result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
+        } else {
+          history = await this.codexHistory(sessionId, target.cwd)
+          result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
+        }
+      } else if (agent.id === 'dsh') {
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
         result = { thread: { id: created.sessionId, cwd: created.cwd } }
       } else if (agent.acp) {
-        if (target.kind !== 'create') throw new Error('unsupported')
         let cwd = target.cwd
         if (!cwd || cwd === '~') {
           const roots = array(await this.acp!.call({ method: 'dsh/workspaceList', params: { backend: agent.acp } }))
@@ -471,15 +521,6 @@ export class HiveHost {
         if (this.closed) throw new Error('closed')
         const created = record(await this.acp!.callHive({ method: 'session/new', params: { backend: agent.acp, cwd } }))
         result = { thread: { id: created.sessionId, cwd } }
-      } else if (target.kind === 'resume') {
-        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
-          if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
-          if (s.room && mode) throw new ModeUnavailable()
-          if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
-          return s
-        }
-        history = await this.codexHistory(target.sessionId, target.cwd)
-        result = await this.peer.call({ method: 'thread/resume', params: { threadId: target.sessionId } })
       } else {
         let cwd = target.cwd
         if (!cwd || cwd === '~') {
@@ -504,13 +545,6 @@ export class HiveHost {
       if (agent.id === 'codex') {
         session.nativeMode = confirmedCodexMode(result)
         session.options = codexOptions
-        if (history) {
-          session.turn = history.turn
-          session.seq = history.seq
-          session.turnId = history.activeTurnId
-          session.busy = !!session.turnId
-          for (const event of history.events) this.feeds.append(session.feed, event)
-        }
       } else if (agent.acp) {
         const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
           backend: agent.acp, sessionId: session.sessionId,
@@ -519,6 +553,13 @@ export class HiveHost {
         const catalog = acpModeCatalog(agent.acp, modes)
         session.options = catalog.options
         session.nativeMode = catalog.current
+      }
+      if (history) {
+        session.turn = history.turn
+        session.seq = history.seq
+        session.turnId = history.activeTurnId
+        session.busy = !!session.turnId
+        for (const event of history.events) this.feeds.append(session.feed, event)
       }
       this.streams.set(session.streamId, session)
       session.state()
@@ -587,7 +628,7 @@ export class HiveHost {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       backends: this.agents().filter(a => !req.only || req.only.includes(a.id)).map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
-        installed: true, resumable: a.id === 'codex' })),
+        installed: true, resumable: a.id === 'codex' || !!a.acp })),
       live: Array.from(this.sessions.values(), session => session.view()),
     }
     if (req.op === 'frames') {
@@ -595,12 +636,17 @@ export class HiveHost {
       return {}
     }
     if (req.op === 'preview') {
-      this.agent(req.backend)
-      const { events, hasEarlier } = await this.codexHistory(req.sessionId, req.cwd, req.limit)
+      const agent = this.agent(req.backend)
+      if (!agent.acp && agent.id !== 'codex') throw new Error('unsupported')
+      const { events, hasEarlier } = agent.acp
+        ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit)
+        : await this.codexHistory(req.sessionId, req.cwd, req.limit)
       return { events, hasEarlier }
     }
     if (req.op === 'sessions') {
-      if (this.agent(req.backend).id !== 'codex') return { sessions: [] }
+      const agent = this.agent(req.backend)
+      if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
+      if (agent.id !== 'codex') return { sessions: [] }
       const result = record(await this.peer.call({ method: 'thread/list', params: { limit: 100, archived: false, cwd: req.cwd } }))
       return { sessions: array(result.data).map(value => {
         const thread = record(value)

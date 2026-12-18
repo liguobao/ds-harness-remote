@@ -135925,12 +135925,35 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/hive/host.ts
 import { randomUUID as randomUUID28 } from "node:crypto";
 
-// packages/plugin/src/hive/codex-history.ts
+// packages/plugin/src/hive/history.ts
 function goCodexHistory(page, threadId, cwd2) {
   if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
+  return {
+    ...projectText(page.records, page.hasMore),
+    cwd: page.header.cwd,
+    turn: page.nextTurn,
+    seq: page.cursor + 1,
+    activeTurnId: page.activeTurnId
+  };
+}
+function goAcpHistory(value, cwd2) {
+  const page = record5(value);
+  if (!Array.isArray(page.events) || typeof page.running !== "boolean" || typeof page.hasMore !== "boolean") {
+    throw new Error("history-unavailable");
+  }
+  const entries = page.events.map((value2) => {
+    const entry2 = normalizeNativeEventEntry(value2);
+    if (!entry2 || !Number.isSafeInteger(entry2.event.seq) || entry2.event.seq < 0) throw new Error("history-invalid");
+    return entry2;
+  });
+  return { ...projectText(entries, page.hasMore), cwd: cwd2, running: page.running, activeTurnId: void 0 };
+}
+function projectText(records, hasMore) {
   const events = [];
+  let seq = 0;
   let turn = 0;
-  for (const { event: event2 } of page.records) {
+  for (const { event: event2 } of records) {
+    seq = Math.max(seq, event2.seq + 1);
     const data2 = record5(event2.data);
     if (typeof data2.turn === "number") turn = data2.turn;
     const base = { seq: event2.seq + 1, time: event2.time, turn };
@@ -135959,14 +135982,7 @@ function goCodexHistory(page, threadId, cwd2) {
   if (start > 0 && !events.slice(start).some((event2) => event2.type === "assistant.message" || event2.type === "user.message")) {
     throw new Error("history-too-large");
   }
-  return {
-    cwd: page.header.cwd,
-    events: events.slice(start),
-    hasEarlier: page.hasMore || start > 0,
-    turn: page.nextTurn,
-    seq: page.cursor + 1,
-    activeTurnId: page.activeTurnId
-  };
+  return { events: events.slice(start), hasEarlier: hasMore || start > 0, turn, seq };
 }
 
 // packages/plugin/src/hive/feed.ts
@@ -136669,6 +136685,7 @@ var Room = class {
 // packages/plugin/src/hive/host.ts
 var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
+var hiveSessionKey = external_exports.union([hiveKey, external_exports.string().max(293).regex(/^(claude|acp:[a-zA-Z0-9_-]{1,32})\/.{1,256}$/)]);
 var hiveFolder = external_exports.string().min(1).max(4096);
 var lang = external_exports.string().max(32).optional();
 var onceDecision = external_exports.discriminatedUnion("kind", [
@@ -136681,7 +136698,7 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("sessions"), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
   external_exports.object({
     op: external_exports.literal("preview"),
-    backend: external_exports.literal("codex"),
+    backend: agentId,
     sessionId: hiveKey,
     cwd: hiveFolder.optional(),
     limit: external_exports.number().int().positive().optional()
@@ -136691,24 +136708,24 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
     external_exports.object({ kind: external_exports.literal("create"), cwd: hiveFolder.optional() }).strict(),
     external_exports.object({ kind: external_exports.literal("resume"), sessionId: hiveKey, cwd: hiveFolder.optional() }).strict()
   ]) }).strict(),
-  external_exports.object({ op: external_exports.literal("mode"), key: hiveKey, mode: directMode }).strict(),
-  external_exports.object({ op: external_exports.literal("attach"), key: hiveKey, feed: external_exports.literal(true) }).strict(),
-  external_exports.object({ op: external_exports.literal("close"), key: hiveKey }).strict(),
+  external_exports.object({ op: external_exports.literal("mode"), key: hiveSessionKey, mode: directMode }).strict(),
+  external_exports.object({ op: external_exports.literal("attach"), key: hiveSessionKey, feed: external_exports.literal(true) }).strict(),
+  external_exports.object({ op: external_exports.literal("close"), key: hiveSessionKey }).strict(),
   external_exports.object({
     op: external_exports.literal("submit"),
-    key: hiveKey,
+    key: hiveSessionKey,
     placement: external_exports.literal("turn").optional(),
     input: external_exports.object({ text: external_exports.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict()
   }).strict(),
-  external_exports.object({ op: external_exports.literal("cancel"), key: hiveKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
+  external_exports.object({ op: external_exports.literal("cancel"), key: hiveSessionKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
   external_exports.object({
     op: external_exports.literal("ask-answer"),
-    key: hiveKey,
+    key: hiveSessionKey,
     ask: hiveKey,
     option: external_exports.enum(["allow-once", "reject"]),
     text: external_exports.string().max(1024).optional()
   }).strict(),
-  external_exports.object({ op: external_exports.literal("permission"), key: hiveKey, requestId: hiveKey, decision: onceDecision }).strict()
+  external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
 var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
@@ -136756,8 +136773,8 @@ var Session2 = class {
     this.sessionId = sessionId;
     this.cwd = cwd2;
     this.agent = agent;
-    this.key = hiveKey.parse(agent.id + "/" + (agent.acp ? hiveId() : sessionId));
-    this.instanceId = agent.id === "codex" ? "codex/" + hiveId() : this.key;
+    this.key = hiveSessionKey.parse(agent.id + "/" + sessionId);
+    this.instanceId = agent.id === "dsh" ? this.key : agent.id + "/" + hiveId();
     this.feed = feeds.id + "/s/" + this.instanceId;
   }
   key;
@@ -137094,6 +137111,37 @@ var HiveHost = class {
       throw error62;
     }
   }
+  async acpSessions(backend, cwd2) {
+    const path = cwd2 && cwd2 !== "~" ? cwd2 : "";
+    const page = record5(await this.acp.call({ method: "dsh/sessionList", params: {
+      backend,
+      path,
+      offset: 0,
+      limit: 100,
+      prewarm: false
+    } }));
+    if (this.closed || !Array.isArray(page.items)) throw new Error("unavailable");
+    return page.items.flatMap((value) => {
+      const item = record5(value);
+      const id7 = string4(item.conversationId);
+      const folder = string4(item.cwd);
+      if (!id7 || !folder || path && folder !== path) return [];
+      const updatedAt = [item.updatedAt, item.createdAt].find((date6) => typeof date6 === "number" && Number.isSafeInteger(date6) && date6 > 0);
+      return [{ id: id7, cwd: folder, title: string4(item.title), updatedAt }];
+    });
+  }
+  async acpHistory(backend, sessionId, cwd2, limit = 100) {
+    const workspacePath = cwd2 && cwd2 !== "~" ? cwd2 : (await this.acpSessions(backend)).find((item) => item.id === sessionId)?.cwd;
+    if (!workspacePath) throw new Error("choose-workspace");
+    const page = await this.acp.call({ method: "dsh/sessionHistory", params: {
+      backend,
+      sessionId: backend + ":" + sessionId,
+      workspacePath,
+      maxMessages: Math.min(limit, 200)
+    } });
+    if (this.closed) throw new Error("closed");
+    return goAcpHistory(page, workspacePath);
+  }
   async codexHistory(threadId, cwd2, limit = 100) {
     const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
     if (this.closed) throw new Error("closed");
@@ -137107,12 +137155,29 @@ var HiveHost = class {
     try {
       let result;
       let history2;
-      if (agent.id === "dsh") {
-        if (target3.kind !== "create") throw new Error("unsupported");
+      if (target3.kind === "resume") {
+        if (agent.id === "dsh") throw new Error("unsupported");
+        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) {
+          if (target3.cwd && target3.cwd !== "~" && target3.cwd !== s.cwd) throw new Error("workspace-mismatch");
+          if (s.room && mode2) throw new ModeUnavailable();
+          if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
+          return s;
+        }
+        const { sessionId } = target3;
+        if (agent.acp) {
+          const page = await this.acpHistory(agent.acp, sessionId, target3.cwd);
+          if (this.closed || page.running || this.acp.hasStreamFor(sessionId) || this.streams.has("session:" + sessionId)) throw new Error("busy");
+          history2 = page;
+          const loaded = record5(await this.acp.call({ method: "session/load", params: { backend: agent.acp, sessionId } }));
+          result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history2.cwd } };
+        } else {
+          history2 = await this.codexHistory(sessionId, target3.cwd);
+          result = await this.peer.call({ method: "thread/resume", params: { threadId: sessionId } });
+        }
+      } else if (agent.id === "dsh") {
         const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
         result = { thread: { id: created.sessionId, cwd: created.cwd } };
       } else if (agent.acp) {
-        if (target3.kind !== "create") throw new Error("unsupported");
         let cwd2 = target3.cwd;
         if (!cwd2 || cwd2 === "~") {
           const roots = array2(await this.acp.call({ method: "dsh/workspaceList", params: { backend: agent.acp } }));
@@ -137122,15 +137187,6 @@ var HiveHost = class {
         if (this.closed) throw new Error("closed");
         const created = record5(await this.acp.callHive({ method: "session/new", params: { backend: agent.acp, cwd: cwd2 } }));
         result = { thread: { id: created.sessionId, cwd: cwd2 } };
-      } else if (target3.kind === "resume") {
-        for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) {
-          if (target3.cwd && target3.cwd !== "~" && target3.cwd !== s.cwd) throw new Error("workspace-mismatch");
-          if (s.room && mode2) throw new ModeUnavailable();
-          if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
-          return s;
-        }
-        history2 = await this.codexHistory(target3.sessionId, target3.cwd);
-        result = await this.peer.call({ method: "thread/resume", params: { threadId: target3.sessionId } });
       } else {
         let cwd2 = target3.cwd;
         if (!cwd2 || cwd2 === "~") {
@@ -137155,13 +137211,6 @@ var HiveHost = class {
       if (agent.id === "codex") {
         session2.nativeMode = confirmedCodexMode(result);
         session2.options = codexOptions;
-        if (history2) {
-          session2.turn = history2.turn;
-          session2.seq = history2.seq;
-          session2.turnId = history2.activeTurnId;
-          session2.busy = !!session2.turnId;
-          for (const event2 of history2.events) this.feeds.append(session2.feed, event2);
-        }
       } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
           backend: agent.acp,
@@ -137171,6 +137220,13 @@ var HiveHost = class {
         const catalog = acpModeCatalog(agent.acp, modes);
         session2.options = catalog.options;
         session2.nativeMode = catalog.current;
+      }
+      if (history2) {
+        session2.turn = history2.turn;
+        session2.seq = history2.seq;
+        session2.turnId = history2.activeTurnId;
+        session2.busy = !!session2.turnId;
+        for (const event2 of history2.events) this.feeds.append(session2.feed, event2);
       }
       this.streams.set(session2.streamId, session2);
       session2.state();
@@ -137237,7 +137293,7 @@ var HiveHost = class {
         label: a.label,
         kind: a.id.startsWith("acp:") ? "acp" : "native",
         installed: true,
-        resumable: a.id === "codex"
+        resumable: a.id === "codex" || !!a.acp
       })),
       live: Array.from(this.sessions.values(), (session3) => session3.view())
     };
@@ -137246,12 +137302,15 @@ var HiveHost = class {
       return {};
     }
     if (req.op === "preview") {
-      this.agent(req.backend);
-      const { events, hasEarlier } = await this.codexHistory(req.sessionId, req.cwd, req.limit);
+      const agent = this.agent(req.backend);
+      if (!agent.acp && agent.id !== "codex") throw new Error("unsupported");
+      const { events, hasEarlier } = agent.acp ? await this.acpHistory(agent.acp, req.sessionId, req.cwd, req.limit) : await this.codexHistory(req.sessionId, req.cwd, req.limit);
       return { events, hasEarlier };
     }
     if (req.op === "sessions") {
-      if (this.agent(req.backend).id !== "codex") return { sessions: [] };
+      const agent = this.agent(req.backend);
+      if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) };
+      if (agent.id !== "codex") return { sessions: [] };
       const result = record5(await this.peer.call({ method: "thread/list", params: { limit: 100, archived: false, cwd: req.cwd } }));
       return { sessions: array2(result.data).map((value) => {
         const thread = record5(value);

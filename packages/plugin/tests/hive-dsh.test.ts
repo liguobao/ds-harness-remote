@@ -23,7 +23,7 @@ function fixture(headerId = 'native', mixed = false) {
     }
     return queue
   })
-  const acp = { call: vi.fn().mockResolvedValue([{ path: '/project' }]), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(),
+  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn().mockResolvedValue([{ path: '/project' }]), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn(),
     callHive: vi.fn(async ({ method, params }) => method === 'session/new' ? { sessionId: params.backend } : {}) }
   const hive = new HiveHost(codex, () => mixed, mixed ? acp : undefined, () => ['pi', 'antigravity'], { bridge: { call }, gateway: { open } })
   const send = (req: unknown) => hive.call(envelope(req))
