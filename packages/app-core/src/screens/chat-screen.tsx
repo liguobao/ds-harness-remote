@@ -2752,7 +2752,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onOpenSession={targetSession => void openSession(targetSession)}
             />
           )}
-          {queueItems.length > 0 && <QueueDock items={queueItems} />}
+          {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display

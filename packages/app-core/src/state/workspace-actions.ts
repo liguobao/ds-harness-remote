@@ -438,6 +438,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return false
       }
       set({ favoriteWorkspaces: next })
+      triggerSelectionHaptic()
       return true
     },
 

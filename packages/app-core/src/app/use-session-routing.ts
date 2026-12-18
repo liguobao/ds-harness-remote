@@ -223,6 +223,7 @@ export function useSessionRouting({
       name: 'connecting',
       deviceId: device.deviceId,
       sheet: true,
+      manual: true,
       ...(targetItem !== undefined
         ? { sessionId: targetItem.sessionId, sessionMode: targetItem.mode }
         : { openAttentionInbox: true }),

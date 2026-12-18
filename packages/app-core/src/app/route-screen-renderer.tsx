@@ -120,7 +120,7 @@ export function renderRouteScreen({
         <DeviceDetailScreen
           device={entryDevice}
           onBack={nav.pop}
-          onConnect={() => nav.replace({ name: 'connecting', deviceId: entryDevice.deviceId })}
+          onConnect={() => nav.replace({ name: 'connecting', deviceId: entryDevice.deviceId, manual: true })}
           onOpenMembershipPlan={openMembershipPlan}
           onWorkspaces={nav.goHomeChat}
         />

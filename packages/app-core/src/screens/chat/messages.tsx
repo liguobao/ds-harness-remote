@@ -1920,10 +1920,11 @@ function QuestionCard({ item, busy, onRespond }: {
 }
 
 /** Compact DSH QueueDock mirror: queued prompts waiting for the next turn. */
-export function QueueDock({ items, onSteer, showSteer = true, disabled = false, collapsible = false }: {
+export function QueueDock({ sessionId, items, onSteer, showSteer = true, disabled = false, collapsible = false }: {
+  sessionId: string
   collapsible?: boolean
   items: { id?: string; rpcId?: string; preview: string }[]
-  onSteer?: (id: string, rpcId?: string) => Promise<void>
+  onSteer?: (id: string, rpcId?: string) => Promise<boolean>
   showSteer?: boolean
   disabled?: boolean
 }) {
@@ -1935,12 +1936,15 @@ export function QueueDock({ items, onSteer, showSteer = true, disabled = false, 
   const handleQueueAction = async (itemId: string, action: 'steer' | 'remove', rpcId?: string) => {
     if (pendingIdsRef.current.has(itemId)) return
     pendingIdsRef.current.add(itemId)
-    if (action === 'steer') triggerLightHaptic()
-    else triggerSelectionHaptic()
     setPendingById(current => ({ ...current, [itemId]: action }))
     try {
-      if (action === 'steer' && onSteer !== undefined) await onSteer(itemId, rpcId)
-      else await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      const applied = action === 'steer' && onSteer !== undefined
+        ? await onSteer(itemId, rpcId)
+        : await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      if (applied && useAppStore.getState().selectedSession?.sessionId === sessionId) {
+        if (action === 'steer') triggerLightHaptic()
+        else triggerSelectionHaptic()
+      }
     } finally {
       pendingIdsRef.current.delete(itemId)
       setPendingById(current => {

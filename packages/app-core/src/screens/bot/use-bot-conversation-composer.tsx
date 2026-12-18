@@ -1,4 +1,4 @@
-import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
+import { triggerLightHaptic, triggerResultHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
@@ -385,6 +385,9 @@ export function useBotConversationComposer({
       const result = await perform(message.endpoint, payload)
       if (!result.ok) {
         restoreFailedDraft()
+        if (mountedRef.current && !activeRequest.signal.aborted && sessionIdRef.current === sendSessionId) {
+          triggerResultHaptic('error')
+        }
         return false
       }
       if (mountedRef.current && !activeRequest.signal.aborted && sessionIdRef.current === sendSessionId) {
@@ -426,7 +429,7 @@ export function useBotConversationComposer({
   const send = useCallback((action?: BusySendMode) => sendSubmission(draftRef.current, true, action), [sendSubmission])
 
   const steerQueueItem = useCallback(async (id: string, rpcId?: string) => {
-    if (disabled || (!botRunning && !sessionRunning)) return
+    if (disabled || (!botRunning && !sessionRunning)) return false
     const activeRequest = requestRef.current
     try {
       const result = await steerBotQueueItem({
@@ -439,8 +442,10 @@ export function useBotConversationComposer({
         updateQueue: (itemId, itemRpcId) => useAppStore.getState().updateQueueItem(itemId, 'steer', itemRpcId),
       })
       if (!result && mountedRef.current && !activeRequest.signal.aborted) setError(s.bots.unavailable)
+      return result
     } catch (reason) {
       if (mountedRef.current && !activeRequest.signal.aborted) setError(reason instanceof Error ? reason.message : s.bots.unavailable)
+      return false
     }
   }, [disabled, botRunning, sessionRunning, requestRef, sessionId, bot, perform, mountedRef, setError])
 
@@ -470,15 +475,20 @@ export function useBotConversationComposer({
   const onSendPrompt = useCallback(async (promptText: string) => {
     const trimmed = promptText.trim()
     if (!trimmed || disabled) return false
+    const activeRequest = requestRef.current
+    const sendSessionId = sessionId
     try {
       const message = botMessageRequest(state, logicalOwnerId, trimmed)
       const result = await perform(message.endpoint, message.payload)
-      if (result.ok) triggerSelectionHaptic()
+      if (mountedRef.current && !activeRequest.signal.aborted && sessionIdRef.current === sendSessionId) {
+        if (result.ok) triggerSelectionHaptic()
+        else triggerResultHaptic('error')
+      }
       return result.ok
     } catch {
       return false
     }
-  }, [disabled, state, logicalOwnerId, perform])
+  }, [disabled, state, logicalOwnerId, perform, requestRef, sessionId, mountedRef, sessionIdRef])
 
   const composerLabel = bot ? s.bots.askBot(bot.name) : room ? s.bots.askBot(room.name) : s.bots.message
   const hasComposerContent = draft.trim().length > 0 || stagedReferences.length > 0 || stagedImages.length > 0 || stagedFiles.length > 0

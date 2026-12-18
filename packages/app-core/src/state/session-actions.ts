@@ -1798,7 +1798,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!get().sessions.some(item => item.sessionId === sessionId) && generation === runtime.connectionGeneration) {
           await get().syncHarnessCatalog()
         }
-        triggerLightHaptic()
+        if (generation === runtime.connectionGeneration) triggerLightHaptic()
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false

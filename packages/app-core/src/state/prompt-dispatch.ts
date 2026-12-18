@@ -343,10 +343,16 @@ export function prepareOptimisticPrompt(
   }
 }
 
-function finishStandardPromptSend(set: SessionAccess['set'], mode: 'send' | 'steer' = 'send'): 'sent' {
+function finishStandardPromptSend(
+  set: SessionAccess['set'],
+  mode: 'send' | 'steer',
+  isCurrentTarget: () => boolean,
+): 'sent' {
   set(state => state.busyAction === 'send-message' ? { busyAction: undefined } : {})
-  if (mode === 'steer') triggerLightHaptic()
-  else triggerSelectionHaptic()
+  if (isCurrentTarget()) {
+    if (mode === 'steer') triggerLightHaptic()
+    else triggerSelectionHaptic()
+  }
   return 'sent'
 }
 
@@ -455,10 +461,10 @@ export async function dispatchCodexPrompt(
     : undefined
   if (activeTurnId !== undefined) {
     await client.request('turn/steer', { threadId, expectedTurnId: activeTurnId, input: promptInput })
-    return finishStandardPromptSend(set, 'steer')
+    return finishStandardPromptSend(set, 'steer', isCurrentTarget)
   }
   const earlyOutcome = await startCodexTurn(access, session, client, threadId, promptInput, optimisticId, isCurrentTarget)
-  return earlyOutcome ?? finishStandardPromptSend(set)
+  return earlyOutcome ?? finishStandardPromptSend(set, 'send', isCurrentTarget)
 }
 
 /** Stage 4b: dispatch a prompt over an ACP-managed backend data plane. */
@@ -477,6 +483,10 @@ export async function dispatchAcpPrompt(
   // prompting. After WebRTC flaps / Metro reload the module-level handle
   // can point at a dead core while RPC still works on a new one.
   const streamGeneration = runtime.sessionLoadGeneration
+  const connectionGeneration = runtime.connectionGeneration
+  const isCurrentTarget = () => streamGeneration === runtime.sessionLoadGeneration
+    && connectionGeneration === runtime.connectionGeneration
+    && get().selectedSession?.sessionId === session.sessionId
   await runtime.ensureCursorStream(session, () => streamGeneration === runtime.sessionLoadGeneration
     && get().selectedSession?.sessionId === session.sessionId)
   set(state => ({
@@ -522,7 +532,7 @@ export async function dispatchAcpPrompt(
         : state.selectedSession,
     }))
   }
-  return finishStandardPromptSend(set)
+  return finishStandardPromptSend(set, 'send', isCurrentTarget)
 }
 
 function resolveHarnessAckSendState(
@@ -593,6 +603,12 @@ export async function dispatchHarnessPrompt(
   images: PromptImage[],
   prepared: PreparedOptimisticPrompt,
 ): Promise<SendMessageResult> {
+  const { get, set, runtime } = access
+  const connectionGeneration = runtime.connectionGeneration
+  const sessionLoadGeneration = runtime.sessionLoadGeneration
+  const isCurrentTarget = () => connectionGeneration === runtime.connectionGeneration
+    && sessionLoadGeneration === runtime.sessionLoadGeneration
+    && get().selectedSession?.sessionId === session.sessionId
   await access.runtime.connection.requireProxy().sessionPrompt(
     session.sessionId,
     text,
@@ -602,9 +618,11 @@ export async function dispatchHarnessPrompt(
     prepared.harnessSendMode,
   )
   reconcileHarnessPromptAck(access.set, session.sessionId, prepared)
-  if (prepared.harnessSendMode === 'steer' && prepared.runningAtSend) triggerLightHaptic()
-  else triggerSelectionHaptic()
-  return 'sent'
+  return finishStandardPromptSend(
+    set,
+    prepared.harnessSendMode === 'steer' && prepared.runningAtSend ? 'steer' : 'send',
+    isCurrentTarget,
+  )
 }
 
 /**
