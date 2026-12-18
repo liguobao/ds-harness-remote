@@ -7,6 +7,7 @@ import { extractText } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
+import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { Room, agentId, roomRequests, type Guest } from './room.js'
 
 const hiveKey = z.string().min(1).max(256)
@@ -44,6 +45,7 @@ class Session {
   readonly approvals = new Map<string, JsonRecord>()
   readonly submitted = new Set<string>()
   readonly feed: string
+  native?: DshSession
   room?: Room
   seat?: string
   turn = 0
@@ -53,7 +55,7 @@ class Session {
   attempt?: string
 
   constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
-    this.key = agent.id + '/' + hiveId()
+    this.key = agent.id + '/' + (agent.id === 'dsh' ? sessionId : hiveId())
     this.feed = feeds.id + '/s/' + this.key
   }
 
@@ -117,7 +119,7 @@ class Session {
     this.emit('assistant.delta', { attemptId, index: 0, delta: { kind: 'text', text } })
   }
 
-  private message(attemptId: string, text: string) {
+  message(attemptId: string, text: string) {
     this.room?.answer(this, text)
     this.emit('assistant.message', { canonical: true, attemptId, anchor: attemptId, blocks: [{ type: 'text', text }] })
   }
@@ -151,8 +153,7 @@ class Session {
   }
 }
 
-// Only projects the authenticated peer's Codex and ACP sessions. No parallel App Server,
-// shell, credential store, or Harness session is created here.
+// All seats use this authenticated connection's own Gateway or backend peers.
 export class HiveHost {
   private readonly feeds = new HiveFeeds(
     (room, host) => this.rooms.get(room)?.invited(host) === true,
@@ -161,6 +162,7 @@ export class HiveHost {
   private readonly rooms = new Map<string, Room>()
   private readonly sessions = new Map<string, Session>()
   private readonly streams = new Map<string, Session>()
+  private readonly lifetime = new AbortController()
   private opening = false
   private closed = false
   constructor(
@@ -168,10 +170,12 @@ export class HiveHost {
     private readonly available: () => boolean,
     private readonly acp?: AcpPeer,
     private readonly backends: () => string[] = () => [],
+    private readonly dsh?: DshCarrier,
   ) {}
 
   private agents(): Agent[] {
     const agents: Agent[] = this.available() ? [{ id: 'codex', label: 'Codex' }] : []
+    if (this.dsh) agents.unshift({ id: 'dsh', label: 'DSH' })
     if (this.acp) for (const acp of this.backends()) {
       agents.push({ id: acp === 'claude' ? acp : 'acp:' + acp, label: acpBackendLabel(acp), acp })
     }
@@ -214,7 +218,7 @@ export class HiveHost {
 
   consume(data: CodexAppFrameData | CodexAppStreamClosedData): boolean {
     const session = this.streams.get(data.streamId)
-    if (!session || session.agent.acp) return false
+    if (!session || session.native || session.agent.acp) return false
     if ('frame' in data) {
       const pending = session.approvals.size
       const busy = session.busy
@@ -238,7 +242,11 @@ export class HiveHost {
     this.opening = true
     try {
       let result: unknown
-      if (agent.acp) {
+      if (agent.id === 'dsh') {
+        if (target.kind !== 'create') throw new Error('unsupported')
+        const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
+        result = { thread: { id: created.sessionId, cwd: created.cwd } }
+      } else if (agent.acp) {
         if (target.kind !== 'create') throw new Error('unsupported')
         let cwd = target.cwd
         if (!cwd || cwd === '~') {
@@ -273,7 +281,15 @@ export class HiveHost {
       this.streams.set(session.streamId, session)
       session.state()
       try {
-        if (agent.acp) {
+        if (agent.id === 'dsh') {
+          session.native = new DshSession(this.dsh!, session.sessionId)
+          await session.native.follow(this.lifetime.signal, (kind, answer) => {
+            if (!session.busy || this.closed) return
+            if (answer && kind === 'completed') session.message(String(session.turn), answer)
+            session.finish(kind)
+            this.publish()
+          }, () => this.forget(session))
+        } else if (agent.acp) {
           this.streams.set('session:' + session.sessionId, session)
           await this.acp!.openStream({ streamId: session.streamId, sessionId: session.sessionId })
         } else await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
@@ -302,7 +318,7 @@ export class HiveHost {
     if (this.closed) throw new Error('closed')
     if (req.op === 'list') return {
       backends: this.agents().filter(a => !req.only || req.only.includes(a.id)).map(a => ({ id: a.id, label: a.label, kind: a.id.startsWith('acp:') ? 'acp' : 'native',
-        installed: true, resumable: !a.acp })),
+        installed: true, resumable: a.id === 'codex' })),
       live: Array.from(this.sessions.values(), session => session.view()),
     }
     if (req.op === 'frames') {
@@ -310,7 +326,7 @@ export class HiveHost {
       return {}
     }
     if (req.op === 'sessions') {
-      if (this.agent(req.backend).acp) return { sessions: [] }
+      if (this.agent(req.backend).id !== 'codex') return { sessions: [] }
       const result = record(await this.peer.call({ method: 'thread/list', params: { limit: 100, archived: false, cwd: req.cwd } }))
       return { sessions: array(result.data).map(value => {
         const thread = record(value)
@@ -393,6 +409,10 @@ export class HiveHost {
       session.state()
       this.publish()
       try {
+        if (session.native) {
+          await session.native.submit(text)
+          return { accepted: true }
+        }
         if (backend) {
           const reply = record(await this.acp!.callHive({ method: 'session/prompt', params: { backend, sessionId: threadId, prompt: [{ type: 'text', text }] } }))
           if (!reply.accepted) throw new Error('not-accepted')
@@ -411,7 +431,9 @@ export class HiveHost {
       }
     }
     if (req.op === 'cancel') {
-      if (!session.turnId || (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session.turn))) {
+      if (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session.turn)) return { outcome: 'unknown' }
+      if (session.native) return { outcome: await session.native.cancel() ? 'requested' : 'unknown' }
+      if (!session.turnId) {
         return { outcome: 'unknown' }
       }
       if (backend) await this.acp!.call({ method: 'session/cancel', params: { sessionId: threadId } })
@@ -436,6 +458,7 @@ export class HiveHost {
   }
 
   private async closeStream(session: Session) {
+    if (session.native) return session.native.close()
     const peer = session.agent.acp ? this.acp! : this.peer
     return peer.closeStream({ streamId: session.streamId })
   }
@@ -449,6 +472,7 @@ export class HiveHost {
 
   close() {
     this.closed = true
+    this.lifetime.abort()
     this.rooms.clear()
     this.sessions.clear()
     this.streams.clear()

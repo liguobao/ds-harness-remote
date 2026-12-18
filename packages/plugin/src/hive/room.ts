@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HiveFeeds, hiveId } from './feed.js'
 
-export const agentId = z.string().regex(/^(codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
+export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
 const roomAgent = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})(@[a-zA-Z0-9_-]{1,64})?$/)
 const roomIdSchema = z.string().min(1).max(64)
 const roomTextSchema = z.string().trim().min(1).max(16384)

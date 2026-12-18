@@ -80505,7 +80505,7 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
     assertCurrent();
     if (totalBytes > workspaceUploadMaxBytes(client.getStats?.().mode, features.memberRelayUpload)) throw new Error("UPLOAD_TRANSPORT_LIMIT");
   };
-  const call = async (method, params) => {
+  const call2 = async (method, params) => {
     check2();
     const result = await client.rpc(method, params, signal);
     check2();
@@ -80519,7 +80519,7 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
       uploadId: external_exports.literal(uploadId),
       chunkBytes: external_exports.number().int().min(1).max(binary ? BINARY_UPLOAD_CHUNK_BYTES : CHUNK),
       encoding: external_exports.literal("binary-v1").optional()
-    }).parse(await call("workspace.upload.open", { ...scope3, name: name2, totalBytes, ...binary ? { encoding: "binary-v1" } : {} }));
+    }).parse(await call2("workspace.upload.open", { ...scope3, name: name2, totalBytes, ...binary ? { encoding: "binary-v1" } : {} }));
     if (opened.encoding !== (binary ? "binary-v1" : void 0)) throw new Error("UPLOAD_ENCODING_MISMATCH");
     let offset2 = 0;
     while (offset2 < totalBytes) {
@@ -80529,7 +80529,7 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
       if (failed) throw new Error("UPLOAD_CHUNK_FAILED");
       if (chunk.length !== length) throw new Error("LOCAL_UPLOAD_FILE_CHANGED");
       const next = offset2 + chunk.length;
-      const ack = call(binary ? "workspace.upload.chunk.binary" : "workspace.upload.chunk", {
+      const ack = call2(binary ? "workspace.upload.chunk.binary" : "workspace.upload.chunk", {
         ...scope3,
         offset: offset2,
         data: binary ? chunk : Buffer.from(chunk).toString("base64")
@@ -80548,7 +80548,7 @@ async function uploadWorkspaceSource(client, sessionId, name2, totalBytes, signa
     await beforeCommit?.();
     check2();
     committing = true;
-    const result = external_exports.object({ name: external_exports.string().min(1), path: external_exports.string().min(1), bytes: external_exports.literal(totalBytes) }).parse(await call("workspace.upload.commit", scope3));
+    const result = external_exports.object({ name: external_exports.string().min(1), path: external_exports.string().min(1), bytes: external_exports.literal(totalBytes) }).parse(await call2("workspace.upload.commit", scope3));
     return { status: "accepted", ...result };
   } catch {
     await Promise.all(pending);
@@ -85417,12 +85417,12 @@ var AcpLiveProjection = class {
       const terminal = status2 === "completed" || status2 === "failed";
       const termDelta = record5(record5(update._meta).terminal_output).data;
       if (this.context.backend === "pi") {
-        const call2 = follow.piToolCalls.get(callId) ?? { name: toolName };
-        if (typeof update.title === "string") call2.name = update.title;
-        if (update.rawInput != null) call2.input = update.rawInput;
+        const call3 = follow.piToolCalls.get(callId) ?? { name: toolName };
+        if (typeof update.title === "string") call3.name = update.title;
+        if (update.rawInput != null) call3.input = update.rawInput;
         const titleArguments2 = commandTitleArguments(update);
-        if (titleArguments2 !== "") call2.titleArguments = titleArguments2;
-        follow.piToolCalls.set(callId, call2);
+        if (titleArguments2 !== "") call3.titleArguments = titleArguments2;
+        follow.piToolCalls.set(callId, call3);
         const output2 = piToolResult(update);
         if (typeof termDelta === "string") {
           const buffered = follow.piToolOutputs.get(callId) ?? { text: "", overflow: false };
@@ -85444,9 +85444,9 @@ var AcpLiveProjection = class {
             step: follow.piStep ?? 1,
             callId,
             toolCallId: callId,
-            name: call2.name,
-            toolName: call2.name,
-            arguments: toolCallArguments(call2, update),
+            name: call3.name,
+            toolName: call3.name,
+            arguments: toolCallArguments(call3, update),
             status: terminal ? status2 === "failed" ? "failed" : "finished" : "running"
           });
           follow.activeToolCalls.add(callId);
@@ -85490,13 +85490,13 @@ var AcpLiveProjection = class {
         follow.piToolOutputs.set(callId, buffered);
       }
       const existingCall = follow.piToolCalls.get(callId);
-      const call = existingCall ?? { name: toolName };
-      if (typeof update.title === "string") call.name = update.title;
-      if (update.parameters !== void 0) call.input = update.parameters;
-      else if (update.rawInput != null) call.input = update.rawInput;
+      const call2 = existingCall ?? { name: toolName };
+      if (typeof update.title === "string") call2.name = update.title;
+      if (update.parameters !== void 0) call2.input = update.parameters;
+      else if (update.rawInput != null) call2.input = update.rawInput;
       const titleArguments = commandTitleArguments(update);
-      if (titleArguments !== "") call.titleArguments = titleArguments;
-      follow.piToolCalls.set(callId, call);
+      if (titleArguments !== "") call2.titleArguments = titleArguments;
+      follow.piToolCalls.set(callId, call2);
       if (!follow.activeToolCalls.has(callId)) {
         if (!terminal && kind === "tool_call_update" && status2 !== "in_progress" && status2 !== "pending") {
           if (session2 !== void 0) session2.updatedAt = Date.now();
@@ -85512,10 +85512,10 @@ var AcpLiveProjection = class {
           turn: follow.turn,
           step: 1,
           callId,
-          name: call.name,
-          arguments: toolCallArguments(call, update),
+          name: call2.name,
+          arguments: toolCallArguments(call2, update),
           toolCallId: callId,
-          toolName: call.name,
+          toolName: call2.name,
           status: status2 === "completed" ? "finished" : status2 === "failed" ? "failed" : "running"
         });
         if (!terminal) follow.activeToolCalls.add(callId);
@@ -85815,10 +85815,10 @@ var AcpLiveProjection = class {
 function nonNegativeNumber(value) {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : void 0;
 }
-function toolCallArguments(call, update) {
-  if (typeof call.input === "string") return call.input;
-  if (isRecord6(call.input)) return JSON.stringify(call.input);
-  return call.titleArguments ?? commandTitleArguments(update);
+function toolCallArguments(call2, update) {
+  if (typeof call2.input === "string") return call2.input;
+  if (isRecord6(call2.input)) return JSON.stringify(call2.input);
+  return call2.titleArguments ?? commandTitleArguments(update);
 }
 function normalizeAcpUsage(value) {
   if (!isRecord6(value)) return void 0;
@@ -91594,7 +91594,7 @@ var CodexLiveProjection = class {
     if (itemId === void 0) return;
     if (!follow.startedItems.has(itemId)) follow.startedItems.add(itemId);
     if (follow.liveItems.get(itemId) !== item) follow.liveItems.set(itemId, item);
-    const call = itemEvents(
+    const call2 = itemEvents(
       item,
       follow.turn,
       1,
@@ -91602,8 +91602,8 @@ var CodexLiveProjection = class {
       this.context.modelSelection(follow.sessionId),
       follow.sessionId
     ).find((event2) => event2.type === "tool/call");
-    if (call !== void 0 && !follow.liveToolResultSeq.has(`${itemId}:call`)) {
-      this.pushEvent(follow, call.type, call.data, call.view);
+    if (call2 !== void 0 && !follow.liveToolResultSeq.has(`${itemId}:call`)) {
+      this.pushEvent(follow, call2.type, call2.data, call2.view);
       follow.liveToolResultSeq.set(`${itemId}:call`, -1);
     }
   }
@@ -93939,7 +93939,7 @@ var CHUNK_BYTES = 256 * 1024;
 var identity = external_exports.object({ absolutePath: external_exports.string().min(1), version: external_exports.string().min(1), bytes: external_exports.number().int().min(0).max(MAX_BYTES) });
 var chunkSchema2 = identity.extend({ offset: external_exports.number().int().min(0), data: external_exports.instanceof(Uint8Array), eof: external_exports.boolean() });
 async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurrent, downloads = join4(homedir(), "Downloads")) {
-  const call = async (method, extra2 = {}) => {
+  const call2 = async (method, extra2 = {}) => {
     signal.throwIfAborted();
     const result = await gateway.invoke({
       namespace: "workspaceFiles",
@@ -93951,7 +93951,7 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
     assertCurrent();
     return result;
   };
-  const before = identity.parse(await call("stat"));
+  const before = identity.parse(await call2("stat"));
   await mkdir2(downloads, { recursive: true });
   const directory = await mkdtemp(join4(downloads, "dsh-remote-"));
   const name2 = (path.split(/[\\/]/).at(-1) ?? "").replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 120);
@@ -93962,7 +93962,7 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
       let offset2 = 0;
       for (; ; ) {
         const length = Math.min(CHUNK_BYTES, Math.max(1, before.bytes - offset2));
-        const chunk = chunkSchema2.parse(await call("readBytes", { range: { offset: offset2, length } }));
+        const chunk = chunkSchema2.parse(await call2("readBytes", { range: { offset: offset2, length } }));
         if (chunk.absolutePath !== before.absolutePath || chunk.version !== before.version || chunk.bytes !== before.bytes || chunk.offset !== offset2 || chunk.data.length > length || offset2 + chunk.data.length > before.bytes || (chunk.eof ? offset2 + chunk.data.length !== before.bytes : chunk.data.length === 0)) {
           throw new Error("REMOTE_FILE_CHANGED_OR_INVALID_CHUNK");
         }
@@ -93970,7 +93970,7 @@ async function downloadRemoteFile(gateway, sessionId, path, signal, assertCurren
         offset2 += chunk.data.length;
         if (chunk.eof) break;
       }
-      const after = identity.parse(await call("stat"));
+      const after = identity.parse(await call2("stat"));
       if (after.absolutePath !== before.absolutePath || after.version !== before.version || after.bytes !== before.bytes) {
         throw new Error("REMOTE_FILE_CHANGED");
       }
@@ -111378,18 +111378,18 @@ var details = /* @__PURE__ */ new WeakMap();
 var MAX_CACHE = 16 * 1024 * 1024;
 var size = (v) => Buffer.byteLength(JSON.stringify(v), "utf8");
 async function previewCall(peer, input4, invoke) {
-  const call = object4(input4), params = object4(call.params);
-  if (call.method === "dsh/historyDetail") {
-    if (Object.keys(call).some((k) => !["method", "params"].includes(k)) || Object.keys(params).some((k) => !["threadId", "detailId"].includes(k)) || typeof params.threadId !== "string" || typeof params.detailId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid history detail request.");
+  const call2 = object4(input4), params = object4(call2.params);
+  if (call2.method === "dsh/historyDetail") {
+    if (Object.keys(call2).some((k) => !["method", "params"].includes(k)) || Object.keys(params).some((k) => !["threadId", "detailId"].includes(k)) || typeof params.threadId !== "string" || typeof params.detailId !== "string") throw new RpcError("INVALID_MESSAGE", "Invalid history detail request.");
     const detail = details.get(peer)?.get(params.detailId);
     if (!detail || detail.threadId !== params.threadId || detail.until < Date.now()) throw new RpcError("HISTORY_DETAIL_EXPIRED", "Tool details expired. Reopen the conversation and try again.");
     await invoke({ method: "thread/read", params: { threadId: detail.threadId, includeTurns: false } });
     return detail.record;
   }
-  if (call.previewHistory !== true) return invoke(input4);
-  if (call.method !== "dsh/sessionHistory" || Object.keys(call).some((k) => !["method", "params", "previewHistory"].includes(k)))
+  if (call2.previewHistory !== true) return invoke(input4);
+  if (call2.method !== "dsh/sessionHistory" || Object.keys(call2).some((k) => !["method", "params", "previewHistory"].includes(k)))
     throw new RpcError("INVALID_MESSAGE", "History preview is read-only.");
-  const result = object4(await invoke({ method: call.method, params: call.params }));
+  const result = object4(await invoke({ method: call2.method, params: call2.params }));
   if (!Array.isArray(result.records) || typeof params.threadId !== "string") return result;
   let cache = details.get(peer);
   if (!cache) details.set(peer, cache = /* @__PURE__ */ new Map());
@@ -116070,9 +116070,9 @@ var CODEX_RPC_HANDLERS = {
   "turn/steer": handleTurnSteer,
   "turn/interrupt": handleTurnInterrupt
 };
-async function dispatchCodexRpcCall(ctx, connectionId, call, assertCurrent, diagnosticScope) {
+async function dispatchCodexRpcCall(ctx, connectionId, call2, assertCurrent, diagnosticScope) {
   assertCurrent();
-  return CODEX_RPC_HANDLERS[call.method](ctx, connectionId, call.params, assertCurrent, diagnosticScope);
+  return CODEX_RPC_HANDLERS[call2.method](ctx, connectionId, call2.params, assertCurrent, diagnosticScope);
 }
 
 // packages/plugin/src/codex/thread-lifecycle.ts
@@ -116388,13 +116388,13 @@ var CodexRemoteDomain = class {
   }
   async call(connectionId, input4) {
     const envelope = parseCallEnvelope(input4);
-    const call = parseCodexCall(envelope.method, envelope.params);
+    const call2 = parseCodexCall(envelope.method, envelope.params);
     const assertCurrent = this.captureCallScope(connectionId);
     const diagnosticScope = { authorized: false };
-    const threadId = threadIdFromParams(call.params);
+    const threadId = threadIdFromParams(call2.params);
     const action = async () => {
       try {
-        const result = await dispatchCodexRpcCall(this.rpcContext, connectionId, call, assertCurrent, diagnosticScope);
+        const result = await dispatchCodexRpcCall(this.rpcContext, connectionId, call2, assertCurrent, diagnosticScope);
         assertCurrent();
         return result;
       } catch (error62) {
@@ -123436,32 +123436,32 @@ async function hydrateTranscriptRecords(conversationId, sessionId, records, opti
       }
       if (Array.isArray(record15.tool_calls)) {
         const seenNames = /* @__PURE__ */ new Map();
-        for (const call of record15.tool_calls) {
-          const toolName = typeof call.name === "string" && call.name.length > 0 ? call.name : "tool";
+        for (const call2 of record15.tool_calls) {
+          const toolName = typeof call2.name === "string" && call2.name.length > 0 ? call2.name : "tool";
           const count = seenNames.get(toolName) ?? 0;
           seenNames.set(toolName, count + 1);
           const callId = count === 0 ? `${record15.step_index}:${toolName}` : `${record15.step_index}:${toolName}:${count}`;
-          const isError = call.status === "ERROR";
+          const isError = call2.status === "ERROR";
           push2("tool/call", {
             turn: currentTurn,
             step: 1,
             callId,
             name: toolName,
-            arguments: typeof call.args === "object" && call.args !== null ? JSON.stringify(call.args) : "{}",
+            arguments: typeof call2.args === "object" && call2.args !== null ? JSON.stringify(call2.args) : "{}",
             toolCallId: callId,
             toolName,
             status: isError ? "failed" : "finished"
           }, time3, false);
-          if (call.status !== "CALLING" && call.status !== "EXECUTING") {
-            const reply = agyReply(call.result);
+          if (call2.status !== "CALLING" && call2.status !== "EXECUTING") {
+            const reply = agyReply(call2.result);
             const images = acpOutputImages(reply.images, `${sessionId}:${callId}`);
             let resultText = "";
             if (images.length) resultText = reply.text;
-            else if (typeof call.result === "string") {
-              resultText = call.result;
-            } else if (call.result !== void 0 && call.result !== null) {
+            else if (typeof call2.result === "string") {
+              resultText = call2.result;
+            } else if (call2.result !== void 0 && call2.result !== null) {
               try {
-                resultText = JSON.stringify(call.result);
+                resultText = JSON.stringify(call2.result);
               } catch {
                 resultText = "";
               }
@@ -124711,30 +124711,30 @@ var AcpRemoteGateway = class {
   }
   async call(connectionId, input4, historySignal, hostMcpServers = []) {
     const envelope = parseCallEnvelope2(input4);
-    const call = parseAcpCall(envelope.method, envelope.params);
-    const sessionId = sessionIdFromParams(call.method, call.params);
-    const backend = typeof call.params.backend === "string" ? call.params.backend : call.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call.params).backend : call.method === "session/new" ? this.defaultBackend() : sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
+    const call2 = parseAcpCall(envelope.method, envelope.params);
+    const sessionId = sessionIdFromParams(call2.method, call2.params);
+    const backend = typeof call2.params.backend === "string" ? call2.params.backend : call2.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call2.params).backend : call2.method === "session/new" ? this.defaultBackend() : sessionId ? this.sessionBackends.get(sessionId) ?? this.defaultBackend() : void 0;
     const assertScope = this.captureCallScope(connectionId, typeof backend === "string" ? backend : this.defaultBackend());
     const assertCurrent = () => {
       historySignal?.throwIfAborted();
       assertScope();
     };
     const diagnosticScope = { authorized: false };
-    const reserve = backend === "opencode" && sessionId !== void 0 && ["session/load", "session/prompt", "dsh/selectModel"].includes(call.method);
+    const reserve = backend === "opencode" && sessionId !== void 0 && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method);
     if (reserve) {
       if (this.archivingSessions.has(sessionId)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
       this.opencodeOperations.set(sessionId, (this.opencodeOperations.get(sessionId) ?? 0) + 1);
     }
-    const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(call.method) ? `${backend}:${sessionId}` : void 0;
+    const pin = backend !== void 0 && sessionId !== void 0 && PINNED_SESSION_METHODS.has(call2.method) ? `${backend}:${sessionId}` : void 0;
     if (pin) this.sessionOperations.set(pin, (this.sessionOperations.get(pin) ?? 0) + 1);
     try {
-      const result = await this.callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal, hostMcpServers);
+      const result = await this.callInternal(connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers);
       assertCurrent();
       return result;
     } catch (error62) {
       const includeUpstream = this.canExposeAcpUpstreamDiagnostic(
         connectionId,
-        call,
+        call2,
         sessionId,
         backend,
         diagnosticScope.authorized,
@@ -124754,15 +124754,15 @@ var AcpRemoteGateway = class {
       }
     }
   }
-  canExposeAcpUpstreamDiagnostic(connectionId, call, sessionId, backend, authorized, assertCurrent) {
+  canExposeAcpUpstreamDiagnostic(connectionId, call2, sessionId, backend, authorized, assertCurrent) {
     if (!authorized) return false;
     try {
       assertCurrent();
     } catch {
       return false;
     }
-    if (call.method === "dsh/sessionHistory") {
-      const target3 = this.resolveHistoryTarget(call.params);
+    if (call2.method === "dsh/sessionHistory") {
+      const target3 = this.resolveHistoryTarget(call2.params);
       if (target3.boundBackend !== void 0 && target3.boundBackend !== target3.backend || target3.parsedPrefix && target3.parsedPrefix.backend !== target3.backend) {
         return false;
       }
@@ -124771,7 +124771,7 @@ var AcpRemoteGateway = class {
       const knownBackend2 = this.sessionBackends.get(target3.conversationId) ?? this.sessionCwds.get(target3.conversationId)?.backend;
       return knownBackend2 === target3.backend;
     }
-    if (call.method === "session/new") {
+    if (call2.method === "session/new") {
       const resolvedBackend = backend ?? this.defaultBackend();
       return typeof resolvedBackend === "string" && this.isAvailable();
     }
@@ -124802,59 +124802,59 @@ var AcpRemoteGateway = class {
       }
     };
   }
-  async callInternal(connectionId, call, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
+  async callInternal(connectionId, call2, assertCurrent, diagnosticScope, historySignal, hostMcpServers = []) {
     assertCurrent();
     this.logger.info("ACP call received", {
-      method: call.method,
-      sessionId: typeof call.params?.sessionId === "string" ? shortSessionId(call.params.sessionId) : void 0
+      method: call2.method,
+      sessionId: typeof call2.params?.sessionId === "string" ? shortSessionId(call2.params.sessionId) : void 0
     });
-    if (typeof call.params.backend === "string") {
-      const parsedPrefix = typeof call.params.sessionId === "string" ? parsePublicSessionId(call.params.sessionId) : void 0;
-      if (parsedPrefix && parsedPrefix.backend !== call.params.backend) {
+    if (typeof call2.params.backend === "string") {
+      const parsedPrefix = typeof call2.params.sessionId === "string" ? parsePublicSessionId(call2.params.sessionId) : void 0;
+      if (parsedPrefix && parsedPrefix.backend !== call2.params.backend) {
         throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       }
-      const sessionId2 = call.method === "dsh/sessionHistory" && parsedPrefix ? parsedPrefix.nativeId : sessionIdFromParams(call.method, call.params);
+      const sessionId2 = call2.method === "dsh/sessionHistory" && parsedPrefix ? parsedPrefix.nativeId : sessionIdFromParams(call2.method, call2.params);
       const boundBackend = sessionId2 === void 0 ? void 0 : this.sessionBackends.get(sessionId2);
-      if (boundBackend !== void 0 && boundBackend !== call.params.backend) {
+      if (boundBackend !== void 0 && boundBackend !== call2.params.backend) {
         throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       }
-      this.requireAcp(call.params.backend);
+      this.requireAcp(call2.params.backend);
     }
-    const scoped = typeof call.params.workspacePath === "string";
+    const scoped = typeof call2.params.workspacePath === "string";
     if (scoped) {
-      const { backend, workspacePath, sessionId: sessionId2 } = call.params;
+      const { backend, workspacePath, sessionId: sessionId2 } = call2.params;
       if (typeof backend !== "string") throw new RpcError("INVALID_MESSAGE", "A scoped session requires its backend.");
-      const nativeId2 = call.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call.params).conversationId : String(sessionId2);
+      const nativeId2 = call2.method === "dsh/sessionHistory" ? this.resolveHistoryTarget(call2.params).conversationId : String(sessionId2);
       const trusted = await this.catalogSessionCwd(backend, nativeId2);
       assertCurrent();
       if (trusted !== workspacePath) throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session does not belong to this workspace.");
-      delete call.params.workspacePath;
-      if (call.method === "dsh/sessionStatus") {
+      delete call2.params.workspacePath;
+      if (call2.method === "dsh/sessionStatus") {
         const pending = [...this.approvals.values()].some((item) => item.backend === backend && item.sessionId === nativeId2);
         return { status: pending ? "needs_user_input" : this.hasTurnInFlight(nativeId2) ? "running" : "idle" };
       }
-      if (call.method === "session/cancel" && (this.sessionBackends.get(nativeId2) !== backend || !this.hasTurnInFlight(nativeId2))) {
+      if (call2.method === "session/cancel" && (this.sessionBackends.get(nativeId2) !== backend || !this.hasTurnInFlight(nativeId2))) {
         throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The session backend is unavailable.");
       }
     }
-    if (call.method === "initialize") {
-      const requestedBackend = typeof call.params?.backend === "string" ? call.params.backend : void 0;
+    if (call2.method === "initialize") {
+      const requestedBackend = typeof call2.params?.backend === "string" ? call2.params.backend : void 0;
       this.requireAcp(requestedBackend);
-      return this.initializeResult(call.params, requestedBackend);
+      return this.initializeResult(call2.params, requestedBackend);
     }
-    if (call.method === "dsh/workspaceCreate") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/workspaceCreate") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const canonical = await this.requireAllowedWorkspaceDirectory(String(call.params.path));
+      const canonical = await this.requireAllowedWorkspaceDirectory(String(call2.params.path));
       assertCurrent();
-      const title = typeof call.params.title === "string" ? call.params.title : void 0;
+      const title = typeof call2.params.title === "string" ? call2.params.title : void 0;
       const entry2 = await this.workspaceStore.upsertWorkspace(backend, canonical, title);
       return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
     }
-    if (call.method === "dsh/workspaceRename") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/workspaceRename") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const rawPath = String(call.params.path);
+      const rawPath = String(call2.params.path);
       const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
       assertCurrent();
       const persistedPaths = new Set(persisted.map((item) => item.path));
@@ -124869,23 +124869,23 @@ var AcpRemoteGateway = class {
         targetPath = await this.requireAllowedWorkspaceDirectory(rawPath);
         assertCurrent();
       }
-      const entry2 = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call.params.title));
+      const entry2 = await this.workspaceStore.renameWorkspace(backend, targetPath, String(call2.params.title));
       return { path: entry2.path, title: entry2.title ?? (basename9(entry2.path) || "workspace"), updatedAt: entry2.updatedAt };
     }
-    if (call.method === "dsh/workspaceDelete") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/workspaceDelete") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const rawPath = String(call.params.path);
+      const rawPath = String(call2.params.path);
       const canonical = await realpath9(rawPath).catch(() => rawPath);
       assertCurrent();
       await this.workspaceStore.deleteWorkspace(backend, canonical);
       if (canonical !== rawPath) await this.workspaceStore.deleteWorkspace(backend, rawPath);
       return { deleted: true, path: canonical };
     }
-    if (call.method === "dsh/workspaceReorder") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/workspaceReorder") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const rawPaths = Array.isArray(call.params.paths) ? call.params.paths.filter((p) => typeof p === "string") : [];
+      const rawPaths = Array.isArray(call2.params.paths) ? call2.params.paths.filter((p) => typeof p === "string") : [];
       const { workspaces: persisted } = await this.workspaceStore.listWorkspaces(backend);
       assertCurrent();
       const persistedPaths = new Set(persisted.map((item) => item.path));
@@ -124906,10 +124906,10 @@ var AcpRemoteGateway = class {
       const paths = await this.workspaceStore.reorderWorkspaces(backend, canonicalPaths);
       return { paths };
     }
-    if (call.method === "dsh/sessionRename") {
-      const backend = String(call.params.backend);
-      const sessionId2 = String(call.params.sessionId);
-      const title = String(call.params.title);
+    if (call2.method === "dsh/sessionRename") {
+      const backend = String(call2.params.backend);
+      const sessionId2 = String(call2.params.sessionId);
+      const title = String(call2.params.title);
       this.requireAcp(backend);
       let knownBackend = this.sessionBackends.get(sessionId2) ?? this.sessionCwds.get(sessionId2)?.backend;
       if (knownBackend === void 0 && this.isNativeCatalogBackend(backend)) {
@@ -124928,20 +124928,20 @@ var AcpRemoteGateway = class {
       this.rememberSessionTitle(sessionId2, title, { backend, override: true });
       return { sessionId: sessionId2, title };
     }
-    if (call.method === "dsh/sessionPin") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/sessionPin") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const pinnedSessionIds = await this.workspaceStore.pinSession(backend, String(call.params.sessionId));
+      const pinnedSessionIds = await this.workspaceStore.pinSession(backend, String(call2.params.sessionId));
       return { pinnedSessionIds };
     }
-    if (call.method === "dsh/sessionUnpin") {
-      const backend = String(call.params.backend);
+    if (call2.method === "dsh/sessionUnpin") {
+      const backend = String(call2.params.backend);
       this.requireAcp(backend);
-      const pinnedSessionIds = await this.workspaceStore.unpinSession(backend, String(call.params.sessionId));
+      const pinnedSessionIds = await this.workspaceStore.unpinSession(backend, String(call2.params.sessionId));
       return { pinnedSessionIds };
     }
-    if (call.method === "dsh/sessionArchive") {
-      const sessionId2 = String(call.params.sessionId);
+    if (call2.method === "dsh/sessionArchive") {
+      const sessionId2 = String(call2.params.sessionId);
       if (this.archivingSessions.has(sessionId2) || this.opencodeOperations.has(sessionId2)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is busy.");
       this.archivingSessions.add(sessionId2);
       try {
@@ -124970,9 +124970,9 @@ var AcpRemoteGateway = class {
         this.archivingSessions.delete(sessionId2);
       }
     }
-    if (typeof call.params.sessionId === "string" && this.archivingSessions.has(call.params.sessionId) && ["session/load", "session/prompt", "dsh/selectModel"].includes(call.method)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
-    const controlId = sessionIdFromParams(call.method, call.params);
-    if (controlId && (call.params.backend ?? this.sessionBackends.get(controlId) ?? this.defaultBackend()) === "opencode" && ["session/load", "session/prompt", "dsh/selectModel"].includes(call.method)) {
+    if (typeof call2.params.sessionId === "string" && this.archivingSessions.has(call2.params.sessionId) && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method)) throw new RpcError("ACP_SESSION_BUSY", "The OpenCode session is being archived.");
+    const controlId = sessionIdFromParams(call2.method, call2.params);
+    if (controlId && (call2.params.backend ?? this.sessionBackends.get(controlId) ?? this.defaultBackend()) === "opencode" && ["session/load", "session/prompt", "dsh/selectModel"].includes(call2.method)) {
       const client = this.requireAcp("opencode");
       if (client.isSessionArchived) {
         const cwd2 = await this.catalogSessionCwd("opencode", controlId);
@@ -124982,11 +124982,11 @@ var AcpRemoteGateway = class {
       }
     }
     assertCurrent();
-    if (call.method === "dsh/directoryList") {
-      return this.listDirectory(String(call.params.path));
+    if (call2.method === "dsh/directoryList") {
+      return this.listDirectory(String(call2.params.path));
     }
-    if (call.method === "dsh/workspaceList") {
-      const requestedBackend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
+    if (call2.method === "dsh/workspaceList") {
+      const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
       const { workspaces: persisted, deletedPaths } = await this.workspaceStore.listWorkspaces(requestedBackend);
       assertCurrent();
       const merged = /* @__PURE__ */ new Map();
@@ -125054,18 +125054,18 @@ var AcpRemoteGateway = class {
       }));
       return results;
     }
-    if (call.method === "dsh/sessionList") {
-      const limit = typeof call.params.limit === "number" ? call.params.limit : 30;
-      const offset2 = Number(call.params.offset ?? 0);
-      const path = String(call.params.path || "");
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
+    if (call2.method === "dsh/sessionList") {
+      const limit = typeof call2.params.limit === "number" ? call2.params.limit : 30;
+      const offset2 = Number(call2.params.offset ?? 0);
+      const path = String(call2.params.path || "");
+      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
       if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
-        if (path.trim() !== "" && call.params.prewarm !== false) {
+        if (path.trim() !== "" && call2.params.prewarm !== false) {
           const cwd2 = await this.requireExistingDirectory(path);
           assertCurrent();
           this.requireAcp("antigravity").prewarmSession?.(cwd2);
         }
-        const paged = call.params.offset !== void 0;
+        const paged = call2.params.offset !== void 0;
         const found = await discoverAntigravitySessions(path, offset2 + limit + (paged ? 1 : 0));
         const items = found.slice(offset2, offset2 + limit);
         if (path) {
@@ -125107,13 +125107,13 @@ var AcpRemoteGateway = class {
             this.rememberSessionTitle(item.sessionId, overridden, { backend, override: true });
           }
         }
-        if (call.params.prewarm !== false && sessions.length > 0) {
+        if (call2.params.prewarm !== false && sessions.length > 0) {
           this.requireAcp(backend).prewarmHistory?.();
         }
         sessions.sort((a, b) => (Date.parse(b.updatedAt ?? "") || 0) - (Date.parse(a.updatedAt ?? "") || 0) || a.sessionId.localeCompare(b.sessionId));
         const pinnedSessionIds = await this.workspaceStore.getPinnedSessions(backend);
         return {
-          ...call.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
+          ...call2.params.offset === void 0 ? {} : { hasMore: sessions.length > offset2 + limit },
           items: sessions.slice(offset2, offset2 + limit).map((item) => ({
             conversationId: item.sessionId,
             title: titles.get(item.sessionId) ?? item.title ?? "Untitled Session",
@@ -125125,15 +125125,15 @@ var AcpRemoteGateway = class {
           ...pinnedSessionIds.length > 0 ? { pinnedSessionIds } : {}
         };
       }
-      return { items: [], ...call.params.offset === void 0 ? {} : { hasMore: false } };
+      return { items: [], ...call2.params.offset === void 0 ? {} : { hasMore: false } };
     }
-    if (call.method === "dsh/sessionHistory") {
-      const { rawSessionId, parsedPrefix, conversationId, boundBackend, backend } = this.resolveHistoryTarget(call.params);
+    if (call2.method === "dsh/sessionHistory") {
+      const { rawSessionId, parsedPrefix, conversationId, boundBackend, backend } = this.resolveHistoryTarget(call2.params);
       if (boundBackend !== void 0 && boundBackend !== backend || parsedPrefix && parsedPrefix.backend !== backend) {
         throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       }
-      const beforeSeq = typeof call.params.beforeSeq === "number" ? call.params.beforeSeq : void 0;
-      const maxMessages = typeof call.params.maxMessages === "number" ? call.params.maxMessages : void 0;
+      const beforeSeq = typeof call2.params.beforeSeq === "number" ? call2.params.beforeSeq : void 0;
+      const maxMessages = typeof call2.params.maxMessages === "number" ? call2.params.maxMessages : void 0;
       const paginated = beforeSeq !== void 0 || maxMessages !== void 0;
       this.requireAcp(backend);
       const persistedPreset = this.sessionPermissions.get(conversationId) ?? await this.workspaceStore.getSessionPermission(conversationId);
@@ -125241,16 +125241,16 @@ var AcpRemoteGateway = class {
         ...persistedPreset ? { permissionPreset: persistedPreset } : {}
       };
     }
-    if (call.method === "session/new") {
-      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call.params.cwd));
+    if (call2.method === "session/new") {
+      const cwd2 = await this.requireAllowedWorkspaceDirectory(String(call2.params.cwd));
       assertCurrent();
-      const requestedBackend = typeof call.params.backend === "string" ? call.params.backend : this.defaultBackend();
+      const requestedBackend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
       const acp = this.requireAcp(requestedBackend);
       diagnosticScope.authorized = true;
       const result = await acp.call("session/new", {
         cwd: cwd2,
         mcpServers: hostMcpServers,
-        ...typeof call.params.mode === "string" ? { mode: call.params.mode } : {}
+        ...typeof call2.params.mode === "string" ? { mode: call2.params.mode } : {}
       });
       assertCurrent();
       const sessionId2 = readSessionId(result);
@@ -125266,24 +125266,24 @@ var AcpRemoteGateway = class {
       }
       return sanitizeSessionResult(result);
     }
-    const sessionId = sessionIdFromParams(call.method, call.params);
-    if (sessionId !== void 0 && call.method !== "session/load" && call.method !== "dsh/toolCall") this.requireSessionAccess(connectionId, sessionId, call.method);
-    if (call.method === "dsh/toolCall") {
-      const toolBackend = String(call.params.backend);
+    const sessionId = sessionIdFromParams(call2.method, call2.params);
+    if (sessionId !== void 0 && call2.method !== "session/load" && call2.method !== "dsh/toolCall") this.requireSessionAccess(connectionId, sessionId, call2.method);
+    if (call2.method === "dsh/toolCall") {
+      const toolBackend = String(call2.params.backend);
       await this.resolveAuthorizedSessionCwd(connectionId, this.peers.get(connectionId), toolBackend, sessionId);
       assertCurrent();
-      return this.tools(connectionId).call(sessionId, toolBackend, String(call.params.endpoint), call.params.args);
+      return this.tools(connectionId).call(sessionId, toolBackend, String(call2.params.endpoint), call2.params.args);
     }
-    if (call.method === "session/prompt") {
+    if (call2.method === "session/prompt") {
       const selected = this.sessionBackends.get(sessionId);
-      const requested = typeof call.params.backend === "string" ? call.params.backend : selected ?? this.defaultBackend();
+      const requested = typeof call2.params.backend === "string" ? call2.params.backend : selected ?? this.defaultBackend();
       if (selected !== void 0 && selected !== requested) throw new RpcError("INVALID_MESSAGE", "The ACP session backend does not match.");
       const client = this.requireAcp(requested);
       const supportsImages = requested !== "copilot" && (requested === "antigravity" || requested === "hermes" || requested === "kimi" || client.capabilities?.()?.promptCapabilities?.image === true);
-      if (Array.isArray(call.params.prompt) && call.params.prompt.some((part) => isRecord28(part) && part.type === "image") && !supportsImages) {
+      if (Array.isArray(call2.params.prompt) && call2.params.prompt.some((part) => isRecord28(part) && part.type === "image") && !supportsImages) {
         throw new RpcError("METHOD_NOT_ALLOWED", "This ACP backend does not accept image prompts.");
       }
-      const disallowedCommand = findDisallowedBackendPromptCommand(requested, call.params.prompt);
+      const disallowedCommand = findDisallowedBackendPromptCommand(requested, call2.params.prompt);
       if (disallowedCommand) {
         throw new RpcError("METHOD_NOT_ALLOWED", `The Copilot ACP slash command /${disallowedCommand} is disabled.`);
       }
@@ -125294,10 +125294,10 @@ var AcpRemoteGateway = class {
       }
       this.sessionBackends.set(sessionId, requested);
     }
-    if (call.method === "session/load") {
+    if (call2.method === "session/load") {
       const boundBackend = sessionId !== void 0 ? this.sessionBackends.get(sessionId) : void 0;
-      if (typeof call.params.backend !== "string") throw new RpcError("INVALID_MESSAGE", "Session load requires an explicit backend.");
-      const targetBackend = call.params.backend;
+      if (typeof call2.params.backend !== "string") throw new RpcError("INVALID_MESSAGE", "Session load requires an explicit backend.");
+      const targetBackend = call2.params.backend;
       if (this.isPerSessionIsolatedBackend(targetBackend) && this.promptsInProgress.has(sessionId)) {
         throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
       }
@@ -125315,7 +125315,7 @@ var AcpRemoteGateway = class {
       }
       const acp = this.requireAcp(targetBackend);
       diagnosticScope.authorized = true;
-      const result = await acp.call(call.method, { ...call.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} }, ACP_HISTORY_LOAD_TIMEOUT_MS);
+      const result = await acp.call(call2.method, { ...call2.params, ...sessionId && this.sessionCwds.get(sessionId) ? { cwd: this.sessionCwds.get(sessionId).cwd, mcpServers: [] } : {} }, ACP_HISTORY_LOAD_TIMEOUT_MS);
       assertCurrent();
       const loadedId = readSessionId(result) ?? sessionId;
       if (loadedId !== void 0) {
@@ -125354,12 +125354,12 @@ var AcpRemoteGateway = class {
       }
       return sanitizeSessionResult(result);
     }
-    if (isSessionMutation(call.method) && sessionId !== void 0) {
+    if (isSessionMutation(call2.method) && sessionId !== void 0) {
       this.requireSessionOwner(connectionId, sessionId);
     }
-    const metadataField = call.method === "dsh/sessionModels" ? "models" : call.method === "dsh/sessionModes" ? "modes" : call.method === "dsh/sessionCommands" ? "commands" : void 0;
-    if (metadataField !== void 0 || call.method === "dsh/selectModel" || call.method === "session/set_mode") {
-      const preloadBackend = typeof call.params.backend === "string" ? call.params.backend : sessionId ? this.sessionBackends.get(sessionId) : void 0;
+    const metadataField = call2.method === "dsh/sessionModels" ? "models" : call2.method === "dsh/sessionModes" ? "modes" : call2.method === "dsh/sessionCommands" ? "commands" : void 0;
+    if (metadataField !== void 0 || call2.method === "dsh/selectModel" || call2.method === "session/set_mode") {
+      const preloadBackend = typeof call2.params.backend === "string" ? call2.params.backend : sessionId ? this.sessionBackends.get(sessionId) : void 0;
       if (preloadBackend !== void 0 && sessionId !== void 0) {
         const strict = this.requiresCatalogCwd(preloadBackend);
         if (strict && metadataField !== "commands") this.requireSessionOwner(connectionId, sessionId);
@@ -125392,25 +125392,25 @@ var AcpRemoteGateway = class {
         }
       }
     }
-    if (call.method === "dsh/selectModel") {
+    if (call2.method === "dsh/selectModel") {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its model.");
       const session2 = this.sessionCwds.get(sessionId);
-      if (!session2 || session2.backend !== call.params.backend) {
+      if (!session2 || session2.backend !== call2.params.backend) {
         throw new RpcError("ACP_WORKSPACE_UNAVAILABLE", "The ACP session has no trusted workspace.");
       }
       diagnosticScope.authorized = true;
-      const result = await this.requireAcp(session2.backend).call(call.method, { ...call.params, cwd: session2.cwd });
+      const result = await this.requireAcp(session2.backend).call(call2.method, { ...call2.params, cwd: session2.cwd });
       assertCurrent();
       this.sessionBackends.set(sessionId, session2.backend);
       this.invalidateSessionHistory(sessionId);
       return sanitizeSessionResult(result);
     }
-    if (call.method === "session/set_mode") {
+    if (call2.method === "session/set_mode") {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before changing its mode.");
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
+      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
       const acp = this.requireAcp(backend);
       diagnosticScope.authorized = true;
-      const result = await acp.call("session/set_mode", { sessionId, modeId: call.params.modeId });
+      const result = await acp.call("session/set_mode", { sessionId, modeId: call2.params.modeId });
       assertCurrent();
       const token = acp.sessionLoadToken?.(sessionId);
       const preset = this.sessionPermissions.get(sessionId);
@@ -125418,14 +125418,14 @@ var AcpRemoteGateway = class {
       this.invalidateSessionHistory(sessionId);
       return sanitizeSessionResult(result);
     }
-    if (call.method === "dsh/sessionModes" || call.method === "dsh/sessionCommands") {
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
+    if (call2.method === "dsh/sessionModes" || call2.method === "dsh/sessionCommands") {
+      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
       diagnosticScope.authorized = true;
-      return this.requireAcp(backend).call(call.method, { sessionId });
+      return this.requireAcp(backend).call(call2.method, { sessionId });
     }
-    if (call.method === "session/fork") {
+    if (call2.method === "session/fork") {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "Stop the ACP reply before forking the session.");
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
+      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId) ?? this.defaultBackend();
       const acp = this.requireAcp(backend);
       const caps = acp.capabilities?.();
       if (!caps?.sessionCapabilities?.fork) {
@@ -125456,13 +125456,13 @@ var AcpRemoteGateway = class {
       }
       return sanitizeSessionResult(result);
     }
-    if (call.method === "dsh/selectPermission") {
+    if (call2.method === "dsh/selectPermission") {
       this.requireSessionOwner(connectionId, sessionId);
-      const preset = typeof call.params.preset === "string" ? call.params.preset : void 0;
+      const preset = typeof call2.params.preset === "string" ? call2.params.preset : void 0;
       if (preset !== "workspace-write" && preset !== "danger-full-access") {
         throw new RpcError("INVALID_MESSAGE", "Unknown permission preset.");
       }
-      const backend = typeof call.params.backend === "string" ? call.params.backend : this.sessionBackends.get(sessionId);
+      const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.sessionBackends.get(sessionId);
       const client = backend === void 0 ? void 0 : this.backendInstances.get(backend)?.client;
       if (backend !== void 0 && client?.isSessionLoaded?.(sessionId) === false) {
         const cwd2 = await this.catalogSessionCwd(backend, sessionId);
@@ -125488,11 +125488,11 @@ var AcpRemoteGateway = class {
       }
       return { preset };
     }
-    if (call.method === "session/prompt" && sessionId !== void 0) {
+    if (call2.method === "session/prompt" && sessionId !== void 0) {
       if (this.promptsInProgress.has(sessionId)) throw new RpcError("PROMPT_IN_PROGRESS", "An ACP reply is already in progress.");
       this.invalidateSessionHistory(sessionId);
       const backend = this.sessionBackends.get(sessionId) ?? this.defaultBackend();
-      const { _meta: promptMeta2, ...upstreamPromptParams } = call.params;
+      const { _meta: promptMeta2, ...upstreamPromptParams } = call2.params;
       const clientRequestId2 = isRecord28(promptMeta2) && typeof promptMeta2["openandroidintelligence/clientRequestId"] === "string" ? promptMeta2["openandroidintelligence/clientRequestId"] : void 0;
       const task = {
         backend,
@@ -125577,7 +125577,7 @@ var AcpRemoteGateway = class {
         }
       }
     }
-    if (call.method === "session/cancel" && sessionId !== void 0) {
+    if (call2.method === "session/cancel" && sessionId !== void 0) {
       this.invalidateSessionHistory(sessionId);
       this.cancelledSessions.add(sessionId);
       const cancelBackend = this.sessionBackends.get(sessionId);
@@ -125602,14 +125602,14 @@ var AcpRemoteGateway = class {
       if (cancelBackend !== void 0) this.attention?.onSessionCancelled("acp", `${cancelBackend}:${sessionId}`, cancelBackend);
       try {
         diagnosticScope.authorized = true;
-        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call.method, { sessionId }));
+        return sanitizeSessionResult(await this.requireAcp(cancelBackend).call(call2.method, { sessionId }));
       } finally {
         await Promise.all(pending.map(([, approval]) => approval.client.respondError(approval.upstreamId, -32800, "ACP session cancelled.").catch(() => void 0)));
       }
     }
     const sessionBackend = sessionId !== void 0 ? this.sessionBackends.get(sessionId) : void 0;
     if (sessionId !== void 0) diagnosticScope.authorized = true;
-    return sanitizeSessionResult(await this.requireAcp(typeof call.params.backend === "string" ? call.params.backend : sessionBackend).call(call.method, call.params));
+    return sanitizeSessionResult(await this.requireAcp(typeof call2.params.backend === "string" ? call2.params.backend : sessionBackend).call(call2.method, call2.params));
   }
   async runPromptInBackground(sessionId, params, task) {
     const accepted = () => !this.closed && this.promptsInProgress.get(sessionId) === task;
@@ -135918,7 +135918,7 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 };
 
 // packages/plugin/src/hive/host.ts
-import { randomUUID as randomUUID27 } from "node:crypto";
+import { randomUUID as randomUUID28 } from "node:crypto";
 
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes17 } from "node:crypto";
@@ -136157,8 +136157,144 @@ var HiveFeeds = class {
   }
 };
 
+// packages/plugin/src/hive/dsh.ts
+import { randomUUID as randomUUID27 } from "node:crypto";
+async function call(carrier, endpoint, request2) {
+  const result = await carrier.bridge.call({ endpoint, payload: { args: { request: request2 } } });
+  if (!result.ok) throw new Error("dsh-refused");
+  return record5(result.value);
+}
+async function createDsh(carrier, requested, lifetime2) {
+  const stop = new AbortController();
+  const signal = AbortSignal.any([stop.signal, lifetime2, AbortSignal.timeout(15e3)]);
+  const source = await carrier.gateway.open("workspace/follow", { args: {} }, signal);
+  const iterator = source[Symbol.asyncIterator]();
+  let cwd2;
+  let workspaceId;
+  try {
+    const first2 = await iterator.next();
+    const frame = record5(first2.value);
+    if (first2.done || frame.type !== "baseline") throw new Error("no-workspaces");
+    const matches = array2(record5(frame.value).items).map(record5).filter((row) => !requested || requested === "~" || row.path === requested);
+    if (matches.length !== 1) throw new Error("choose-workspace");
+    cwd2 = string4(matches[0].path);
+    workspaceId = string4(matches[0].workspaceId);
+    if (!cwd2 || !workspaceId) throw new Error("invalid-workspace");
+    await assertAllowedWorkspacePath(cwd2);
+    signal.throwIfAborted();
+  } finally {
+    stop.abort();
+    await iterator.return?.();
+  }
+  lifetime2.throwIfAborted();
+  const { sessionId } = await call(carrier, "session/create", { workspaceId });
+  if (typeof sessionId !== "string" || !sessionId || sessionId.includes("/")) throw new Error("invalid-session");
+  return { sessionId, cwd: cwd2 };
+}
+var DshSession = class {
+  constructor(carrier, sessionId) {
+    this.carrier = carrier;
+    this.sessionId = sessionId;
+  }
+  stop = new AbortController();
+  current;
+  pending;
+  async follow(lifetime2, complete, lost) {
+    const signal = AbortSignal.any([lifetime2, this.stop.signal]);
+    const request2 = { address: { kind: "session", sessionId: this.sessionId }, maxMessages: 1 };
+    const timer2 = setTimeout(() => this.close(), 15e3);
+    try {
+      const stream = await this.carrier.gateway.open("session/follow", { args: { request: request2 } }, signal);
+      const iterator = stream[Symbol.asyncIterator]();
+      const first2 = await iterator.next();
+      signal.throwIfAborted();
+      const initial = record5(first2.value);
+      const header = record5(initial.header);
+      if (first2.done || initial.type !== "snapshot" || header.id !== this.sessionId || header.parentSession || initial.sessionId !== void 0 && initial.sessionId !== this.sessionId) {
+        throw new Error("invalid-snapshot");
+      }
+      void this.read(iterator, signal, complete).catch(() => {
+      }).finally(() => {
+        if (!signal.aborted) lost();
+        this.close();
+      });
+    } catch (error62) {
+      this.close();
+      throw error62;
+    } finally {
+      clearTimeout(timer2);
+    }
+  }
+  async submit(text) {
+    this.stop.signal.throwIfAborted();
+    if (this.pending || this.current !== void 0) throw new Error("busy");
+    const pending = { requestId: randomUUID27() };
+    this.pending = pending;
+    try {
+      const result = await call(this.carrier, "session/prompt", {
+        sessionId: this.sessionId,
+        requestId: pending.requestId,
+        mode: "queue",
+        content: [{ type: "text", text }]
+      });
+      if (result.accepted !== true) throw new Error("dsh-not-accepted");
+    } catch (error62) {
+      if (this.pending === pending) this.pending = void 0;
+      throw error62;
+    }
+  }
+  async cancel() {
+    if (this.current === void 0 || this.pending?.turn !== this.current) return false;
+    const result = await call(this.carrier, "session/cancel", { sessionId: this.sessionId });
+    return result.accepted === true;
+  }
+  close() {
+    this.stop.abort();
+  }
+  async read(iterator, signal, complete) {
+    try {
+      while (!signal.aborted) {
+        const next = await iterator.next();
+        if (next.done || signal.aborted) return;
+        const frame = record5(next.value);
+        if (frame.type === "snapshot") return;
+        if (frame.type !== "event") continue;
+        const event2 = record5(frame.event);
+        const data2 = record5(event2.data);
+        if (event2.type === "turn/start") {
+          if (this.current !== void 0 || typeof data2.turn !== "number") return;
+          this.current = data2.turn;
+        } else if (event2.type === "user/message") {
+          const source = record5(data2.source);
+          if (!this.pending || source.kind === "runtime-context" || source.kind === "time-context") continue;
+          if (this.current !== void 0 && source.kind === "user" && source.rpcId === this.pending.requestId) {
+            this.pending.turn = this.current;
+          } else {
+            return;
+          }
+        } else if (this.current !== void 0 && data2.turn === this.current) {
+          const own2 = this.pending?.turn === this.current;
+          if (event2.type === "assistant/message" && own2 && !data2.interrupted) {
+            const text = array2(record5(data2.message).content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
+            if (text) this.pending.answer = text.slice(0, 32768);
+          } else if (event2.type === "turn/end") {
+            this.current = void 0;
+            if (!own2) continue;
+            const answer = this.pending.answer;
+            this.pending = void 0;
+            const kind = record5(data2.reason).kind;
+            complete(kind === "completed" ? "completed" : kind === "aborted" ? "cancelled" : "failed", answer);
+          }
+        }
+      }
+    } finally {
+      await iterator.return?.();
+    }
+  }
+};
+
 // packages/plugin/src/hive/room.ts
-var agentId = external_exports.string().regex(/^(codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/);
+var agentId = external_exports.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/);
 var roomAgent = external_exports.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})(@[a-zA-Z0-9_-]{1,64})?$/);
 var roomIdSchema = external_exports.string().min(1).max(64);
 var roomTextSchema = external_exports.string().trim().min(1).max(16384);
@@ -136396,15 +136532,16 @@ var Session2 = class {
     this.sessionId = sessionId;
     this.cwd = cwd2;
     this.agent = agent;
-    this.key = agent.id + "/" + hiveId();
+    this.key = agent.id + "/" + (agent.id === "dsh" ? sessionId : hiveId());
     this.feed = feeds.id + "/s/" + this.key;
   }
   key;
   answer = "";
-  streamId = randomUUID27();
+  streamId = randomUUID28();
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
+  native;
   room;
   seat;
   turn = 0;
@@ -136517,11 +136654,12 @@ var Session2 = class {
   }
 };
 var HiveHost = class {
-  constructor(peer, available, acp, backends = () => []) {
+  constructor(peer, available, acp, backends = () => [], dsh) {
     this.peer = peer;
     this.available = available;
     this.acp = acp;
     this.backends = backends;
+    this.dsh = dsh;
   }
   feeds = new HiveFeeds(
     (room, host) => this.rooms.get(room)?.invited(host) === true,
@@ -136530,10 +136668,12 @@ var HiveHost = class {
   rooms = /* @__PURE__ */ new Map();
   sessions = /* @__PURE__ */ new Map();
   streams = /* @__PURE__ */ new Map();
+  lifetime = new AbortController();
   opening = false;
   closed = false;
   agents() {
     const agents = this.available() ? [{ id: "codex", label: "Codex" }] : [];
+    if (this.dsh) agents.unshift({ id: "dsh", label: "DSH" });
     if (this.acp) for (const acp of this.backends()) {
       agents.push({ id: acp === "claude" ? acp : "acp:" + acp, label: acpBackendLabel(acp), acp });
     }
@@ -136577,7 +136717,7 @@ var HiveHost = class {
   }
   consume(data2) {
     const session2 = this.streams.get(data2.streamId);
-    if (!session2 || session2.agent.acp) return false;
+    if (!session2 || session2.native || session2.agent.acp) return false;
     if ("frame" in data2) {
       const pending = session2.approvals.size;
       const busy = session2.busy;
@@ -136599,7 +136739,11 @@ var HiveHost = class {
     this.opening = true;
     try {
       let result;
-      if (agent.acp) {
+      if (agent.id === "dsh") {
+        if (target3.kind !== "create") throw new Error("unsupported");
+        const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
+        result = { thread: { id: created.sessionId, cwd: created.cwd } };
+      } else if (agent.acp) {
         if (target3.kind !== "create") throw new Error("unsupported");
         let cwd2 = target3.cwd;
         if (!cwd2 || cwd2 === "~") {
@@ -136634,7 +136778,15 @@ var HiveHost = class {
       this.streams.set(session2.streamId, session2);
       session2.state();
       try {
-        if (agent.acp) {
+        if (agent.id === "dsh") {
+          session2.native = new DshSession(this.dsh, session2.sessionId);
+          await session2.native.follow(this.lifetime.signal, (kind, answer) => {
+            if (!session2.busy || this.closed) return;
+            if (answer && kind === "completed") session2.message(String(session2.turn), answer);
+            session2.finish(kind);
+            this.publish();
+          }, () => this.forget(session2));
+        } else if (agent.acp) {
           this.streams.set("session:" + session2.sessionId, session2);
           await this.acp.openStream({ streamId: session2.streamId, sessionId: session2.sessionId });
         } else await this.peer.openStream({ streamId: session2.streamId, threadId: session2.sessionId });
@@ -136667,7 +136819,7 @@ var HiveHost = class {
         label: a.label,
         kind: a.id.startsWith("acp:") ? "acp" : "native",
         installed: true,
-        resumable: !a.acp
+        resumable: a.id === "codex"
       })),
       live: Array.from(this.sessions.values(), (session3) => session3.view())
     };
@@ -136676,7 +136828,7 @@ var HiveHost = class {
       return {};
     }
     if (req.op === "sessions") {
-      if (this.agent(req.backend).acp) return { sessions: [] };
+      if (this.agent(req.backend).id !== "codex") return { sessions: [] };
       const result = record5(await this.peer.call({ method: "thread/list", params: { limit: 100, archived: false, cwd: req.cwd } }));
       return { sessions: array2(result.data).map((value) => {
         const thread = record5(value);
@@ -136724,7 +136876,7 @@ var HiveHost = class {
         req.title ?? req.text.slice(0, 80),
         req.each === true,
         async (key, text) => {
-          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID27() } });
+          const result = await this.dispatch({ op: "submit", key, input: { text, clientMessageId: randomUUID28() } });
           if (!record5(result).accepted) throw new Error("not-accepted");
         },
         async (key) => {
@@ -136764,6 +136916,10 @@ var HiveHost = class {
       session2.state();
       this.publish();
       try {
+        if (session2.native) {
+          await session2.native.submit(text);
+          return { accepted: true };
+        }
         if (backend) {
           const reply = record5(await this.acp.callHive({ method: "session/prompt", params: { backend, sessionId: threadId, prompt: [{ type: "text", text }] } }));
           if (!reply.accepted) throw new Error("not-accepted");
@@ -136782,7 +136938,9 @@ var HiveHost = class {
       }
     }
     if (req.op === "cancel") {
-      if (!session2.turnId || req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session2.turn)) {
+      if (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session2.turn)) return { outcome: "unknown" };
+      if (session2.native) return { outcome: await session2.native.cancel() ? "requested" : "unknown" };
+      if (!session2.turnId) {
         return { outcome: "unknown" };
       }
       if (backend) await this.acp.call({ method: "session/cancel", params: { sessionId: threadId } });
@@ -136805,6 +136963,7 @@ var HiveHost = class {
     return {};
   }
   async closeStream(session2) {
+    if (session2.native) return session2.native.close();
     const peer = session2.agent.acp ? this.acp : this.peer;
     return peer.closeStream({ streamId: session2.streamId });
   }
@@ -136817,6 +136976,7 @@ var HiveHost = class {
   }
   close() {
     this.closed = true;
+    this.lifetime.abort();
     this.rooms.clear();
     this.sessions.clear();
     this.streams.clear();
@@ -136964,10 +137124,11 @@ var HostPluginRuntime = class {
         { mode: context.transportMode, member: context.memberRelayUpload },
         this.readArchivedSessionIds
       ) : void 0;
-      if (codex && harnessRemote) {
+      if (codex && harnessRemote && peerGateway) {
+        const dsh = harnessSessionGeneration(this.harnessVersion) === "v3" ? { bridge: harnessRemote, gateway: peerGateway } : void 0;
         const toggle = (enabled) => {
           if (enabled === Boolean(hive)) return;
-          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends()) : void 0;
+          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends(), dsh) : void 0;
           harnessRemote.setHive(hive);
         };
         this.hivePeers.add(toggle);
@@ -138131,7 +138292,7 @@ var PluginUpdateChecker = class {
 };
 
 // packages/plugin/src/plugin-self-update.ts
-import { randomUUID as randomUUID28 } from "node:crypto";
+import { randomUUID as randomUUID29 } from "node:crypto";
 
 // packages/plugin/src/version-compare.ts
 var VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -138177,7 +138338,7 @@ function compareVersions(left, right) {
 // packages/plugin/src/plugin-self-update.ts
 var REMOTE_PLUGIN_PACKAGE = "ds-harness-remote";
 var LocalPluginUpgrade = class {
-  constructor(checker, manager, subscribe, requestId2 = randomUUID28) {
+  constructor(checker, manager, subscribe, requestId2 = randomUUID29) {
     this.checker = checker;
     this.manager = manager;
     this.subscribe = subscribe;
@@ -138305,7 +138466,7 @@ async function assertRemoteEventSource(gateway) {
 }
 
 // packages/plugin/src/owner-peer.ts
-import { randomUUID as randomUUID29 } from "node:crypto";
+import { randomUUID as randomUUID30 } from "node:crypto";
 function ownerPeerConstructor(connectionExports) {
   const candidate = typeof connectionExports.Peer === "function" ? connectionExports.Peer : connectionExports.OperatorPeer;
   return typeof candidate === "function" ? candidate : void 0;
@@ -138368,7 +138529,7 @@ function isDisposedContext(ctx) {
 }
 function createStandInOwnerPeer(ctx, interactions) {
   if (isDisposedContext(ctx)) return void 0;
-  const id7 = randomUUID29();
+  const id7 = randomUUID30();
   const lifetime2 = new AbortController();
   const abortLifetime = () => {
     if (!lifetime2.signal.aborted) {
