@@ -4,7 +4,7 @@ import type { LocaleKey, Translate } from './client-locale.js'
 import { en, localeNamespace, ru, uk, zh } from './client-locale.js'
 import { createRemoteSessionHeaderAction } from './client/header.js'
 import { useAccountVerification } from './client/account-verification.js'
-import { ControlRouteUnavailableError, unwrapControlResult } from './client/control-result.js'
+import { ControlRouteUnavailableError, coalesceControlReads, unwrapControlResult } from './client/control-result.js'
 import { mergePendingWorkspaceSelection, pendingWorkspaceSelectionKey, storedWorkspaceSelection, workspacesReady } from './client/navigation.js'
 import { connectedProgress, connectionErrorMessage, messageOf } from './client/presentation.js'
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
@@ -415,24 +415,35 @@ window.__ModuleLoader__.load({
       }
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
-      const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
-        if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
-          return controlRouteUnavailableStatus() as T
-        }
-        let result: ControlResult
-        try {
-          result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload)
-          controlRouteRetryAfter = 0
-          controlRouteBackoffIndex = 0
-        } catch (reason) {
-          if (!isMissingControlRoute(reason)) throw reason
-          const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
-          controlRouteBackoffIndex += 1
-          controlRouteRetryAfter = Date.now() + delayMs
-          if (endpoint === 'status') return controlRouteUnavailableStatus() as T
-          throw new ControlRouteUnavailableError(t('remoteControlUnavailable'))
-        }
-        return unwrapControlResult(result, t('remoteRequestFailed')) as T
+      const shareControlRead = coalesceControlReads()
+      const sharedControlReadKey = (endpoint: string, payload: unknown): string | undefined => {
+        if (endpoint !== 'status' && endpoint !== 'settings.get') return undefined
+        if (payload === undefined) return endpoint
+        if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined
+        return Object.keys(payload).length === 0 ? endpoint : undefined
+      }
+      const control = <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
+        // Components that mount together read the same startup state; one
+        // in-flight read serves all of them instead of repeating the RPC.
+        return shareControlRead(sharedControlReadKey(endpoint, payload), async (): Promise<T> => {
+          if (endpoint === 'status' && (isHostcTunnel || Date.now() < controlRouteRetryAfter)) {
+            return controlRouteUnavailableStatus() as T
+          }
+          let result: ControlResult
+          try {
+            result = await ctx.connection.rpc.call(CONTROL_RPC_PREFIX, endpoint, payload)
+            controlRouteRetryAfter = 0
+            controlRouteBackoffIndex = 0
+          } catch (reason) {
+            if (!isMissingControlRoute(reason)) throw reason
+            const delayMs = controlRouteBackoffStepsMs[Math.min(controlRouteBackoffIndex, controlRouteBackoffStepsMs.length - 1)]!
+            controlRouteBackoffIndex += 1
+            controlRouteRetryAfter = Date.now() + delayMs
+            if (endpoint === 'status') return controlRouteUnavailableStatus() as T
+            throw new ControlRouteUnavailableError(t('remoteControlUnavailable'))
+          }
+          return unwrapControlResult(result, t('remoteRequestFailed')) as T
+        })
       }
       // One pushed status stream feeds every Host-status render in this page.
       // Hosts without the event stream keep answering the unary status control

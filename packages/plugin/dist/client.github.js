@@ -4203,6 +4203,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let details = reason.details;
     return typeof details == "object" && details !== null && details.retryable === !1;
   }
+  function coalesceControlReads() {
+    let inFlight = /* @__PURE__ */ new Map();
+    return (key, run) => {
+      if (key === void 0) return run();
+      let existing = inFlight.get(key);
+      if (existing !== void 0) return existing;
+      let request = run();
+      inFlight.set(key, request);
+      let clear = () => {
+        inFlight.get(key) === request && inFlight.delete(key);
+      };
+      return request.then(clear, clear), request;
+    };
+  }
 
   // packages/plugin/src/client/navigation.ts
   init_page_globals();
@@ -9698,7 +9712,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of [...remoteToolsListeners]) listener();
             }
           }
-        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, control = async (endpoint, payload = {}) => {
+        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, shareControlRead = coalesceControlReads(), sharedControlReadKey = (endpoint, payload) => {
+          if (!(endpoint !== "status" && endpoint !== "settings.get")) {
+            if (payload === void 0) return endpoint;
+            if (!(typeof payload != "object" || payload === null || Array.isArray(payload)))
+              return Object.keys(payload).length === 0 ? endpoint : void 0;
+          }
+        }, control = (endpoint, payload = {}) => shareControlRead(sharedControlReadKey(endpoint, payload), async () => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
           let result;
@@ -9711,7 +9731,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             throw new ControlRouteUnavailableError(t("remoteControlUnavailable"));
           }
           return unwrapControlResult(result, t("remoteRequestFailed"));
-        }, statusFeed = isHostcTunnel ? { getSnapshot: () => {
+        }), statusFeed = isHostcTunnel ? { getSnapshot: () => {
         }, subscribe: () => () => {
         }, close: () => {
         } } : createStatusFeed({

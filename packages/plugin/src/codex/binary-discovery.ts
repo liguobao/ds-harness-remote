@@ -131,9 +131,22 @@ function windowsBundledCodexCandidates(userHome: string): string[] {
   }
 }
 
+let windowsStoreCodexBinaryFlight: Promise<string | undefined> | undefined
+
+async function windowsStoreCodexBinary(): Promise<string | undefined> {
+  if (windowsStoreCodexBinaryFlight !== undefined) return windowsStoreCodexBinaryFlight
+  const flight = probeWindowsStoreCodexBinary()
+  windowsStoreCodexBinaryFlight = flight
+  const settle = (): void => {
+    if (windowsStoreCodexBinaryFlight === flight) windowsStoreCodexBinaryFlight = undefined
+  }
+  void flight.then(settle, settle)
+  return flight
+}
+
 // Query the current user's registered package, including installs on other
 // volumes where WindowsApps cannot be enumerated.
-async function windowsStoreCodexBinary(): Promise<string | undefined> {
+async function probeWindowsStoreCodexBinary(): Promise<string | undefined> {
   const systemRoot = process.env.SystemRoot
   if (!systemRoot || !isAbsolute(systemRoot)) return undefined
   const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')

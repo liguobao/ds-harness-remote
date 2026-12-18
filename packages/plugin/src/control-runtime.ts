@@ -119,10 +119,16 @@ export interface PluginSettingsBinding {
   replace(section: Config): Promise<void>
 }
 
+const BACKEND_AVAILABILITY_TTL_MS = 30_000
+
 /** Loopback-only control plane shared by Local/Remote switching and plugin setup. */
 export class PluginControlRuntime {
   private logoutFlight?: Promise<PluginSettingsView>
   private serverSwitchFlight?: Promise<PluginSettingsView>
+  private settingsViewFlight?: Promise<PluginSettingsView>
+  private readonly availabilityCache = new Map<string, { available: boolean; expiresAt: number }>()
+  private readonly availabilityFlights = new Map<string, Promise<boolean>>()
+  private availabilityGeneration = 0
   private startupFailure?: unknown
   private storageAvailable = true
 
@@ -219,6 +225,10 @@ export class PluginControlRuntime {
 
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
+      if (endpoint.startsWith('settings.') && endpoint !== 'settings.get' && !endpoint.startsWith('settings.logs.')) {
+        this.settingsViewFlight = undefined
+        this.invalidateBackendAvailability()
+      }
       // A request arriving during replacement must use the new Server runtime.
       if (endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
         && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') await this.serverSwitchFlight
@@ -1113,7 +1123,45 @@ export class PluginControlRuntime {
     }
   }
 
-  private async settingsView(): Promise<PluginSettingsView> {
+  private settingsView(): Promise<PluginSettingsView> {
+    if (this.settingsViewFlight !== undefined) return this.settingsViewFlight
+    const flight = this.buildSettingsView()
+    this.settingsViewFlight = flight
+    const settle = (): void => {
+      if (this.settingsViewFlight === flight) this.settingsViewFlight = undefined
+    }
+    void flight.then(settle, settle)
+    return flight
+  }
+
+  private backendAvailability(backend: string, command: string): Promise<boolean> {
+    const key = `${backend}\u0000${command}`
+    const cached = this.availabilityCache.get(key)
+    if (cached !== undefined && cached.expiresAt > Date.now()) return Promise.resolve(cached.available)
+    const inFlight = this.availabilityFlights.get(key)
+    if (inFlight !== undefined) return inFlight
+    const generation = this.availabilityGeneration
+    const probe = backendCommandAvailableAsync(backend, command).then(available => {
+      if (generation === this.availabilityGeneration) {
+        this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS })
+      }
+      return available
+    })
+    this.availabilityFlights.set(key, probe)
+    const settle = (): void => {
+      if (this.availabilityFlights.get(key) === probe) this.availabilityFlights.delete(key)
+    }
+    void probe.then(settle, settle)
+    return probe
+  }
+
+  private invalidateBackendAvailability(): void {
+    this.availabilityGeneration += 1
+    this.availabilityCache.clear()
+    this.availabilityFlights.clear()
+  }
+
+  private async buildSettingsView(): Promise<PluginSettingsView> {
     const config = this.currentEditableConfig()
     const associations = await this.associations(config)
     const role = config.role === 'client' ? 'client' : 'host'
@@ -1122,7 +1170,7 @@ export class PluginControlRuntime {
     const acpAvailabilityEntries = await Promise.all(
       (config.acp?.backends ?? []).map(async item => [
         item.id,
-        await backendCommandAvailableAsync(item.id, item.command ?? ''),
+        await this.backendAvailability(item.id, item.command ?? ''),
       ] as const),
     )
     return {

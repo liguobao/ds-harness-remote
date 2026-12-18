@@ -110515,7 +110515,18 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
     "codex"
   ])];
 }
+var windowsStoreCodexBinaryFlight;
 async function windowsStoreCodexBinary() {
+  if (windowsStoreCodexBinaryFlight !== void 0) return windowsStoreCodexBinaryFlight;
+  const flight = probeWindowsStoreCodexBinary();
+  windowsStoreCodexBinaryFlight = flight;
+  const settle2 = () => {
+    if (windowsStoreCodexBinaryFlight === flight) windowsStoreCodexBinaryFlight = void 0;
+  };
+  void flight.then(settle2, settle2);
+  return flight;
+}
+async function probeWindowsStoreCodexBinary() {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute5(systemRoot)) return void 0;
   const powershell = join10(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -127582,6 +127593,7 @@ var CandidateStartupLogger = class {
 };
 
 // packages/plugin/src/control-runtime.ts
+var BACKEND_AVAILABILITY_TTL_MS = 3e4;
 var PluginControlRuntime = class {
   constructor(config2, identityDirectory, settings, client, host, switchServer, updates, useDefaultStorage = false, logStore, modelShare) {
     this.config = config2;
@@ -127597,6 +127609,10 @@ var PluginControlRuntime = class {
   }
   logoutFlight;
   serverSwitchFlight;
+  settingsViewFlight;
+  availabilityCache = /* @__PURE__ */ new Map();
+  availabilityFlights = /* @__PURE__ */ new Map();
+  availabilityGeneration = 0;
   startupFailure;
   storageAvailable = true;
   setStartupFailure(error62, options) {
@@ -127640,6 +127656,10 @@ var PluginControlRuntime = class {
   }
   async handle(endpoint, payload, signal) {
     try {
+      if (endpoint.startsWith("settings.") && endpoint !== "settings.get" && !endpoint.startsWith("settings.logs.")) {
+        this.settingsViewFlight = void 0;
+        this.invalidateBackendAvailability();
+      }
       if (endpoint !== "settings.server.set" && endpoint !== "settings.identity.reset" && endpoint !== "settings.startup.retry" && endpoint !== "settings.legacyStorage.skip") await this.serverSwitchFlight;
       if (endpoint.startsWith("host.pairing.")) {
         if (this.host?.pairingControl === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "Host device pairing is unavailable.");
@@ -128444,7 +128464,42 @@ var PluginControlRuntime = class {
       return editableConfig(this.config);
     }
   }
-  async settingsView() {
+  settingsView() {
+    if (this.settingsViewFlight !== void 0) return this.settingsViewFlight;
+    const flight = this.buildSettingsView();
+    this.settingsViewFlight = flight;
+    const settle2 = () => {
+      if (this.settingsViewFlight === flight) this.settingsViewFlight = void 0;
+    };
+    void flight.then(settle2, settle2);
+    return flight;
+  }
+  backendAvailability(backend, command) {
+    const key = `${backend}\0${command}`;
+    const cached2 = this.availabilityCache.get(key);
+    if (cached2 !== void 0 && cached2.expiresAt > Date.now()) return Promise.resolve(cached2.available);
+    const inFlight = this.availabilityFlights.get(key);
+    if (inFlight !== void 0) return inFlight;
+    const generation = this.availabilityGeneration;
+    const probe = backendCommandAvailableAsync(backend, command).then((available) => {
+      if (generation === this.availabilityGeneration) {
+        this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS });
+      }
+      return available;
+    });
+    this.availabilityFlights.set(key, probe);
+    const settle2 = () => {
+      if (this.availabilityFlights.get(key) === probe) this.availabilityFlights.delete(key);
+    };
+    void probe.then(settle2, settle2);
+    return probe;
+  }
+  invalidateBackendAvailability() {
+    this.availabilityGeneration += 1;
+    this.availabilityCache.clear();
+    this.availabilityFlights.clear();
+  }
+  async buildSettingsView() {
     const config2 = this.currentEditableConfig();
     const associations = await this.associations(config2);
     const role2 = config2.role === "client" ? "client" : "host";
@@ -128453,7 +128508,7 @@ var PluginControlRuntime = class {
     const acpAvailabilityEntries = await Promise.all(
       (config2.acp?.backends ?? []).map(async (item) => [
         item.id,
-        await backendCommandAvailableAsync(item.id, item.command ?? "")
+        await this.backendAvailability(item.id, item.command ?? "")
       ])
     );
     return {
