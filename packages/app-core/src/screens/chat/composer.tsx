@@ -1,3 +1,4 @@
+import { BusySendActions, type BusyActions } from './busy-send-actions'
 import { ArrowUp, CircleStop, Plus, Zap } from 'lucide-react-native'
 import { useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native'
@@ -74,6 +75,7 @@ type Props = {
   onOpenExpand?: () => void
   onOpenActions: () => void
   onOpenPrompts?: () => void
+  busyActions?: BusyActions
   onSubmit: () => void
   onStop: () => void
 }
@@ -81,7 +83,7 @@ type Props = {
 export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot, input, accessibilityLabel, placeholder,
   highlightMentionTokens = true, replyActive, stopping, sending = false, commandRunning,
   hasComposerContent, connected, editable, composerDisabled, sendDisabled, compactComposer,
-  composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, onSubmit, onStop }: Props) {
+  composerInputMaxHeight, onOpenExpand, onOpenActions, onOpenPrompts, busyActions, onSubmit, onStop }: Props) {
   const { colors } = useTheme()
   const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
@@ -113,13 +115,14 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
   const [wrapsInline, setWrapsInline] = useState(false)
   const hasQuotes = quotes !== undefined && quotes.length > 0
   const effectiveContentHeight = localDraft.length === 0 ? 0 : contentHeight
-  const isStacked = hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
+  const dual = busyActions && hasComposerContent && !sending
+  const isStacked = dual || hasQuotes || localDraft.includes('\n') || (localDraft.length > 0 && wrapsInline)
   const showExpand = isStacked && onOpenExpand !== undefined && shouldShowExpandCorner({
     draft: localDraft,
     contentHeight: effectiveContentHeight,
   })
   const showStopAndSend = (replyActive || commandRunning) && hasComposerContent
-  const showPromptsButton = onOpenPrompts !== undefined && !showStopAndSend
+  const showPromptsButton = onOpenPrompts !== undefined && !showStopAndSend && !dual
   const hasHeaderSlot = headerSlot !== undefined && headerSlot !== null && headerSlot !== false
   const rightInlineReserve = 40
     + (showPromptsButton ? 40 : 0)
@@ -190,7 +193,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               children={inputChildren}
             />
           </View>
-          <View pointerEvents="box-none" style={isStacked ? styles.composerActionsRow : styles.composerActionsOverlay}>
+          <View pointerEvents="box-none" style={isStacked ? [styles.composerActionsRow, dual && styles.busySendRow] : styles.composerActionsOverlay}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.moreActions}
@@ -205,7 +208,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
             >
               <Plus size={20} color={!composerDisabled ? colors.ink : colors.disabled} />
             </Pressable>
-            <View style={styles.composerTrailing}>
+            <View style={[styles.composerTrailing, dual && styles.busySendTrailing]}>
               {showPromptsButton && (
                 <Pressable
                   accessibilityRole="button"
@@ -262,19 +265,23 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                         : <CircleStop size={16} color={colors.onInverse} />}
                     </Pressable>
                   )}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={strings.chat.send}
-                    accessibilityState={{ disabled: sendDisabled, busy: sending }}
-                    disabled={sendDisabled}
-                    onPress={onSubmit}
-                    hitSlop={6}
-                    style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
-                  >
-                    {sending
-                      ? <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
-                      : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onPrimary ?? colors.white)} strokeWidth={2.4} />}
-                  </Pressable>
+                  {dual ? (
+                    <BusySendActions actions={busyActions} disabled={sendDisabled || stopping} />
+                  ) : (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={strings.chat.send}
+                      accessibilityState={{ disabled: sendDisabled, busy: sending }}
+                      disabled={sendDisabled}
+                      onPress={onSubmit}
+                      hitSlop={6}
+                      style={({ pressed }) => [styles.sendButton, pressed && !sendDisabled && styles.sendPressed, !sending && sendDisabled && styles.sendDisabled]}
+                    >
+                      {sending
+                        ? <ActivityIndicator size="small" color={colors.onPrimary ?? colors.white} />
+                        : <ArrowUp size={18} color={sendDisabled ? colors.subtle : (colors.onPrimary ?? colors.white)} strokeWidth={2.4} />}
+                    </Pressable>
+                  )}
                 </>}
             </View>
           </View>

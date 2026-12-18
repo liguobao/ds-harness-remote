@@ -1,3 +1,4 @@
+import { BusySendActions, type BusyActions } from './busy-send-actions'
 import { ArrowUp, CircleStop } from 'lucide-react-native'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -52,6 +53,7 @@ export type ExpandedComposerProps = {
   stopping: boolean
   sending?: boolean
   sendDisabled: boolean
+  busyActions?: BusyActions
   onSubmit: () => void
   onStop: () => void
 }
@@ -82,6 +84,7 @@ function ExpandedComposerContent({
   stopping,
   sending = false,
   sendDisabled,
+  busyActions,
   onSubmit,
   onStop,
 }: ExpandedComposerProps & { onExitComplete: () => void }) {
@@ -212,8 +215,8 @@ function ExpandedComposerContent({
           </TextInput>
         </View>
 
-        <View style={styles.expandedFooter}>
-          {replyActive && !hasContent && !sending ? (
+        <View style={[styles.expandedFooter, busyActions && styles.busySendTrailing]}>
+          {replyActive && (!hasContent || busyActions) && !sending && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.stop}
@@ -231,7 +234,10 @@ function ExpandedComposerContent({
                 <CircleStop size={20} color={colors.onInverse} />
               )}
             </Pressable>
-          ) : (
+          )}
+          {busyActions && hasContent && !sending ? (
+            <BusySendActions actions={busyActions} disabled={sendDisabled || stopping} onClose={onClose} />
+          ) : (!replyActive || hasContent || sending) && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.send}

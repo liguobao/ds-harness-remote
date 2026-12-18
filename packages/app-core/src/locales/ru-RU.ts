@@ -793,7 +793,8 @@ const ruRU = {
   settings: {
     membership: { hideLink: "Скрыть ссылку на план подписки", plan: "План подписки", title: "Подписка", expiresAt: "Дата окончания", loading: "Загрузка…", none: "Нет подписки", active: "Активна", expired: "Истекла", revoked: "Отозвана" },
     quickPromptActionMode: 'Нажатие на быстрый запрос', quickPromptActionFill: 'Вставить в поле ввода', quickPromptActionSend: 'Отправить сразу', quickPromptActionSaveFailed: 'Не удалось сохранить настройку быстрых запросов',
-    busySendMode: 'Отправка во время генерации', busySendQueue: 'В очередь', busySendQueueNote: 'Отложить над полем ввода; нажмите, чтобы вставить в любой момент', busySendSteer: 'Вне очереди', busySendSteerNote: 'Сразу вставить в текущий ход ответа', busySendModeSaveFailed: 'Не удалось сохранить настройку режима отправки',
+    queueAction: 'В очередь', steerAction: 'Вне очереди', busyPlaceholder: 'Уточните задачу или добавьте следующую…',
+    busySendMode: 'Отправка во время генерации', busySendQueue: 'В очередь', busySendQueueNote: 'Дождаться завершения текущей задачи', busySendSteer: 'Вне очереди', busySendSteerNote: 'Запросить приоритет. Текущий ответ может прерваться.', busySendModeSaveFailed: 'Не удалось сохранить настройку режима отправки',
     identityHint: "Нажмите на поле, чтобы посмотреть и скопировать полное значение.",
     copyIdentity: "Копировать",
     identityCopyFailed: "Не удалось скопировать. Повторите попытку.",

@@ -425,6 +425,23 @@ describe('useBotConversationComposer', () => {
     }
   }
 
+  it('applies a direct action only to the submitted message and keeps the default for the next send', async () => {
+    const opts = makeComposerOptions({ botRunning: true, sessionRunning: true, busySendMode: 'steer' })
+    const hook = reactHarness.mount(useBotConversationComposer, opts)
+    hook.current.handleDraftChange('later')
+    expect(await hook.current.busyActions!.submit('queue')).toBe(true)
+    expect(opts.perform).toHaveBeenLastCalledWith('send', { sessionId: 'bot-a', text: 'later' })
+    hook.current.handleDraftChange('now')
+    expect(await hook.current.send()).toBe(true)
+    expect(opts.perform).toHaveBeenLastCalledWith('send', { sessionId: 'bot-a', text: 'now', mode: 'steer' })
+    const staleAction = hook.current.busyActions!
+    hook.rerender({ ...opts, botRunning: false, sessionRunning: false })
+    hook.current.handleDraftChange('keep this')
+    expect(await staleAction.submit('steer')).toBe(false)
+    expect(opts.perform).toHaveBeenCalledTimes(2)
+    expect(hook.current.draft).toBe('keep this')
+  })
+
   it('restores draft, in-flight edits, and staged refs/images/files when perform returns ok=false', async () => {
     let resolvePerform!: (value: { ok: boolean }) => void
     const perform = vi.fn(() => new Promise<{ ok: boolean }>(resolve => { resolvePerform = resolve }))

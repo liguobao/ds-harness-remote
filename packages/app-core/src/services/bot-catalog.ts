@@ -827,6 +827,20 @@ export function formatBotSubmission(rawDraft: string, referenceMentions: readonl
   return [prefix, trimmed].filter(Boolean).join(' ')
 }
 
+type SteerLifecycle = { running: boolean; turn?: string; startedAt?: number }
+
+/** A media upload may outlive the foreground turn. Check both Bot and Harness state. */
+export function canFinishBotSteer(
+  sessionId: string,
+  selected: RemoteSession | undefined,
+  before: SteerLifecycle | undefined,
+  after: SteerLifecycle | undefined,
+): boolean {
+  return selected?.sessionId === sessionId && selected.running
+    && before?.running !== false && after?.running !== false
+    && before?.turn === after?.turn && before?.startedAt === after?.startedAt
+}
+
 /** Claim /btw and /side before normal sending; refusals never become queued prompts. */
 export function botMessageRequest(
   state: BotState,
