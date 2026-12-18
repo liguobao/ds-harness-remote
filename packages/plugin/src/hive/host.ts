@@ -647,7 +647,9 @@ export class HiveHost {
       const agent = this.agent(req.backend)
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) }
       if (agent.id !== 'codex') return { sessions: [] }
-      const result = record(await this.peer.call({ method: 'thread/list', params: { limit: 100, archived: false, cwd: req.cwd } }))
+      const result = record(await this.peer.call({ method: 'thread/list', params: {
+        limit: 100, archived: false, ...(req.cwd && req.cwd !== '~' ? { cwd: req.cwd } : {}),
+      } }))
       return { sessions: array(result.data).map(value => {
         const thread = record(value)
         return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) }

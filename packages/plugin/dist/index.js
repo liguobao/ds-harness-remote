@@ -137311,7 +137311,11 @@ var HiveHost = class {
       const agent = this.agent(req.backend);
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) };
       if (agent.id !== "codex") return { sessions: [] };
-      const result = record5(await this.peer.call({ method: "thread/list", params: { limit: 100, archived: false, cwd: req.cwd } }));
+      const result = record5(await this.peer.call({ method: "thread/list", params: {
+        limit: 100,
+        archived: false,
+        ...req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {}
+      } }));
       return { sessions: array2(result.data).map((value) => {
         const thread = record5(value);
         return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) };

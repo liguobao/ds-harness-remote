@@ -74,6 +74,21 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('omits the Codex directory filter when Go has not selected a workspace', async () => {
+    await runScenarios([
+      { name: 'home placeholder', target: { cwd: '~' } },
+      { name: 'missing directory', target: {} },
+    ].map(({ name, target }) => ({ name, run: async () => {
+      const { bridge, codex } = fixture()
+      const threads = [{ id: 'a', cwd: '/first' }, { id: 'b', cwd: '/second' }]
+      codex.call.mockResolvedValueOnce({ data: threads })
+      const response = await bridge.call(call({ op: 'sessions', backend: 'codex', ...target }))
+      expect(codex.call.mock.calls).toStrictEqual([[{ method: 'thread/list', params: { archived: false, limit: 100 } }]])
+      expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: threads } } })
+      await bridge.closeAll()
+    } })))
+  })
+
   it('returns milliseconds only in Go Codex session summaries without changing upstream threads', async () => {
     const { bridge, codex } = fixture()
     const cwd = '/project'
