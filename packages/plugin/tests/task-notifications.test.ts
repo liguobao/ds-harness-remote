@@ -318,20 +318,20 @@ describe('installTaskNotifications', () => {
     } })))
   })
 
-  it('previews delivery without opening or acknowledging a session and discards a stale permission result', async () => {
+  it('discards a pending notification permission result after the remote host disconnects', async () => {
     const scene = createNoticeScene({ permission: 'default' })
     const stop = installTaskNotifications(scene.options)
     scene.emit(status(snapshot([])))
-    scene.options.preference.preview!()
+    scene.emit(status(snapshot([completed])))
     expect(scene.banners()).toHaveLength(1)
     expect(scene.permissionRequested).toBe(true)
     scene.emit(status(undefined, { connected: false }))
     scene.resolvePermission('granted')
-    await vi.waitFor(() => expect(scene.banners()).toHaveLength(0))
-    stop()
-    expect(scene.options.preference.preview).toBeUndefined()
+    await new Promise(resolve => setImmediate(resolve))
+    expect(scene.banners()).toHaveLength(0)
     expect(scene.notices).toHaveLength(0)
     expect(scene.control).not.toHaveBeenCalled()
+    stop()
   })
 
   it('does not mount a banner after dispose while notification permission is still pending', async () => {

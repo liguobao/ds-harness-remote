@@ -1855,8 +1855,6 @@ If a code was sent, recover the original submission without changing it.`,
     taskNotifications: "Task and confirmation alerts",
     taskNotificationsHint: "Notify when a local or remote task needs approval or an answer, or when it finishes or fails. Remote alerts require an active connection to the Host.",
     taskNotificationsSaved: "Task notification setting saved.",
-    taskNotifyTest: "Test notification",
-    taskNotifyTestBody: "Task alerts are enabled. This is a test from DeepSeek Remote.",
     taskNotifyCompleted: "Task completed",
     taskNotifyFailed: "Task failed",
     taskNotifyApproval: "Waiting for your approval",
@@ -2330,8 +2328,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifications: "\u4EFB\u52A1\u4E0E\u5F85\u786E\u8BA4\u63D0\u9192",
     taskNotificationsHint: "\u672C\u673A\u6216\u8FDC\u7A0B\u4EFB\u52A1\u9700\u8981\u5BA1\u6279\u3001\u56DE\u7B54\uFF0C\u6216\u5B8C\u6210\u3001\u5931\u8D25\u65F6\u63D0\u9192\u3002\u8FDC\u7A0B\u63D0\u9192\u9700\u8981\u4FDD\u6301\u4E0E\u4E3B\u673A\u7684\u8FDE\u63A5\u3002",
     taskNotificationsSaved: "\u4EFB\u52A1\u63D0\u9192\u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
-    taskNotifyTest: "\u6D4B\u8BD5\u63D0\u9192",
-    taskNotifyTestBody: "\u4EFB\u52A1\u63D0\u9192\u5DF2\u5F00\u542F\u3002\u8FD9\u662F\u6765\u81EA DeepSeek Remote \u7684\u6D4B\u8BD5\u901A\u77E5\u3002",
     taskNotifyCompleted: "\u4EFB\u52A1\u5DF2\u5B8C\u6210",
     taskNotifyFailed: "\u4EFB\u52A1\u6267\u884C\u5931\u8D25",
     taskNotifyApproval: "\u7B49\u5F85\u4F60\u7684\u5BA1\u6279\u786E\u8BA4",
@@ -2805,8 +2801,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifications: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0438 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F\u0445",
     taskNotificationsHint: "\u0421\u043E\u043E\u0431\u0449\u0430\u0442\u044C, \u043A\u043E\u0433\u0434\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0430\u044F \u0438\u043B\u0438 \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u0430\u044F \u0437\u0430\u0434\u0430\u0447\u0430 \u0436\u0434\u0451\u0442 \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F \u0438\u043B\u0438 \u043E\u0442\u0432\u0435\u0442\u0430, \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0438\u043B\u0438 \u0437\u0430\u0432\u0435\u0440\u0448\u0430\u0435\u0442\u0441\u044F \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439. \u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u043A \u0445\u043E\u0441\u0442\u0443.",
     taskNotificationsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0439 \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
-    taskNotifyTest: "\u041F\u0440\u043E\u0432\u0435\u0440\u0438\u0442\u044C \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F",
-    taskNotifyTestBody: "\u0423\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u044F \u043E \u0437\u0430\u0434\u0430\u0447\u0430\u0445 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u044B. \u042D\u0442\u043E \u0442\u0435\u0441\u0442\u043E\u0432\u043E\u0435 \u0443\u0432\u0435\u0434\u043E\u043C\u043B\u0435\u043D\u0438\u0435 DeepSeek Remote.",
     taskNotifyCompleted: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u0430",
     taskNotifyFailed: "\u0417\u0430\u0434\u0430\u0447\u0430 \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u0430\u0441\u044C \u0441 \u043E\u0448\u0438\u0431\u043A\u043E\u0439",
     taskNotifyApproval: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
@@ -3280,8 +3274,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifications: "\u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0439 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
     taskNotificationsHint: "\u041F\u043E\u0432\u0456\u0434\u043E\u043C\u043B\u044F\u0442\u0438, \u043A\u043E\u043B\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0435 \u0430\u0431\u043E \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0435 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0447\u0435\u043A\u0430\u0454 \u043D\u0430 \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F \u0447\u0438 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u044C, \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0430\u0431\u043E \u0437\u0430\u0432\u0435\u0440\u0448\u0443\u0454\u0442\u044C\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E. \u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u0430\u043A\u0442\u0438\u0432\u043D\u043E\u0433\u043E \u0437\u2019\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0437 \u0445\u043E\u0441\u0442\u043E\u043C.",
     taskNotificationsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u044C \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
-    taskNotifyTest: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0438\u0442\u0438 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F",
-    taskNotifyTestBody: "\u0421\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F \u043F\u0440\u043E \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043E. \u0426\u0435 \u0442\u0435\u0441\u0442\u043E\u0432\u0435 \u0441\u043F\u043E\u0432\u0456\u0449\u0435\u043D\u043D\u044F DeepSeek Remote.",
     taskNotifyCompleted: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0435\u043D\u043E",
     taskNotifyFailed: "\u0417\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u0437\u0430\u0432\u0435\u0440\u0448\u0438\u043B\u043E\u0441\u044F \u0437 \u043F\u043E\u043C\u0438\u043B\u043A\u043E\u044E",
     taskNotifyApproval: "\u041E\u0447\u0456\u043A\u0443\u0454 \u0432\u0430\u0448\u043E\u0433\u043E \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
@@ -5829,13 +5821,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "div",
           null,
           React.createElement("strong", null, t("taskNotifications")),
-          React.createElement("p", null, t("taskNotificationsHint")),
-          props.taskNotifications?.preview === void 0 ? null : React.createElement("button", {
-            type: "button",
-            className: "dshRemoteReconnect",
-            disabled: taskNotificationsBusy || !taskNotifications,
-            onClick: () => props.taskNotifications?.preview?.()
-          }, t("taskNotifyTest"))
+          React.createElement("p", null, t("taskNotificationsHint"))
         ),
         React.createElement("input", {
           type: "checkbox",
@@ -6969,46 +6955,37 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         });
       })().catch(() => {
       });
-    }, showBanner = (title, body, item) => {
-      closeBanner(), item && hostId && (bannerKey = attentionAlertKey(hostId, item)), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
+    }, showBanner = (item) => {
+      closeBanner(), hostId && (bannerKey = attentionAlertKey(hostId, item)), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
       let heading = pageDocument.createElement("strong");
-      heading.textContent = title;
+      heading.textContent = item.sessionTitle;
       let detail = pageDocument.createElement("p");
-      detail.textContent = body;
-      let actions = pageDocument.createElement("div");
-      if (item !== void 0) {
-        let open = pageDocument.createElement("button");
-        open.type = "button", open.textContent = t("taskNotifyOpen"), open.addEventListener("click", () => {
-          closeBanner(), openItem(item);
-        }), actions.append(open);
-      }
+      detail.textContent = taskNotificationBody(item, t);
+      let actions = pageDocument.createElement("div"), open = pageDocument.createElement("button");
+      open.type = "button", open.textContent = t("taskNotifyOpen"), open.addEventListener("click", () => {
+        closeBanner(), openItem(item);
+      });
       let dismiss = pageDocument.createElement("button");
-      dismiss.type = "button", dismiss.textContent = t("taskNotifyDismiss"), dismiss.addEventListener("click", closeBanner), actions.append(dismiss), banner.append(heading, detail, actions), pageDocument.body.append(banner), pageDocument.visibilityState === "visible" && pageDocument.hasFocus() && (bannerTimer = setTimeout(closeBanner, 8e3));
-    }, notify = async (title, body, key, item) => {
+      dismiss.type = "button", dismiss.textContent = t("taskNotifyDismiss"), dismiss.addEventListener("click", closeBanner), actions.append(open, dismiss), banner.append(heading, detail, actions), pageDocument.body.append(banner), pageDocument.visibilityState === "visible" && pageDocument.hasFocus() && (bannerTimer = setTimeout(closeBanner, 8e3));
+    }, notify = async (item, key) => {
       let at = generation;
       try {
         let NotificationCtor = page.Notification;
         if (typeof NotificationCtor != "function" || NotificationCtor.permission === "denied" || NotificationCtor.permission !== "granted" && (permission ??= NotificationCtor.requestPermission().finally(() => {
           permission = void 0;
-        }), await permission !== "granted") || disposed || at !== generation || !preference.read() || item && !seen.has(key)) return;
+        }), await permission !== "granted") || disposed || at !== generation || !preference.read() || !seen.has(key)) return;
         notices.get(key)?.close();
-        let notice = new NotificationCtor(title, { body, tag: key });
+        let notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key });
         notices.set(key, notice);
         let forget = () => {
           notices.get(key) === notice && notices.delete(key);
         };
         notice.onclose = forget, notice.onerror = forget, notice.onclick = () => {
-          at !== generation || notices.get(key) !== notice || (forget(), notice.close(), closeBanner(), item ? openItem(item) : page.focus());
+          at !== generation || notices.get(key) !== notice || (forget(), notice.close(), closeBanner(), openItem(item));
         };
       } catch {
       }
-    };
-    preference.preview = () => {
-      if (disposed || !preference.read()) return;
-      let title = t("taskNotifyTest"), body = t("taskNotifyTestBody");
-      showBanner(title, body), notify(title, body, "dsh-remote-test");
-    };
-    let observe = (status) => {
+    }, observe = (status) => {
       if (disposed) return;
       typeof status?.taskNotificationsEnabled == "boolean" && preference.publish(status.taskNotificationsEnabled);
       let snapshot = readAttentionSnapshot(status), decision = decideTaskNotifications({
@@ -7023,16 +7000,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       });
       (decision.clear || !preference.read()) && closeNotices(), previousSnapshot = snapshot, hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen, bannerKey && !seen.has(bannerKey) && closeBanner();
       for (let [key, notice] of notices)
-        key !== "dsh-remote-test" && !seen.has(key) && (notice.close(), notices.delete(key));
-      let bannerItem = decision.banner;
-      bannerItem && showBanner(bannerItem.sessionTitle, taskNotificationBody(bannerItem, t), bannerItem);
+        seen.has(key) || (notice.close(), notices.delete(key));
+      decision.banner && showBanner(decision.banner);
       for (let item of decision.alerts)
-        notify(item.sessionTitle, taskNotificationBody(item, t), attentionAlertKey(snapshot.hostId, item), item);
+        notify(item, attentionAlertKey(snapshot.hostId, item));
     }, unsubscribeStatus = statusFeed.subscribe(observe), unsubscribePreference = preference.subscribe(() => {
       preference.read() || closeNotices();
     });
     return observe(statusFeed.getSnapshot()), () => {
-      disposed = !0, delete preference.preview, unsubscribeStatus(), unsubscribePreference(), closeNotices();
+      disposed = !0, unsubscribeStatus(), unsubscribePreference(), closeNotices();
     };
   }
 

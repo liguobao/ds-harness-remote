@@ -274,32 +274,29 @@ export function installTaskNotifications(options: {
 
   // Electron may grant Web Notification permission even when the OS hides
   // alerts. Keep an independent in-app notice available in that case.
-  const showBanner = (title: string, body: string, item?: TaskNotificationItem): void => {
+  const showBanner = (item: TaskNotificationItem): void => {
     closeBanner()
-    if (item && hostId) bannerKey = attentionAlertKey(hostId, item)
+    if (hostId) bannerKey = attentionAlertKey(hostId, item)
     banner = document.createElement('div')
     banner.className = 'dshRemoteTaskNotice'
     banner.setAttribute('role', 'status')
     const heading = document.createElement('strong')
-    heading.textContent = title
+    heading.textContent = item.sessionTitle
     const detail = document.createElement('p')
-    detail.textContent = body
+    detail.textContent = taskNotificationBody(item, t)
     const actions = document.createElement('div')
-    if (item !== undefined) {
-      const open = document.createElement('button')
-      open.type = 'button'
-      open.textContent = t('taskNotifyOpen')
-      open.addEventListener('click', () => {
-        closeBanner()
-        openItem(item)
-      })
-      actions.append(open)
-    }
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.textContent = t('taskNotifyOpen')
+    open.addEventListener('click', () => {
+      closeBanner()
+      openItem(item)
+    })
     const dismiss = document.createElement('button')
     dismiss.type = 'button'
     dismiss.textContent = t('taskNotifyDismiss')
     dismiss.addEventListener('click', closeBanner)
-    actions.append(dismiss)
+    actions.append(open, dismiss)
     banner.append(heading, detail, actions)
     document.body.append(banner)
     if (document.visibilityState === 'visible' && document.hasFocus()) {
@@ -307,7 +304,7 @@ export function installTaskNotifications(options: {
     }
   }
 
-  const notify = async (title: string, body: string, key: string, item?: TaskNotificationItem): Promise<void> => {
+  const notify = async (item: TaskNotificationItem, key: string): Promise<void> => {
     const at = generation
     try {
       const NotificationCtor = window.Notification
@@ -316,9 +313,9 @@ export function installTaskNotifications(options: {
         permission ??= NotificationCtor.requestPermission().finally(() => { permission = undefined })
         if (await permission !== 'granted') return
       }
-      if (disposed || at !== generation || !preference.read() || (item && !seen.has(key))) return
+      if (disposed || at !== generation || !preference.read() || !seen.has(key)) return
       notices.get(key)?.close()
-      const notice = new NotificationCtor(title, { body, tag: key })
+      const notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key })
       notices.set(key, notice)
       const forget = () => {
         if (notices.get(key) === notice) notices.delete(key)
@@ -330,20 +327,11 @@ export function installTaskNotifications(options: {
         forget()
         notice.close()
         closeBanner()
-        if (item) openItem(item)
-        else window.focus()
+        openItem(item)
       }
     } catch {
       // Permission requests and native delivery can both fail. The banner is already visible.
     }
-  }
-
-  preference.preview = () => {
-    if (disposed || !preference.read()) return
-    const title = t('taskNotifyTest')
-    const body = t('taskNotifyTestBody')
-    showBanner(title, body)
-    void notify(title, body, 'dsh-remote-test')
   }
 
   const observe = (status: RemoteStatus | undefined): void => {
@@ -367,15 +355,14 @@ export function installTaskNotifications(options: {
     seen = decision.seen
     if (bannerKey && !seen.has(bannerKey)) closeBanner()
     for (const [key, notice] of notices) {
-      if (key !== 'dsh-remote-test' && !seen.has(key)) {
+      if (!seen.has(key)) {
         notice.close()
         notices.delete(key)
       }
     }
-    const bannerItem = decision.banner
-    if (bannerItem) showBanner(bannerItem.sessionTitle, taskNotificationBody(bannerItem, t), bannerItem)
+    if (decision.banner) showBanner(decision.banner)
     for (const item of decision.alerts) {
-      void notify(item.sessionTitle, taskNotificationBody(item, t), attentionAlertKey(snapshot!.hostId, item), item)
+      void notify(item, attentionAlertKey(snapshot!.hostId, item))
     }
   }
 
@@ -386,7 +373,6 @@ export function installTaskNotifications(options: {
   observe(statusFeed.getSnapshot())
   return () => {
     disposed = true
-    delete preference.preview
     unsubscribeStatus()
     unsubscribePreference()
     closeNotices()
