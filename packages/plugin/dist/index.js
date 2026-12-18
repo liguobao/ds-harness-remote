@@ -90422,12 +90422,14 @@ function codexPermissionsProjection(preset) {
   };
 }
 function codexImageLimitsProjection() {
+  const maxImagePixels = 4e7;
   return {
     maxImageBytes: 20 * 1024 * 1024,
     maxImagesPerMessage: MAX_CODEX_PROMPT_PARTS,
     maxMessageImageBytes: 100 * 1024 * 1024,
-    maxImagePixels: 4e7,
-    maxImageDimension: 8192,
+    maxImagePixels,
+    // Keep the required projection field without imposing a separate side limit.
+    maxImageDimension: maxImagePixels,
     mediaTypes: [...CODEX_IMAGE_MEDIA_TYPES3]
   };
 }

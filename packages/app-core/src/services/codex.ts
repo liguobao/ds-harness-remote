@@ -645,12 +645,14 @@ function codexPermissions(currentValue: string = 'host-settings') {
 }
 
 function codexImageLimits() {
+  const maxImagePixels = 40_000_000
   return {
     maxImageBytes: 20 * 1024 * 1024,
     maxImagesPerMessage: 16,
     maxMessageImageBytes: 100 * 1024 * 1024,
-    maxImagePixels: 40_000_000,
-    maxImageDimension: 8_192,
+    maxImagePixels,
+    // Keep the required projection field without imposing a separate side limit.
+    maxImageDimension: maxImagePixels,
     mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
   }
 }
