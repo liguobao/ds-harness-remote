@@ -136296,7 +136296,8 @@ var DshSession = class {
 // packages/plugin/src/hive/modes.ts
 var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
 var codexModes = external_exports.enum(["auto", "full-access"]);
-var directMode = external_exports.union([acpModes, codexModes, external_exports.literal("accept_edits")]);
+var roomMode = external_exports.union([acpModes, external_exports.literal("accept_edits")]);
+var directMode = external_exports.union([roomMode, codexModes]);
 var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
 function acceptsAcpMode(backend, mode2) {
   return mode2 === "accept_edits" ? backend === "hermes" : acpModes.safeParse(mode2).success;
@@ -136322,6 +136323,7 @@ function acpModeCatalog(backend, value) {
 
 // packages/plugin/src/hive/room.ts
 var agentId = external_exports.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/);
+var maxRoomMembers = 16;
 var roomAgent = external_exports.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})(@[a-zA-Z0-9_-]{1,64})?$/);
 var roomIdSchema = external_exports.string().min(1).max(64);
 var roomTextSchema = external_exports.string().trim().min(1).max(16384);
@@ -136330,15 +136332,16 @@ var roomToSchema = external_exports.string().min(1).max(64);
 var roomRequests = [
   external_exports.object({
     op: external_exports.literal("room-open"),
-    agents: external_exports.array(roomAgent).min(1).max(4),
+    agents: external_exports.array(roomAgent).min(1).max(maxRoomMembers),
     text: roomTextSchema,
     title: roomTitleSchema.optional(),
     cwd: external_exports.string().min(1).max(4096).optional(),
     each: external_exports.boolean().optional(),
-    modes: external_exports.record(external_exports.string(), external_exports.enum(["auto", "default"])).optional(),
+    modes: external_exports.record(roomAgent, roomMode).optional(),
     folders: external_exports.record(external_exports.string(), external_exports.string().min(1).max(4096)).optional(),
-    first: external_exports.array(roomAgent).min(1).max(4).optional()
+    first: external_exports.array(roomAgent).min(1).max(maxRoomMembers).optional()
   }).strict(),
+  external_exports.object({ op: external_exports.literal("room-seat-mode"), room: roomIdSchema, seat: roomToSchema, mode: roomMode }).strict(),
   external_exports.object({ op: external_exports.literal("room-say"), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   external_exports.object({ op: external_exports.literal("room-add"), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
   external_exports.object({ op: external_exports.literal("room-assign"), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),
@@ -136381,7 +136384,14 @@ var Room = class {
         member.room = this;
         member.seat = id7;
       }
-      this.put("you", { seat: { id: id7, agent: member.agent.id, node: node2, label: member.agent.label, cwd: member.cwd } });
+      this.put("you", { seat: {
+        id: id7,
+        agent: member.agent.id,
+        node: node2,
+        label: member.agent.label,
+        cwd: member.cwd,
+        ...!("host" in member) && member.mode ? { mode: member.mode } : {}
+      } });
     }
     feeds.append(feeds.id + "/hive", { room: this.id, title, cwd: cwd2, nodes: [...nodes] }, "r/" + this.id);
   }
@@ -136458,10 +136468,15 @@ var Room = class {
     } else this.put(seat, { trouble: "No confirmed reply." });
     if (current.task) this.change(current.task, result ? "done" : "open", seat, result);
   }
-  ready(to) {
+  ready(to, changingMode = false) {
     const member = this.seats.get(to);
-    if (!member || member.busy || this.pending.has(member)) throw new Error("seat-unavailable");
+    if (!member || member.busy || this.pending.has(member) || !changingMode && member.modeChange !== "idle") throw new Error("seat-unavailable");
     return member;
+  }
+  async setSeatMode(seat, mode2, apply2) {
+    const member = this.ready(seat, true);
+    await apply2(member.key);
+    this.put("you", { seatMode: { seat, mode: mode2 } });
   }
   async send(member, text, task) {
     this.pending.set(member, { task });
@@ -136524,6 +136539,7 @@ var Room = class {
 };
 
 // packages/plugin/src/hive/host.ts
+var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveFolder = external_exports.string().min(1).max(4096);
 var lang = external_exports.string().max(32).optional();
@@ -136562,7 +136578,8 @@ function rejectedRequest(payload, issue2, logger2) {
   const reason = issue2.code;
   let hint = "Unsupported Agent operation or arguments.";
   if (field === "mode" || field === "modes") {
-    hint = "Use the default permission mode for every member (Auto for Codex).";
+    const member = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : -1;
+    hint = (member >= 0 ? `Member #${member + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
   } else if ((field === "agents" || field === "first") && reason === "too_big") {
     hint = `Select at most ${issue2.maximum} members.`;
   } else if (field === "text" && reason === "too_big") {
@@ -136580,6 +136597,8 @@ function rejectedRequest(payload, issue2, logger2) {
   return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field}/${reason}]` } };
 }
 var ModeUnavailable = class extends Error {
+};
+var RoomLimit = class extends Error {
 };
 var Session2 = class {
   constructor(feeds, sessionId, cwd2, agent) {
@@ -136804,10 +136823,10 @@ var HiveHost = class {
     this.feeds.remove(session2.feed);
     this.publish();
   }
-  // Only the owner may change an idle direct chat. Neither a room frame nor
+  // Only the owner may change an idle session. Neither a room frame nor
   // a prompt can establish a permission preset or synthesize an approval.
   async setMode(session2, mode2) {
-    if (session2.room || !session2.options.some((option) => option.id === mode2)) throw new ModeUnavailable();
+    if (!session2.options.some((option) => option.id === mode2)) throw new ModeUnavailable();
     if (session2.busy || session2.modeChange === "pending" || session2.approvals.size || this.closed) throw new Error("busy");
     session2.modeChange = "pending";
     try {
@@ -136836,10 +136855,10 @@ var HiveHost = class {
       throw error62;
     }
   }
-  async open(agent, target3, direct) {
-    const mode2 = direct?.mode;
+  async open(agent, target3, mode2, forRoom = false) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
-    if (this.closed || this.opening || this.sessions.size >= 8) throw new Error("busy");
+    if (this.closed || this.opening) throw new Error("busy");
+    if (!forRoom && Array.from(this.sessions.values()).filter((s) => !s.room).length >= maxDirectSessions) throw new Error("busy");
     this.opening = true;
     try {
       let result;
@@ -136860,8 +136879,9 @@ var HiveHost = class {
         result = { thread: { id: created.sessionId, cwd: cwd2 } };
       } else if (target3.kind === "resume") {
         for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) {
+          if (s.room && mode2) throw new ModeUnavailable();
           if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
-          return s.view();
+          return s;
         }
         result = await this.peer.call({ method: "thread/resume", params: { threadId: target3.sessionId } });
       } else {
@@ -136879,13 +136899,13 @@ var HiveHost = class {
       const thread = record5(record5(result).thread);
       const session2 = new Session2(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent);
       if (target3.kind === "resume" && session2.sessionId !== target3.sessionId) throw new Error("session-mismatch");
-      for (const live of this.sessions.values()) {
-        if (live.agent.id === agent.id && live.sessionId === session2.sessionId) throw new Error("session-collision");
+      for (const live of this.streams.values()) {
+        if ((live.agent.id === agent.id || agent.acp && live.agent.acp) && live.sessionId === session2.sessionId) throw new Error("session-collision");
       }
       if (agent.id === "codex") {
         session2.mode = confirmedCodexMode(result);
-        if (direct) session2.options = codexOptions;
-      } else if (direct && agent.acp) {
+        session2.options = forRoom ? codexOptions.filter((option) => option.id === "auto") : codexOptions;
+      } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
           backend: agent.acp,
           sessionId: session2.sessionId
@@ -136911,22 +136931,21 @@ var HiveHost = class {
           await this.acp.openStream({ streamId: session2.streamId, sessionId: session2.sessionId });
         } else await this.peer.openStream({ streamId: session2.streamId, threadId: session2.sessionId });
         if (!this.streams.has(session2.streamId) || this.closed) throw new Error("closed");
-        if (mode2 && session2.mode !== mode2 && !(mode2 === "default" && !session2.options.length)) {
-          try {
-            await this.setMode(session2, mode2);
-          } catch (error62) {
-            await this.closeStream(session2).catch(() => {
-            });
-            throw error62;
-          }
+        const backendDefault = mode2 === "default" && (!session2.options.length || forRoom && session2.mode && !session2.options.some((option) => option.id === "default"));
+        if (mode2 && session2.mode !== mode2 && !backendDefault) {
+          await this.setMode(session2, mode2);
         }
       } catch (error62) {
         this.forget(session2);
+        await this.closeStream(session2).catch(() => {
+        });
         throw error62;
       }
-      this.sessions.set(session2.key, session2);
-      this.publish();
-      return session2.view();
+      if (!forRoom) {
+        this.sessions.set(session2.key, session2);
+        this.publish();
+      }
+      return session2;
     } finally {
       this.opening = false;
     }
@@ -136937,6 +136956,9 @@ var HiveHost = class {
     try {
       return { ok: true, result: await this.dispatch(parsed.data.args.request) };
     } catch (error62) {
+      if (error62 instanceof RoomLimit) {
+        return { ok: false, error: { code: "busy", message: "This connection has too many active room members. Reconnect to start fresh." } };
+      }
       if (error62 instanceof ModeUnavailable) {
         const operation = parsed.data.args.request.op;
         logger2?.warn("hive request rejected", { operation, field: "mode", reason: "unavailable" });
@@ -136970,12 +136992,15 @@ var HiveHost = class {
       }) };
     }
     if (req.op === "open") {
-      return this.open(this.agent(req.backend), req.target, { mode: req.mode });
+      return (await this.open(this.agent(req.backend), req.target, req.mode)).view();
     }
     if (req.op === "room-open") {
       if (req.agents[0].includes("@") || this.rooms.size >= 8) throw new Error("invalid-room");
       for (const [id7, mode2] of Object.entries(req.modes ?? {})) {
-        if (!req.agents.includes(id7) || mode2 !== (id7.split("@")[0] === "codex" ? "auto" : "default")) throw new ModeUnavailable();
+        if (!req.agents.includes(id7)) throw new ModeUnavailable();
+        if (id7.includes("@")) {
+          if (mode2 !== (id7.startsWith("codex@") ? "auto" : "default")) throw new ModeUnavailable();
+        } else if (!acceptsMode(this.agent(id7), mode2)) throw new ModeUnavailable();
       }
       if (req.first?.some((a) => !req.agents.includes(a))) throw new Error("unknown-seat");
       const agents = req.agents.map((address2) => {
@@ -136984,22 +137009,24 @@ var HiveHost = class {
         const remote = this.feeds.remoteAgent(host, id7);
         return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] };
       });
-      if (this.sessions.size + agents.filter((a) => !("host" in a)).length > 8) throw new Error("room-limit");
+      const occupied = Array.from(this.sessions.values()).filter((s) => s.room).length;
+      if (occupied + agents.filter((a) => !("host" in a)).length > maxRoomMembers) throw new RoomLimit();
       const members2 = [];
       try {
         for (const agent of agents) {
           if ("host" in agent) members2.push(agent);
-          else {
-            const view = await this.open(agent, { kind: "create", cwd: req.cwd });
-            members2.push(this.sessions.get(view.key));
-          }
+          else members2.push(await this.open(agent, { kind: "create", cwd: req.cwd }, req.modes?.[agent.id], true));
         }
-        for (const member of members2) if ("host" in member) this.feeds.remoteAgent(member.host, member.agent.id);
+        for (const member of members2) {
+          if ("host" in member) this.feeds.remoteAgent(member.host, member.agent.id);
+          else if (!this.streams.has(member.streamId)) throw new Error("closed");
+        }
       } catch (error62) {
         for (const member of members2) {
           if ("host" in member) continue;
           this.forget(member);
-          await this.closeStream(member);
+          await this.closeStream(member).catch(() => {
+          });
         }
         throw error62;
       }
@@ -137017,6 +137044,7 @@ var HiveHost = class {
           if (record5(result).outcome !== "requested") throw new Error("unknown");
         }
       );
+      for (const member of members2) if (!("host" in member)) this.sessions.set(member.key, member);
       this.rooms.set(room.id, room);
       this.publish();
       await room.say(req.text, void 0, true, req.each ? void 0 : req.first ?? [req.agents[0]]);
@@ -137025,6 +137053,14 @@ var HiveHost = class {
     if ("room" in req) {
       const room = this.rooms.get(req.room);
       if (!room) throw new Error("unknown-room");
+      if (req.op === "room-seat-mode") {
+        await room.setSeatMode(req.seat, req.mode, async (key) => {
+          const member = this.sessions.get(key);
+          if (!member || member.room !== room || member.seat !== req.seat) throw new ModeUnavailable();
+          await this.setMode(member, req.mode);
+        });
+        return {};
+      }
       if (req.op === "room-add") return room.add(req.title, req.to);
       if (req.op === "room-assign") await room.assign(req.task, req.to);
       if (req.op === "room-stop") await room.stop();
@@ -137036,6 +137072,7 @@ var HiveHost = class {
     const threadId = session2.sessionId;
     const backend = this.agent(session2.agent.id).acp;
     if (req.op === "mode") {
+      if (session2.room) throw new ModeUnavailable();
       await this.setMode(session2, req.mode);
       return { mode: session2.mode, synthetic: false };
     }

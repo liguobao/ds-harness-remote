@@ -4,7 +4,8 @@ import { array, record, string } from '../virtual-harness-core.js'
 
 const acpModes = z.enum(['default', 'plan', 'auto', 'acceptEdits', 'accept-edits', 'read-only', 'agent', 'ask', 'build', 'code'])
 const codexModes = z.enum(['auto', 'full-access'])
-export const directMode = z.union([acpModes, codexModes, z.literal('accept_edits')])
+export const roomMode = z.union([acpModes, z.literal('accept_edits')])
+export const directMode = z.union([roomMode, codexModes])
 export type DirectMode = z.infer<typeof directMode>
 export interface ModeOption { id: DirectMode; label: string }
 export const codexOptions: ModeOption[] = [{ id: 'auto', label: 'Auto' }, { id: 'full-access', label: 'Full Access' }]

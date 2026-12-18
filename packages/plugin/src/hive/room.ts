@@ -1,18 +1,21 @@
 import { z } from 'zod'
+import { roomMode, type DirectMode } from './modes.js'
 import { HiveFeeds, hiveId } from './feed.js'
 
 export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
+export const maxRoomMembers = 16
 const roomAgent = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})(@[a-zA-Z0-9_-]{1,64})?$/)
 const roomIdSchema = z.string().min(1).max(64)
 const roomTextSchema = z.string().trim().min(1).max(16384)
 const roomTitleSchema = z.string().trim().min(1).max(512)
 const roomToSchema = z.string().min(1).max(64)
 export const roomRequests = [
-  z.object({ op: z.literal('room-open'), agents: z.array(roomAgent).min(1).max(4), text: roomTextSchema,
+  z.object({ op: z.literal('room-open'), agents: z.array(roomAgent).min(1).max(maxRoomMembers), text: roomTextSchema,
     title: roomTitleSchema.optional(), cwd: z.string().min(1).max(4096).optional(), each: z.boolean().optional(),
-    modes: z.record(z.string(), z.enum(['auto', 'default'])).optional(),
+    modes: z.record(roomAgent, roomMode).optional(),
     folders: z.record(z.string(), z.string().min(1).max(4096)).optional(),
-    first: z.array(roomAgent).min(1).max(4).optional() }).strict(),
+    first: z.array(roomAgent).min(1).max(maxRoomMembers).optional() }).strict(),
+  z.object({ op: z.literal('room-seat-mode'), room: roomIdSchema, seat: roomToSchema, mode: roomMode }).strict(),
   z.object({ op: z.literal('room-say'), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-add'), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-assign'), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),
@@ -42,6 +45,8 @@ interface Member {
   key: string
   agent: { id: string; label: string }
   cwd: string
+  mode?: DirectMode
+  modeChange: 'idle' | 'pending' | 'unconfirmed'
   busy: boolean
   turnId?: string
   room?: Room
@@ -93,7 +98,8 @@ export class Room {
         member.room = this
         member.seat = id
       }
-      this.put('you', { seat: { id, agent: member.agent.id, node, label: member.agent.label, cwd: member.cwd } })
+      this.put('you', { seat: { id, agent: member.agent.id, node, label: member.agent.label, cwd: member.cwd,
+        ...(!('host' in member) && member.mode ? { mode: member.mode } : {}) } })
     }
     feeds.append(feeds.id + '/hive', { room: this.id, title, cwd, nodes: [...nodes] }, 'r/' + this.id)
   }
@@ -165,10 +171,16 @@ export class Room {
     if (current.task) this.change(current.task, result ? 'done' : 'open', seat, result)
   }
 
-  private ready(to: string) {
+  private ready(to: string, changingMode = false) {
     const member = this.seats.get(to)
-    if (!member || member.busy || this.pending.has(member)) throw new Error('seat-unavailable')
+    if (!member || member.busy || this.pending.has(member) || (!changingMode && member.modeChange !== 'idle')) throw new Error('seat-unavailable')
     return member
+  }
+
+  async setSeatMode(seat: string, mode: DirectMode, apply: (key: string) => Promise<void>) {
+    const member = this.ready(seat, true)
+    await apply(member.key)
+    this.put('you', { seatMode: { seat, mode } })
   }
 
   private async send(member: Member, text: string, task?: Task) {
