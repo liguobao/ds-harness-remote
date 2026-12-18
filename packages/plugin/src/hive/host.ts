@@ -7,7 +7,7 @@ import { extractText } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
-import { Room, agentId, roomRequests } from './room.js'
+import { Room, agentId, roomRequests, type Guest } from './room.js'
 
 const hiveKey = z.string().min(1).max(256)
 const hiveFolder = z.string().min(1).max(4096)
@@ -154,7 +154,10 @@ class Session {
 // Only projects the authenticated peer's Codex and ACP sessions. No parallel App Server,
 // shell, credential store, or Harness session is created here.
 export class HiveHost {
-  private readonly feeds = new HiveFeeds()
+  private readonly feeds = new HiveFeeds(
+    (room, host) => this.rooms.get(room)?.invited(host) === true,
+    (room, host, body) => this.rooms.get(room)?.receive(host, body),
+  )
   private readonly rooms = new Map<string, Room>()
   private readonly sessions = new Map<string, Session>()
   private readonly streams = new Map<string, Session>()
@@ -317,20 +320,31 @@ export class HiveHost {
       return this.open(this.agent(req.backend), req.target)
     }
     if (req.op === 'room-open') {
-      if (this.rooms.size >= 8 || this.sessions.size + req.agents.length > 8) throw new Error('room-limit')
+      if (req.agents[0]!.includes('@') || this.rooms.size >= 8) throw new Error('invalid-room')
       for (const [id, mode] of Object.entries(req.modes ?? {})) {
-        if (!req.agents.includes(id) || mode !== (id === 'codex' ? 'auto' : 'default')) throw new Error('unsupported-mode')
+        if (!req.agents.includes(id) || mode !== (id.split('@')[0] === 'codex' ? 'auto' : 'default')) throw new Error('unsupported-mode')
       }
-      const agents = req.agents.map(a => this.agent(a))
       if (req.first?.some(a => !req.agents.includes(a))) throw new Error('unknown-seat')
-      const members: Session[] = []
+      const agents = req.agents.map(address => {
+        const [id, host] = address.split('@')
+        if (!host) return this.agent(id!)
+        const remote = this.feeds.remoteAgent(host, id!)
+        return { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd: req.folders?.[host] }
+      })
+      if (this.sessions.size + agents.filter(a => !('host' in a)).length > 8) throw new Error('room-limit')
+      const members: (Session | Guest)[] = []
       try {
         for (const agent of agents) {
-          const view = await this.open(agent, { kind: 'create', cwd: req.cwd })
-          members.push(this.sessions.get(view.key)!)
+          if ('host' in agent) members.push(agent)
+          else {
+            const view = await this.open(agent, { kind: 'create', cwd: req.cwd })
+            members.push(this.sessions.get(view.key)!)
+          }
         }
+        for (const member of members) if ('host' in member) this.feeds.remoteAgent(member.host, member.agent.id)
       } catch (error) {
         for (const member of members) {
+          if ('host' in member) continue
           this.forget(member)
           await this.closeStream(member)
         }

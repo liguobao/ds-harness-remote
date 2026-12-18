@@ -770,7 +770,10 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 `harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
 调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
-后续项 `{frames}`。客户端经 `op:frames` 发送节点声明和订阅控制，不能以帧注入消息或触发任务。
+后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
+群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
+转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。
 流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
 
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与

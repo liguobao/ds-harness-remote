@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { HiveNeighbours, hiveData } from './neighbours.js'
 import { z } from 'zod'
 
 export const hiveId = () => randomBytes(6).toString('base64url')
@@ -6,6 +7,7 @@ export const nodeName = z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/)
 const hiveChannel = z.number().int().nonnegative().safe()
 const hivePosition = z.object({ epoch: nodeName.optional(), after: hiveChannel.optional(), mark: nodeName.optional(), done: hiveChannel.optional() })
 const hiveIncoming = z.array(z.union([
+  hiveData,
   z.tuple([z.literal('node'), nodeName, hiveChannel, z.array(nodeName).max(128), nodeName]),
   z.tuple([z.literal('open'), hiveChannel, z.string().max(256), hivePosition]),
   z.tuple([z.literal('ack'), hiveChannel, nodeName, hiveChannel]),
@@ -27,6 +29,7 @@ interface Reader {
 }
 
 interface Link {
+  peers: HiveNeighbours
   node: string
   readers: Map<number, Reader>
   wake?: () => void
@@ -41,6 +44,17 @@ export class HiveFeeds {
   private readonly feeds = new Map<string, Feed>()
   private readonly links = new Map<string, Link>()
   private sequence = 0
+
+  constructor(
+    private readonly invited: (room: string, host: string) => boolean = () => false,
+    private readonly result: (room: string, host: string, body: unknown) => void = () => {},
+  ) {}
+
+  remoteAgent(host: string, agent: string) {
+    const matches = Array.from(this.links.values()).flatMap(link => link.peers.lookup(host, agent) ?? [])
+    if (matches.length !== 1) throw new Error('unreachable-agent')
+    return matches[0]!
+  }
 
   append(name: string, body: unknown, key?: string): void {
     const feed = this.feeds.get(name) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] }
@@ -68,7 +82,14 @@ export class HiveFeeds {
     const link = this.links.get(node)
     if (!link || link.node !== node || link.signal.aborted) throw new Error('link-lost')
     for (const frame of hiveIncoming.parse(raw)) {
-      if (frame[0] === 'node') continue // leaf node, no routes through this Host
+      if (frame[0] === 'node') {
+        if (frame[1] === node) link.peers.update(frame[2], frame[3])
+        continue
+      }
+      if (frame[0] === 'data') {
+        link.peers.data(frame)
+        continue
+      }
       const ch = frame[1]
       if (frame[0] === 'open') {
         if (link.readers.size >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
@@ -87,7 +108,7 @@ export class HiveFeeds {
 
   watch(node: string, signal: AbortSignal): AsyncIterable<unknown> {
     if (this.links.has(node) || this.links.size >= 8 || node === this.id) throw new Error('already-linked')
-    const link: Link = { node, signal, readers: new Map() }
+    const link: Link = { node, signal, readers: new Map(), peers: new HiveNeighbours(this.id, this.invited, this.result) }
     this.links.set(node, link)
     const close = () => {
       if (this.links.get(node) === link) this.links.delete(node)
@@ -102,7 +123,7 @@ export class HiveFeeds {
       yield { v: 1, node: this.id }
       yield { frames: [['node', this.id, ++this.sequence, [link.node], this.boot]] }
       while (!link.signal.aborted) {
-        const frames: unknown[] = []
+        const frames: unknown[] = link.peers.drain()
         for (const [ch, reader] of link.readers) {
           const feed = this.feeds.get(reader.name)
           if (!feed) {
