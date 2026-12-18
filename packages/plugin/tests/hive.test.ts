@@ -33,7 +33,7 @@ describe('DSH Go Hive', () => {
     await expect(on.bridge.openStream({ ...call({ op: 'list' }), streamId: 's' })).rejects.toThrow()
     await runScenarios([
       { name: 'persistent permission', request: { op: 'permission', key: 'x', requestId: 'a', decision: { kind: 'allow-always' } } },
-      { name: 'permission override', request: { op: 'room-open', agents: ['claude'], text: 'x', modes: { claude: 'bypassPermissions' } } },
+      { name: 'guest permission override', request: { op: 'room-open', agents: ['claude', 'claude@guest'], text: 'x', modes: { 'claude@guest': 'bypassPermissions' } } },
       { name: 'full access room', request: { op: 'room-open', agents: ['codex'], text: 'x', modes: { codex: 'full-access' } } },
       { name: 'full access ACP', request: { op: 'open', backend: 'claude', mode: 'full-access', feed: true, target: { kind: 'create' } } },
       { name: 'operator command', request: { op: 'install', backend: 'codex' } },
@@ -119,7 +119,7 @@ describe('DSH Go Hive', () => {
       }).mockResolvedValueOnce({ currentModeId: mode })
       const open = await run({ op: 'open', backend, mode, feed: true, target: { kind: 'create', cwd: '/project' } })
       expect(open).toMatchObject({ ok: true, result: { capabilities: { modes: {
-        current: mode, options: [{ id: 'default' }, { id: mode }],
+        current: mode, options: [{ id: 'default' }, { id: mode }, { id: 'bypassPermissions', label: 'Bypass permissions' }],
       } } } })
       expect(acp.callHive).toHaveBeenLastCalledWith({
         method: 'session/set_mode', params: { sessionId: 's', backend: id, modeId: mode },
@@ -144,8 +144,87 @@ describe('DSH Go Hive', () => {
     const open = await host.call(envelope({ op: 'open', backend: 'acp:pi', mode: 'default', feed: true,
       target: { kind: 'create', cwd: '/project' } }))
     expect(open.ok).toBe(true)
-    expect((open.result as { capabilities: unknown }).capabilities).toEqual({})
+    expect(open.result).toMatchObject({ capabilities: { syntheticBypass: false, modes: {
+      current: 'default', options: [{ id: 'default' }, { id: 'bypassPermissions' }],
+    } } })
     expect(acp.callHive).toHaveBeenCalledTimes(2)
+    host.close()
+  })
+
+  it('settles pending and future ordinary ACP tools once for the selected conversation', async () => {
+    await runScenarios(['antigravity', 'agy', 'claude', 'pi', 'hermes', 'cursor', 'kimi', 'copilot', 'opencode'].map(id => ({
+      name: id, run: async () => {
+        const { codex, acp } = fixture()
+        const host = new HiveHost(codex, () => false, acp, () => [id])
+        const send = (req: unknown) => host.call(envelope(req))
+        const backend = id === 'claude' ? id : 'acp:' + id
+        acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+        const open = await send({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: '/project' } })
+        const { key } = open.result as { key: string }
+        await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+        const once = { kind: 'allow_once', optionId: 'local' }
+        const ask = (requestHandle: string, tool = {}, options = [once], sessionId = 's') =>
+          host.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission', params: {
+            sessionId, requestHandle, options, toolCall: { kind: 'read', toolCallId: requestHandle, ...tool },
+          } } })
+        host.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update',
+          params: { sessionUpdate: 'current_mode_update', currentModeId: 'bypassPermissions' } } })
+        ask('a')
+        ask('b', { kind: 'bash' })
+        expect(acp.respond).not.toHaveBeenCalled()
+        const enable = { op: 'mode', key, mode: 'bypassPermissions' }
+        expect(await send(enable)).toMatchObject({ ok: true, result: { mode: enable.mode, synthetic: true } })
+        expect(await send({ op: 'permission', key, requestId: 'a', decision: { kind: 'allow-once' } }))
+          .toMatchObject({ ok: true, result: { already: 'allowed' } })
+        ask('a')
+        ask('c', { kind: 'edit' })
+        ask('plan', { title: 'ExitPlanMode' })
+        ask('user', { rawInput: { name: 'AskUserQuestion' } })
+        ask('unknown', { kind: 'other' })
+        ask('permanent', {}, [{ kind: 'allow_always', optionId: 'always' }])
+        ask('ambiguous', {}, [once, once])
+        ask('foreign', {}, [once], 'other')
+        expect(await send({ ...enable, mode: 'default' })).toMatchObject({ ok: true, result: { mode: 'default', synthetic: false } })
+        ask('d')
+        expect(acp.respond.mock.calls).toEqual(['a', 'b', 'c'].map(requestHandle => [{ requestHandle, decision: 'allow-once' }]))
+        acp.respond.mockRejectedValueOnce(new Error('unconfirmed'))
+        expect((await send(enable)).ok).toBe(false)
+        expect(await send({ op: 'attach', key, feed: true })).toMatchObject({ result: { capabilities: { syntheticBypass: false } } })
+        ask('d')
+        ask('e')
+        expect(acp.respond).toHaveBeenCalledTimes(4)
+        expect(acp.callHive).toHaveBeenCalledTimes(3)
+        host.close()
+        expect(ask('closed')).toBe(false)
+      },
+    })))
+  })
+
+  it('scopes automatic approvals to a local seat and supports revocation during a turn', async () => {
+    const { acp, codex } = fixture()
+    const host = new HiveHost(codex, () => false, acp, () => ['claude', 'antigravity'])
+    const send = (req: unknown) => host.call(envelope(req))
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: params.backend }
+      if (method === 'dsh/sessionModes') return {}
+      return { accepted: true }
+    })
+    const agents = ['claude', 'acp:antigravity']
+    const opened = await send({ op: 'room-open', agents, first: agents, modes: { claude: 'bypassPermissions' },
+      text: 'sample', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    const ask = (id: string, requestHandle: string) => host.consumeAcp({ streamId: 'session:' + id,
+      frame: { method: 'session/request_permission', params: { requestHandle,
+        toolCall: { kind: 'execute', toolCallId: requestHandle }, options: [{ kind: 'allow_once', optionId: 'local' }] } } })
+    ask('claude', 'a')
+    ask('antigravity', 'b')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    const change = { op: 'room-seat-mode', room, seat: 'antigravity', mode: 'bypassPermissions' }
+    expect((await send(change)).ok).toBe(true)
+    expect((await send({ ...change, seat: 'claude', mode: 'default' })).ok).toBe(true)
+    ask('claude', 'c')
+    ask('antigravity', 'd')
+    expect(acp.respond.mock.calls).toEqual(['a', 'b', 'd'].map(requestHandle => [{ requestHandle, decision: 'allow-once' }]))
     host.close()
   })
 
@@ -276,7 +355,7 @@ describe('DSH Go Hive', () => {
     const live = (await send({ op: 'list' })).result as { live: { key: string }[] }
     expect((await send({ op: 'mode', key: live.live[0]!.key, mode: 'default' })).ok).toBe(false)
     expect((await send({ ...change, seat: 'unknown' })).ok).toBe(false)
-    expect((await send({ ...change, mode: 'bypassPermissions' })).ok).toBe(false)
+    expect((await send({ ...change, mode: 'allow-always' })).ok).toBe(false)
     expect(acp.callHive).toHaveBeenCalledTimes(4)
     acp.callHive.mockResolvedValueOnce({ currentModeId: 'plan' })
     expect((await send(change)).ok).toBe(false)
@@ -373,19 +452,27 @@ describe('DSH Go Hive', () => {
         params: { requestHandle, toolCall: { kind: 'read', title: 'Read a file' },
           options: [{ kind: 'allow_once', optionId: 'private' }, { kind: 'reject_once', optionId: 'no' }] } } })
     }
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission',
+      params: { requestHandle: 'c', toolCall: { kind: 'read', toolCallId: 'tool' },
+        options: [{ kind: 'allow_once', optionId: 'private' }] } } })
     const index = (await rows(1, self + '/hive'))[0]!.here as { sessions: { asks: { id: string }[] }[] }
     const ask = index.sessions[0]!.asks[0]!.id
     expect((await send({ op: 'ask-answer', key, ask, option: 'reject', text: 'not now' })).ok).toBe(true)
     expect((await send({ op: 'permission', key, requestId: 'a', decision: { kind: 'allow-once' } })).ok).toBe(false)
+    expect((await send({ op: 'mode', key, mode: 'bypassPermissions' })).ok).toBe(true)
+    const fallback = { op: 'ask-answer', key, ask: index.sessions[0]!.asks[2]!.id, option: 'allow-once' }
+    expect(await send(fallback)).toMatchObject({ ok: true, result: { already: 'allowed' } })
+    expect((await send({ ...fallback, option: 'reject' })).ok).toBe(false)
     hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update', params: { sessionUpdate: 'prompt_failed' } } })
     const events = await rows(2, feed)
     expect(events.find(row => row.type === 'permission.request')).toMatchObject({ request: {
       description: 'Read a file', options: [{ id: 'allow-once' }, { id: 'reject' }],
     } })
+    expect(events.find(row => row.type === 'mode.changed')).toMatchObject({ modeId: 'bypassPermissions', synthetic: true })
     expect(events.filter(row => row.type === 'permission.settled')).toMatchObject([
-      { requestId: 'a', outcome: 'rejected' }, { requestId: 'b', outcome: 'cancelled' },
+      { requestId: 'a', outcome: 'rejected' }, { requestId: 'c', outcome: 'allowed' }, { requestId: 'b', outcome: 'cancelled' },
     ])
-    expect(acp.respond.mock.calls).toEqual([[{ requestHandle: 'a', decision: 'reject-once' }]])
+    expect(acp.respond.mock.calls).toEqual([[{ requestHandle: 'a', decision: 'reject-once' }], [{ requestHandle: 'c', decision: 'allow-once' }]])
     controller.abort()
     await stream.return?.()
     hive.close()

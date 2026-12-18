@@ -773,9 +773,11 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
 审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
 蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
+本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。
+会话能力和蜂巢索引用 `syntheticBypass` 标记，`mode.changed` 和 `mode` 回执用 `synthetic` 标记。插件对当前及后续可识别的普通工具请求逐条选择唯一的 `allow_once`，排除计划与问答。对已自动批准的请求再次选择单次允许只返回 `{already:"allowed"}`，不重发审批。
 建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
-仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改空闲的本机成员权限。群记录用 `seat.mode` 表示初始模式，
-用 `seatMode {seat,mode}` 通知后端已确认的切换。外部成员限默认模式，不能通过群记录发起切换。
+仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
+用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
 跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
 群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
 转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。

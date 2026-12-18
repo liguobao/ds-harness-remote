@@ -136296,7 +136296,8 @@ var DshSession = class {
 // packages/plugin/src/hive/modes.ts
 var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
 var codexModes = external_exports.enum(["auto", "full-access"]);
-var roomMode = external_exports.union([acpModes, external_exports.literal("accept_edits")]);
+var bypass = "bypassPermissions";
+var roomMode = external_exports.union([acpModes, external_exports.literal("accept_edits"), external_exports.literal(bypass)]);
 var directMode = external_exports.union([roomMode, codexModes]);
 var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
 function acceptsAcpMode(backend, mode2) {
@@ -136304,7 +136305,7 @@ function acceptsAcpMode(backend, mode2) {
 }
 function acceptsMode(agent, mode2) {
   if (agent.id === "codex") return codexModes.safeParse(mode2).success;
-  return agent.acp ? acceptsAcpMode(agent.acp, mode2) : mode2 === "default";
+  return agent.acp ? mode2 === bypass || acceptsAcpMode(agent.acp, mode2) : mode2 === "default";
 }
 function confirmedCodexMode(result) {
   const preset = codexPermissionPresetFromResponse(result);
@@ -136319,6 +136320,25 @@ function acpModeCatalog(backend, value) {
     options.push({ id: parsed.data, label: string4(item.name)?.slice(0, 128) || parsed.data });
   }
   return { options, current: options.find((o) => o.id === catalog.currentModeId)?.id };
+}
+function goOptions(options) {
+  return [
+    ...options.length ? options : [{ id: "default", label: "Default" }],
+    { id: bypass, label: "Bypass permissions" }
+  ];
+}
+var ordinaryTools = /* @__PURE__ */ new Set(["read", "edit", "delete", "move", "search", "execute", "bash", "shell", "fetch"]);
+function isOrdinaryToolPermission(params) {
+  const tool = record5(params.toolCall);
+  if (!ordinaryTools.has(string4(tool.kind) ?? "") || !string4(tool.toolCallId)?.trim()) return false;
+  if (params.upstreamMethod !== void 0 && params.upstreamMethod !== "session/request_permission") return false;
+  const interactive = /ask[_ -]?user[_ -]?question|exit[_ -]?plan[_ -]?mode/i;
+  for (const field of [params, tool, record5(tool.rawInput), record5(params.rawInput)]) {
+    if (field.question !== void 0 || field.questions !== void 0 || field.plan !== void 0) return false;
+    if ([field.kind, field.type, field.name, field.title, field.toolName, field.displayName].some((value) => typeof value === "string" && (interactive.test(value) || /^(question|plan)$/i.test(value)))) return false;
+  }
+  const once = array2(params.options).map(record5).filter((option) => option.kind === "allow_once");
+  return once.length === 1 && !!string4(once[0].optionId)?.trim();
 }
 
 // packages/plugin/src/hive/room.ts
@@ -136468,15 +136488,23 @@ var Room = class {
     } else this.put(seat, { trouble: "No confirmed reply." });
     if (current.task) this.change(current.task, result ? "done" : "open", seat, result);
   }
-  ready(to, changingMode = false) {
+  ready(to) {
     const member = this.seats.get(to);
-    if (!member || member.busy || this.pending.has(member) || !changingMode && member.modeChange !== "idle") throw new Error("seat-unavailable");
+    if (!member || member.busy || this.pending.has(member) || member.modeChange !== "idle") throw new Error("seat-unavailable");
     return member;
   }
   async setSeatMode(seat, mode2, apply2) {
-    const member = this.ready(seat, true);
+    const member = this.seats.get(seat);
+    if (!member || mode2 !== bypass && !member.syntheticBypass && (member.busy || this.pending.has(member))) {
+      throw new Error("seat-unavailable");
+    }
     await apply2(member.key);
-    this.put("you", { seatMode: { seat, mode: mode2 } });
+    if (member.mode !== mode2) throw new Error("mode-unconfirmed");
+    this.recordMode(member);
+  }
+  recordMode(member) {
+    const { seat, mode: mode2 } = member;
+    if (seat && mode2 && this.seats.get(seat) === member) this.put("you", { seatMode: { seat, mode: mode2 } });
   }
   async send(member, text, task) {
     this.pending.set(member, { task });
@@ -136584,7 +136612,7 @@ function rejectedRequest(payload, issue2, logger2) {
   const field = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
   const reason = issue2.code;
   let hint = "Unsupported Agent operation or arguments.";
-  if (field === "decision" || operation === "ask-answer" && field === "option" || operation === "mode" && request2.mode === "bypassPermissions") {
+  if (field === "decision" || operation === "ask-answer" && field === "option") {
     hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
   } else if (field === "mode" || field === "modes") {
     const member = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : -1;
@@ -136624,7 +136652,13 @@ var Session2 = class {
   approvals = /* @__PURE__ */ new Map();
   submitted = /* @__PURE__ */ new Set();
   feed;
-  mode;
+  nativeMode;
+  syntheticBypass = false;
+  get mode() {
+    return this.syntheticBypass ? bypass : this.nativeMode ?? (this.agent.acp && !this.options.length ? "default" : void 0);
+  }
+  eligible = /* @__PURE__ */ new Set();
+  consumed = /* @__PURE__ */ new Map();
   options = [];
   modeChange = "idle";
   native;
@@ -136636,6 +136670,7 @@ var Session2 = class {
   turnId;
   attempt;
   view() {
+    const options = this.agent.acp ? goOptions(this.options) : this.options;
     return {
       key: this.key,
       sessionId: this.sessionId,
@@ -136645,7 +136680,7 @@ var Session2 = class {
       instanceId: this.key,
       status: this.busy ? "running" : "idle",
       activeTurn: this.busy ? { turnToken: this.turn } : null,
-      capabilities: this.options.length ? { modes: { current: this.mode, options: this.options } } : {}
+      capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {}
     };
   }
   emit(type, body = {}) {
@@ -136661,20 +136696,24 @@ var Session2 = class {
     this.turnId = this.attempt = void 0;
     for (const requestId2 of this.approvals.keys()) this.emit("permission.settled", { requestId: requestId2, outcome: "cancelled" });
     this.approvals.clear();
+    this.eligible.clear();
     this.emit("turn.end", { reason: { kind } });
     this.state();
   }
   acpFrame(method, params) {
     if (method === "session/request_permission") {
       const tool = record5(params.toolCall);
-      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind, params.options);
+      const handle = params.requestHandle;
+      if (typeof handle !== "string" || !handle || this.approvals.has(handle) || this.consumed.has(handle) || params.sessionId !== void 0 && params.sessionId !== this.sessionId) return;
+      if (this.busy && isOrdinaryToolPermission(params)) this.eligible.add(handle);
+      this.permission(handle, tool.title, tool.toolCallId, tool.kind, params.options);
       return;
     }
     if (method !== "session/update") return;
     const update = record5(params.update ?? params);
     const kind = update.sessionUpdate ?? update.type;
     if (kind === "current_mode_update") {
-      this.mode = this.options.find((option) => option.id === update.currentModeId)?.id;
+      this.nativeMode = this.options.find((option) => option.id === update.currentModeId)?.id;
       this.state();
       return;
     }
@@ -136728,7 +136767,7 @@ var Session2 = class {
     const turnId = string4(params.turnId) ?? string4(turn.id);
     if (turnId && this.turnId && turnId !== this.turnId) return;
     if (method === "thread/settings/updated") {
-      this.mode = confirmedCodexMode(params);
+      this.nativeMode = confirmedCodexMode(params);
       this.state();
     } else if (method === "turn/started") {
       if (!this.busy) {
@@ -136793,6 +136832,7 @@ var HiveHost = class {
       const busy = session2.busy;
       const mode2 = session2.mode;
       session2.acpFrame(data2.frame.method, record5(data2.frame.params));
+      if (session2.syntheticBypass && session2.eligible.size) void this.settleTools(session2);
       if (mode2 !== session2.mode || busy !== session2.busy || pending !== session2.approvals.size) this.publish();
     } else this.forget(session2);
     return true;
@@ -136802,6 +136842,7 @@ var HiveHost = class {
       key: s.key,
       cwd: s.cwd,
       mode: s.mode,
+      syntheticBypass: s.syntheticBypass,
       busy: s.busy,
       room: s.room?.id,
       seat: s.seat,
@@ -136838,9 +136879,62 @@ var HiveHost = class {
     this.feeds.remove(session2.feed);
     this.publish();
   }
-  // Only the owner may change an idle session. Neither a room frame nor
-  // a prompt can establish a permission preset or synthesize an approval.
+  changeBypass(session2, enabled) {
+    session2.syntheticBypass = enabled;
+    session2.emit("mode.changed", { modeId: session2.mode, synthetic: enabled });
+    session2.state();
+    this.publish();
+  }
+  async settleTools(session2) {
+    const pending = [];
+    for (const handle of session2.eligible) {
+      if (!session2.syntheticBypass || this.closed || this.sessions.get(session2.key) !== session2 || !session2.busy) break;
+      pending.push(this.answer(session2, handle, true, true).catch(() => {
+        if (this.closed || this.sessions.get(session2.key) !== session2 || !session2.syntheticBypass) return;
+        this.changeBypass(session2, false);
+        session2.room?.recordMode(session2);
+      }));
+    }
+    await Promise.all(pending);
+  }
+  // Consume before awaiting the peer. Only a confirmed automatic answer can
+  // acknowledge Go's follow-up Allow once without sending another decision.
+  async answer(session2, requestHandle, allow, automatic = false) {
+    const ask = session2.approvals.get(requestHandle);
+    if (!ask?.options.some((option) => option.id === (allow ? "allow-once" : "reject"))) throw new Error("unknown-approval");
+    session2.approvals.delete(requestHandle);
+    session2.eligible.delete(requestHandle);
+    if (session2.agent.acp) {
+      if (session2.consumed.size >= 2048) session2.consumed.delete(session2.consumed.keys().next().value);
+      session2.consumed.set(requestHandle, null);
+    }
+    this.publish();
+    let outcome = "cancelled";
+    try {
+      if (session2.agent.acp) await this.acp.respond({ requestHandle, decision: allow ? "allow-once" : "reject-once" });
+      else await this.peer.respond({ requestHandle, decision: allow ? "accept" : "decline" });
+      outcome = allow ? "allowed" : "rejected";
+      if (automatic && session2.consumed.has(requestHandle)) session2.consumed.set(requestHandle, ask.id);
+    } finally {
+      if (!this.closed && this.sessions.get(session2.key) === session2) {
+        session2.emit("permission.settled", { requestId: requestHandle, outcome });
+      }
+    }
+  }
   async setMode(session2, mode2) {
+    if (this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("closed");
+    if (session2.agent.acp && mode2 === bypass) {
+      if (session2.modeChange !== "idle") throw new Error("busy");
+      this.changeBypass(session2, true);
+      await this.settleTools(session2);
+      if (!session2.syntheticBypass || this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("unconfirmed");
+      return;
+    }
+    if (session2.syntheticBypass) {
+      this.changeBypass(session2, false);
+      if (session2.mode === mode2) return;
+      session2.room?.recordMode(session2);
+    }
     if (!session2.options.some((option) => option.id === mode2)) throw new ModeUnavailable();
     if (session2.busy || session2.modeChange === "pending" || session2.approvals.size || this.closed) throw new Error("busy");
     session2.modeChange = "pending";
@@ -136861,7 +136955,7 @@ var HiveHost = class {
         if (record5(result).currentModeId !== mode2) throw new Error("mode-unconfirmed");
       } else throw new Error("mode-unavailable");
       if (this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("closed");
-      session2.mode = mode2;
+      session2.nativeMode = mode2;
       session2.modeChange = "idle";
       session2.state();
       this.publish();
@@ -136918,7 +137012,7 @@ var HiveHost = class {
         if ((live.agent.id === agent.id || agent.acp && live.agent.acp) && live.sessionId === session2.sessionId) throw new Error("session-collision");
       }
       if (agent.id === "codex") {
-        session2.mode = confirmedCodexMode(result);
+        session2.nativeMode = confirmedCodexMode(result);
         session2.options = forRoom ? codexOptions.filter((option) => option.id === "auto") : codexOptions;
       } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
@@ -136928,7 +137022,7 @@ var HiveHost = class {
         if (this.closed) throw new Error("closed");
         const catalog = acpModeCatalog(agent.acp, modes);
         session2.options = catalog.options;
-        session2.mode = catalog.current;
+        session2.nativeMode = catalog.current;
       }
       this.streams.set(session2.streamId, session2);
       session2.state();
@@ -137089,7 +137183,7 @@ var HiveHost = class {
     if (req.op === "mode") {
       if (session2.room) throw new ModeUnavailable();
       await this.setMode(session2, req.mode);
-      return { mode: session2.mode, synthetic: false };
+      return { mode: session2.mode, synthetic: session2.syntheticBypass };
     }
     if (session2.modeChange === "pending" || req.op === "submit" && session2.modeChange === "unconfirmed") throw new Error("mode-unconfirmed");
     if (req.op === "attach") return session2.view();
@@ -137140,15 +137234,12 @@ var HiveHost = class {
     if (req.op === "permission" || req.op === "ask-answer") {
       const requestHandle = req.op === "permission" ? req.requestId : Array.from(session2.approvals).find(([, ask]) => ask.id === req.ask)?.[0];
       const chosen = req.op === "permission" ? req.decision.kind : req.option;
-      if (!requestHandle || !session2.approvals.get(requestHandle)?.options.some((option) => option.id === chosen)) {
+      if (!requestHandle || !session2.approvals.has(requestHandle)) {
+        const previous = req.op === "permission" ? session2.consumed.get(req.requestId) : Array.from(session2.consumed.values()).includes(req.ask);
+        if (chosen === "allow-once" && previous) return { already: "allowed" };
         throw new Error("unknown-approval");
       }
-      session2.approvals.delete(requestHandle);
-      const allow = chosen === "allow-once";
-      this.publish();
-      if (backend) await this.acp.respond({ requestHandle, decision: allow ? "allow-once" : "reject-once" });
-      else await this.peer.respond({ requestHandle, decision: allow ? "accept" : "decline" });
-      session2.emit("permission.settled", { requestId: requestHandle, outcome: allow ? "allowed" : "rejected" });
+      await this.answer(session2, requestHandle, chosen === "allow-once");
       return {};
     }
     if (session2.room || session2.busy || session2.approvals.size) throw new Error("busy");

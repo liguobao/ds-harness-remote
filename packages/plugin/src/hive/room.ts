@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { roomMode, type DirectMode } from './modes.js'
+import { bypass, roomMode, type DirectMode } from './modes.js'
 import { HiveFeeds, hiveId } from './feed.js'
 
 export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
@@ -46,6 +46,7 @@ interface Member {
   agent: { id: string; label: string }
   cwd: string
   mode?: DirectMode
+  syntheticBypass: boolean
   modeChange: 'idle' | 'pending' | 'unconfirmed'
   busy: boolean
   turnId?: string
@@ -171,16 +172,25 @@ export class Room {
     if (current.task) this.change(current.task, result ? 'done' : 'open', seat, result)
   }
 
-  private ready(to: string, changingMode = false) {
+  private ready(to: string) {
     const member = this.seats.get(to)
-    if (!member || member.busy || this.pending.has(member) || (!changingMode && member.modeChange !== 'idle')) throw new Error('seat-unavailable')
+    if (!member || member.busy || this.pending.has(member) || member.modeChange !== 'idle') throw new Error('seat-unavailable')
     return member
   }
 
   async setSeatMode(seat: string, mode: DirectMode, apply: (key: string) => Promise<void>) {
-    const member = this.ready(seat, true)
+    const member = this.seats.get(seat)
+    if (!member || (mode !== bypass && !member.syntheticBypass && (member.busy || this.pending.has(member)))) {
+      throw new Error('seat-unavailable')
+    }
     await apply(member.key)
-    this.put('you', { seatMode: { seat, mode } })
+    if (member.mode !== mode) throw new Error('mode-unconfirmed')
+    this.recordMode(member)
+  }
+
+  recordMode(member: Member) {
+    const { seat, mode } = member
+    if (seat && mode && this.seats.get(seat) === member) this.put('you', { seatMode: { seat, mode } })
   }
 
   private async send(member: Member, text: string, task?: Task) {
