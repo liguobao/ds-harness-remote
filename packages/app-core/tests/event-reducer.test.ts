@@ -931,4 +931,27 @@ describe('mergeReplyReasoning visibility handling', () => {
     expect(merged[0]).toMatchObject({ id: 'm-reply', text: 'done', reasoning: 'thinking' })
     expect(callCount).toBe(0)
   })
+
+  it('preserves historical projections while another turn streams, including late reasoning', () => {
+    const history = [
+      assistantMessage('reason', { reasoning: 'first' }),
+      assistantMessage('answer', { text: 'answer', streaming: true }),
+      assistantMessage('late', { reasoning: 'second', streaming: false, streamingPhase: 'reasoning' }),
+    ]
+    const before = structuredClone(history)
+    const initial = mergeReplyReasoning(history)
+    const live = assistantMessage('live', { replyGroup: 'turn-2', text: 'a', streaming: true })
+    const next = mergeReplyReasoning([...history, live])
+    expect(next[0]).toBe(initial[0])
+    expect(next[0]).toMatchObject({ reasoning: 'first\n\nsecond', streaming: false, streamingPhase: 'reasoning' })
+    expect(history).toEqual(before)
+    // Replacement and paging must invalidate without changing prior snapshots.
+    const replaced = mergeReplyReasoning([{ ...history[0]!, reasoning: 'changed' }, ...history.slice(1), live])
+    expect(replaced[0]).not.toBe(initial[0])
+    expect(replaced[0]).toMatchObject({ reasoning: 'changed\n\nsecond' })
+    expect(initial[0]).toMatchObject({ reasoning: 'first\n\nsecond' })
+    const paged = mergeReplyReasoning([assistantMessage('older', { reasoning: 'older' }), ...history])
+    expect(paged[0]).toMatchObject({ reasoning: 'older\n\nfirst\n\nsecond' })
+    expect(mergeReplyReasoning(history)[0]).toEqual(initial[0])
+  })
 })

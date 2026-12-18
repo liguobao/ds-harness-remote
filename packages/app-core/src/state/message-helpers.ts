@@ -501,6 +501,29 @@ function sameItems(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
   return true
 }
 
+const mergedReasoningViews = new WeakMap<ChatMessage, ChatMessage>()
+
+/** Immutable projections must keep their identity across unrelated live deltas. */
+function withMergedReasoning(
+  item: ChatMessage,
+  reasoning: string,
+  streaming = item.streaming,
+  streamingPhase = item.streamingPhase,
+): ChatMessage {
+  if (item.reasoning === reasoning && item.streaming === streaming && item.streamingPhase === streamingPhase) return item
+  const cached = mergedReasoningViews.get(item)
+  if (cached !== undefined && cached.reasoning === reasoning
+    && cached.streaming === streaming && cached.streamingPhase === streamingPhase) return cached
+  const view: ChatMessage = {
+    ...item,
+    reasoning,
+    ...(streaming === undefined ? {} : { streaming }),
+    ...(streamingPhase === undefined ? {} : { streamingPhase }),
+  }
+  mergedReasoningViews.set(item, view)
+  return view
+}
+
 /**
  * Fold assistant reasoning fragments from one native turn into one disclosure.
  *
@@ -511,12 +534,27 @@ function sameItems(a: readonly ChatItem[], b: readonly ChatItem[]): boolean {
  * turn's reasoning is attached to that answer and the placeholder is removed.
  */
 export function mergeReplyReasoning(items: ChatItem[]): ChatItem[] {
-  const output: ChatItem[] = []
-  const groups = new Map<string, {
+  const output: (ChatItem | undefined)[] = []
+  type Group = {
     reasoning: string[]
     pendingIndex?: number
     anchorIndex?: number
-  }>()
+    streaming?: ChatMessage['streaming']
+    streamingPhase?: ChatMessage['streamingPhase']
+  }
+  const groups = new Map<string, Group>()
+
+  // Materialize only the final view for each answer. Caching intermediate
+  // views would retain every growing reasoning prefix through the next one.
+  function flush(group: Group) {
+    const index = group.anchorIndex ?? group.pendingIndex
+    if (index === undefined || group.reasoning.length === 0) return
+    const item = output[index]
+    if (item?.kind === 'message') {
+      output[index] = withMergedReasoning(item, group.reasoning.join('\n\n'),
+        group.streaming, group.streamingPhase)
+    }
+  }
 
   for (const item of items) {
     if (item.kind !== 'message' || item.role !== 'assistant' || item.replyGroup === undefined) {
@@ -524,72 +562,38 @@ export function mergeReplyReasoning(items: ChatItem[]): ChatItem[] {
       continue
     }
 
-    const group = groups.get(item.replyGroup) ?? { reasoning: [] }
+    const group: Group = groups.get(item.replyGroup) ?? { reasoning: [] }
     groups.set(item.replyGroup, group)
     const textVisible = hasVisibleMessageText(item.text) || (item.images?.length ?? 0) > 0
     const reasoningVisible = hasVisibleMessageText(item.reasoning ?? '')
 
-    if (reasoningVisible) group.reasoning.push(item.reasoning!)
-
     if (textVisible) {
-      // Reasoning may have arrived as one or more rows before the answer.
-      // Remove those placeholders while leaving any intervening tool rows.
+      if (group.anchorIndex !== undefined) flush(group)
       if (group.pendingIndex !== undefined) {
-        output.splice(group.pendingIndex, 1)
-        if (group.anchorIndex !== undefined && group.anchorIndex > group.pendingIndex) {
-          group.anchorIndex -= 1
-        }
+        // Keep other groups' indexes stable until all answers are resolved.
+        output[group.pendingIndex] = undefined
         group.pendingIndex = undefined
       }
-      const merged = group.reasoning.length === 0
-        ? item
-        : { ...item, reasoning: joinReasoning(group.reasoning) }
-      output.push(merged)
-      group.anchorIndex = output.length - 1
-      continue
-    }
-
-    if (!reasoningVisible) {
+      if (reasoningVisible) group.reasoning.push(item.reasoning!)
+      group.anchorIndex = output.length
+      group.streaming = item.streaming
+      group.streamingPhase = item.streamingPhase
       output.push(item)
-      continue
-    }
-
-    if (group.anchorIndex !== undefined) {
-      // A later reasoning/plan item in the same turn belongs to the already
-      // visible answer, even when a tool row occurred between the two.
-      const anchor = output[group.anchorIndex]
-      if (anchor?.kind === 'message') {
-        output[group.anchorIndex] = {
-          ...anchor,
-          reasoning: joinReasoning(group.reasoning),
-          ...(item.streaming === undefined ? {} : { streaming: item.streaming }),
-          ...(item.streamingPhase === undefined ? {} : { streamingPhase: item.streamingPhase }),
-        }
+    } else if (reasoningVisible) {
+      group.reasoning.push(item.reasoning!)
+      if (group.anchorIndex === undefined && group.pendingIndex === undefined) {
+        group.pendingIndex = output.length
+        output.push(item)
       }
-      continue
-    }
-
-    if (group.pendingIndex === undefined) {
-      output.push({ ...item, reasoning: joinReasoning(group.reasoning) })
-      group.pendingIndex = output.length - 1
+      group.streaming = item.streaming ?? group.streaming
+      group.streamingPhase = item.streamingPhase ?? group.streamingPhase
     } else {
-      const pending = output[group.pendingIndex]
-      if (pending?.kind === 'message') {
-        output[group.pendingIndex] = {
-          ...pending,
-          reasoning: joinReasoning(group.reasoning),
-          ...(item.streaming === undefined ? {} : { streaming: item.streaming }),
-          ...(item.streamingPhase === undefined ? {} : { streamingPhase: item.streamingPhase }),
-        }
-      }
+      output.push(item)
     }
   }
 
-  return output
-}
-
-function joinReasoning(parts: string[]): string {
-  return parts.filter(hasVisibleMessageText).join('\n\n')
+  for (const group of groups.values()) flush(group)
+  return output.filter((item): item is ChatItem => item !== undefined)
 }
 
 /** Prepend an older history page in front of the current chat items, deduplicated by id. */

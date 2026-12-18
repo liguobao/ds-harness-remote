@@ -3,6 +3,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   aggregateTurnUsage,
   aggregateTurnUsageByTurn,
+  createTurnUsageSelector,
   processDetail,
   processSegments,
   processSummary,
@@ -346,4 +347,18 @@ describe('chat process turn footer & usage aggregation', () => {
     expect(responseImages([response, { ...baseTool, images: [imageB] }])?.map(image => image.attachmentId))
       .toEqual(['image-b'])
   })
+})
+
+it('keeps turn totals stable through text deltas and invalidates on silent usage, reassignment and removal', () => {
+  const select = createTurnUsageSelector()
+  const usage = { inputTokens: 10, outputTokens: 1 }
+  const answer = assistant('a', { usage })
+  const first = select([answer])
+  expect(select([{ ...answer, text: 'next', usage: { ...usage } }])).toBe(first)
+  const silent = assistant('b', { usageOnly: true, usage })
+  expect(select([answer, silent]).get('1')?.inputTokens).toBe(20)
+  expect(select([answer, { ...silent, turn: '2' }]).get('2')).toEqual(usage)
+  expect(select([{ ...answer, usage: { ...usage, outputTokens: 3 } }]).get('1')?.outputTokens).toBe(3)
+  expect(select([]).size).toBe(0)
+  expect(first.get('1')).toEqual(usage)
 })

@@ -102,6 +102,7 @@ import { ChatActionMenu } from './chat/action-menu'
 import { shouldLoadAgentPresets } from './chat/agent-presets-gate'
 import {
   buildChatSearchIndex,
+  createChatSearchIndexer,
   clampSearchIndex,
   normalizeSearchQuery,
   resolveInitialSearchIndex,
@@ -1284,10 +1285,11 @@ const ChatConversationPane = memo(function ChatConversationPane({
   })
 
   const normalizedSearchQuery = searchActive ? normalizeSearchQuery(debouncedSearchQuery) : ''
-  const searchIndex = useMemo(
-    () => (normalizedSearchQuery.length === 0 ? undefined : buildChatSearchIndex(chunkedSections, normalizedSearchQuery, parseMarkdownBlocks)),
-    [chunkedSections, normalizedSearchQuery],
+  const indexSearch = useMemo(
+    () => normalizedSearchQuery ? createChatSearchIndexer(normalizedSearchQuery, parseMarkdownBlocks) : undefined,
+    [normalizedSearchQuery, hostId, session?.sessionId, session?.backend],
   )
+  const searchIndex = useMemo(() => indexSearch?.(chunkedSections), [chunkedSections, indexSearch])
   const searchMatchCount = searchIndex?.matches.length ?? 0
   const handoffBadge = useMemo(
     () => (session === undefined ? undefined : resolveSessionHandoffBadge(session, effectiveStoredOrigin, visibleMessages)),
