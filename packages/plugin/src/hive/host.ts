@@ -374,7 +374,7 @@ export class HiveHost {
           backend: agent.acp, sessionId: session.sessionId,
         } }).catch(() => undefined)
         if (this.closed) throw new Error('closed')
-        const catalog = acpModeCatalog(modes)
+        const catalog = acpModeCatalog(agent.acp, modes)
         session.options = catalog.options
         session.mode = catalog.current
       }

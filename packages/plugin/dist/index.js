@@ -136296,22 +136296,25 @@ var DshSession = class {
 // packages/plugin/src/hive/modes.ts
 var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
 var codexModes = external_exports.enum(["auto", "full-access"]);
-var directMode = external_exports.union([acpModes, codexModes]);
+var directMode = external_exports.union([acpModes, codexModes, external_exports.literal("accept_edits")]);
 var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
+function acceptsAcpMode(backend, mode2) {
+  return mode2 === "accept_edits" ? backend === "hermes" : acpModes.safeParse(mode2).success;
+}
 function acceptsMode(agent, mode2) {
   if (agent.id === "codex") return codexModes.safeParse(mode2).success;
-  return agent.acp ? acpModes.safeParse(mode2).success : mode2 === "default";
+  return agent.acp ? acceptsAcpMode(agent.acp, mode2) : mode2 === "default";
 }
 function confirmedCodexMode(result) {
   const preset = codexPermissionPresetFromResponse(result);
   if (preset) return preset === "danger-full-access" ? "full-access" : "auto";
 }
-function acpModeCatalog(value) {
+function acpModeCatalog(backend, value) {
   const catalog = record5(value);
   const options = [];
   for (const item of array2(catalog.availableModes).map(record5)) {
-    const parsed = acpModes.safeParse(item.id);
-    if (!parsed.success || options.some((o) => o.id === parsed.data)) continue;
+    const parsed = directMode.safeParse(item.id);
+    if (!parsed.success || !acceptsAcpMode(backend, parsed.data) || options.some((o) => o.id === parsed.data)) continue;
     options.push({ id: parsed.data, label: string4(item.name)?.slice(0, 128) || parsed.data });
   }
   return { options, current: options.find((o) => o.id === catalog.currentModeId)?.id };
@@ -136888,7 +136891,7 @@ var HiveHost = class {
           sessionId: session2.sessionId
         } }).catch(() => void 0);
         if (this.closed) throw new Error("closed");
-        const catalog = acpModeCatalog(modes);
+        const catalog = acpModeCatalog(agent.acp, modes);
         session2.options = catalog.options;
         session2.mode = catalog.current;
       }

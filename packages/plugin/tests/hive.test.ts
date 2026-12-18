@@ -107,14 +107,15 @@ describe('DSH Go Hive', () => {
       { id: 'cursor', mode: 'ask' },
       { id: 'opencode', mode: 'build' },
       { id: 'hermes', mode: 'agent' },
+      { id: 'hermes', mode: 'accept_edits' },
       { id: 'copilot', mode: 'plan' },
-    ].map(({ id, mode }) => ({ name: id, run: async () => {
+    ].map(({ id, mode }) => ({ name: id + '-' + mode, run: async () => {
       const { codex, acp } = fixture()
       const host = new HiveHost(codex, () => false, acp, () => [id])
       const run = (req: unknown) => host.call(envelope(req))
       const backend = id === 'claude' ? id : 'acp:' + id
       acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
-        currentModeId: 'default', availableModes: ['default', mode, 'autopilot', 'yolo', 'bypassPermissions'].map(id => ({ id })),
+        currentModeId: 'default', availableModes: ['default', mode, 'autopilot', 'yolo', 'bypassPermissions', 'dont_ask', 'full-access', ...(id === 'hermes' ? [] : ['accept_edits'])].map(id => ({ id })),
       }).mockResolvedValueOnce({ currentModeId: mode })
       const open = await run({ op: 'open', backend, mode, feed: true, target: { kind: 'create', cwd: '/project' } })
       expect(open).toMatchObject({ ok: true, result: { capabilities: { modes: {
