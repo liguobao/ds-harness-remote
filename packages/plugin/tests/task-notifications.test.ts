@@ -39,7 +39,7 @@ function status(attention: TaskNotificationSnapshot | undefined, extras: Partial
       attention: {
         hostId: attention.hostId,
         revision: attention.revision,
-        items: attention.items.map(item => ({ ...item, updatedAt: 1 })),
+        items: attention.items.map(item => ({ ...item, updatedAt: item.updatedAt ?? 1 })),
       },
     }),
     ...extras,
@@ -111,6 +111,7 @@ describe('desktop task notification decisions', () => {
             currentSessionId: 'sess-1',
           })
           expect(next.alerts).toEqual([])
+          expect(next.banner).toEqual(completed)
           const again = decideTaskNotifications({
             previousHostId: next.hostId,
             baselined: next.baselined,
@@ -291,6 +292,48 @@ describe('installTaskNotifications', () => {
     vi.unstubAllGlobals()
   })
 
+  it('keeps an in-app fallback and alerts for another short turn between status samples', async () => {
+    await runScenarios((['local', 'remote'] as const).map(mode => ({ name: mode, run: () => {
+      const scene = createNoticeScene({ permission: 'granted' })
+      const stop = installTaskNotifications(scene.options)
+      const emit = (updatedAt: number, sessionTitle = completed.sessionTitle) => {
+        scene.emit(status(snapshot([{ ...completed, updatedAt, sessionTitle }], 'host-a', updatedAt),
+          { mode, connected: mode === 'remote' }))
+      }
+      try {
+        emit(1)
+        emit(2, 'Renamed')
+        expect(scene.notices).toHaveLength(0)
+        emit(4, 'Renamed')
+        emit(4, 'Renamed')
+        expect(scene.notices).toHaveLength(1)
+        expect(scene.banners()).toHaveLength(1)
+        emit(6, 'Renamed')
+        expect(scene.notices).toHaveLength(2)
+        expect(scene.notices[0]?.close).toHaveBeenCalledOnce()
+        scene.emit(status(snapshot([]), { mode }))
+        expect(scene.banners()).toHaveLength(0)
+        expect(scene.notices[1]?.close).toHaveBeenCalledOnce()
+      } finally { stop() }
+    } })))
+  })
+
+  it('previews delivery without opening or acknowledging a session and discards a stale permission result', async () => {
+    const scene = createNoticeScene({ permission: 'default' })
+    const stop = installTaskNotifications(scene.options)
+    scene.emit(status(snapshot([])))
+    scene.options.preference.preview!()
+    expect(scene.banners()).toHaveLength(1)
+    expect(scene.permissionRequested).toBe(true)
+    scene.emit(status(undefined, { connected: false }))
+    scene.resolvePermission('granted')
+    await vi.waitFor(() => expect(scene.banners()).toHaveLength(0))
+    stop()
+    expect(scene.options.preference.preview).toBeUndefined()
+    expect(scene.notices).toHaveLength(0)
+    expect(scene.control).not.toHaveBeenCalled()
+  })
+
   it('does not mount a banner after dispose while notification permission is still pending', async () => {
     const scene = createNoticeScene({ permission: 'default' })
     const stop = installTaskNotifications(scene.options)
@@ -380,13 +423,15 @@ function createNoticeScene(options: { permission: NotificationPermission }) {
   }
   let resolvePermission: ((value: NotificationPermission) => void) | undefined
   let permissionRequested = false
+  const notices: FakeNotification[] = []
   class FakeNotification {
     static permission = options.permission
     static requestPermission() {
       permissionRequested = true
       return new Promise<NotificationPermission>(resolve => { resolvePermission = resolve })
     }
-    close() {}
+    constructor() { notices.push(this) }
+    close = vi.fn()
     onclick: (() => void) | null = null
   }
   const reload = vi.fn()
@@ -424,6 +469,7 @@ function createNoticeScene(options: { permission: NotificationPermission }) {
     sessionStorage: { setItem: () => undefined },
   })
   return {
+    notices,
     control,
     reload,
     get permissionRequested() { return permissionRequested },

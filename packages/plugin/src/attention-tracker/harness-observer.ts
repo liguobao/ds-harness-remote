@@ -95,6 +95,12 @@ export class HarnessObserver {
 
   constructor(private readonly host: HarnessObserverHost) {}
 
+  /** Desktop publishes lifecycle events even when session/control has no status projection. */
+  observeLocalTurn(sessionId: unknown, status: 'running' | 'idle' | 'failed'): void {
+    if (this.host.isClosed() || typeof sessionId !== 'string' || !sessionId) return
+    this.observeControlTurn(sessionId, status)
+  }
+
   isStarted(): boolean {
     return this.started
   }

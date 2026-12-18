@@ -255,18 +255,19 @@ export interface SidebarEntryPreference {
   publish: (style: SidebarEntryStyle) => void
 }
 
-/**
- * Whether Remote Tools injection (and thus the `@` Host mention source) is
- * enabled. `undefined` before the initial settings read or preference publish
- * settles. Owned by the client entry point.
- */
 /** Desktop task completion alerts. Owned by the client entry point. */
 export interface TaskNotificationsPreference {
   read: () => boolean
   subscribe: (listener: () => void) => () => void
   publish: (enabled: boolean) => void
+  preview?: () => void
 }
 
+/**
+ * Whether Remote Tools injection (and thus the `@` Host mention source) is
+ * enabled. `undefined` before the initial settings read or preference publish
+ * settles. Owned by the client entry point.
+ */
 export interface RemoteToolsPreference {
   read: () => boolean | undefined
   subscribe: (listener: () => void) => () => void

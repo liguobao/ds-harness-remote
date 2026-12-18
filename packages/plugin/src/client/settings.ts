@@ -1092,7 +1092,12 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
       React.createElement('div', null,
         React.createElement('strong', null, t('taskNotifications')),
-        React.createElement('p', null, t('taskNotificationsHint'))),
+        React.createElement('p', null, t('taskNotificationsHint')),
+        props.taskNotifications?.preview === undefined ? null : React.createElement('button', {
+          type: 'button', className: 'dshRemoteReconnect',
+          disabled: taskNotificationsBusy || !taskNotifications,
+          onClick: () => props.taskNotifications?.preview?.(),
+        }, t('taskNotifyTest'))),
       React.createElement('input', {
         type: 'checkbox', role: 'switch', checked: taskNotifications,
         disabled: taskNotificationsBusy || !writable, 'aria-label': t('taskNotifications'),

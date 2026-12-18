@@ -108232,6 +108232,11 @@ var HarnessObserver = class {
   controlRunning = /* @__PURE__ */ new Set();
   observedControlSessionIds = /* @__PURE__ */ new Set();
   observedControlSessionStates = /* @__PURE__ */ new Map();
+  /** Desktop publishes lifecycle events even when session/control has no status projection. */
+  observeLocalTurn(sessionId, status2) {
+    if (this.host.isClosed() || typeof sessionId !== "string" || !sessionId) return;
+    this.observeControlTurn(sessionId, status2);
+  }
   isStarted() {
     return this.started;
   }
@@ -108869,6 +108874,20 @@ var DEFAULT_ATTENTION_TOKEN_TTL_MS = 15 * 6e4;
 var MAX_ATTENTION_TOKENS = 128;
 var DEFAULT_DIGEST_DEBOUNCE_MS = 1500;
 var NORMAL_TURN_COMPLETED_MIN_MS = 15e3;
+function bindHarnessTaskEvents(events, current) {
+  const offStatus = events.on("api-session/status", (id7, running) => {
+    if (typeof running === "boolean") current()?.observeLocalTurn(id7, running ? "running" : "idle");
+  });
+  const offError = events.on("api-session/error", (id7) => current()?.observeLocalTurn(id7, "failed"));
+  const offRemoved = events.on("api-session/removed", (id7) => {
+    if (typeof id7 === "string" && id7) current()?.onSessionRemoved("harness", id7);
+  });
+  return () => {
+    offStatus();
+    offError();
+    offRemoved();
+  };
+}
 var HostAttentionTracker = class {
   constructor(options = {}) {
     this.options = options;
@@ -108984,6 +109003,9 @@ var HostAttentionTracker = class {
   /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
   observeHarnessEventFrame(frame) {
     this.harnessObserver.observeHarnessEventFrame(frame);
+  }
+  observeLocalTurn(sessionId, status2) {
+    this.harnessObserver.observeLocalTurn(sessionId, status2);
   }
   /**
    * Observe a settled `$events/result` RPC forwarded by an authenticated client bridge.
@@ -138312,6 +138334,8 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     return;
   }
   await ctx.effect(async () => {
+    const bus = rootContext(ctx)?.events ?? ctx.events;
+    const disposeTaskEvents = bus?.on === void 0 ? void 0 : bindHarnessTaskEvents(bus, () => closed ? void 0 : runtime?.attentionTracker());
     const disposeVolatileUpdate = pluginCtx.on?.("loader/volatile-update", () => {
       let current;
       try {
@@ -138363,6 +138387,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
     return async () => {
       closed = true;
       clientActive = false;
+      disposeTaskEvents?.();
       updateChecker.stop();
       try {
         borrowCoordinator?.close();
