@@ -199,6 +199,34 @@ export function aggregateTurnUsageByTurn(items: readonly ChatItem[]): Map<string
   return aggregated
 }
 
+/** Keep FlatList's render callback stable when only reply text changes. */
+export function createTurnUsageSelector() {
+  let previous: Pick<ChatMessage, 'turn' | 'usage'>[] = []
+  let totals = new Map<string, NonNullable<ChatMessage['usage']>>()
+  return (items: readonly ChatItem[]) => {
+    let index = 0
+    for (const item of items) {
+      if (item.kind !== 'message' || item.role !== 'assistant' || item.context || !item.usage) continue
+      const old = previous[index]
+      if (!old || (item.turn ?? item.replyGroup) !== old.turn || !sameUsage(item.usage, old.usage)) {
+        index = -1
+        break
+      }
+      index++
+    }
+    if (index !== previous.length) {
+      totals = aggregateTurnUsageByTurn(items)
+      previous = []
+      for (const item of items) {
+        if (item.kind === 'message' && item.role === 'assistant' && !item.context && item.usage) {
+          previous.push({ turn: item.turn ?? item.replyGroup, usage: item.usage })
+        }
+      }
+    }
+    return totals
+  }
+}
+
 export type ProcessActivity = 'thinking' | 'read' | 'readImage' | 'write' | 'search' | 'edit' | 'commands'
   | 'code' | 'webSearch' | 'webFetch' | 'subagents' | 'plan' | 'questions' | 'tools'
 

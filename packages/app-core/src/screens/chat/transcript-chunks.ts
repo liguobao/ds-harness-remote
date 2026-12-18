@@ -1,4 +1,4 @@
-import type { ChatSection } from '../../state/message-helpers'
+import { chatSections, type ChatSection } from '../../state/message-helpers'
 import { hasVisibleMessageText } from '../../state/event-reducer'
 import type { ChatItem, ChatMessage } from '../../types'
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
@@ -137,6 +137,58 @@ export interface ChunkTranscriptOptions {
   parseBlocks: (text: string) => MarkdownNode[]
   extractFiles: (nodes: MarkdownNode[]) => ReferencedFileEntry[]
   cache?: WeakMap<ChatSection, readonly DisplayChatSection[]>
+}
+
+/** Owned by one Host/session/backend visit, including its sticky live row keys. */
+export function createTranscriptLayout(options: Pick<ChunkTranscriptOptions, 'backend' | 'parseBlocks' | 'extractFiles'>) {
+  const liveTurnKeys = new Set<string>()
+  const cache = new WeakMap<ChatSection, readonly DisplayChatSection[]>()
+  let previous: ChatItem[] = []
+  let visibleSections: ChatSection[] = []
+  let chunkedSections: DisplayChatSection[] = []
+
+  return (items: ChatItem[], isSessionRunning: boolean) => {
+    const last = items.at(-1)
+    const old = previous.at(-1)
+    const tail = visibleSections.at(-1)
+    // Only replace an already unchunked assistant row. Paging, tool updates,
+    // changed ownership and every earlier edit must use the full grouping path.
+    if (last?.kind === 'message' && last.role === 'assistant'
+      && old?.kind === 'message' && old.role === 'assistant' && old.id === last.id
+      && (old.turn ?? old.replyGroup) === (last.turn ?? last.replyGroup)
+      && tail !== undefined && liveTurnKeys.has(tail.key) && chunkedSections.at(-1) === tail
+      && items.length === previous.length && samePrefix(items, previous)) {
+      if (old !== last) {
+        const replacement: ChatSection = tail.kind === 'item'
+          ? { ...tail, item: last }
+          : { ...tail, items: [...tail.items.slice(0, -1), last] }
+        visibleSections = visibleSections.slice()
+        visibleSections[visibleSections.length - 1] = replacement
+        chunkedSections = chunkedSections.slice()
+        chunkedSections[chunkedSections.length - 1] = replacement
+      }
+    } else {
+      visibleSections = chatSections(items, visibleSections)
+      for (let i = 0; i < visibleSections.length; i++) {
+        const section = visibleSections[i]!
+        if (isSectionLive(section, i === visibleSections.length - 1, isSessionRunning)) {
+          liveTurnKeys.add(section.key)
+        }
+      }
+      chunkedSections = chunkTranscriptSections(visibleSections, {
+        ...options, liveTurnKeys, isSessionRunning, cache,
+      })
+    }
+    previous = items
+    return { visibleSections, chunkedSections }
+  }
+}
+
+function samePrefix(items: ChatItem[], previous: ChatItem[]): boolean {
+  for (let i = 0; i < items.length - 1; i++) {
+    if (items[i] !== previous[i]) return false
+  }
+  return true
 }
 
 export function chunkTranscriptSections(

@@ -142,7 +142,7 @@ vi.mock('../src/services/browse-memory', () => {
 
 import { Platform } from 'react-native'
 import { chatSections } from '../src/state/message-helpers'
-import type { DisplayChatSection } from '../src/screens/chat/transcript-chunks'
+import { createTranscriptLayout, type DisplayChatSection } from '../src/screens/chat/transcript-chunks'
 import { useChatScroll } from '../src/screens/chat/use-chat-scroll'
 
 function makeSession(sessionId: string): RemoteSession {
@@ -786,4 +786,28 @@ describe('chat scroll follow intent', () => {
 
     expect(test.scrollCalls()).toBeGreaterThan(0)
   })
+})
+
+it('retains live tail anchors while streaming and rebuilds for paging, earlier edits and changed ownership', () => {
+  const layout = createTranscriptLayout({ parseBlocks: () => [], extractFiles: () => [] })
+  const reply = (id: string, turn: string, text: string): ChatItem => ({
+    kind: 'message', role: 'assistant', sessionId: 's', createdAt: 1, id, turn, text, streaming: true,
+  })
+  const head = reply('a', '1', 'first')
+  const tail = reply('b', '2', 'next')
+  const initial = layout([head, tail], true)
+  const changed = reply('b', '2', 'updated')
+  const next = layout([head, changed], true)
+  expect(next.chunkedSections[0]).toBe(initial.chunkedSections[0])
+  expect(next.chunkedSections).toEqual(chatSections([head, changed]))
+  expect(initial.chunkedSections).toEqual(chatSections([head, tail]))
+  const earlier = reply('prefix', '2', 'earlier')
+  const paged = layout([head, earlier, changed], true)
+  expect(paged.chunkedSections.at(-1)?.key).toBe(initial.chunkedSections.at(-1)?.key)
+  const corrected = reply('a', '1', 'corrected')
+  const edited = layout([corrected, earlier, tail], true)
+  expect(edited.visibleSections).toEqual(chatSections([corrected, earlier, tail], paged.visibleSections))
+  const moved = reply('b', '3', 'moved')
+  expect(layout([corrected, earlier, moved], false).visibleSections)
+    .toEqual(chatSections([corrected, earlier, moved], edited.visibleSections))
 })
