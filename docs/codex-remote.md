@@ -119,12 +119,12 @@ Harness 日志或第二份 Codex 数据存储。
 
 ## 配置
 
-Codex 默认开启，可在 Remote 的 Agent 后端设置中关闭。保存后热更新该后端，不需要重启整个 DSH。
+Codex 默认关闭。可在 Remote 的 Agent 后端设置中开启。保存后热更新该后端，不需要重启整个 DSH。
 
 ```yaml
 ds-harness-remote:
   codex:
-    enabled: false
+    enabled: true
     binary: codex
 ```
 

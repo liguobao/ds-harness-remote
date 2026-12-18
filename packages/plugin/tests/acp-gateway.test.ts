@@ -462,12 +462,13 @@ describe('AcpRemoteGateway', () => {
     } })))
   })
 
-  it('auto-initializes PI, respects explicit disable and isolates unavailable PI startup', async () => {
+  it('starts PI only when enabled and isolates unavailable PI startup', async () => {
     await runScenarios([
-      { name: 'default PI becomes ready after initialization', input: {}, disabled: false, missing: false },
+      { name: 'default PI stays off', input: {}, disabled: true, missing: false },
+      { name: 'enabled PI becomes ready after initialization', input: { acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: false },
       { name: 'explicit backend disable prevents startup', input: { acp: { backends: [{ id: 'pi', enabled: false }] } }, disabled: true, missing: false },
       { name: 'ACP master disable prevents startup', input: { acp: { enabled: false } }, disabled: true, missing: false },
-      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true } }, disabled: false, missing: true },
+      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true }, acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: true },
     ].map(scenario => ({ name: scenario.name, run: async () => {
       const pi = readyAcp(), cursor = readyAcp()
       if (scenario.missing) vi.mocked(pi.start).mockRejectedValue(new Error('PI executable unavailable'))

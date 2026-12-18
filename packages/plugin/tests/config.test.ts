@@ -13,7 +13,7 @@ describe('plugin config', () => {
       sidebar: { entry: 'compact' },
       forceRelay: false,
       reconnect: { enabled: true, initialDelayMs: 4_000, maxDelayMs: 30_000, jitter: 0.2 },
-      codex: { enabled: true, binary: 'codex' },
+      codex: { enabled: false, binary: 'codex' },
       cursor: { enabled: false, binary: 'agent' },
     })
     expect(resolveConfig({}, { DSH_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
@@ -37,7 +37,7 @@ describe('plugin config', () => {
     expect(() => resolveConfig({ notifications: { enabled: true, extra: true } } as never)).toThrow()
   })
 
-  it('allows the default-on Codex domain to be disabled and rejects obsolete workspace filters', () => {
+  it('starts Codex only after the Host enables it and rejects obsolete workspace filters', () => {
     expect(resolveConfig({ codex: { enabled: false } }, {})).toMatchObject({
       codex: { enabled: false, binary: 'codex' },
     })
@@ -50,10 +50,22 @@ describe('plugin config', () => {
     expect(() => resolveConfig({ codex: { enabled: true, allowedRoots: ['/workspace'] } } as never)).toThrow()
   })
 
+  it('keeps Agent backends off until the Host enables each backend', () => {
+    const ids = ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot']
+    for (const input of [{}, { acp: {} }, { acp: { enabled: true, backends: [{ id: 'kimi', enabled: true }] } }]) {
+      const config = resolveConfig(input, {})
+      for (const backend of config.acp?.backends ?? []) {
+        if (input.acp?.backends?.some(item => item.id === backend.id)) continue
+        if (ids.includes(backend.id)) expect(backend.enabled, backend.id).toBe(false)
+      }
+    }
+    expect(resolveConfig({ acp: { backends: [{ id: 'antigravity', enabled: true }] } }, {}).acp?.backends.find(item => item.id === 'antigravity')?.enabled).toBe(true)
+  })
+
   it('preserves independent ACP launch options and scopes legacy Cursor configuration to Cursor', () => {
     const legacy = resolveConfig({ cursor: { enabled: true, binary: '/custom/cursor' } }, {})
     expect(legacy.acp?.backends.find(item => item.id === 'cursor')).toMatchObject({ enabled: true, command: '/custom/cursor' })
-    expect(legacy.acp?.backends.find(item => item.id === 'antigravity')?.enabled).toBe(true)
+    expect(legacy.acp?.backends.find(item => item.id === 'antigravity')?.enabled).toBe(false)
     expect(resolveConfig({ acp: { enabled: true, backends: [{ id: 'antigravity', enabled: false }] } }, {}).acp?.backends.find(item => item.id === 'antigravity')?.enabled).toBe(false)
     const config = resolveConfig({ acp: { enabled: false, backends: [
       { id: 'cursor', enabled: false },
@@ -65,13 +77,13 @@ describe('plugin config', () => {
     })
   })
 
-  it('uses one CodeX backend setting and registers Kimi as a default-enabled standard ACP backend', () => {
+  it('uses one CodeX backend setting and registers Kimi as an explicitly enabled standard ACP backend', () => {
     const config = resolveConfig({ codex: { enabled: true, binary: '/old/codex' }, acp: {
       enabled: true, backends: [{ id: 'codex', enabled: false, command: '/new/codex' }, { id: 'kimi', enabled: true }],
     } }, {})
     expect(config.codex).toEqual({ enabled: false, binary: '/new/codex' })
     expect(config.acp?.backends.find(item => item.id === 'kimi')).toMatchObject({ enabled: true, command: 'kimi', args: ['acp'] })
-    expect(resolveConfig({}, {}).acp?.backends.find(item => item.id === 'kimi')).toMatchObject({ enabled: true, command: 'kimi', args: ['acp'] })
+    expect(resolveConfig({}, {}).acp?.backends.find(item => item.id === 'kimi')).toMatchObject({ enabled: false, command: 'kimi', args: ['acp'] })
     expect(resolveConfig({ acp: { enabled: true, backends: [{ id: 'kimi', enabled: false }] } }, {}).acp?.backends.find(item => item.id === 'kimi')).toMatchObject({ enabled: false })
     expect(resolveConfig({ acp: { enabled: false, backends: [{ id: 'codex', enabled: true }] } }, {}).codex.enabled).toBe(false)
   })
@@ -87,9 +99,9 @@ describe('plugin config', () => {
     })
   })
 
-  it('registers the Copilot backend as a default-enabled standard ACP backend without duplicate entries', () => {
+  it('registers the Copilot backend as an explicitly enabled standard ACP backend without duplicate entries', () => {
     const defaults = resolveConfig({}, {})
-    expect(defaults.acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: true, command: 'copilot', args: ['--acp'] })
+    expect(defaults.acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: false, command: 'copilot', args: ['--acp'] })
     expect(resolveConfig({ acp: { enabled: true, backends: [{ id: 'copilot', enabled: false }] } }, {}).acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: false })
     const on = resolveConfig({ acp: { enabled: true, backends: [{ id: 'copilot', enabled: true }] } }, {})
     expect(on.acp?.backends.find(item => item.id === 'copilot')).toMatchObject({ enabled: true, command: 'copilot', args: ['--acp'] })

@@ -242,7 +242,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     ?? legacyCursorEnabled
     ?? false
   const codexBackend = parsed.acp?.backends?.find(item => item.id === 'codex')
-  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? true
+  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? false
   const acpEnabled = parsed.acp?.enabled ?? true
   const reconnect = typeof parsed.reconnect === 'object' ? parsed.reconnect : {}
   const configuredServerUrl = parsed.serverUrl ?? env.DSH_REMOTE_SERVER
@@ -299,10 +299,8 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         return {
           id,
           enabled: configured?.enabled ?? legacy?.enabled
-            // Hermes opts in explicitly: a Host without it installed must not spawn it by default.
-            // Kimi, Copilot, and AGY are on by default like Codex/Pi/Claude/OpenCode; a missing
-            // binary fails closed as unavailable without affecting the other backends.
-            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'hermes' ? false : true),
+            // Keep installed Agent CLIs idle until the Host enables a backend.
+            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : false),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
             ?? (id === 'pi' || id === 'claude' ? [] : id === 'copilot' ? ['--acp'] : ['acp']),
