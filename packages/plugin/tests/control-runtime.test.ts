@@ -24,6 +24,24 @@ afterEach(async () => {
 })
 
 describe('PluginControlRuntime settings setup', () => {
+  it('changes live Hive access only after the profile switch has been saved', async () => {
+    const settings = settingsBinding({ terminal: { enabled: false } })
+    const setHiveEnabled = vi.fn()
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(),
+      settings, undefined, { setHiveEnabled } as unknown as HostAuthorizationControl))
+    const set = (hiveEnabled: unknown) => handler('settings.development.set', { hiveEnabled }, signal())
+    expect(await set('true')).toMatchObject({ ok: false })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await set(true)).toMatchObject({ ok: false })
+    expect(setHiveEnabled).not.toHaveBeenCalled()
+    expect(await set(true)).toMatchObject({ ok: true, value: { config: { hive: { enabled: true } } } })
+    await handler('settings.development.set', { debugLogging: true }, signal())
+    expect(settings.get()).toMatchObject({ hive: { enabled: true }, terminal: { enabled: false } })
+    expect(await set(false)).toMatchObject({ ok: true })
+    expect(settings.get().hive?.enabled).toBe(false)
+    expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
+  })
+
   it('persists debug logging and rejects invalid switches without changing other settings', async () => {
     const settings = settingsBinding({ terminal: { enabled: false }, logLevel: 'warn' })
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

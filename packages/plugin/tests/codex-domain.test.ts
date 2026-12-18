@@ -1,3 +1,4 @@
+import { HiveHost } from '../src/hive/host.js'
 import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
@@ -42,6 +43,74 @@ const cleanupScenario1 = async () => {
 afterEach(cleanupScenario1)
 
 describe('CodexRemoteDomain', () => {
+  it('changes only the selected Go Codex thread after opening with workspace defaults', async () => {
+    const { root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const peer = domain.createPeer({ connectionId: 'owner', peerDeviceId: 'phone' } as never, async (_, data) => {
+      hive.consume(data)
+    })!
+    const hive = new HiveHost(peer, () => domain.isAvailable())
+    const run = (request: unknown) => hive.call({ args: { request } })
+    try {
+      const open = { op: 'open', backend: 'codex', feed: true, lang: 'zh', mode: 'full-access' }
+      const created = await run({ ...open, target: { kind: 'create', cwd: root } })
+      expect(created).toMatchObject({ ok: true, result: { capabilities: { modes: { current: 'full-access' } } } })
+      const { key } = created.result as { key: string }
+      const settings = () => app.calls.filter(c => c.method === 'thread/settings/update').map(c => c.params)
+      expect(app.calls.find(c => c.method === 'thread/start')?.params).toMatchObject({
+        sandbox: 'workspace-write', approvalPolicy: 'on-request',
+      })
+      expect(settings()).toEqual([{ threadId: 'new-thread', sandboxPolicy: { type: 'dangerFullAccess' }, approvalPolicy: 'never' }])
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true, result: { mode: 'auto', synthetic: false } })
+      expect(settings()[1]).toMatchObject({ threadId: 'new-thread', sandboxPolicy: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' })
+      expect(await run({ ...open, target: { kind: 'resume', sessionId: 'new-thread' } })).toMatchObject({
+        ok: true, result: { key, capabilities: { modes: { current: 'full-access' } } },
+      })
+      expect(await run({ op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } })).toMatchObject({ ok: true })
+      const turn = app.calls.find(c => c.method === 'turn/start')!
+      expect(turn.params).not.toHaveProperty('approvalPolicy')
+      expect(turn.params).not.toHaveProperty('sandboxPolicy')
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
+      expect(settings()).toHaveLength(3)
+    } finally {
+      hive.close()
+      await domain.close()
+    }
+  })
+
+  it('keeps Hive text turns inside workspace authority and rejects duplicate or cross-peer commands', async () => {
+    const { base, root } = await directories()
+    const app = new FakeAppServer(root)
+    const domain = new CodexRemoteDomain({ enabled: true, binary: 'codex' }, logger(), () => app)
+    await domain.start()
+    const makeHost = (connectionId: string) => {
+      const peer = domain.createPeer({ connectionId, peerDeviceId: connectionId } as never, async (_, data) => {
+        host.consume(data)
+      })!
+      const host = new HiveHost(peer, () => domain.isAvailable())
+      return (request: unknown) => host.call({ args: { request } })
+    }
+    try {
+      const run = makeHost('owner')
+      const open = (cwd: string) => run({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd } })
+      expect(await open(join(base, 'missing'))).toMatchObject({ ok: false })
+      const created = await open(root)
+      expect(created).toMatchObject({ ok: true, result: { sessionId: 'new-thread' } })
+      const { key } = created.result as { key: string }
+      const submit = { op: 'submit', key, input: { clientMessageId: 'first', text: 'sample' } }
+      expect(await makeHost('other')(submit)).toMatchObject({ ok: false })
+      expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+      expect(await run(submit)).toMatchObject({ result: { accepted: false } })
+      expect(app.calls.filter(call => call.method === 'turn/start')).toHaveLength(1)
+      expect(await run({ op: 'cancel', key, target: { instanceId: key, turnToken: 0 } })).toMatchObject({ result: { outcome: 'unknown' } })
+      expect(app.calls.some(call => call.method === 'turn/interrupt')).toBe(false)
+    } finally {
+      await domain.close()
+    }
+  })
+
   it('enables and disables CodeX live without replacing authenticated peers', async () => {
     const app = new FakeAppServer('/unused')
     const domain = new CodexRemoteDomain({ enabled: false, binary: 'codex' }, logger(), () => app)

@@ -47,6 +47,30 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('passes Host-configured MCP servers only to Hive sessions through the authenticated ACP peer', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'claude'
+    const servers = [{ name: 'local', command: 'fixture', args: [], env: [] }]
+    const adapter = readyAcp()
+    adapter.call = vi.fn(async method => method === 'session/list' ? { sessions: [{ sessionId: 'saved', cwd }] } : { sessionId: randomUUID() })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter)
+    vi.stubEnv('DSH_REMOTE_HIVE_MCP_SERVERS', JSON.stringify(servers))
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'phone', peerDeviceId: 'device' } as never, async () => undefined)!
+      const input = { method: 'session/new', params: { cwd, backend } }
+      await peer.callHive(input)
+      await peer.call(input)
+      await expect(peer.callHive({ ...input, params: { cwd, backend, mcpServers: servers } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/new').map(([, params]) => params))
+        .toEqual([{ cwd, mcpServers: servers }, { cwd, mcpServers: [] }])
+    } finally {
+      vi.unstubAllEnvs()
+      await gateway.close()
+    }
+  })
+
   it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
     const cwd = await realpath(process.cwd())
     const backend = 'claude'

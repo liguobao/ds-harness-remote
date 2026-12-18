@@ -61,6 +61,7 @@ import { AcpWorkspaceStore } from './acp/workspace-store.js'
 import type { AcpPeerBridge, PublishAcpFrame } from './acp/peer-bridge.js'
 import { RpcError, workspaceFileFailure } from './safe-error.js'
 import { CodexWorkspaceBridge, CodexWorkspaceState, type RemoteTerminalSpawner } from './codex-workspace-bridge.js'
+import { HiveHost } from './hive/host.js'
 
 export interface HostConnectedClient {
   deviceId: string
@@ -91,6 +92,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly hivePeers = new Set<(enabled: boolean) => void>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
   private readonly webServicePolicies = new Map<number, AbortController>()
@@ -241,6 +243,14 @@ export class HostPluginRuntime {
     })
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate())
     this.connections = new ConnectionController(this.identities, (context, send) => {
+      let hive: HiveHost | undefined
+      const codex = this.codex.createPeer(context, async (event, data) => {
+        if (!hive?.consume(data)) await send(createEvent(event, data))
+      })
+      const cursor = this.acp.createPeer(context, async (event, data) => {
+        if ('streamId' in data && hive?.consumeAcp(data)) return
+        await send(createEvent(event, data))
+      })
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const uploadBridge = uploadDispatcher === undefined ? undefined : new PluginRouteBridge(uploadDispatcher, this.logger)
@@ -275,14 +285,17 @@ export class HostPluginRuntime {
             this.readArchivedSessionIds,
           )
         : undefined
-      const codex = this.codex.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
-      const cursor = this.acp.createPeer(
-        context,
-        (event, data) => send(createEvent(event, data)),
-      )
+      if (codex && harnessRemote && peerGateway) {
+        const dsh = harnessSessionGeneration(this.harnessVersion) === 'v3' ? { bridge: harnessRemote, gateway: peerGateway } : undefined
+        const toggle = (enabled: boolean) => {
+          if (enabled === Boolean(hive)) return
+          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends(), dsh) : undefined
+          harnessRemote.setHive(hive)
+        }
+        this.hivePeers.add(toggle)
+        harnessRemote.onDispose(() => this.hivePeers.delete(toggle))
+        toggle(this.config.hive?.enabled === true)
+      }
       // The dispatcher must resolve inside the callback: the DSH connection
       // service (and its shared fetch handler) may become ready after this
       // plugin is activated.
@@ -362,6 +375,11 @@ export class HostPluginRuntime {
     if (config.serverUrl !== undefined) {
       this.serverApi = new HostServerApi(config.serverUrl, new ServerCredentialStore(identities.directory), fetch, 'host', config.httpServerAllowlist)
     }
+  }
+
+  setHiveEnabled(enabled: boolean): void {
+    this.config.hive = { enabled }
+    for (const toggle of this.hivePeers) toggle(enabled)
   }
 
   setTerminalEnabled(enabled: boolean): void {

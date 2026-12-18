@@ -221,6 +221,7 @@ interface PluginSettings {
   role?: 'host' | 'client' | 'both'
   serverUrl?: string
   terminal?: { enabled?: boolean }
+  hive?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   remoteTools?: { enabled?: boolean }
