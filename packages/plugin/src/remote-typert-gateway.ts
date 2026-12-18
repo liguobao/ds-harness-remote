@@ -192,6 +192,14 @@ export class RemoteTypertGateway implements RemoteTypertGatewayTarget {
     signal.throwIfAborted()
     if (endpoint === 'session/follow') {
       const sessionId = extractSessionIdFromGatewayPayload(payload)
+      // Desktop seeds permissions from the opening snapshot. Its follow reader
+      // accepts only journal entries and assistant frames after that snapshot,
+      // so a synthetic projection delta cannot correct a stale permission preset.
+      const args = isRecord(payload) && isRecord(payload.args) ? payload.args : payload
+      const request = isRecord(args) && isRecord(args.request) ? args.request : args
+      if (isRecord(request) && (request.activate === true || request.assistantStream === true)) {
+        return this.openRaw(endpoint, payload, signal, sessionId)
+      }
       const cached = sessionId === undefined
         ? undefined
         : this.historyCache.getFollowSnapshot(this.client, sessionId)

@@ -93279,6 +93279,11 @@ var RemoteTypertGateway2 = class {
     signal.throwIfAborted();
     if (endpoint === "session/follow") {
       const sessionId = extractSessionIdFromGatewayPayload(payload);
+      const args = isRecord10(payload) && isRecord10(payload.args) ? payload.args : payload;
+      const request2 = isRecord10(args) && isRecord10(args.request) ? args.request : args;
+      if (isRecord10(request2) && (request2.activate === true || request2.assistantStream === true)) {
+        return this.openRaw(endpoint, payload, signal, sessionId);
+      }
       const cached2 = sessionId === void 0 ? void 0 : this.historyCache.getFollowSnapshot(this.client, sessionId);
       if (cached2 !== void 0 && cached2.sameClient && sessionId !== void 0) {
         return this.iterateWithCachedSnapshot(sessionId, cached2.snapshot, cached2.cursor, endpoint, payload, signal);

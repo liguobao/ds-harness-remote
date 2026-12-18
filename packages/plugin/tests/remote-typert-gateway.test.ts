@@ -6,6 +6,37 @@ import { RemoteTypertGateway } from '../src/remote-typert-gateway.js'
 import { RemoteSessionHistoryCache } from '../src/session-history-cache.js'
 
 describe('RemoteTypertGateway', () => {
+  it('opens an active desktop session with Host permissions after switching workspaces', async () => {
+    let emit!: (event: EventPayload) => void
+    const snapshot = (preset: string, seq: number) => ({
+      type: 'snapshot', header: { id: 'session-a' }, cursor: seq, records: [], hasMore: false,
+      projections: { asOfSeq: seq, values: { permissions: { preset } } },
+      assistantStream: { revision: 0 },
+    })
+    const current = snapshot('workspace-write', 8)
+    const client = {
+      onEvent: (handler: typeof emit) => { emit = handler; return () => undefined },
+      onClose: () => () => undefined,
+      rpc: async (method: string, params: { streamId: string }) => {
+        if (method === 'harness.remote.stream.open') {
+          emit({ event: 'harness.remote.frame', data: { streamId: params.streamId, hasValue: true, value: current } } as EventPayload)
+        }
+        return {}
+      },
+    } as unknown as RemoteClientCore
+    const cache = new RemoteSessionHistoryCache()
+    cache.recordFollowSnapshot(client, 'session-a', snapshot('danger-full-access', 7))
+    const gateway = new RemoteTypertGateway(client, undefined, undefined, false, cache)
+    const request = { address: { kind: 'session', sessionId: 'session-a' }, activate: true, assistantStream: true }
+    const stream = await gateway.open('session/follow', { args: { request } }, new AbortController().signal)
+    const iterator = stream[Symbol.asyncIterator]()
+    try {
+      await expect(iterator.next()).resolves.toEqual({ done: false, value: current })
+    } finally {
+      await iterator.return?.()
+    }
+  })
+
   it('marks legacy projection cuts while preserving migration-required and missing results', async () => {
     await runScenarios([
       { name: 'legacy exact cut', value: { asOfSeq: 7, values: { title: 'fixture' } }, expected: { kind: 'sequenced', asOfSeq: 7, values: { title: 'fixture' } } },
