@@ -168,6 +168,18 @@ export function chunkTranscriptSections(
   return out
 }
 
+// Each top-level Markdown block consumes at least one source line.
+// Leave shorter replies for the visible row to parse on demand.
+function canReachChunkThreshold(text: string): boolean {
+  let offset = 0
+  for (let line = 1; line < MIN_CHUNK_BLOCKS; line++) {
+    const end = text.indexOf('\n', offset)
+    if (end < 0) return text.includes('\r')
+    offset = end + 1
+  }
+  return true
+}
+
 function expandCompletedSection(
   section: ChatSection,
   backend: string | undefined,
@@ -181,6 +193,7 @@ function expandCompletedSection(
       || item.role !== 'assistant'
       || item.streaming === true
       || !hasVisibleMessageText(item.text)
+      || !canReachChunkThreshold(item.text)
       || heartbeatMessageBody(item.text, 'assistant') !== undefined
     ) {
       return [section]
@@ -223,6 +236,7 @@ function expandCompletedSection(
   if (
     responseItem.streaming === true
     || !hasVisibleMessageText(responseItem.text)
+    || !canReachChunkThreshold(responseItem.text)
     || heartbeatMessageBody(responseItem.text, 'assistant') !== undefined
   ) {
     return [section]

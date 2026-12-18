@@ -88,22 +88,39 @@ function toolSeq(tool: ToolActivity): number {
   return tool.nativeRevisionSeq ?? tool.nativeSeq ?? tool.nativeOrderSeq ?? tool.createdAt ?? 0
 }
 
+function isUiTool(item: ChatItem, sessionId: string): item is ToolActivity {
+  return item.kind === 'tool'
+    && item.sessionId === sessionId
+    && item.state === 'finished'
+    && UI_TOOLS.has(item.toolKey ?? '')
+    && item.uiResultMeta !== undefined
+}
+
+/** One mounted consumer, one scoped snapshot; no global cache of session content. */
+export function createUiArtifactProjector() {
+  let previous: { hostId: string; sessionId: string; tools: ToolActivity[]; artifacts: UiArtifact[] } | undefined
+  return (items: readonly ChatItem[], hostId: string, sessionId: string): UiArtifact[] => {
+    const tools = items.filter((item): item is ToolActivity => isUiTool(item, sessionId))
+    if (previous !== undefined && previous.hostId === hostId && previous.sessionId === sessionId
+      && previous.tools.length === tools.length
+      && tools.every((tool, index) => tool === previous!.tools[index])) return previous.artifacts
+    // Tool rows are immutable. Rebuild on replacement, removal or reordering,
+    // including history paging/reconnect; never assume an append-only history.
+    const artifacts = projectUiArtifacts(tools, hostId, sessionId)
+    previous = { hostId, sessionId, tools, artifacts }
+    return artifacts
+  }
+}
+
 /** Read-only and deterministic: safe to recalculate after history paging or reconnect. */
 export function projectUiArtifacts(items: readonly ChatItem[], hostId: string, sessionId: string): UiArtifact[] {
   if (!hostId || !sessionId) return []
   const latest = new Map<string, UiArtifact>()
   const blockVersions = new Map<string, number>()
 
-  const isUiTool = (item: ChatItem): item is ToolActivity =>
-    item.kind === 'tool'
-    && item.sessionId === sessionId
-    && item.state === 'finished'
-    && UI_TOOLS.has(item.toolKey ?? '')
-    && item.uiResultMeta !== undefined
-
   // Stably sort tools by authoritative event coordinate, preserving encounter order on collision.
   const tools = items
-    .filter(isUiTool)
+    .filter((item): item is ToolActivity => isUiTool(item, sessionId))
     .map((tool, idx) => ({ tool, idx }))
     .sort((a, b) => (toolSeq(a.tool) - toolSeq(b.tool)) || (a.idx - b.idx))
     .map(({ tool }) => tool)
@@ -283,6 +300,8 @@ export function projectUiArtifacts(items: readonly ChatItem[], hostId: string, s
 
 /** A split Turn must still have exactly one owner for each actionable card. */
 export function placeUiArtifacts(artifacts: readonly UiArtifact[], sections: readonly ChatSection[]) {
+  const placed = new Map<string, { cards: UiArtifact[]; pointers: UiArtifact[] }>()
+  if (artifacts.length === 0) return placed
   const byTurn = new Map<string, Extract<ChatSection, { kind: 'process' }>[]>()
   for (const section of sections) {
     if (section.kind !== 'process') continue
@@ -290,7 +309,6 @@ export function placeUiArtifacts(artifacts: readonly UiArtifact[], sections: rea
     siblings.push(section)
     byTurn.set(section.turn, siblings)
   }
-  const placed = new Map<string, { cards: UiArtifact[]; pointers: UiArtifact[] }>()
   const bucket = (key: string) => {
     let value = placed.get(key)
     if (!value) { value = { cards: [], pointers: [] }; placed.set(key, value) }
