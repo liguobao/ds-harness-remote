@@ -35,21 +35,20 @@ function isLaidOut(row: Element): boolean {
   return typeof row.getClientRects !== 'function' || row.getClientRects().length > 0
 }
 
+function accountRows(root: ParentNode): HTMLElement[] {
+  return accountRowSelectors.flatMap(selector => Array.from(root.querySelectorAll<HTMLElement>(selector)))
+}
+
 /** First laid-out account row under `root`, preferring the native DSH row. */
 export function findAccountRow(root: ParentNode): HTMLElement | null {
-  for (const selector of accountRowSelectors) {
-    for (const row of Array.from(root.querySelectorAll(selector))) {
-      if (isLaidOut(row)) return row as HTMLElement
-    }
-  }
-  return null
+  return accountRows(root).find(isLaidOut) ?? null
 }
 
 /**
  * Keeps one host node at the end of the account row and reports where it lives.
  * The host and DS-Bot re-render their rows without React knowing about this
- * node, and a full remount replaces the row, so every DOM change re-resolves the
- * anchor and moves the same node instead of adding another. `attach` receives
+ * node. When the row changes, move the same node to the new anchor.
+ * `attach` receives
  * the node once it is in the document and `null` whenever no row is available,
  * so the caller can keep the Standard entry as a working fallback.
  */
@@ -58,18 +57,29 @@ export function mountAccountEntry(attach: (container: HTMLElement | null) => voi
   let timer: number | undefined
   let host: HTMLElement | undefined
   let attached = false
-  let observer: MutationObserver | undefined
+  let disposed = false
+  let watched: HTMLElement[] = []
 
   const sync = (): void => {
+    if (disposed) return
     if (timer !== undefined) {
       window.clearTimeout(timer)
       timer = undefined
     }
-    const row = findAccountRow(document)
-    if (row === null) {
+    const rows = accountRows(document)
+    // A shell can hide a connected row or reveal a previously hidden one.
+    // Re-observing on every resize would trigger another initial notification.
+    if (resize && (rows.length !== watched.length || rows.some((row, i) => row !== watched[i]))) {
+      resize.disconnect()
+      watched = rows
+      for (const row of rows) resize.observe(row)
+    }
+    const row = rows.find(isLaidOut)
+    if (!row) {
       // A portal into a detached node would leave no visible entry at all, so
       // hand the slot back to the Standard entry while the row is gone.
       if (attached) {
+        host?.remove()
         attached = false
         attach(null)
       }
@@ -92,18 +102,25 @@ export function mountAccountEntry(attach: (container: HTMLElement | null) => voi
       attached = true
       attach(host)
     }
-    if (observer === undefined && document.body !== null) {
-      // Skip the lookup for the common case: a re-render somewhere else in the
-      // app while the entry is still in a live account row.
-      observer = new MutationObserver(() => { if (!attached || host?.isConnected !== true) sync() })
-      observer.observe(document.body, { childList: true, subtree: true })
-    }
   }
 
+  const resize = typeof ResizeObserver === 'function' ? new ResizeObserver(sync) : undefined
+  // Keep listening even if the footer first appears after the retry window.
+  const observer = new MutationObserver(records => {
+    if (attached) {
+      if (!host?.isConnected) sync()
+      return
+    }
+    // While using the fallback, ignore removals and streaming text updates.
+    if (records.some(record => Array.from(record.addedNodes).some(node => node.nodeType === 1))) sync()
+  })
+  if (document.body) observer.observe(document.body, { childList: true, subtree: true })
   sync()
   return () => {
+    disposed = true
     if (timer !== undefined) window.clearTimeout(timer)
-    observer?.disconnect()
+    observer.disconnect()
+    resize?.disconnect()
     host?.remove()
   }
 }
