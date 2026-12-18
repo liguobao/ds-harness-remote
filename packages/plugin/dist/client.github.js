@@ -6810,7 +6810,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       '.dshRemoteDebugLogGroup{border-top:1px solid var(--dsw-alias-border-l2);padding:14px 0}.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:0}.dshRemoteError+.dshRemoteDevelopmentSettings>.dshRemoteDebugLogGroup:first-child{border-top:1px solid var(--dsw-alias-border-l2)}.dshRemoteDebugLogHeader{display:flex;align-items:center;justify-content:space-between;gap:24px}.dshRemoteDebugLogTrigger{appearance:none;border:0;border-radius:6px;background:transparent;padding:0;margin:0;text-align:left;color:inherit;font:inherit;cursor:pointer;min-width:0;flex:1;white-space:normal}.dshRemoteDebugLogTrigger:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:4px;border-radius:6px}.dshRemoteDebugLogTitleRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.dshRemoteDebugLogTitleRow strong{font-size:13px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-primary)}.dshRemoteDebugLogTrigger p{margin:4px 0 0;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.45;white-space:normal}.dshRemoteDebugLogLevelBadge{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;line-height:1.45;color:var(--dsw-alias-label-tertiary)}.dshRemoteDebugLogLevelBadge::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteDebugLogLevelBadge.isDebug{color:var(--dsw-alias-label-secondary)}.dshRemoteDebugLogLevelBadge.isDebug::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteDebugLogControls{display:flex;align-items:center;gap:10px;flex:0 0 auto}',
       '.dshRemoteLogToggleBtn,.dshRemoteLogActionBtn,.dshRemoteLogFilterBtn{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;font:inherit;cursor:pointer;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);min-height:28px;padding:0 10px;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;transition:color .14s,border-color .14s,background .14s}.dshRemoteLogToggleBtn{border-color:transparent;background:transparent;padding:0 8px}.dshRemoteLogToggleChevron{flex:0 0 auto;transition:transform .18s ease-out}.dshRemoteLogToggleBtn[aria-expanded="true"] .dshRemoteLogToggleChevron{transform:rotate(180deg)}.dshRemoteLogToggleBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:transparent;background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogActionBtn:hover:not(:disabled),.dshRemoteLogFilterBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteLogToggleBtn:disabled,.dshRemoteLogActionBtn:disabled,.dshRemoteLogFilterBtn:disabled{opacity:.45;cursor:default}.dshRemoteLogFilterBtn.isActive{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-3);border-color:var(--dsw-alias-label-secondary);font-weight:500}.dshRemoteLogDrawer{margin-top:12px;padding:12px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));display:flex;flex-direction:column;gap:8px}.dshRemoteLogToolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.dshRemoteLogFilterGroup,.dshRemoteLogActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.dshRemoteLogMeta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--dsw-alias-label-tertiary);line-height:1.4}.dshRemoteLogMeta code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary);overflow-wrap:anywhere}.dshRemoteLogFallback{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogViewport{box-sizing:border-box;width:100%;max-height:260px;min-height:120px;overflow:auto;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-3);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;line-height:1.55;margin:0;white-space:pre-wrap;overflow-wrap:break-word;word-break:normal}.dshRemoteLogLine{display:block;color:var(--dsw-alias-label-primary);margin-bottom:3px}.dshRemoteLogLine:last-child{margin-bottom:0}.dshRemoteLogLine.isDebug{color:var(--dsw-alias-label-tertiary)}.dshRemoteLogLine.isWarn{color:var(--dsw-alias-state-warn-primary)}.dshRemoteLogLine.isError{color:var(--dsw-alias-state-error-primary)}.dshRemoteLogEmpty{color:var(--dsw-alias-label-tertiary);font-size:12px;margin:0;padding:16px 0;text-align:center}',
       "@media(max-width:620px){.dshRemotePluginCardStatus{display:none}.dshRemoteSettingsTop{gap:10px}.dshRemoteAssociation{grid-template-columns:1fr}.dshRemoteAssociation p{grid-column:1;grid-row:3}.dshRemoteHostIdentity{grid-template-columns:1fr}.dshRemoteConnection{align-items:flex-start}.dshRemoteReconnect{min-height:36px}.dshRemoteAcpList{padding-left:8px}.dshRemoteAcpRowMain{column-gap:10px}.dshRemoteAcpAddInputs{grid-template-columns:1fr}.dshRemoteAcpAddInputs button{min-height:36px}}",
-      ".dshRemoteTaskNotice{position:fixed;right:16px;bottom:16px;z-index:40;display:grid;gap:8px;max-width:min(360px,calc(100vw - 32px));padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);box-shadow:0 8px 24px rgba(0,0,0,.18)}.dshRemoteTaskNotice strong{font-size:13px;font-weight:600;line-height:1.4}.dshRemoteTaskNotice p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45}.dshRemoteTaskNotice div{display:flex;gap:8px}.dshRemoteTaskNotice button{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}"
+      ".dshRemoteTaskNotice{position:fixed;right:16px;bottom:16px;z-index:2147483001;pointer-events:auto;-webkit-app-region:no-drag;box-sizing:border-box;overflow-wrap:anywhere;display:grid;gap:8px;width:min(328px,calc(100vw - 32px));padding:14px 16px;border:1px solid var(--dsw-alias-border-l2,#dedede);border-radius:12px;background:var(--dsw-alias-bg-layer-3,Canvas);color:var(--dsw-alias-label-primary,CanvasText);box-shadow:0 8px 24px rgba(0,0,0,.18)}.dshRemoteTaskNotice strong{font-size:13px;font-weight:600;line-height:1.4}.dshRemoteTaskNotice p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45}.dshRemoteTaskNotice div{display:flex;justify-content:flex-end;gap:8px}.dshRemoteTaskNotice button:hover{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteTaskNotice button{appearance:none;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}"
     ].join(""), pageDocument.head.append(style), () => style.remove();
   }
   function installTerminalAvailabilityNotice(feed, t) {
@@ -6839,7 +6839,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let snapshot = input.snapshot;
     if (snapshot === void 0)
       return { hostId: void 0, baselined: !1, seen: /* @__PURE__ */ new Set(), alerts: [], clear: input.previousHostId !== void 0 };
-    let hostChanged = input.previousHostId !== void 0 && input.previousHostId !== snapshot.hostId, seen = hostChanged || !input.baselined ? /* @__PURE__ */ new Set() : new Set(input.seen), currentKeys = /* @__PURE__ */ new Set(), alerts = [];
+    let hostChanged = input.previousHostId !== void 0 && input.previousHostId !== snapshot.hostId, seen = hostChanged || !input.baselined ? /* @__PURE__ */ new Set() : new Set(input.seen), currentKeys = /* @__PURE__ */ new Set(), alerts = [], banner;
     for (let item of snapshot.items) {
       if (!ALERT_STATUSES.has(item.status)) continue;
       let key = attentionAlertKey(snapshot.hostId, item);
@@ -6847,7 +6847,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         seen.add(key);
         continue;
       }
-      seen.has(key) || (seen.add(key), input.enabled && (input.focused && input.currentSessionId === item.sessionId || alerts.push(item)));
+      if (seen.has(key)) {
+        let prior = input.previousSnapshot?.items.find((row) => row.id === item.id);
+        if (!ACK_UNREAD_STATUSES.has(item.status) || !prior || prior.status !== item.status || prior.sessionTitle !== item.sessionTitle || prior.summary !== item.summary || item.updatedAt === void 0 || prior.updatedAt === void 0 || item.updatedAt <= prior.updatedAt) continue;
+      }
+      seen.add(key), input.enabled && (banner ??= item, !(input.focused && input.currentSessionId === item.sessionId) && alerts.push(item));
     }
     for (let key of [...seen])
       currentKeys.has(key) || seen.delete(key);
@@ -6856,6 +6860,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       baselined: !0,
       seen,
       alerts,
+      banner,
       clear: hostChanged
     };
   }
@@ -6928,16 +6933,19 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return typeof item.id == "string" && item.id.length > 0 && item.id.length <= 256 && typeof item.backend == "string" && (item.acpAdapter === void 0 || typeof item.acpAdapter == "string") && typeof item.mode == "string" && (item.workspaceId === void 0 || typeof item.workspaceId == "string") && typeof item.sessionId == "string" && item.sessionId.length > 0 && item.sessionId.length <= 256 && typeof item.sessionTitle == "string" && item.sessionTitle.length <= 160 && typeof item.status == "string" && (item.summary === void 0 || typeof item.summary == "string" && item.summary.length <= 120);
   }
   function installTaskNotifications(options) {
-    let { statusFeed, control, sessions, workspaces, preference, t } = options, hostId, baselined = !1, seen = /* @__PURE__ */ new Set(), disposed = !1, notices = /* @__PURE__ */ new Map(), banner, closeBanner = () => {
-      banner?.remove(), banner = void 0;
+    let { statusFeed, control, sessions, workspaces, preference, t } = options, hostId, baselined = !1, seen = /* @__PURE__ */ new Set(), disposed = !1, previousSnapshot, generation = 0, permission, bannerTimer, bannerKey, notices = /* @__PURE__ */ new Map(), banner, closeBanner = () => {
+      clearTimeout(bannerTimer), bannerKey = void 0, banner?.remove(), banner = void 0;
     }, closeNotices = () => {
+      generation += 1;
       for (let notice of notices.values()) notice.close();
       notices.clear(), closeBanner();
     }, openItem = (item) => {
       let status = statusFeed.getSnapshot();
-      status !== void 0 && (page.focus(), (async () => {
+      if (disposed || !preference.read() || status === void 0) return;
+      let openedAt = generation;
+      page.focus(), (async () => {
         taskNotificationAckRequired(item) && await control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
-        }), await openTaskNotificationSession({
+        }), !(disposed || openedAt !== generation) && await openTaskNotificationSession({
           item,
           status,
           control,
@@ -6946,62 +6954,43 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           uiWorkspace: options.uiWorkspace?.()
         });
       })().catch(() => {
-      }));
+      });
     }, showBanner = (item) => {
-      if (disposed) return;
-      closeBanner(), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
-      let title = pageDocument.createElement("strong");
-      title.textContent = item.sessionTitle;
-      let body = pageDocument.createElement("p");
-      body.textContent = taskNotificationBody(item, t);
-      let open = pageDocument.createElement("button");
+      closeBanner(), hostId && (bannerKey = attentionAlertKey(hostId, item)), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
+      let heading = pageDocument.createElement("strong");
+      heading.textContent = item.sessionTitle;
+      let detail = pageDocument.createElement("p");
+      detail.textContent = taskNotificationBody(item, t);
+      let actions = pageDocument.createElement("div"), open = pageDocument.createElement("button");
       open.type = "button", open.textContent = t("taskNotifyOpen"), open.addEventListener("click", () => {
         closeBanner(), openItem(item);
       });
       let dismiss = pageDocument.createElement("button");
-      dismiss.type = "button", dismiss.textContent = t("taskNotifyDismiss"), dismiss.addEventListener("click", closeBanner);
-      let actions = pageDocument.createElement("div");
-      actions.append(open, dismiss), banner.append(title, body, actions), pageDocument.body.append(banner);
-    }, present = (item, key) => {
-      let title = item.sessionTitle, body = taskNotificationBody(item, t), NotificationCtor = page.Notification;
-      if (typeof NotificationCtor != "function") {
-        showBanner(item);
-        return;
+      dismiss.type = "button", dismiss.textContent = t("taskNotifyDismiss"), dismiss.addEventListener("click", closeBanner), actions.append(open, dismiss), banner.append(heading, detail, actions), pageDocument.body.append(banner), pageDocument.visibilityState === "visible" && pageDocument.hasFocus() && (bannerTimer = setTimeout(closeBanner, 8e3));
+    }, notify = async (item, key) => {
+      let at = generation;
+      try {
+        let NotificationCtor = page.Notification;
+        if (typeof NotificationCtor != "function" || NotificationCtor.permission === "denied" || NotificationCtor.permission !== "granted" && (permission ??= NotificationCtor.requestPermission().finally(() => {
+          permission = void 0;
+        }), await permission !== "granted") || disposed || at !== generation || !preference.read() || !seen.has(key)) return;
+        notices.get(key)?.close();
+        let notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key });
+        notices.set(key, notice);
+        let forget = () => {
+          notices.get(key) === notice && notices.delete(key);
+        };
+        notice.onclose = forget, notice.onerror = forget, notice.onclick = () => {
+          at !== generation || notices.get(key) !== notice || (forget(), notice.close(), closeBanner(), openItem(item));
+        };
+      } catch {
       }
-      let show = () => {
-        if (!disposed) {
-          if (NotificationCtor.permission !== "granted") {
-            showBanner(item);
-            return;
-          }
-          try {
-            let notice = new NotificationCtor(title, { body, tag: key });
-            notices.set(key, notice), notice.onclick = () => {
-              notice.close(), notices.delete(key), openItem(item);
-            };
-          } catch {
-            showBanner(item);
-          }
-        }
-      };
-      if (NotificationCtor.permission === "granted") {
-        show();
-        return;
-      }
-      if (NotificationCtor.permission === "denied") {
-        showBanner(item);
-        return;
-      }
-      NotificationCtor.requestPermission().then((permission) => {
-        disposed || (permission === "granted" ? show() : showBanner(item));
-      }).catch(() => {
-        disposed || showBanner(item);
-      });
     }, observe = (status) => {
       if (disposed) return;
       typeof status?.taskNotificationsEnabled == "boolean" && preference.publish(status.taskNotificationsEnabled);
       let snapshot = readAttentionSnapshot(status), decision = decideTaskNotifications({
         previousHostId: hostId,
+        previousSnapshot,
         baselined,
         seen,
         snapshot,
@@ -7009,9 +6998,15 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         focused: pageDocument.visibilityState === "visible" && pageDocument.hasFocus(),
         currentSessionId: currentDesktopSessionId()
       });
-      decision.clear && closeNotices(), hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen;
-      for (let item of decision.alerts) present(item, attentionAlertKey(snapshot.hostId, item));
-    }, unsubscribeStatus = statusFeed.subscribe(observe), unsubscribePreference = preference.subscribe(() => observe(statusFeed.getSnapshot()));
+      (decision.clear || !preference.read()) && closeNotices(), previousSnapshot = snapshot, hostId = decision.hostId, baselined = decision.baselined, seen = decision.seen, bannerKey && !seen.has(bannerKey) && closeBanner();
+      for (let [key, notice] of notices)
+        seen.has(key) || (notice.close(), notices.delete(key));
+      decision.banner && showBanner(decision.banner);
+      for (let item of decision.alerts)
+        notify(item, attentionAlertKey(snapshot.hostId, item));
+    }, unsubscribeStatus = statusFeed.subscribe(observe), unsubscribePreference = preference.subscribe(() => {
+      preference.read() || closeNotices();
+    });
     return observe(statusFeed.getSnapshot()), () => {
       disposed = !0, unsubscribeStatus(), unsubscribePreference(), closeNotices();
     };

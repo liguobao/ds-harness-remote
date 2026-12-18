@@ -85,6 +85,26 @@ interface StoredToken {
   expiresAt: number
 }
 
+/** Listen to the Session controller's own events without opening another answering peer. */
+export function bindHarnessTaskEvents(
+  events: { on(name: string, listener: (...args: unknown[]) => void): () => void },
+  current: () => HostAttentionTracker | undefined,
+): () => void {
+  const offStatus = events.on('api-session/status', (id, running) => {
+    if (typeof running === 'boolean') current()?.observeLocalTurn(id, running ? 'running' : 'idle')
+  })
+  // Never copy the controller's raw error into a desktop notice.
+  const offError = events.on('api-session/error', id => current()?.observeLocalTurn(id, 'failed'))
+  const offRemoved = events.on('api-session/removed', id => {
+    if (typeof id === 'string' && id) current()?.onSessionRemoved('harness', id)
+  })
+  return () => {
+    offStatus()
+    offError()
+    offRemoved()
+  }
+}
+
 interface SessionMetadata {
   sessionTitle?: string
   workspaceId?: string
@@ -214,6 +234,10 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
   observeHarnessEventFrame(frame: unknown): void {
     this.harnessObserver.observeHarnessEventFrame(frame)
+  }
+
+  observeLocalTurn(sessionId: unknown, status: 'running' | 'idle' | 'failed'): void {
+    this.harnessObserver.observeLocalTurn(sessionId, status)
   }
 
   /**

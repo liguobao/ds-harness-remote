@@ -27,6 +27,7 @@ import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
 import { safeStartupError } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
+import { bindHarnessTaskEvents } from './attention-tracker.js'
 // Cross-device model sharing: the lending side plus the borrow coordinator.
 import {
   ModelShareHost,
@@ -702,6 +703,10 @@ async function activate(
   }
 
   await ctx.effect(async () => {
+    // Resolve the tracker on every event so a Server switch cannot retain the old inbox.
+    const bus = rootContext(ctx)?.events ?? ctx.events
+    const disposeTaskEvents = bus?.on === undefined ? undefined
+      : bindHarnessTaskEvents(bus, () => closed ? undefined : runtime?.attentionTracker())
     const disposeVolatileUpdate = (pluginCtx as {
       on?: (event: string, listener: () => void) => (() => void) | undefined
     }).on?.('loader/volatile-update', () => {
@@ -763,6 +768,7 @@ async function activate(
     return async () => {
       closed = true
       clientActive = false
+      disposeTaskEvents?.()
       updateChecker.stop()
       try { borrowCoordinator?.close() } catch { /* best-effort */ }
       borrowCoordinator = undefined

@@ -17,6 +17,7 @@ import {
 import { createRemoteAttentionClient } from '@ds-harness-remote/client-core'
 import { describe, expect, it, vi } from 'vitest'
 import {
+  bindHarnessTaskEvents,
   HostAttentionTracker,
   NORMAL_TURN_COMPLETED_MIN_MS,
 } from '../src/attention-tracker.js'
@@ -167,6 +168,42 @@ describe('HostAttentionTracker', () => {
 
     return { rootGateway, openedEndpoints, createdPeers, rootDispatch, rootOpen }
   }
+
+  it('tracks local Session controller events without a remote client and publishes the same outcomes to followers', async () => {
+    const tracker = new HostAttentionTracker()
+    const listeners = new Map<string, (...args: unknown[]) => void>()
+    const stop = bindHarnessTaskEvents({
+      on(name, listener) {
+        listeners.set(name, listener)
+        return () => listeners.delete(name)
+      },
+    }, () => tracker)
+    const status = (running: boolean) => listeners.get('api-session/status')!('local', running)
+    const updates: AttentionFollowEvent[] = []
+    try {
+      status(false)
+      expect(tracker.list().items).toEqual([])
+      status(true)
+      status(false)
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'local', status: 'completed_unread' }])
+      tracker.follow('desktop', async event => { updates.push(event) })
+      status(true)
+      tracker.onHarnessEventStreamOpened()
+      tracker.onHarnessEventStreamClosed()
+      listeners.get('api-session/error')!('local', 'sensitive error')
+      status(false)
+      expect(tracker.list().items).toMatchObject([{ sessionId: 'local', status: 'failed_unread' }])
+      expect(tracker.list().items[0]?.summary).toBeUndefined()
+      await vi.waitFor(() => expect(updates.map(event => event.type === 'upsert' ? event.item.status : event.type))
+        .toEqual(['snapshot', 'running', 'failed_unread']))
+      listeners.get('api-session/removed')!('local')
+      expect(tracker.list().items).toEqual([])
+    } finally {
+      stop()
+      await tracker.close()
+    }
+    expect(listeners.size).toBe(0)
+  })
 
   it('opens passive session/control (never $events) on interactions:"none", tracks title + userQuestions, and cleans up abort -> iterator.return -> peer.dispose', async () => {
     const lifecycle: string[] = []
