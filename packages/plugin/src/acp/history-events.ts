@@ -105,7 +105,7 @@ export class AcpHistoryAccumulator {
   private turn = 0
   private step = 1
   private afterTools = false
-  private pending: { role: 'user' | 'assistant'; content: Block[]; bytes: number } | undefined
+  private pending: { role: 'user' | 'assistant'; content: Block[]; bytes: number; messageId?: string } | undefined
   private toolPendingBytes = 0
   private truncated = false
   private overflowed = false
@@ -136,12 +136,13 @@ export class AcpHistoryAccumulator {
     if (kind === 'user_message_chunk' || kind === 'agent_message_chunk' || kind === 'agent_message' || thought) {
       const role = kind === 'user_message_chunk' ? 'user' : 'assistant'
       const raw = update.content ?? update.text
+      const messageId = role === 'assistant' ? sanitizeAcpMessageId(update.messageId) : undefined
       const blocks = typeof raw === 'string' ? [{ type: 'text', text: raw }] : acpContentBlocks(raw)
       // Some adapters emit a non-chunk text snapshot after the deltas. Keep
       // the original replay boundaries unless that snapshot carries images.
       if (kind === 'agent_message' && !blocks.some(block => block.type === 'image')) return true
       for (const block of blocks) {
-        if (!this.appendMessageBlock(role, block, thought)) return false
+        if (!this.appendMessageBlock(role, block, thought, messageId)) return false
       }
       return true
     }
@@ -226,7 +227,7 @@ export class AcpHistoryAccumulator {
     return true
   }
 
-  private appendMessageBlock(role: 'user' | 'assistant', content: Block, thought: boolean): boolean {
+  private appendMessageBlock(role: 'user' | 'assistant', content: Block, thought: boolean, messageId?: string): boolean {
     const text = content.type === 'text' && typeof content.text === 'string' ? content.text : undefined
     let image: ReturnType<typeof parseAcpImage> | undefined
     if (text === undefined) {
@@ -251,6 +252,9 @@ export class AcpHistoryAccumulator {
       this.afterTools = false
     }
     this.pending ??= { role, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES }
+    if (role === 'assistant' && messageId !== undefined) {
+      this.pending.messageId = messageId
+    }
     if (text === undefined) {
       const ext = image?.mimeType === 'image/jpeg' ? 'jpg' : image?.mimeType.slice(6)
       const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`
@@ -318,7 +322,13 @@ export class AcpHistoryAccumulator {
     if (!this.pending) return
     const message = { id: this.nextId(), role: this.pending.role, content: this.pending.content }
     if (this.pending.role === 'user') this.pushEvent('user/message', { ...message, source: { kind: 'user' } }, true)
-    else this.pushEvent('assistant/message', { turn: this.turn, step: this.step, message: { ...message, source: { kind: 'model', provider: this.provider, model: '' } }, stream: [] }, true)
+    else this.pushEvent('assistant/message', {
+      turn: this.turn,
+      step: this.step,
+      ...(this.pending.messageId !== undefined ? { acpMessageId: this.pending.messageId } : {}),
+      message: { ...message, source: { kind: 'model', provider: this.provider, model: '' } },
+      stream: [],
+    }, true)
     this.pending = undefined
   }
 
@@ -445,6 +455,13 @@ function formatToolArguments(input: unknown): string {
   } catch {
     return ''
   }
+}
+
+function sanitizeAcpMessageId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/.test(trimmed)) return undefined
+  return trimmed
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

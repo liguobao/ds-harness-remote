@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import type { AcpAvailableCommand, AcpSessionModes } from '@ds-harness-remote/protocol'
+import type { AcpAvailableCommand, AcpContextUsage, AcpSessionModes } from '@ds-harness-remote/protocol'
 import type { SafeLogger } from '../../logging.js'
 import { ADAPTER_LABELS, CursorAcpClient, CursorAcpError, type AcpHistoryMetadata, type AcpSessionRetentionOptions, type CursorAcpInbound, type CursorAcpOptions, type SpawnCursorAcp, type CursorAcpInboundHandler } from './cursor-process.js'
 import {
@@ -126,9 +126,11 @@ export class ClaudeAcpClient extends CursorAcpClient {
       const gen = this.beginLoadSuppression(id)
       let responded = false
       // Defer the actual call until the suppression/deduplication guard is installed.
+      const attachMethod = this.capabilities().sessionCapabilities?.resume === true ? 'session/resume' : method
+      const attachParams = attachMethod === 'session/resume' ? sanitizeResumeParams(params, id) : params
       const load = Promise.all([closing, eviction]).then(() => {
         if (this.shuttingDown) throw new CursorAcpError('ACP_CLOSED', `${this.label} ACP is closed.`)
-        return super.call(method, params, budget)
+        return super.call(attachMethod, attachParams, budget)
       }).then(result => {
         responded = true
         this.assertLoaded(result, id)
@@ -353,7 +355,12 @@ export class ClaudeAcpClient extends CursorAcpClient {
       if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
       const folded = accumulator.finish()
       if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal)
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => super.call(method, params),
+        signal,
+        () => this.lastContextUsage(sessionId),
+      )
       if (folded.truncated) {
         this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
           retainedEvents: folded.events.length,
@@ -380,6 +387,7 @@ export class ClaudeAcpClient extends CursorAcpClient {
     sessionId: string,
     callMetadata: (method: string, params: unknown) => Promise<unknown>,
     signal?: AbortSignal,
+    readContextUsage?: () => AcpContextUsage | undefined,
   ): Promise<void> {
     const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
       callMetadata('dsh/sessionModels', { sessionId }).catch(() => undefined),
@@ -394,11 +402,12 @@ export class ClaudeAcpClient extends CursorAcpClient {
     const commands = isRecord(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0
       ? commandsRaw.commands as AcpAvailableCommand[]
       : undefined
-    this.rememberHistoryMetadata(sessionId, { models, modes, commands })
+    const contextUsage = readContextUsage?.()
+    this.rememberHistoryMetadata(sessionId, { models, modes, commands, contextUsage })
   }
 
   private rememberHistoryMetadata(id: string, metadata: AcpHistoryMetadata): void {
-    if (metadata.models === undefined && metadata.modes === undefined && metadata.commands === undefined) return
+    if (metadata.models === undefined && metadata.modes === undefined && metadata.commands === undefined && metadata.contextUsage === undefined) return
     this.historyMetadata.delete(id)
     this.historyMetadata.set(id, metadata)
     if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
@@ -532,7 +541,12 @@ export class ClaudeAcpClient extends CursorAcpClient {
       if (overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
       const folded = accumulator.finish()
       if (folded.overflow) throw new CursorAcpError('ACP_HISTORY_TOO_LARGE', `${this.label} history exceeds the transfer limit.`)
-      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal)
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => reader.call(method, params),
+        signal,
+        () => reader.lastContextUsage(sessionId),
+      )
       if (folded.truncated) {
         this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
           retainedEvents: folded.events.length,
@@ -573,6 +587,15 @@ export class ClaudeAcpClient extends CursorAcpClient {
     this.discardPrewarmedHistory()
     await Promise.all([super.close(), this.historyStop?.(), ...this.retiringHistoryStops])
     this.live.clear()
+  }
+}
+
+function sanitizeResumeParams(params: unknown, sessionId: string): Record<string, unknown> {
+  const record = isRecord(params) ? params : {}
+  return {
+    sessionId,
+    ...(typeof record.cwd === 'string' ? { cwd: record.cwd } : {}),
+    mcpServers: Array.isArray(record.mcpServers) ? record.mcpServers : [],
   }
 }
 

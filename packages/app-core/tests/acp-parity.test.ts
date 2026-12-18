@@ -583,4 +583,174 @@ describe('ACP stream frame batching', () => {
       vi.restoreAllMocks()
     }
   })
+
+  it('syncs agy 1.6.0 live metadata, history contextUsage, messageId fork, and ACP rename', async () => {
+    const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-16', cwd: '/tmp/repo' })
+    const codexSession: RemoteSession = { sessionId: 'codex:t1', backend: 'codex', nativeId: 't1', updatedAt: 1, running: false, blank: false }
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: session,
+      sessions: [session, codexSession],
+      workspaces: [createAcpWorkspace('antigravity', '/tmp/repo')],
+      messages: { [session.sessionId]: [] },
+      sessionModels: {
+        current: { provider: 'antigravity', model: 'gemini-3.1-pro', reasoningEffort: 'medium' },
+        routable: true,
+        groups: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'gemini-3.1-pro', name: 'Gemini 3.1 Pro' }] }],
+        failures: [],
+      },
+      acpMessageForkSupported: true,
+      sessionLifecycles: {},
+      sessionProjectionSeqs: {},
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+      currentWorkSessionIds: [],
+      feedbackBySession: {},
+      historyHasMore: false,
+      historyTurnIncomplete: false,
+      historyLoadingOlder: false,
+      modelSelecting: false,
+      permissionSelecting: false,
+      agentPresetLoading: false,
+      agentPresetSelecting: false,
+      agentTeamToggling: false,
+    } as unknown as AppState
+    state.workspaces[0] = { ...state.workspaces[0]!, sessionIds: [session.sessionId] }
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const eventActions = createSessionEventActions({ ...access, runtime })
+    const sessionActions = createSessionActions({ ...access, runtime })
+    access.set({ ...eventActions, ...sessionActions } as unknown as Partial<AppState>)
+
+    const refreshModels = vi.spyOn(runtime, 'refreshAcpModels').mockResolvedValue(undefined)
+    try {
+      // session_info_update + model_selection
+      state.handleCursorFrames([
+        { streamId: 's', frame: { method: 'session/update', params: { sessionId: 'agy-16', update: { sessionUpdate: 'session_info_update', title: 'Auto Title' } } } },
+        { streamId: 's', frame: { method: 'session/update', params: { sessionId: 'agy-16', update: { sessionUpdate: 'model_selection', selected: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'high' } } } } },
+      ])
+      expect(state.selectedSession).toMatchObject({ title: 'Auto Title', blank: false })
+      expect(state.sessionModels?.current).toEqual({ provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'high' })
+
+      // current_model_update clears stale reasoningEffort from previous model
+      state.handleCursorFrames([
+        { streamId: 's', frame: { method: 'session/update', params: { sessionId: 'agy-16', update: { sessionUpdate: 'current_model_update', currentModelId: 'gemini-4-carbon' } } } },
+      ])
+      expect(state.sessionModels?.current).toEqual({ provider: 'antigravity', model: 'gemini-4-carbon' })
+
+      // same-batch model_selection + config_option_update avoids redundant refreshAcpModels
+      state.handleCursorFrames([
+        { streamId: 's', frame: { method: 'session/update', params: { sessionId: 'agy-16', update: { sessionUpdate: 'model_selection', selected: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'medium' } } } } },
+        {
+          streamId: 's',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-16',
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [
+                  { id: 'model', category: 'model', currentValue: 'gemini-4-neon' },
+                  { id: 'effort', category: 'thought_level', currentValue: 'medium' },
+                ],
+              },
+            },
+          },
+        },
+      ])
+      expect(refreshModels).not.toHaveBeenCalled()
+
+      // config_option_update updates mode and triggers refreshAcpModels on model change
+      state.handleCursorFrames([
+        {
+          streamId: 's',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-16',
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [
+                  { id: 'mode', category: 'mode', currentValue: 'plan' },
+                  { id: 'model', category: 'model', currentValue: 'gemini-4-hydrogen' },
+                ],
+              },
+            },
+          },
+        },
+      ])
+      expect(state.selectedSession?.agentPreset).toBe('plan')
+      expect(refreshModels).toHaveBeenCalledTimes(1)
+
+      // openSession initializes contextPressure from dsh/sessionHistory.contextUsage
+      const forkSessionMock = vi.fn(async () => ({ sessionId: 'agy-fork-1' }))
+      const renameSessionMock = vi.fn(async (_id: string, _backend: string, title: string) => ({ sessionId: 'agy-16', title }))
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        supportsHistoryPagination: () => false,
+        loadSessionDetails: vi.fn(async () => ({
+          events: [],
+          running: false,
+          contextUsage: { used: 3000, size: 100000 },
+        })),
+        openStream: vi.fn(async () => ({ streamId: 's2', close: async () => undefined })),
+        forkSession: forkSessionMock,
+        renameSession: renameSessionMock,
+      } as any)
+      await state.openSession(state.selectedSession!)
+      expect(state.selectedSession?.projections?.values?.contextPressure).toEqual({ used: 3000, size: 100000, ratio: 0.03 })
+
+      // openSession preserves newer live contextPressure received while history read is in flight
+      let resolveHistory!: (val: unknown) => void
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        supportsHistoryPagination: () => false,
+        loadSessionDetails: vi.fn(() => new Promise(resolve => { resolveHistory = resolve })),
+        openStream: vi.fn(async () => ({ streamId: 's3', close: async () => undefined })),
+        forkSession: forkSessionMock,
+        renameSession: renameSessionMock,
+      } as any)
+      const opening = state.openSession(state.selectedSession!)
+      await vi.waitFor(() => expect(resolveHistory).toBeTypeOf('function'))
+      state.handleCursorFrames([
+        { streamId: 's3', frame: { method: 'session/update', params: { sessionId: 'agy-16', update: { sessionUpdate: 'usage_update', used: 9000, size: 100000 } } } },
+      ])
+      resolveHistory({ events: [], running: false, contextUsage: { used: 1000, size: 100000 } })
+      await opening
+      expect(state.selectedSession?.projections?.values?.contextPressure).toEqual({ used: 9000, size: 100000, ratio: 0.09 })
+
+      // forkChatMessage requires acpMessageForkSupported and acpMessageId
+      const replyWithId: ChatMessage = { kind: 'message', id: 'm1', sessionId: session.sessionId, role: 'assistant', text: 'hi', acpMessageId: 'step-5', createdAt: 1 }
+      const replyWithoutId: ChatMessage = { kind: 'message', id: 'm2', sessionId: session.sessionId, role: 'assistant', text: 'hi', createdAt: 2 }
+      expect(await state.forkChatMessage(replyWithoutId)).toBe(false)
+      expect(forkSessionMock).not.toHaveBeenCalled()
+
+      access.set({ acpMessageForkSupported: false })
+      expect(await state.forkChatMessage(replyWithId)).toBe(false)
+      expect(forkSessionMock).not.toHaveBeenCalled()
+
+      access.set({ acpMessageForkSupported: true, busyAction: undefined })
+      vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+        supportsHistoryPagination: () => false,
+        loadSessionDetails: vi.fn(async () => ({ events: [], running: false })),
+        openStream: vi.fn(async () => ({ streamId: 's4', close: async () => undefined })),
+        forkSession: forkSessionMock,
+        renameSession: renameSessionMock,
+      } as any)
+      expect(await state.forkChatMessage(replyWithId)).toBe(true)
+      expect(forkSessionMock).toHaveBeenCalledWith('agy-16', 'antigravity', undefined, { messageId: 'step-5' })
+
+      // renameSession supports antigravity, keeps codex rejected
+      expect(await state.renameSession('antigravity:agy-16', '  Renamed AGY  ', 'antigravity')).toBe(true)
+      expect(renameSessionMock).toHaveBeenCalledWith('agy-16', 'antigravity', 'Renamed AGY')
+      expect(state.sessions.find(item => item.sessionId === 'antigravity:agy-16')?.title).toBe('Renamed AGY')
+      expect(await state.renameSession('codex:t1', 'Nope', 'codex')).toBe(false)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
 })

@@ -84,6 +84,7 @@ export class SessionRuntime {
   acpFrameRevision = 0
   /** Last terminal (`prompt_completed` / `prompt_failed`) frame ordinal per session. */
   readonly acpTerminalRevisions = new Map<string, number>()
+  private readonly acpModelRefreshes = new Map<string, Promise<void>>()
   readonly codexModelSelections = new Map<string, ModelSelection>()
   connectionGeneration = 0
   /** Rows created before this instant predate the current connection (reconcile scope). */
@@ -526,18 +527,30 @@ export class SessionRuntime {
   }
 
   async refreshAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    if (!isAcpManagedBackend(session.backend)) return
+    const backend = session.backend
+    if (!isAcpManagedBackend(backend)) return
     const generation = this.connectionGeneration
+    const key = `${generation}:${this.sessionLoadGeneration}:${session.sessionId}`
+    const existing = this.acpModelRefreshes.get(key)
+    if (existing !== undefined) return existing
+    const task = (async () => {
+      try {
+        const models = await loadAcpModels(
+          acpClientForBackend(this.connection, backend),
+          cursorNativeId(session),
+          backend,
+        )
+        if (!current() || generation !== this.connectionGeneration) return
+        this.store.set(state => state.selectedSession?.sessionId === session.sessionId
+          ? { sessionModels: models } : {})
+      } catch { /* Optional model discovery must not prevent conversation recovery. */ }
+    })()
+    this.acpModelRefreshes.set(key, task)
     try {
-      const models = await loadAcpModels(
-        acpClientForBackend(this.connection, session.backend),
-        cursorNativeId(session),
-        session.backend,
-      )
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
+      await task
+    } finally {
+      if (this.acpModelRefreshes.get(key) === task) this.acpModelRefreshes.delete(key)
+    }
   }
 
   refreshCustomAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {

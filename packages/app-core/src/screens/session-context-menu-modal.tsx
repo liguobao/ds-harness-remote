@@ -103,7 +103,7 @@ export function SessionContextMenuModal({
       },
     })
   }
-  if (canUseHarnessActions) {
+  if (canUseHarnessActions || isAcpManagedBackend(menuBackend)) {
     menuActions.push({
       key: 'rename',
       label: strings.sessions.renameSession,

@@ -51,6 +51,12 @@ SessionStore。批量读取列表不触发预热，选中目录才预热。原�
 多轮长会话保留尾部轮次再交由网关分页切片；旧版 stream-json AGY 的 `dsh/sessionHistory` 分页直接下推
 至 `transcript.jsonl` 尾部反向分块扫描与图片按页懒加载（仅单行超 64 MiB 或单页超传输上限时 fail-closed 报错）。部署与目标平台限制统一见 [TODO](TODO.md)。
 
+原生 `agy acp` 1.6.0 适配要点：
+- **延迟鉴权确认**：`initialize` 不会校验登录态，故启用 `deferAuthConfirmation: true`，仅在真实会话调用成功或返回鉴权错误后更新 `authStatus`。
+- **免重放会话恢复**：后端声明 `sessionCapabilities.resume` 时，主交互进程将非历史附着请求内部优化为 `session/resume`；独立历史 reader 仍始终调用 `session/load`。
+- **按消息/轮次 Fork**：在历史与实时助手消息上保留上游 `acpMessageId`，Host 声明 `agent.acp.fork.message.v1` 后可将 `session/fork.messageId` 映射为 `_meta.jetbrains.air.fork.messageId`；非 `antigravity` 后端收到 `messageId` 时 fail-closed 返回 `METHOD_NOT_ALLOWED`。
+- **上下文占用与实时同步**：历史回放中的 `usage_update` 随 `dsh/sessionHistory.contextUsage` 透传；`session/prompt` 结果兼容 `_meta.antigravity.turnUsage`（含 snake_case 字段）；Client 实时消费 `session_info_update`、`model_selection`、`current_model_update`、`config_option_update`，并在审批卡片上摘要展示 `toolCall.content` diff 块与 `autoReview` 升级原因。
+
 ### OpenCode 与原生归档
 
 Host 通过 `opencode acp` 标准握手接入，优先探测官方安装目录与 PATH。v1 npm 包为 `opencode-ai`，v2 为 `@opencode/cli`；运行前按同一命令的 `--help` 检测参数能力，不凭版本猜测接口。

@@ -1013,6 +1013,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           }
           const models = normalizeAcpModels(details.models, acpBackend)
           const items = foldAcpHistory(details.events, session.sessionId)
+          const initialContextPressure = session.projections?.values?.contextPressure
+          const historyContextPressure = details.contextUsage !== undefined
+            ? {
+                used: details.contextUsage.used,
+                size: details.contextUsage.size,
+                ratio: details.contextUsage.size > 0
+                  ? Math.min(1, Math.max(0, details.contextUsage.used / details.contextUsage.size))
+                  : 0,
+              }
+            : undefined
           let enrichedSession: RemoteSession = {
             ...session,
             ...(details.modes?.currentModeId ? { agentPreset: details.modes.currentModeId } : {}),
@@ -1021,6 +1031,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
               ...session.projections,
               values: {
                 ...session.projections?.values,
+                ...(historyContextPressure !== undefined ? { contextPressure: historyContextPressure } : {}),
                 permissions: details.permissionPreset
                   ? acpPermissionsValue(details.permissionPreset)
                   : (session.projections?.values?.permissions ?? acpPermissionsValue()),
@@ -1070,9 +1081,25 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const nextList = reuseUnchangedChatItems(prevList, paged.tail)
             if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
             syncHandoffOrigin(settled)
+            const liveContextPressure = state.selectedSession?.sessionId === session.sessionId
+              ? state.selectedSession.projections?.values?.contextPressure
+              : undefined
+            const keepLiveContextPressure = liveContextPressure !== undefined && liveContextPressure !== initialContextPressure
+            const mergedSession = keepLiveContextPressure
+              ? {
+                  ...enrichedSession,
+                  projections: {
+                    ...enrichedSession.projections,
+                    values: {
+                      ...enrichedSession.projections?.values,
+                      contextPressure: liveContextPressure,
+                    },
+                  },
+                }
+              : enrichedSession
             const active = state.selectedSession?.sessionId === session.sessionId
-              ? { ...state.selectedSession, ...enrichedSession, running: resolvedRunning }
-              : { ...enrichedSession, running: resolvedRunning }
+              ? { ...state.selectedSession, ...mergedSession, running: resolvedRunning }
+              : { ...mergedSession, running: resolvedRunning }
             enrichedSession = active
             return {
               selectedSession: active,
@@ -1244,6 +1271,10 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       if (source.backend === 'codex') {
         if (typeof message.turn !== 'string' || !message.turn) return false
         return !!await get().forkSession(source.sessionId, source.backend, message.codexTurnId ?? message.turn, message.id)
+      }
+      if (source.backend === 'antigravity') {
+        if (!get().acpMessageForkSupported || typeof message.acpMessageId !== 'string' || !message.acpMessageId.trim()) return false
+        return !!await get().forkSession(source.sessionId, source.backend, undefined, message.acpMessageId)
       }
       if (!isHarnessBackend(source.backend)) return false
       set({ busyAction: `fork:${message.id}`, error: undefined })
@@ -1617,7 +1648,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             forked = codexSession(display, codexPermissionPresetFromResponse(result))
           } else {
             const client = acpClientForBackend(runtime.connection, effectiveBackend)
-            const result = await client.forkSession(cursorNativeId(targetSession), effectiveBackend)
+            if (messageId !== undefined && (effectiveBackend !== 'antigravity' || !get().acpMessageForkSupported || !messageId.trim())) {
+              set({ busyAction: undefined })
+              return undefined
+            }
+            const result = await client.forkSession(
+              cursorNativeId(targetSession),
+              effectiveBackend,
+              undefined,
+              messageId !== undefined ? { messageId } : undefined,
+            )
             if (generation !== runtime.connectionGeneration) return undefined
             forked = createAcpSessionForBackend(effectiveBackend, result.sessionId, targetSession.cwd)
           }
@@ -1903,10 +1943,39 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
 
     async renameSession(sessionId, title, backend) {
       if (get().connection.phase !== 'connected') return false
-      if (!isHarnessTarget(sessionId, backend)) return false
-      const generation = runtime.connectionGeneration
+      const targetSession = get().sessions.find(item => item.sessionId === sessionId)
+      const effectiveBackend = backend ?? targetSession?.backend
       const trimmed = title.trim()
       if (!trimmed) return false
+      if (isAcpManagedBackend(effectiveBackend) && targetSession !== undefined) {
+        const generation = runtime.connectionGeneration
+        set({ busyAction: `rename:${sessionId}`, error: undefined })
+        try {
+          const result = await acpClientForBackend(runtime.connection, effectiveBackend).renameSession(
+            cursorNativeId(targetSession),
+            effectiveBackend,
+            trimmed,
+          )
+          if (generation !== runtime.connectionGeneration) return false
+          invalidateCatalogMetadata(runtime.connection, effectiveBackend)
+          const updatedTitle = result.title || trimmed
+          set(state => ({
+            busyAction: undefined,
+            sessions: state.sessions.map(s => (s.sessionId === sessionId ? { ...s, title: updatedTitle } : s)),
+            selectedSession: state.selectedSession?.sessionId === sessionId
+              ? { ...state.selectedSession, title: updatedTitle }
+              : state.selectedSession,
+          }))
+          persistCatalogState()
+          return true
+        } catch (error) {
+          if (generation !== runtime.connectionGeneration) return false
+          set({ busyAction: undefined, error: friendlyError(error) })
+          return false
+        }
+      }
+      if (!isHarnessTarget(sessionId, backend)) return false
+      const generation = runtime.connectionGeneration
       set({ busyAction: `rename:${sessionId}`, error: undefined })
       try {
         const proxy = runtime.connection.requireProxy()

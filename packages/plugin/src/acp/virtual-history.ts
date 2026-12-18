@@ -208,6 +208,7 @@ export class AcpVirtualHistory {
     }
     const commands = details.availableCommands ?? details.commands
     if (commands !== undefined) session.availableCommands = commands
+    if (details.contextUsage !== undefined) session.contextUsage = details.contextUsage
     if (details.permissionPreset !== undefined && isAcpPermissionPreset(details.permissionPreset) && !this.ctx.selectedPermissions.has(session.sessionId)) {
       this.ctx.selectedPermissions.set(session.sessionId, details.permissionPreset)
     }
