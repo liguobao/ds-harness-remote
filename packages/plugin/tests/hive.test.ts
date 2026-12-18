@@ -34,6 +34,8 @@ describe('DSH Go Hive', () => {
     await runScenarios([
       { name: 'persistent permission', request: { op: 'permission', key: 'x', requestId: 'a', decision: { kind: 'allow-always' } } },
       { name: 'permission override', request: { op: 'room-open', agents: ['claude'], text: 'x', modes: { claude: 'bypassPermissions' } } },
+      { name: 'full access room', request: { op: 'room-open', agents: ['codex'], text: 'x', modes: { codex: 'full-access' } } },
+      { name: 'full access ACP', request: { op: 'open', backend: 'claude', mode: 'full-access', feed: true, target: { kind: 'create' } } },
       { name: 'operator command', request: { op: 'install', backend: 'codex' } },
       { name: 'unconfigured adapter', request: { op: 'open', backend: 'acp:unknown', feed: true, target: { kind: 'create' } } },
       { name: 'foreign node', request: { op: 'frames', node: 'other', frames: [['close', 1]] } },
@@ -69,6 +71,81 @@ describe('DSH Go Hive', () => {
     } })))
     expect(codex.call).not.toHaveBeenCalled()
     hive.close()
+  })
+
+  it('blocks sends while a permission change is pending or unconfirmed', async () => {
+    const { hive, codex } = fixture()
+    const run = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 't', cwd: '/project' }
+    const open = { op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: thread.cwd } }
+    codex.call.mockResolvedValueOnce({ thread }).mockResolvedValueOnce({ thread })
+    expect(await run({ ...open, mode: 'full-access' })).toMatchObject({ ok: false })
+    expect(codex.closeStream).toHaveBeenCalledOnce()
+    codex.call.mockResolvedValueOnce({ thread })
+    const { key } = (await run(open)).result as { key: string }
+    const submit = { op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } }
+    let finish!: (value: unknown) => void
+    codex.call.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const pending = run({ op: 'mode', key, mode: 'full-access' })
+    expect(await run(submit)).toMatchObject({ ok: false })
+    finish({ thread: { id: 'other' }, sandbox: 'danger-full-access', approvalPolicy: 'never' })
+    expect(await pending).toMatchObject({ ok: false })
+    expect(await run(submit)).toMatchObject({ ok: false })
+    expect(codex.call).toHaveBeenCalledTimes(4)
+    codex.call.mockResolvedValueOnce({ thread, sandbox: 'workspace-write', approvalPolicy: 'on-request' })
+    expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true })
+    codex.call.mockResolvedValueOnce({ turn: { id: 'turn' } })
+    expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+    hive.close()
+  })
+
+  it('uses only the selected ACP session catalog and requires the adapter to confirm the mode', async () => {
+    await runScenarios([
+      { id: 'kimi', mode: 'plan' },
+      { id: 'claude', mode: 'acceptEdits' },
+      { id: 'antigravity', mode: 'accept-edits' },
+      { id: 'cursor', mode: 'ask' },
+      { id: 'opencode', mode: 'build' },
+      { id: 'hermes', mode: 'agent' },
+      { id: 'copilot', mode: 'plan' },
+    ].map(({ id, mode }) => ({ name: id, run: async () => {
+      const { codex, acp } = fixture()
+      const host = new HiveHost(codex, () => false, acp, () => [id])
+      const run = (req: unknown) => host.call(envelope(req))
+      const backend = id === 'claude' ? id : 'acp:' + id
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
+        currentModeId: 'default', availableModes: ['default', mode, 'autopilot', 'yolo', 'bypassPermissions'].map(id => ({ id })),
+      }).mockResolvedValueOnce({ currentModeId: mode })
+      const open = await run({ op: 'open', backend, mode, feed: true, target: { kind: 'create', cwd: '/project' } })
+      expect(open).toMatchObject({ ok: true, result: { capabilities: { modes: {
+        current: mode, options: [{ id: 'default' }, { id: mode }],
+      } } } })
+      expect(acp.callHive).toHaveBeenLastCalledWith({
+        method: 'session/set_mode', params: { sessionId: 's', backend: id, modeId: mode },
+      })
+      const { key } = open.result as { key: string }
+      expect(await run({ op: 'mode', key, mode: 'full-access' })).toMatchObject({ ok: false })
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
+      expect(acp.callHive).toHaveBeenCalledTimes(3)
+      acp.callHive.mockResolvedValueOnce({ currentModeId: mode })
+      expect(await run({ op: 'mode', key, mode: 'default' })).toMatchObject({ ok: false })
+      expect(codex.call).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('does not offer Pi thinking levels as permission modes', async () => {
+    const { codex, acp } = fixture()
+    const host = new HiveHost(codex, () => false, acp, () => ['pi'])
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
+      currentModeId: 'off', availableModes: [{ id: 'off' }, { id: 'low' }, { id: 'high' }],
+    })
+    const open = await host.call(envelope({ op: 'open', backend: 'acp:pi', mode: 'default', feed: true,
+      target: { kind: 'create', cwd: '/project' } }))
+    expect(open.ok).toBe(true)
+    expect((open.result as { capabilities: unknown }).capabilities).toEqual({})
+    expect(acp.callHive).toHaveBeenCalledTimes(2)
+    host.close()
   })
 
   it('revokes Hive on an existing connection and starts fresh when enabled again', async () => {
