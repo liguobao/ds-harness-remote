@@ -66,6 +66,7 @@ type PublishRemoteFrame = (
 ) => Promise<void>
 
 interface ActiveRemoteStream {
+  hive?: boolean
   controller: AbortController
 }
 
@@ -439,9 +440,21 @@ export class HarnessRemoteBridge {
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
-    private readonly hive?: HiveHost,
+    private hive?: HiveHost,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
+  }
+
+  onDispose(dispose: () => void): void {
+    this.lifetime.signal.addEventListener('abort', dispose, { once: true })
+  }
+
+  setHive(next: HiveHost | undefined): void {
+    if (this.hive === next) return
+    const previous = this.hive
+    this.hive = next
+    for (const stream of this.streams.values()) if (stream.hive) stream.controller.abort('hive-disabled')
+    previous?.disable()
   }
 
   async call(input: unknown, binaryWorkspaceRead = false): Promise<TypertRpcResult> {
@@ -926,7 +939,7 @@ export class HarnessRemoteBridge {
     this.lifetime.signal.throwIfAborted()
     const controller = new AbortController()
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal])
-    this.streams.set(params.streamId, { controller })
+    this.streams.set(params.streamId, { controller, hive: hive !== undefined })
     let source: AsyncIterable<unknown>
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)

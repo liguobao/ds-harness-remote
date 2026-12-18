@@ -649,17 +649,20 @@ export class PluginControlRuntime {
     const value = record(payload)
     if (value.debugLogging !== undefined && typeof value.debugLogging !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The debug logging switch must be a boolean.')
     if (value.remoteToolsEnabled !== undefined && typeof value.remoteToolsEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Remote Tools switch must be a boolean.')
+    if (value.hiveEnabled !== undefined && typeof value.hiveEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Hive switch must be a boolean.')
     if (value.terminalEnabled !== undefined && typeof value.terminalEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The terminal switch must be a boolean.')
     if (value.ports !== undefined && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError('INVALID_MESSAGE', 'Loopback ports must be integers.')
-    if (value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
+    if (value.hiveEnabled === undefined && value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     const next = resolveConfig({ ...current,
       logLevel: value.debugLogging === undefined ? current.logLevel : value.debugLogging ? 'debug' : 'info',
+      hive: { enabled: value.hiveEnabled ?? current.hive?.enabled ?? false },
       terminal: { enabled: value.terminalEnabled === undefined ? (current.terminal?.enabled ?? true) : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === undefined ? (current.remoteTools?.enabled ?? true) : value.remoteToolsEnabled },
       loopback: { ports: value.ports === undefined ? (current.loopback?.ports ?? []) : value.ports },
     })
     await this.settings.replace(editableConfig(next))
+    if (value.hiveEnabled !== undefined) this.host?.setHiveEnabled?.(value.hiveEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
     return this.settingsView()
@@ -1261,6 +1264,7 @@ function editableConfig(config: ResolvedConfig): Config {
     ...(config.serverUrl === undefined ? {} : { serverUrl: config.serverUrl }),
     httpServerAllowlist: config.httpServerAllowlist,
     terminal: config.terminal,
+    hive: config.hive,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
     notifications: config.notifications ?? { enabled: true },

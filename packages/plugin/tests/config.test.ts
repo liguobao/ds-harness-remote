@@ -8,6 +8,7 @@ describe('plugin config', () => {
       role: 'host',
       hostControl: { enabled: true },
       terminal: { enabled: true },
+      hive: { enabled: false },
       remoteTools: { enabled: true },
       sidebar: { entry: 'compact' },
       forceRelay: false,
@@ -17,6 +18,12 @@ describe('plugin config', () => {
     })
     expect(resolveConfig({}, { DSH_REMOTE_TERMINAL_ENABLED: 'false' }).terminal.enabled).toBe(false)
     expect(resolveConfig({ sidebar: { entry: 'standard' } }, {}).sidebar.entry).toBe('standard')
+  })
+
+  it('uses the persisted Hive switch before the environment default', () => {
+    const env = { DSH_REMOTE_HIVE: '1' }
+    expect(resolveConfig({}, env).hive?.enabled).toBe(true)
+    expect(resolveConfig({ hive: { enabled: false } }, env).hive?.enabled).toBe(false)
   })
 
   it('keeps Remote Tools enabled by default while allowing an explicit opt-out', () => {

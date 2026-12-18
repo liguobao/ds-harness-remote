@@ -75881,6 +75881,7 @@ var entryConfigSchema = Schema.object({
   httpServerAllowlist: Schema.array(Schema.string()),
   deviceName: Schema.string(),
   terminal: Schema.object({ enabled: Schema.boolean() }),
+  hive: Schema.object({ enabled: Schema.boolean() }),
   remoteTools: Schema.object({ enabled: Schema.boolean() }),
   sidebar: Schema.object({ entry: Schema.union(["standard", "compact"]) }),
   notifications: Schema.object({ enabled: Schema.boolean() }),
@@ -75931,6 +75932,7 @@ var configSchema = external_exports.object({
   httpServerAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
+  hive: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   remoteTools: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   sidebar: external_exports.object({ entry: external_exports.enum(["standard", "compact"]).optional() }).strict().optional(),
   notifications: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
@@ -75981,6 +75983,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname3(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
+    hive: { enabled: parsed.hive?.enabled ?? env.DSH_REMOTE_HIVE === "1" },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
@@ -127880,18 +127883,21 @@ var PluginControlRuntime = class {
     const value = record12(payload);
     if (value.debugLogging !== void 0 && typeof value.debugLogging !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The debug logging switch must be a boolean.");
     if (value.remoteToolsEnabled !== void 0 && typeof value.remoteToolsEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Remote Tools switch must be a boolean.");
+    if (value.hiveEnabled !== void 0 && typeof value.hiveEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The Hive switch must be a boolean.");
     if (value.terminalEnabled !== void 0 && typeof value.terminalEnabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The terminal switch must be a boolean.");
     if (value.ports !== void 0 && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError("INVALID_MESSAGE", "Loopback ports must be integers.");
-    if (value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0 && value.debugLogging === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
+    if (value.hiveEnabled === void 0 && value.terminalEnabled === void 0 && value.remoteToolsEnabled === void 0 && value.ports === void 0 && value.debugLogging === void 0) throw new ClientModeError("INVALID_MESSAGE", "A development setting is required.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     const next = resolveConfig({
       ...current,
       logLevel: value.debugLogging === void 0 ? current.logLevel : value.debugLogging ? "debug" : "info",
+      hive: { enabled: value.hiveEnabled ?? current.hive?.enabled ?? false },
       terminal: { enabled: value.terminalEnabled === void 0 ? current.terminal?.enabled ?? true : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === void 0 ? current.remoteTools?.enabled ?? true : value.remoteToolsEnabled },
       loopback: { ports: value.ports === void 0 ? current.loopback?.ports ?? [] : value.ports }
     });
     await this.settings.replace(editableConfig(next));
+    if (value.hiveEnabled !== void 0) this.host?.setHiveEnabled?.(value.hiveEnabled);
     if (value.terminalEnabled !== void 0) this.host?.setTerminalEnabled?.(value.terminalEnabled);
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
     return this.settingsView();
@@ -128416,6 +128422,7 @@ function editableConfig(config2) {
     ...config2.serverUrl === void 0 ? {} : { serverUrl: config2.serverUrl },
     httpServerAllowlist: config2.httpServerAllowlist,
     terminal: config2.terminal,
+    hive: config2.hive,
     remoteTools: config2.remoteTools,
     sidebar: config2.sidebar,
     notifications: config2.notifications ?? { enabled: true },
@@ -134042,6 +134049,16 @@ var HarnessRemoteBridge = class {
   messageFiles = new MessageFileAttachments();
   warnedMissingRemoteEvents = false;
   terminalCarrier;
+  onDispose(dispose) {
+    this.lifetime.signal.addEventListener("abort", dispose, { once: true });
+  }
+  setHive(next) {
+    if (this.hive === next) return;
+    const previous = this.hive;
+    this.hive = next;
+    for (const stream of this.streams.values()) if (stream.hive) stream.controller.abort("hive-disabled");
+    previous?.disable();
+  }
   async call(input4, binaryWorkspaceRead = false) {
     let params = callSchema2.parse(input4);
     if (params.archivedFilter !== void 0 && params.endpoint !== "session/list") {
@@ -134469,7 +134486,7 @@ var HarnessRemoteBridge = class {
     this.lifetime.signal.throwIfAborted();
     const controller = new AbortController();
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal]);
-    this.streams.set(params.streamId, { controller });
+    this.streams.set(params.streamId, { controller, hive: hive !== void 0 });
     let source;
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion);
@@ -136578,7 +136595,7 @@ var HiveHost = class {
     this.publish();
   }
   async open(agent, target3) {
-    if (this.opening || this.sessions.size >= 8) throw new Error("busy");
+    if (this.closed || this.opening || this.sessions.size >= 8) throw new Error("busy");
     this.opening = true;
     try {
       let result;
@@ -136590,6 +136607,7 @@ var HiveHost = class {
           if (roots.length !== 1) throw new Error("choose-workspace");
           cwd2 = hiveFolder.parse(record5(roots[0]).path);
         }
+        if (this.closed) throw new Error("closed");
         const created = record5(await this.acp.callHive({ method: "session/new", params: { backend: agent.acp, cwd: cwd2 } }));
         result = { thread: { id: created.sessionId, cwd: cwd2 } };
       } else if (target3.kind === "resume") {
@@ -136603,6 +136621,7 @@ var HiveHost = class {
           if (roots.length !== 1 || projects.nextCursor) throw new Error("choose-workspace");
           cwd2 = hiveFolder.parse(record5(roots[0]).path);
         }
+        if (this.closed) throw new Error("closed");
         result = await this.peer.call({ method: "thread/start", params: { cwd: cwd2 } });
       }
       if (this.closed) throw new Error("closed");
@@ -136785,9 +136804,16 @@ var HiveHost = class {
     await this.closeStream(session2);
     return {};
   }
-  closeStream(session2) {
+  async closeStream(session2) {
     const peer = session2.agent.acp ? this.acp : this.peer;
     return peer.closeStream({ streamId: session2.streamId });
+  }
+  // A settings change keeps the parent peer alive. Release only Hive streams.
+  disable() {
+    const sessions = new Set(this.streams.values());
+    this.close();
+    for (const session2 of sessions) void this.closeStream(session2).catch(() => {
+    });
   }
   close() {
     this.closed = true;
@@ -136906,9 +136932,6 @@ var HostPluginRuntime = class {
         if ("streamId" in data2 && hive?.consumeAcp(data2)) return;
         await send(createEvent(event2, data2));
       });
-      if (codex && process.env.DSH_REMOTE_HIVE === "1") {
-        hive = new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends());
-      }
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const uploadBridge = uploadDispatcher === void 0 ? void 0 : new PluginRouteBridge(uploadDispatcher, this.logger);
@@ -136939,9 +136962,18 @@ var HostPluginRuntime = class {
         this.sessionListCache,
         this.turnDiff,
         { mode: context.transportMode, member: context.memberRelayUpload },
-        this.readArchivedSessionIds,
-        hive
+        this.readArchivedSessionIds
       ) : void 0;
+      if (codex && harnessRemote) {
+        const toggle = (enabled) => {
+          if (enabled === Boolean(hive)) return;
+          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor3, () => this.acp.availableBackends()) : void 0;
+          harnessRemote.setHive(hive);
+        };
+        this.hivePeers.add(toggle);
+        harnessRemote.onDispose(() => this.hivePeers.delete(toggle));
+        toggle(this.config.hive?.enabled === true);
+      }
       const dispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const localDsBotCall = peerGateway?.supportsCarrier === true ? async (endpoint, payload, signal) => {
         const rpc = await peerGateway.dispatch("dsBot/call", {
@@ -137020,6 +137052,7 @@ var HostPluginRuntime = class {
   terminalOwners = /* @__PURE__ */ new Map();
   uploadBudget = new WorkspaceUploadBudget();
   loopbackHosts = /* @__PURE__ */ new Set();
+  hivePeers = /* @__PURE__ */ new Set();
   terminalEnabled;
   loopbackPorts;
   webServicePolicies = /* @__PURE__ */ new Map();
@@ -137050,6 +137083,10 @@ var HostPluginRuntime = class {
   localAcpPeer;
   localAcpPublish = async () => void 0;
   warnedMissingHostApi = false;
+  setHiveEnabled(enabled) {
+    this.config.hive = { enabled };
+    for (const toggle of this.hivePeers) toggle(enabled);
+  }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;
   }

@@ -234,7 +234,7 @@ export class HiveHost {
   }
 
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target']) {
-    if (this.opening || this.sessions.size >= 8) throw new Error('busy')
+    if (this.closed || this.opening || this.sessions.size >= 8) throw new Error('busy')
     this.opening = true
     try {
       let result: unknown
@@ -246,6 +246,7 @@ export class HiveHost {
           if (roots.length !== 1) throw new Error('choose-workspace')
           cwd = hiveFolder.parse(record(roots[0]).path)
         }
+        if (this.closed) throw new Error('closed')
         const created = record(await this.acp!.callHive({ method: 'session/new', params: { backend: agent.acp, cwd } }))
         result = { thread: { id: created.sessionId, cwd } }
       } else if (target.kind === 'resume') {
@@ -259,6 +260,7 @@ export class HiveHost {
           if (roots.length !== 1 || projects.nextCursor) throw new Error('choose-workspace')
           cwd = hiveFolder.parse(record(roots[0]).path)
         }
+        if (this.closed) throw new Error('closed')
         result = await this.peer.call({ method: 'thread/start', params: { cwd } })
       }
       if (this.closed) throw new Error('closed')
@@ -433,9 +435,16 @@ export class HiveHost {
     return {}
   }
 
-  private closeStream(session: Session) {
+  private async closeStream(session: Session) {
     const peer = session.agent.acp ? this.acp! : this.peer
     return peer.closeStream({ streamId: session.streamId })
+  }
+
+  // A settings change keeps the parent peer alive. Release only Hive streams.
+  disable() {
+    const sessions = new Set(this.streams.values())
+    this.close()
+    for (const session of sessions) void this.closeStream(session).catch(() => {})
   }
 
   close() {

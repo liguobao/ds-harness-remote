@@ -46,6 +46,23 @@ describe('DSH Go Hive', () => {
     expect(on.acp.callHive).not.toHaveBeenCalled()
   })
 
+  it('revokes Hive on an existing connection and starts fresh when enabled again', async () => {
+    const { bridge, hive, codex, publish } = fixture(false)
+    bridge.setHive(hive)
+    await bridge.openStream(watch)
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    expect(await bridge.call(call({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })))
+      .toMatchObject({ value: { ok: true } })
+    bridge.setHive(undefined)
+    await expect(bridge.call(call({ op: 'list' }))).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', expect.objectContaining({ streamId: 'watch' })))
+    expect(codex.closeStream).toHaveBeenCalledTimes(1)
+    bridge.setHive(new HiveHost(codex, () => true))
+    await bridge.openStream(watch)
+    expect(await bridge.call(call({ op: 'list' }))).toMatchObject({ value: { result: { live: [] } } })
+    await bridge.closeAll()
+  })
+
   it('binds a reader to its watch, enforces ACK and tears it down on stream close', async () => {
     const { bridge, publish } = fixture()
     await bridge.openStream(watch)

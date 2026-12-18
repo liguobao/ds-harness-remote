@@ -2155,6 +2155,8 @@ If a code was sent, recover the original submission without changing it.`,
     checkingAcp: "Checking ACP\u2026",
     acpAvailable: "ACP available",
     acpUnavailable: "ACP unavailable",
+    hiveTitle: "DSH Go Hive",
+    hiveHint: "Let DSH Go use local Codex and ACP agents without Go Desktop. Reopen Hive after enabling. Turning this off closes rooms. Submitted tasks may continue.",
     agentBackends: "More Coding Agents",
     acpDocumentation: "Read the documentation",
     acpHint: "Connect to agents installed on the Host. ",
@@ -2628,6 +2630,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u6B63\u5728\u68C0\u6D4B ACP\u2026",
     acpAvailable: "ACP \u53EF\u7528",
     acpUnavailable: "ACP \u4E0D\u53EF\u7528",
+    hiveTitle: "DSH Go \u8702\u5DE2",
+    hiveHint: "\u65E0\u9700\u5B89\u88C5 Go \u684C\u9762\u7248\uFF0C\u5373\u53EF\u5728\u624B\u673A\u4E0A\u4F7F\u7528\u672C\u673A Codex \u548C ACP \u6210\u5458\u3002\u5F00\u542F\u540E\u91CD\u65B0\u8FDB\u5165\u8702\u5DE2\u3002\u5173\u95ED\u4F1A\u89E3\u6563\u672C\u673A\u7FA4\uFF0C\u5DF2\u63D0\u4EA4\u7684\u4EFB\u52A1\u53EF\u80FD\u7EE7\u7EED\u8FD0\u884C\u3002",
     agentBackends: "\u66F4\u591A Coding Agent",
     acpDocumentation: "\u8BE6\u7EC6\u8BF7\u67E5\u9605",
     acpHint: "\u8FDE\u63A5\u4E3B\u673A\u4E0A\u7684\u66F4\u591AAgent\uFF0C\u8FDC\u7A0B\u53EF\u7528\u3002",
@@ -3101,6 +3105,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u041F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u0435\u043D",
+    hiveTitle: "DSH Go Hive",
+    hiveHint: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C DSH Go \u0438\u0441\u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u044C \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u0435 \u0430\u0433\u0435\u043D\u0442\u044B Codex \u0438 ACP \u0431\u0435\u0437 Go Desktop. \u041F\u043E\u0441\u043B\u0435 \u0432\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0437\u0430\u043D\u043E\u0432\u043E \u043E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 Hive. \u041F\u0440\u0438 \u043E\u0442\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0438 \u043A\u043E\u043C\u043D\u0430\u0442\u044B \u0437\u0430\u043A\u0440\u043E\u044E\u0442\u0441\u044F, \u043D\u043E \u043E\u0442\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u043D\u044B\u0435 \u0437\u0430\u0434\u0430\u0447\u0438 \u043C\u043E\u0433\u0443\u0442 \u043F\u0440\u043E\u0434\u043E\u043B\u0436\u0438\u0442\u044C \u0440\u0430\u0431\u043E\u0442\u0443.",
     agentBackends: "\u0414\u0440\u0443\u0433\u0438\u0435 \u0430\u0433\u0435\u043D\u0442\u044B \u0434\u043B\u044F \u043A\u043E\u0434\u0430",
     acpDocumentation: "\u041F\u043E\u0434\u0440\u043E\u0431\u043D\u0435\u0435 \u0432 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430\u0446\u0438\u0438",
     acpHint: "\u041F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435 \u043A \u0430\u0433\u0435\u043D\u0442\u0430\u043C \u043D\u0430 \u0445\u043E\u0441\u0442\u0435. ",
@@ -3574,6 +3580,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     checkingAcp: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u043A\u0430 ACP\u2026",
     acpAvailable: "ACP \u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
     acpUnavailable: "ACP \u043D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0438\u0439",
+    hiveTitle: "DSH Go Hive",
+    hiveHint: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 DSH Go \u0432\u0438\u043A\u043E\u0440\u0438\u0441\u0442\u043E\u0432\u0443\u0432\u0430\u0442\u0438 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u0445 \u0430\u0433\u0435\u043D\u0442\u0456\u0432 Codex \u0456 ACP \u0431\u0435\u0437 Go Desktop. \u041F\u0456\u0441\u043B\u044F \u0432\u0432\u0456\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u043D\u043E\u0432\u0443 \u0432\u0456\u0434\u043A\u0440\u0438\u0439\u0442\u0435 Hive. \u0412\u0438\u043C\u043A\u043D\u0435\u043D\u043D\u044F \u0437\u0430\u043A\u0440\u0438\u0454 \u043A\u0456\u043C\u043D\u0430\u0442\u0438, \u0430\u043B\u0435 \u043D\u0430\u0434\u0456\u0441\u043B\u0430\u043D\u0456 \u0437\u0430\u0432\u0434\u0430\u043D\u043D\u044F \u043C\u043E\u0436\u0443\u0442\u044C \u0432\u0438\u043A\u043E\u043D\u0443\u0432\u0430\u0442\u0438\u0441\u044F \u0434\u0430\u043B\u0456.",
     agentBackends: "\u0406\u043D\u0448\u0456 \u0430\u0433\u0435\u043D\u0442\u0438 \u0434\u043B\u044F \u043A\u043E\u0434\u0443\u0432\u0430\u043D\u043D\u044F",
     acpDocumentation: "\u041E\u0437\u043D\u0430\u0439\u043E\u043C\u0442\u0435\u0441\u044F \u0437 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u0430\u0446\u0456\u0454\u044E",
     acpHint: "\u041F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F \u0434\u043E \u0430\u0433\u0435\u043D\u0442\u0456\u0432 \u043D\u0430 \u0445\u043E\u0441\u0442\u0456. ",
@@ -5831,6 +5839,34 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "aria-label": t("taskNotifications"),
           onChange: (event) => void setTaskNotificationAlerts(event.target.checked)
         })
+      ), saveHive = async (enabled) => {
+        if (!(busy || !writable)) {
+          setBusy(!0), setError(void 0), setNotice(void 0);
+          try {
+            applyView(await props.control("settings.development.set", { hiveEnabled: enabled }));
+          } catch (reason) {
+            reportError(reason);
+          } finally {
+            setBusy(!1);
+          }
+        }
+      }, hiveSetting = React.createElement(
+        "div",
+        { className: "dshRemoteAuthorizationSetting" },
+        React.createElement(
+          "div",
+          null,
+          React.createElement("strong", null, t("hiveTitle")),
+          React.createElement("p", null, t("hiveHint"))
+        ),
+        React.createElement("input", {
+          type: "checkbox",
+          role: "switch",
+          checked: settingsView?.config.hive?.enabled === !0,
+          disabled: busy || !writable,
+          "aria-label": t("hiveTitle"),
+          onChange: (event) => void saveHive(event.target.checked)
+        })
       ), acpEnabledCount = settingsView?.config.acp?.enabled === !0 ? acpBackends.filter((item) => item.enabled && acpAvailability[item.id] === !0).length : 0, acpSummaryCount = acpBackends.length > 0 ? `${acpEnabledCount}/${acpBackends.length}` : void 0, acpDocEndPunctuation = t("acpHint").includes("\uFF0C") ? "\u3002" : ".", acpSetting = React.createElement(
         "details",
         { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
@@ -6308,6 +6344,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             developmentSetting,
             sidebarEntrySetting,
             taskNotificationSetting,
+            hiveSetting,
             acpSetting,
             React.createElement(ModelSharingSection, {
               control: props.control,
@@ -6389,6 +6426,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             developmentSetting,
             sidebarEntrySetting,
             taskNotificationSetting,
+            hiveSetting,
             acpSetting,
             React.createElement(ModelSharingSection, {
               control: props.control,

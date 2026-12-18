@@ -92,6 +92,7 @@ export class HostPluginRuntime {
   private readonly terminalOwners = new Map<string, string>()
   private readonly uploadBudget = new WorkspaceUploadBudget()
   private readonly loopbackHosts = new Set<LoopbackHost>()
+  private readonly hivePeers = new Set<(enabled: boolean) => void>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
   private readonly webServicePolicies = new Map<number, AbortController>()
@@ -250,9 +251,6 @@ export class HostPluginRuntime {
         if ('streamId' in data && hive?.consumeAcp(data)) return
         await send(createEvent(event, data))
       })
-      if (codex && process.env.DSH_REMOTE_HIVE === '1') {
-        hive = new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends())
-      }
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer)
       const uploadBridge = uploadDispatcher === undefined ? undefined : new PluginRouteBridge(uploadDispatcher, this.logger)
@@ -285,9 +283,18 @@ export class HostPluginRuntime {
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
             this.readArchivedSessionIds,
-            hive,
           )
         : undefined
+      if (codex && harnessRemote) {
+        const toggle = (enabled: boolean) => {
+          if (enabled === Boolean(hive)) return
+          hive = enabled ? new HiveHost(codex, () => this.codex.isAvailable(), cursor, () => this.acp.availableBackends()) : undefined
+          harnessRemote.setHive(hive)
+        }
+        this.hivePeers.add(toggle)
+        harnessRemote.onDispose(() => this.hivePeers.delete(toggle))
+        toggle(this.config.hive?.enabled === true)
+      }
       // The dispatcher must resolve inside the callback: the DSH connection
       // service (and its shared fetch handler) may become ready after this
       // plugin is activated.
@@ -367,6 +374,11 @@ export class HostPluginRuntime {
     if (config.serverUrl !== undefined) {
       this.serverApi = new HostServerApi(config.serverUrl, new ServerCredentialStore(identities.directory), fetch, 'host', config.httpServerAllowlist)
     }
+  }
+
+  setHiveEnabled(enabled: boolean): void {
+    this.config.hive = { enabled }
+    for (const toggle of this.hivePeers) toggle(enabled)
   }
 
   setTerminalEnabled(enabled: boolean): void {
