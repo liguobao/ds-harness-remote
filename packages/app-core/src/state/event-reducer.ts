@@ -134,6 +134,16 @@ function applyNativeEvent(
     const enriched = finalizeNativeItem(appended, previous, event, time, eventTurn, usage)
     return enriched === appended ? next : [...current, enriched]
   }
+  // A delta replaces exactly one row in a fresh array. Preserve first-id
+  // revision semantics without indexing the entire history on each token.
+  if (!hasUnownedPendingRequest && event.type === 'assistant/chunk' && next.length === current.length) {
+    const index = next.findIndex((item, i) => item !== current[i])
+    if (index < 0) return current
+    const changed = next[index]!
+    const previous = current.find(item => item.id === changed.id)
+    next[index] = finalizeNativeItem(changed, previous, event, time, eventTurn, usage)
+    return next
+  }
   const currentSet = new Set(current)
   let previousById: Map<string, ChatItem> | undefined
   return next.map(item => {
@@ -428,11 +438,13 @@ function applyAssistantChunk(
       createdAt: now(data),
     } satisfies ChatMessage]
   }
-  return current.map((item, itemIndex) => itemIndex === index && item.kind === 'message'
-    ? chunk.type === 'reasoning-delta'
-      ? { ...item, reasoning: `${item.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
-      : { ...item, text: `${item.text}${delta}`, streaming: true, streamingPhase: 'text' }
-    : item)
+  const item = current[index]
+  if (item?.kind !== 'message') return current
+  const next = current.slice()
+  next[index] = chunk.type === 'reasoning-delta'
+    ? { ...item, reasoning: `${item.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
+    : { ...item, text: `${item.text}${delta}`, streaming: true, streamingPhase: 'text' }
+  return next
 }
 
 /** True when text contains something that can produce visible chat content. */
