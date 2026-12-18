@@ -159,6 +159,26 @@ describe('CodexVirtualHarness', () => {
     await emptyTarget.close()
   })
 
+  it('discovers cross-provider threads on the last allowed page and rejects a repeating cursor', async () => {
+    const client = fakeCodex()
+    const original = client.request.getMockImplementation()!
+    const signal = new AbortController().signal
+    let cycle = false
+    client.request.mockImplementation(async (method, params, requestSignal) => {
+      if (method === 'thread/list') {
+        expect(requestSignal).toBe(signal)
+        expect(params).toMatchObject({ modelProviders: [], archived: false })
+        const page = Number(params?.cursor ?? 0)
+        if (cycle || page < 255) return { data: [], nextCursor: cycle ? 'stuck' : String(page + 1) }
+      }
+      return original(method, params, requestSignal)
+    })
+    const workspaces = await discoverCodexVirtualWorkspaces(client, signal)
+    expect(workspaces[0]?.sessionIds).toEqual(['codex:thr_1'])
+    cycle = true
+    await expect(discoverCodexVirtualWorkspaces(client, signal)).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+  })
+
   it('hydrates read-only permission snapshots through Typert history and follow and clears unsupported live policies', async () => {
     for (const carrier of ['history', 'follow']) {
       const client = fakeCodex()

@@ -308,6 +308,54 @@ describe('fast browsing without changing writer ownership', () => {
   })
 
 
+  it('prefetches beyond a single Codex prompt and pages past activity without losing the retry cursor', async () => {
+    const target = session('long')
+    const cursors: Array<number | undefined> = []
+    const prompt = (seq: number) => ({ type: 'event', event: {
+      type: 'user/message', seq, time: 1, data: {
+        id: `q${seq}`, source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }],
+      },
+    } })
+    client.request.mockImplementation(async (method, args) => {
+      if (method === 'thread/read') return { thread: thread('long') }
+      const before = args.beforeSeq
+      cursors.push(before)
+      if (before === undefined) return { ...page('long', [], true), records: [prompt(50)] }
+      if (before === 20 && cursors.length === 5) return page('long', [], true)
+      if (before === 20) return { ...page('long', [], true), records: [
+        { type: 'event', event: { type: 'tool/call', seq: 10, time: 1, data: { name: 'shell', callId: 'tool' } } },
+      ] }
+      if (before === 10) return { ...page('long'), records: [prompt(0)] }
+      return page('long', [before - 10], true)
+    })
+    expect(await state.openSession(target)).toBe(true)
+    await vi.waitFor(() => expect(state.oldestLoadedSeq).toBe(20))
+    expect(cursors).toEqual([undefined, 50, 40, 30])
+    await state.loadOlderHistory()
+    expect(state.oldestLoadedSeq).toBe(20)
+    expect(state.historyHasMore).toBe(true)
+    await state.loadOlderHistory()
+    expect(cursors.slice(4)).toEqual([20, 20, 10])
+    expect(state.historyHasMore).toBe(false)
+    expect(state.messages[target.sessionId]?.map(item => item.id)).toEqual(['q0', 'tool', 'm20', 'm30', 'm40', 'q50'])
+  })
+
+  it('does not let a live Codex echo hide missing pages between a cached prefix and the new tail', async () => {
+    const a = session('a')
+    state.selectedSession = a
+    state.messages[a.sessionId] = [...foldHistory([event(1)], a.sessionId), {
+      kind: 'message', role: 'assistant', id: 'm40', text: 'live', sessionId: a.sessionId, createdAt: 1,
+    }]
+    state.oldestLoadedSeq = 1
+    state.historyHasMore = false
+    client.request.mockImplementation(async (method, args) => method === 'thread/read'
+      ? { thread: thread(args.threadId) } : page('a', [40, 41], true))
+    await state.openSession(a, { fillCompletedTurn: false })
+    expect(state.oldestLoadedSeq).toBe(40)
+    expect(state.historyHasMore).toBe(true)
+    expect(state.messages[a.sessionId]?.map(item => item.id)).toEqual(['m40', 'm41'])
+  })
+
   it('shows the tail first, caps background reads at three and resumes to the human prompt', async () => {
     const target = session('long', false)
     const history = (seq: number, type: string): HistoryEntry => ({

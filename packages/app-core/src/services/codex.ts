@@ -25,6 +25,7 @@ import type {
 
 const PAGE_LIMIT = 100
 const MAX_PAGES = 32
+const MAX_THREAD_PAGES = 256
 const CODEX_PROVIDER = 'codex'
 const CODEX_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 
@@ -140,19 +141,22 @@ export async function readCodexHistoryPage(
   if (header.id !== `codex:${threadId}` || !Array.isArray(page.records) || typeof page.hasMore !== 'boolean') {
     throw new Error(strings.runtime.codexInvalidResponse)
   }
-  const events = page.records.flatMap(value => {
+  const events = page.records.map(value => {
     const entry = record(value)
     const event = record(entry.event)
     if (entry.type !== 'event'
       || typeof event.type !== 'string'
-      || !Number.isSafeInteger(event.seq)
+      || typeof event.seq !== 'number' || !Number.isSafeInteger(event.seq) || event.seq < 0
+      || (beforeSeq !== undefined && event.seq >= beforeSeq)
       || !Number.isFinite(event.time)
-      || !isRecord(event.data)) return []
-    return [{
+      || !isRecord(event.data)) throw new Error(strings.runtime.codexInvalidResponse)
+    return {
       event: event as unknown as NativeSessionEvent,
       ...(isRecord(entry.view) ? { view: entry.view as HistoryEntry['view'] } : {}),
-    } satisfies HistoryEntry]
+    } satisfies HistoryEntry
   })
+  // A non-advancing page must not clear the caller's retry cursor.
+  if (page.hasMore && events.length === 0) throw new Error(strings.runtime.codexInvalidResponse)
   const activeTurnId = string(page.activeTurnId)
   const preset = string(page.permissionPreset)
   const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
@@ -570,10 +574,14 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   // Native catalogs can list several rollout snapshots of the same thread,
   // including across page boundaries. Project only its newest complete row.
   const threads = new Map<string, Record<string, unknown>>()
+  const seen = new Set<string>()
   let cursor: string | undefined
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
     const result = record(await client.request('thread/list', {
       limit: PAGE_LIMIT,
+      // Omitting this filter restricts local App Server history to the
+      // current provider. Keep the default interactive source filter.
+      modelProviders: [],
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
@@ -588,9 +596,12 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
       if (previous === undefined || timestamp(thread.updatedAt) > timestamp(previous.updatedAt)) threads.set(id, thread)
     }
     cursor = string(result.nextCursor)
-    if (cursor === undefined) break
+    if (cursor === undefined) return [...threads.values()]
+    if (seen.has(cursor)) throw new Error(strings.runtime.codexInvalidResponse)
+    seen.add(cursor)
   }
-  return [...threads.values()]
+  // Never replace a complete catalog with a partial scan.
+  throw new Error(strings.runtime.codexInvalidResponse)
 }
 
 function projectWorkspace(project: CodexProject): WorkspaceView {

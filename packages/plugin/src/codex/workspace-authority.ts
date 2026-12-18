@@ -11,9 +11,10 @@ import {
   sanitizeProjectList,
   sanitizeThreadList,
 } from './sanitizers.js'
+import { codexThreadPages } from './thread-pages.js'
 
 const CODEX_PAGE_LIMIT = 100
-const MAX_CODEX_PAGES = 32
+const MAX_PROJECT_PAGES = 32
 const CODEX_DIRECTORY_ENTRY_LIMIT = 500
 const CODEX_PATH_GUARD_OPTIONS = {
   invalidCode: 'CODEX_PATH_NOT_ALLOWED',
@@ -201,7 +202,7 @@ export class CodexWorkspaceAuthorityService {
     const roots: string[] = []
     let cursor: string | null | undefined
     try {
-      for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
+      for (let page = 0; page < MAX_PROJECT_PAGES; page += 1) {
         const result = await filterProjectListByWorkspaceGuard(
           sanitizeProjectList(await this.callUpstream('project/list', {
             limit: CODEX_PAGE_LIMIT,
@@ -221,21 +222,9 @@ export class CodexWorkspaceAuthorityService {
     }
     if (roots.length > 0) return { projectIds, roots }
 
-    const threads: Record<string, unknown>[] = listedThreads === undefined ? [] : [...listedThreads]
+    const threads = listedThreads ?? []
     if (listedThreads === undefined) {
-      cursor = undefined
-      for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-        const result = sanitizeThreadList(await this.callUpstream('thread/list', {
-          limit: CODEX_PAGE_LIMIT,
-          sortKey: 'updated_at',
-          sortDirection: 'desc',
-          archived: false,
-          ...(cursor === undefined ? {} : { cursor }),
-        })) as { data: Record<string, unknown>[]; nextCursor?: string | null }
-        threads.push(...result.data)
-        cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
-        if (cursor === undefined) break
-      }
+      for await (const page of this.threadPages()) threads.push(...page)
     }
     const derivedPaths = deriveCodexCwdWorkspaces(threads)
       .map(workspace => workspace.path)
@@ -269,25 +258,19 @@ export class CodexWorkspaceAuthorityService {
     return { thread, ...(typeof thread.cwd === 'string' && thread.cwd.length > 0 ? { cwd: thread.cwd } : {}) }
   }
 
+  private threadPages() {
+    return codexThreadPages(async params => sanitizeThreadList(await this.callUpstream('thread/list', params)))
+  }
+
   private async findKnownThreadInList(
     threadId: string,
     authority: CodexWorkspaceAuthority,
   ): Promise<Record<string, unknown> | undefined> {
-    let cursor: string | null | undefined
-    for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-      const result = sanitizeThreadList(await this.callUpstream('thread/list', {
-        limit: 100,
-        sortKey: 'updated_at',
-        sortDirection: 'desc',
-        archived: false,
-        ...(cursor === undefined ? {} : { cursor }),
-      })) as { data: Record<string, unknown>[]; nextCursor?: string | null }
-      const thread = result.data.find(item => item.id === threadId)
+    for await (const page of this.threadPages()) {
+      const thread = page.find(item => item.id === threadId)
       if (thread !== undefined) {
         return (await isAllowedCodexThread(thread, authority)) ? thread : undefined
       }
-      cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
-      if (cursor === undefined) break
     }
     return undefined
   }

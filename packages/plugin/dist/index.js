@@ -89784,6 +89784,35 @@ function record7(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+// packages/plugin/src/codex/thread-pages.ts
+var MAX_THREAD_PAGES = 256;
+async function* codexThreadPages(request2) {
+  const seen = /* @__PURE__ */ new Set();
+  let cursor3;
+  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
+    const result = await request2({
+      limit: 100,
+      modelProviders: [],
+      sortKey: "updated_at",
+      sortDirection: "desc",
+      archived: false,
+      ...cursor3 === void 0 ? {} : { cursor: cursor3 }
+    });
+    if (!isRecord6(result) || !Array.isArray(result.data)) {
+      throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an invalid thread list.");
+    }
+    cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
+    if (cursor3 !== void 0) {
+      if (seen.has(cursor3) || page + 1 === MAX_THREAD_PAGES) {
+        throw new RpcError("CODEX_INVALID_RESPONSE", "Codex App Server returned an incomplete thread list.");
+      }
+      seen.add(cursor3);
+    }
+    yield result.data.filter(isRecord6);
+    if (cursor3 === void 0) return;
+  }
+}
+
 // packages/plugin/src/codex/virtual-values.ts
 var CODEX_SESSION_PREFIX = "codex:";
 var CODEX_HISTORY_PAGE_MAX_MESSAGES = VIRTUAL_HISTORY_MAX_MESSAGES;
@@ -89898,21 +89927,10 @@ async function loadCatalog(client, signal, pendingThreads) {
 }
 async function loadCodexThreads(client, signal) {
   const threads = [];
-  let cursor3;
-  for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
-    const result = record5(await client.request("thread/list", {
-      limit: CODEX_PAGE_LIMIT,
-      sortKey: "updated_at",
-      sortDirection: "desc",
-      archived: false,
-      ...cursor3 === void 0 ? {} : { cursor: cursor3 }
-    }, signal));
-    for (const value of array2(result.data)) {
-      const thread = record5(value);
+  for await (const page of codexThreadPages((params) => client.request("thread/list", params, signal))) {
+    for (const thread of page) {
       if (string4(thread.id) !== void 0) threads.push(thread);
     }
-    cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
-    if (cursor3 === void 0) break;
   }
   return threads;
 }
@@ -115191,7 +115209,7 @@ async function assertAllowedWorkspacePath(path, options) {
 
 // packages/plugin/src/codex/workspace-authority.ts
 var CODEX_PAGE_LIMIT2 = 100;
-var MAX_CODEX_PAGES2 = 32;
+var MAX_PROJECT_PAGES = 32;
 var CODEX_DIRECTORY_ENTRY_LIMIT = 500;
 var CODEX_PATH_GUARD_OPTIONS = {
   invalidCode: "CODEX_PATH_NOT_ALLOWED",
@@ -115344,7 +115362,7 @@ var CodexWorkspaceAuthorityService = class {
     const roots = [];
     let cursor3;
     try {
-      for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
+      for (let page = 0; page < MAX_PROJECT_PAGES; page += 1) {
         const result = await filterProjectListByWorkspaceGuard(
           sanitizeProjectList(await this.callUpstream("project/list", {
             limit: CODEX_PAGE_LIMIT2,
@@ -115363,21 +115381,9 @@ var CodexWorkspaceAuthorityService = class {
       if (!isProjectListFallbackError(error62)) throw error62;
     }
     if (roots.length > 0) return { projectIds, roots };
-    const threads = listedThreads === void 0 ? [] : [...listedThreads];
+    const threads = listedThreads ?? [];
     if (listedThreads === void 0) {
-      cursor3 = void 0;
-      for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
-        const result = sanitizeThreadList(await this.callUpstream("thread/list", {
-          limit: CODEX_PAGE_LIMIT2,
-          sortKey: "updated_at",
-          sortDirection: "desc",
-          archived: false,
-          ...cursor3 === void 0 ? {} : { cursor: cursor3 }
-        }));
-        threads.push(...result.data);
-        cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
-        if (cursor3 === void 0) break;
-      }
+      for await (const page of this.threadPages()) threads.push(...page);
     }
     const derivedPaths = deriveCodexCwdWorkspaces(threads).map((workspace2) => workspace2.path).filter((path) => isAbsolute7(path));
     const derivedAllowed = await Promise.all(
@@ -115407,22 +115413,15 @@ var CodexWorkspaceAuthorityService = class {
     }
     return { thread, ...typeof thread.cwd === "string" && thread.cwd.length > 0 ? { cwd: thread.cwd } : {} };
   }
+  threadPages() {
+    return codexThreadPages(async (params) => sanitizeThreadList(await this.callUpstream("thread/list", params)));
+  }
   async findKnownThreadInList(threadId, authority) {
-    let cursor3;
-    for (let page = 0; page < MAX_CODEX_PAGES2; page += 1) {
-      const result = sanitizeThreadList(await this.callUpstream("thread/list", {
-        limit: 100,
-        sortKey: "updated_at",
-        sortDirection: "desc",
-        archived: false,
-        ...cursor3 === void 0 ? {} : { cursor: cursor3 }
-      }));
-      const thread = result.data.find((item) => item.id === threadId);
+    for await (const page of this.threadPages()) {
+      const thread = page.find((item) => item.id === threadId);
       if (thread !== void 0) {
         return await isAllowedCodexThread(thread, authority) ? thread : void 0;
       }
-      cursor3 = typeof result.nextCursor === "string" && result.nextCursor.length > 0 ? result.nextCursor : void 0;
-      if (cursor3 === void 0) break;
     }
     return void 0;
   }
