@@ -7029,26 +7029,33 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function isLaidOut(row) {
     return typeof row.getClientRects != "function" || row.getClientRects().length > 0;
   }
-  function findAccountRow(root) {
-    for (let selector of accountRowSelectors)
-      for (let row of Array.from(root.querySelectorAll(selector)))
-        if (isLaidOut(row)) return row;
-    return null;
+  function accountRows(root) {
+    return accountRowSelectors.flatMap((selector) => Array.from(root.querySelectorAll(selector)));
   }
   function mountAccountEntry(attach) {
-    let attempt = 0, timer, host, attached = !1, observer, sync = () => {
+    let attempt = 0, timer, host, attached = !1, disposed = !1, watched = [], sync = () => {
+      if (disposed) return;
       timer !== void 0 && (page.clearTimeout(timer), timer = void 0);
-      let row = findAccountRow(pageDocument);
-      if (row === null) {
-        attached && (attached = !1, attach(null)), attempt < accountRowRetry.attempts ? (attempt += 1, timer = page.setTimeout(sync, accountRowRetry.intervalMs)) : reportMissingAnchor();
+      let rows = accountRows(pageDocument);
+      if (resize && (rows.length !== watched.length || rows.some((row2, i) => row2 !== watched[i]))) {
+        resize.disconnect(), watched = rows;
+        for (let row2 of rows) resize.observe(row2);
+      }
+      let row = rows.find(isLaidOut);
+      if (!row) {
+        attached && (host?.remove(), attached = !1, attach(null)), attempt < accountRowRetry.attempts ? (attempt += 1, timer = page.setTimeout(sync, accountRowRetry.intervalMs)) : reportMissingAnchor();
         return;
       }
-      attempt = 0, host === void 0 && (host = pageDocument.createElement("span")), (host.parentElement !== row || !host.isConnected) && row.append(host), attached || (attached = !0, attach(host)), observer === void 0 && pageDocument.body !== null && (observer = new MutationObserver(() => {
-        (!attached || host?.isConnected !== !0) && sync();
-      }), observer.observe(pageDocument.body, { childList: !0, subtree: !0 }));
-    };
-    return sync(), () => {
-      timer !== void 0 && page.clearTimeout(timer), observer?.disconnect(), host?.remove();
+      attempt = 0, host === void 0 && (host = pageDocument.createElement("span")), (host.parentElement !== row || !host.isConnected) && row.append(host), attached || (attached = !0, attach(host));
+    }, resize = typeof ResizeObserver == "function" ? new ResizeObserver(sync) : void 0, observer = new MutationObserver((records) => {
+      if (attached) {
+        host?.isConnected || sync();
+        return;
+      }
+      records.some((record2) => Array.from(record2.addedNodes).some((node) => node.nodeType === 1)) && sync();
+    });
+    return pageDocument.body && observer.observe(pageDocument.body, { childList: !0, subtree: !0 }), sync(), () => {
+      disposed = !0, timer !== void 0 && page.clearTimeout(timer), observer.disconnect(), resize?.disconnect(), host?.remove();
     };
   }
 

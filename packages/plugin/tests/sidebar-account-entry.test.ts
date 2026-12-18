@@ -55,7 +55,7 @@ class FakeObserver {
   static instances: FakeObserver[] = []
   disconnected = false
 
-  constructor(private readonly callback: () => void) {
+  constructor(private readonly callback: (records: { addedNodes: { nodeType: number }[] }[]) => void) {
     FakeObserver.instances.push(this)
   }
 
@@ -71,7 +71,7 @@ class FakeObserver {
 
   static flush(): void {
     for (const observer of FakeObserver.instances) {
-      if (!observer.disconnected) observer.callback()
+      if (!observer.disconnected) observer.callback([{ addedNodes: [{ nodeType: 1 }] }])
     }
   }
 }
@@ -215,6 +215,42 @@ describe('compact sidebar account entry anchoring', () => {
     }])
   })
 
+  it('moves a live portal when the shell hides its row without detaching it', () => {
+    const { root, rows } = setup()
+    let resize = () => {}
+    const observed = new Set<FakeElement>()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback }
+      observe(row: FakeElement) { observed.add(row) }
+      disconnect() { observed.clear() }
+    })
+    const native = accountRow(root, 'triggerRow')
+    const bot = accountRow(root, 'bt-settings-row', false)
+    rows.set(nativeSelector, [native])
+    rows.set(dsBotSelector, [bot])
+    const containers = collector()
+    const dispose = mountAccountEntry(containers.attach)
+    const host = containers.host
+    expect(observed.has(native)).toBe(true)
+    native.laidOut = false
+    bot.laidOut = true
+    resize()
+    expect(host.parentElement).toBe(bot)
+    expect(containers.calls).toEqual([host])
+    expect(observed.has(bot)).toBe(true)
+    bot.laidOut = false
+    resize()
+    expect(containers.calls).toEqual([host, null])
+    native.laidOut = true
+    resize()
+    expect(native.children).toEqual([host])
+    expect(containers.calls).toEqual([host, null, host])
+    dispose()
+    expect(observed.size).toBe(0)
+    resize()
+    expect(host.isConnected).toBe(false)
+  })
+
   it('restores exactly one entry after the host clears the row children', async () => {
     await runScenarios([{
       name: 'a dropped node is re-appended once',
@@ -268,7 +304,7 @@ describe('compact sidebar account entry anchoring', () => {
     await runScenarios([{
       name: 'missing anchors warn once and leave the standard entry usable',
       run: () => {
-        const { warn } = setup()
+        const { warn, root, rows } = setup()
         const containers = collector()
         const dispose = mountAccountEntry(containers.attach)
         vi.advanceTimersByTime(accountRowRetry.intervalMs * (accountRowRetry.attempts + 2))
@@ -279,6 +315,10 @@ describe('compact sidebar account entry anchoring', () => {
         expect(message).toContain('ds-harness-remote:')
         expect(message).toContain('Standard')
         expect(vi.getTimerCount()).toBe(0)
+        const late = accountRow(root, 'triggerRow')
+        rows.set(nativeSelector, [late])
+        FakeObserver.flush()
+        expect(containers.host.parentElement).toBe(late)
         dispose()
       },
     }])
