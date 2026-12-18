@@ -771,6 +771,7 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
 调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
 后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
 审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
 蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
 本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。

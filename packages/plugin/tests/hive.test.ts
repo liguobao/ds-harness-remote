@@ -73,6 +73,23 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('returns milliseconds only in Go Codex session summaries without changing upstream threads', async () => {
+    const { bridge, codex } = fixture()
+    const cwd = '/project'
+    const data = [1_780_000_001, 1_780_000_001_234, 0, undefined, 'bad', Infinity].map((updatedAt, i) =>
+      Object.freeze({ id: String(i), cwd, preview: 'title', updatedAt }))
+    codex.call.mockResolvedValueOnce({ data })
+    const response = await bridge.call(call({ op: 'sessions', backend: 'codex', cwd }))
+    expect(codex.call).toHaveBeenCalledWith({ method: 'thread/list', params: { cwd, archived: false, limit: 100 } })
+    expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: [
+      { id: '0', title: 'title', cwd, updatedAt: 1_780_000_001_000 },
+      { updatedAt: 1_780_000_001_234 }, { updatedAt: 0 },
+      { updatedAt: undefined }, { updatedAt: undefined }, { updatedAt: undefined },
+    ] } } })
+    expect(data[0]!.updatedAt).toBe(1_780_000_001)
+    await bridge.closeAll()
+  })
+
   it('blocks sends while a permission change is pending or unconfirmed', async () => {
     const { hive, codex } = fixture()
     const run = (request: unknown) => hive.call(envelope(request))

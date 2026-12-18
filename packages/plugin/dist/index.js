@@ -136689,6 +136689,10 @@ function rejectedRequest(payload, issue2, logger2) {
   if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field, reason });
   return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field}/${reason}]` } };
 }
+function goCodexUpdatedAt(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 864e13) return void 0;
+  return Math.trunc(value < 1e11 ? value * 1e3 : value);
+}
 var ModeUnavailable = class extends Error {
 };
 var RoomLimit = class extends Error {
@@ -137173,7 +137177,7 @@ var HiveHost = class {
       const result = record5(await this.peer.call({ method: "thread/list", params: { limit: 100, archived: false, cwd: req.cwd } }));
       return { sessions: array2(result.data).map((value) => {
         const thread = record5(value);
-        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: thread.updatedAt };
+        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) };
       }) };
     }
     if (req.op === "open") {

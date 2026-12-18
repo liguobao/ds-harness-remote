@@ -80,6 +80,13 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
   return { ok: false as const, error: { code: 'unsupported', message: `${hint} [${operation}.${field}/${reason}]` } }
 }
 
+// Codex thread/list uses Unix seconds. Go reads session summaries as epoch
+// milliseconds. Preserve timestamps already supplied in milliseconds.
+function goCodexUpdatedAt(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 8.64e15) return undefined
+  return Math.trunc(value < 1e11 ? value * 1000 : value)
+}
+
 class ModeUnavailable extends Error {}
 class RoomLimit extends Error {}
 
@@ -563,7 +570,7 @@ export class HiveHost {
       const result = record(await this.peer.call({ method: 'thread/list', params: { limit: 100, archived: false, cwd: req.cwd } }))
       return { sessions: array(result.data).map(value => {
         const thread = record(value)
-        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: thread.updatedAt }
+        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) }
       }) }
     }
     if (req.op === 'open') {
