@@ -151,6 +151,14 @@ export async function loadNodeRtcFactory(options: WeriftFactoryOptions = {}): Pr
     : inProcess
       ? await loadNativeRtcFactory().catch(() => undefined)
       : await loadExternalNativeRtcFactory().catch(() => undefined)
+  // Resolve once for the native SDP/trickle filter and any werift fallback.
+  // Avoid adding a route probe to native hosts without Hyper-V adapters.
+  if (options.preferredHostIpv4Candidates === undefined && options.routeTargets?.length
+    && (process.platform === 'win32' || options.interfaces !== undefined)
+    && Object.keys(options.interfaces ?? networkInterfaces()).some(name => HYPERV_SWITCH.test(name))) {
+    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs)
+    options = { ...options, preferredHostIpv4Candidates }
+  }
   const factory = nativeFactory === undefined
     ? await loadWeriftFactory(options)
     : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options)
@@ -691,12 +699,12 @@ export function detectHostIpv4Candidates(
   const routePreference = new Map(preferredHostIpv4Candidates.map((ip, index) => [ip, 10_000 - index]))
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name)
-    if (interfaceScore === undefined) continue
     for (const address of addresses) {
       if (address.internal || !isIpv4Family(address.family)) continue
       const ip = address.address
       if (!isUsableIpv4(ip)) continue
+      const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name, routePreference.has(ip))
+      if (interfaceScore === undefined) continue
       if (tailscale ? !isCgnat(ip) : isCgnat(ip)) continue
       candidates.push({
         name,
@@ -767,11 +775,14 @@ function shouldUseLocalCandidate(candidate: WeriftCandidate, allowedHostAddresse
  */
 export function wrapLocalCandidateFilterFactory(
   factory: RtcPeerConnectionFactory,
-  options: Pick<WeriftFactoryOptions, 'interfaces'> = {},
+  options: Pick<WeriftFactoryOptions, 'interfaces' | 'preferredHostIpv4Candidates'> = {},
 ): RtcPeerConnectionFactory {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(options.interfaces ?? networkInterfaces())
+      const blockedHostAddresses = detectBlockedHostAddresses(
+        options.interfaces ?? networkInterfaces(),
+        options.preferredHostIpv4Candidates,
+      )
       const raw = factory.create(configuration)
       let onIceCandidate: ((event: { candidate: RtcIceCandidateInit | null }) => void) | null = null
 
@@ -860,12 +871,12 @@ export function wrapLocalCandidateFilterFactory(
 
 export function detectBlockedHostAddresses(
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[] | undefined>,
+  preferredHostIpv4Candidates: readonly string[] = [],
 ): Set<string> {
   const allowed = new Set<string>()
   const blocked = new Set<string>()
   for (const [name, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name, addresses)
-    const physical = physicalInterfaceScore(name) !== undefined
     for (const { address, internal } of addresses) {
       if (internal) continue
       const normalized = normalizeHostAddress(address)
@@ -878,7 +889,7 @@ export function detectBlockedHostAddresses(
         }
         continue
       }
-      if (physical) {
+      if (physicalInterfaceScore(name, preferredHostIpv4Candidates.includes(address)) !== undefined) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized)
         continue
       }
@@ -1013,21 +1024,19 @@ function parseIceCandidate(candidate: RtcIceCandidateInit): WeriftCandidate | un
   }
 }
 
-/**
- * Linux container pairs are named `veth` plus a random suffix, which may start
- * with a letter, so only the Windows Hyper-V spelling (`vEthernet`) is excluded
- * from the `veth` filter. With Hyper-V an external switch renames the adapter
- * that carries the bridged uplink to `vEthernet (<switch>)`, so dropping every
- * `vethernet` name hides the only physical LAN address on the host (#993). The
- * internal switches keep their own names and stay filtered.
- */
 const VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/
-const HYPERV_INTERNAL_INTERFACE_PATTERN = /^vethernet \((wsl|default switch|nat)/
+const HYPERV_SWITCH = /^vEthernet \((.+)\)$/i
+const HYPERV_INTERNAL_SWITCH = /^(?:wsl|default switch|nat|internal|private)\b/i
 
-function physicalInterfaceScore(name: string): number | undefined {
+function physicalInterfaceScore(name: string, routed = false): number | undefined {
   const value = name.toLowerCase()
-  if (/^veth(?!ernet)/.test(value)) return undefined
-  if (HYPERV_INTERNAL_INTERFACE_PATTERN.test(value)) return undefined
+  if (value.startsWith('veth')) {
+    // Linux veth pairs and internal switches are never uplinks. A custom
+    // Hyper-V name alone cannot tell us which address carries the route.
+    const switchName = HYPERV_SWITCH.exec(value)?.[1]?.trim()
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) return undefined
+    if (switchName !== 'external switch' && !routed) return undefined
+  }
   if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return undefined
   }

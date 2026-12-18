@@ -353,6 +353,28 @@ describe('werift RTC backend', () => {
     })).toEqual(['192.168.50.10'])
   })
 
+  it('requires a matching route for custom Hyper-V names without overriding internal switches', async () => {
+    const ip = '192.168.50.21'
+    const other = '192.168.50.22'
+    await runScenarios([
+      { name: 'Native LAN', routed: true, allowed: true },
+      { name: 'Lab', routed: false, allowed: false },
+      { name: 'Lab', routed: true, allowed: true },
+      { name: 'Internal Switch', routed: true, allowed: false },
+      { name: 'NAT', routed: true, allowed: false },
+      { name: 'WSL (Hyper-V firewall)', routed: true, allowed: false },
+      { name: 'Default Switch', routed: true, allowed: false },
+    ].map(({ name, routed, allowed }) => ({
+      name: `${name} routed=${routed}`,
+      run() {
+        const interfaces = { [`vEthernet (${name})`]: [ipv4(ip), ipv4(other)] }
+        const routes = routed ? [ip] : []
+        expect(detectHostIpv4Candidates(interfaces, routes)).toEqual(allowed ? [ip] : [])
+        expect(detectBlockedHostAddresses(interfaces, routes)).toEqual(new Set(allowed ? [other] : [ip, other]))
+      },
+    })))
+  })
+
   it('orders TURN urls for werift so TCP/TLS is not hidden behind UDP', () => {
     expect(orderIceServersForWerift([{
       urls: [
@@ -498,6 +520,8 @@ describe('werift RTC backend', () => {
       'candidate:4 1 udp 2130706431 10.99.0.1 5003 typ host generation 0',
       'candidate:5 1 udp 2130706431 fd00:99::1 5004 typ host generation 0',
       'candidate:6 1 udp 2130706431 10.251.1.1 5005 typ host generation 0',
+      'candidate:17 1 udp 2130706431 192.168.50.22 5016 typ host generation 0',
+      'candidate:18 1 udp 2130706431 192.168.50.21 5017 typ host generation 0',
       'candidate:7 1 udp 2130706431 192.168.31.238 5006 typ host generation 0',
       'candidate:8 1 udp 2130706431 10.0.0.7 5007 typ host generation 0',
       'candidate:9 1 udp 2130706431 100.64.0.8 5008 typ host generation 0',
@@ -509,7 +533,7 @@ describe('werift RTC backend', () => {
       'candidate:15 1 udp 16777215 198.51.100.5 5014 typ relay raddr 0.0.0.0 rport 0',
       'candidate:16 1 udp 1853824767 203.0.113.9 5015 typ prflx raddr 10.99.0.1 rport 5003',
     ]
-    const expectedAllowed = candidateLines.slice(6)
+    const expectedAllowed = candidateLines.slice(7)
     const buildSdp = (lines: string[]) => [
       'v=0',
       'o=- 1 2 IN IP4 127.0.0.1',
@@ -552,7 +576,10 @@ describe('werift RTC backend', () => {
 
     const diagnostics: unknown[] = []
     const factory = wrapLocalCandidateFilterFactory(rawFactory, {
+      preferredHostIpv4Candidates: ['192.168.50.21'],
       interfaces: {
+        'vEthernet (Native LAN)': [ipv4('192.168.50.21')],
+        'vEthernet (Lab)': [ipv4('192.168.50.22')],
         Mihomo: [ipv4('10.99.0.1'), ipv4('198.18.0.1'), ipv6('fd00:99::1')],
         FlClash: [ipv4('198.18.0.2')],
         utun4: [ipv4('10.251.1.1')],
@@ -584,7 +611,7 @@ describe('werift RTC backend', () => {
       ...expectedAllowed.map(line => [{ candidate: { candidate: line, sdpMid: '0', sdpMLineIndex: 0 } }]),
       [{ candidate: null }],
     ])
-    expect(diagnostics.filter(event => (event as { type?: string }).type === 'local-candidate-filtered')).toHaveLength(18)
+    expect(diagnostics.filter(event => (event as { type?: string }).type === 'local-candidate-filtered')).toHaveLength(21)
     expect(diagnostics).toContainEqual({
       type: 'local-candidate-filtered',
       candidate: {

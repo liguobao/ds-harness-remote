@@ -95435,6 +95435,10 @@ async function loadNodeRtcFactory(options = {}) {
   const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase();
   const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
   const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
+  if (options.preferredHostIpv4Candidates === void 0 && options.routeTargets?.length && (process.platform === "win32" || options.interfaces !== void 0) && Object.keys(options.interfaces ?? networkInterfaces2()).some((name2) => HYPERV_SWITCH.test(name2))) {
+    const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
+    options = { ...options, preferredHostIpv4Candidates };
+  }
   const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
 }
@@ -96034,12 +96038,12 @@ function detectHostIpv4Candidates(interfaces, preferredHostIpv4Candidates = []) 
   const routePreference = new Map(preferredHostIpv4Candidates.map((ip, index) => [ip, 1e4 - index]));
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name2, addresses);
-    const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name2);
-    if (interfaceScore === void 0) continue;
     for (const address2 of addresses) {
       if (address2.internal || !isIpv4Family(address2.family)) continue;
       const ip = address2.address;
       if (!isUsableIpv4(ip)) continue;
+      const interfaceScore = tailscale ? 0 : physicalInterfaceScore(name2, routePreference.has(ip));
+      if (interfaceScore === void 0) continue;
       if (tailscale ? !isCgnat(ip) : isCgnat(ip)) continue;
       candidates.push({
         name: name2,
@@ -96097,7 +96101,10 @@ function shouldUseLocalCandidate(candidate, allowedHostAddresses) {
 function wrapLocalCandidateFilterFactory(factory, options = {}) {
   return {
     create(configuration) {
-      const blockedHostAddresses = detectBlockedHostAddresses(options.interfaces ?? networkInterfaces2());
+      const blockedHostAddresses = detectBlockedHostAddresses(
+        options.interfaces ?? networkInterfaces2(),
+        options.preferredHostIpv4Candidates
+      );
       const raw = factory.create(configuration);
       let onIceCandidate = null;
       const shouldAllow = (candidate) => {
@@ -96211,12 +96218,11 @@ function wrapLocalCandidateFilterFactory(factory, options = {}) {
     }
   };
 }
-function detectBlockedHostAddresses(interfaces) {
+function detectBlockedHostAddresses(interfaces, preferredHostIpv4Candidates = []) {
   const allowed = /* @__PURE__ */ new Set();
   const blocked = /* @__PURE__ */ new Set();
   for (const [name2, addresses = []] of Object.entries(interfaces)) {
     const tailscale = isTailscaleInterface(name2, addresses);
-    const physical = physicalInterfaceScore(name2) !== void 0;
     for (const { address: address2, internal } of addresses) {
       if (internal) continue;
       const normalized = normalizeHostAddress(address2);
@@ -96229,7 +96235,7 @@ function detectBlockedHostAddresses(interfaces) {
         }
         continue;
       }
-      if (physical) {
+      if (physicalInterfaceScore(name2, preferredHostIpv4Candidates.includes(address2)) !== void 0) {
         if (!isBenchmarkHostAddress(normalized)) allowed.add(normalized);
         continue;
       }
@@ -96339,11 +96345,15 @@ function parseIceCandidate(candidate) {
   };
 }
 var VIRTUAL_INTERFACE_PATTERN = /^(utun|tun|tap|ppp|bridge|awdl|llw|gif|stf|anpi|ap\d|vmnet|docker|br-|vboxnet|lo|flclash|mihomo|clash|meta|sing-?box|tailscale|zerotier|zt[0-9a-f]|wg\d|wintun|proton|surge)/;
-var HYPERV_INTERNAL_INTERFACE_PATTERN = /^vethernet \((wsl|default switch|nat)/;
-function physicalInterfaceScore(name2) {
+var HYPERV_SWITCH = /^vEthernet \((.+)\)$/i;
+var HYPERV_INTERNAL_SWITCH = /^(?:wsl|default switch|nat|internal|private)\b/i;
+function physicalInterfaceScore(name2, routed = false) {
   const value = name2.toLowerCase();
-  if (/^veth(?!ernet)/.test(value)) return void 0;
-  if (HYPERV_INTERNAL_INTERFACE_PATTERN.test(value)) return void 0;
+  if (value.startsWith("veth")) {
+    const switchName = HYPERV_SWITCH.exec(value)?.[1]?.trim();
+    if (!switchName || HYPERV_INTERNAL_SWITCH.test(switchName)) return void 0;
+    if (switchName !== "external switch" && !routed) return void 0;
+  }
   if (VIRTUAL_INTERFACE_PATTERN.test(value)) {
     return void 0;
   }
