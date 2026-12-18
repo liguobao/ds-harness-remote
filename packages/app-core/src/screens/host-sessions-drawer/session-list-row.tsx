@@ -18,7 +18,8 @@ export interface SessionListRowProps {
   accountKey: string
   index: number
   isSelected: boolean
-  isFirstInList: boolean
+  outlinedGroup: boolean
+  isFirstInCard: boolean
   isLastInCard: boolean
   attentionStatus?: AttentionStatus
   scheme: Parameters<typeof attentionStatusVisual>[2]
@@ -49,7 +50,8 @@ export const SessionListRow = memo(function SessionListRow({
   accountKey,
   index,
   isSelected,
-  isFirstInList,
+  outlinedGroup,
+  isFirstInCard,
   isLastInCard,
   attentionStatus,
   scheme,
@@ -97,7 +99,10 @@ export const SessionListRow = memo(function SessionListRow({
       onTouchCancel={onTouchCancel}
       style={({ pressed }) => [
         styles.sessionRow,
-        isFirstInList && styles.sessionRowCardTop,
+        outlinedGroup && styles.groupedSessionRow,
+        isFirstInCard && styles.sessionRowCardTop,
+        outlinedGroup && isFirstInCard && styles.groupedSessionTop,
+        outlinedGroup && isLastInCard && styles.groupedSessionBottom,
         isLastInCard && styles.sessionRowCardBottom,
         depth > 0 && { paddingLeft: spacing.lg + spacing.xs + depth * 14 },
         isSelected && styles.sessionRowSelected,
