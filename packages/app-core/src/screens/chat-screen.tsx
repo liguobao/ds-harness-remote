@@ -680,7 +680,7 @@ export function ChatScreen({
           <KeyboardInset>
             <BlurTargetView ref={drawerGlassTarget} collapsable={false} style={styles.chatGlassFrame}>
             {/* While the overlay drawer records this subtree, every header inside it
-                (conversation, empty state, bot mode, …) suspends its own BlurView. */}
+                (empty state, bot mode, …) suspends its own BlurView. */}
             <HeaderBlurSuppressor active={!splitNav && sessionsOpen}>
             <View
               key="chat-layout"
@@ -2634,13 +2634,13 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <MarkdownLinkProvider onLinkPress={onOpenLink} onFilePress={openWorkspaceFile} canStatFiles={connected}>
       <TurnDiffProvider turns={currentSessionTurnDiffs} onOpenTurnDiff={hostWorkspaceGit && hostWorkspaceGitTurns && connected ? openTurnDiff : undefined}>
       <View style={styles.splitMain} {...swipeRightTouchProps}>
-        {/* Messages scroll beneath the frosted header; the trajectory view keeps its own fixed search bar below it. */}
         <TextSelectionAskAgentContext.Provider value={acpReadOnly ? undefined : handleAskAgentSelection}>
-        <BlurHeaderFrame header={header} inset={trajectory}>{headerHeight => <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        {header}
+        <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
         {showSyncBanner && (
-          <View pointerEvents="none" style={[styles.syncBanner, { position: 'absolute', top: headerHeight, left: 0, right: 0, zIndex: 5 }]} accessibilityRole="summary">
+          <View pointerEvents="none" style={[styles.syncBanner, { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 5 }]} accessibilityRole="summary">
             <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
             <Text style={styles.connectionBannerText} numberOfLines={1}>
               {strings.chat.syncingHistory}
@@ -2650,7 +2650,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         <FlatList
           ref={listRef}
           style={[styles.list, readableColumn]}
-          contentContainerStyle={[styles.listContent, { paddingTop: headerHeight + spacing.xl }, visibleMessages.length === 0 ? styles.emptyList : styles.shortConversation]}
+          contentContainerStyle={[styles.listContent, visibleMessages.length === 0 ? styles.emptyList : styles.shortConversation]}
           data={displaySections}
           keyExtractor={item => item.key}
           renderItem={renderChatItem}
@@ -2715,15 +2715,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 style={({ pressed }) => [styles.latestTurnButton, pressed && styles.latestTurnButtonPressed]}
               >
                 {/* Frosted scrim only: the list scrolls beneath this chip, so
-                    a real BlurView here would record on every scroll frame
-                    on top of the header's own recording. */}
+                    a real BlurView here would record on every scroll frame. */}
                 <View style={styles.latestTurnGlass} collapsable={false} pointerEvents="none" />
                 <ArrowDown size={20} color={colors.ink} strokeWidth={2.4} />
               </Pressable>
             </View>
           </View>
         )}
-      </>}</Animated.View></ChatErrorBoundary>}</BlurHeaderFrame>
+      </>}</Animated.View></ChatErrorBoundary>
         </TextSelectionAskAgentContext.Provider>
 
 

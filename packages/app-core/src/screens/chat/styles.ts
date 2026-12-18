@@ -134,7 +134,7 @@ export function createStyles(
     errorDot: { width: 7, height: 7, borderRadius: radius.pill, backgroundColor: colors.danger },
     errorBannerText: { ...t.caption, fontWeight: '500', color: colors.danger, flexShrink: 1 },
     list: { flex: 1 },
-    listContent: { paddingHorizontal: 16, paddingTop: spacing.md, paddingBottom: spacing.md, gap: 2 },
+    listContent: { paddingHorizontal: 16, paddingTop: spacing.xl, paddingBottom: spacing.md, gap: 2 },
     shortConversation: { flexGrow: 1, justifyContent: 'flex-end', paddingBottom: spacing.sm },
     emptyList: { flexGrow: 1, justifyContent: 'center' },
     messageRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginVertical: 3 },
