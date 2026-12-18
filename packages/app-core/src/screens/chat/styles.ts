@@ -646,6 +646,7 @@ export function createStyles(
     queueDockHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     queueDockTitle: { ...t.caption, fontWeight: '600', color: colors.muted },
     queueDockRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minHeight: 30 },
+    queueDockPreview: { ...t.small, color: colors.ink },
     queueDockText: { ...t.small, color: colors.muted, flex: 1 },
     queueDockSteerButton: {
       flexDirection: 'row',
@@ -898,6 +899,15 @@ export function createStyles(
       alignItems: 'center',
       justifyContent: 'space-between',
     },
+    busySendRow: { height: 'auto', minHeight: 40 },
+    busySendTrailing: { flexShrink: 1, gap: 8 },
+    busySendAction: {
+      flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4,
+      minHeight: 40, paddingHorizontal: 12, paddingVertical: 6, flexShrink: 1,
+      borderRadius: radius.pill, backgroundColor: colors.surfaceStrong,
+      borderWidth: colors.outlineWidth, borderColor: colors.outline,
+    },
+    busySendLabel: { ...t.bodyStrong, flexShrink: 1 },
     composerTrailing: { flexDirection: 'row', alignItems: 'center', gap: 4 },
     plusButton: {
       width: 36,

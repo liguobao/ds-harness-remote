@@ -1,7 +1,7 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
 import { workspaceImageKey } from '../../services/chat-image-loader'
-import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
+import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, CornerDownRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
@@ -1922,7 +1922,8 @@ function QuestionCard({ item, busy, onRespond }: {
 }
 
 /** Compact DSH QueueDock mirror: queued prompts waiting for the next turn. */
-export function QueueDock({ items, onSteer, showSteer = true, disabled = false }: {
+export function QueueDock({ items, onSteer, showSteer = true, disabled = false, collapsible = false }: {
+  collapsible?: boolean
   items: { id?: string; rpcId?: string; preview: string }[]
   onSteer?: (id: string, rpcId?: string) => Promise<void>
   showSteer?: boolean
@@ -1952,51 +1953,89 @@ export function QueueDock({ items, onSteer, showSteer = true, disabled = false }
     }
   }
 
+  const [expanded, setExpanded] = useState(false)
+  const title = zhCN.chat.queueTitle(items.length)
+  const SteerIcon = collapsible ? CornerDownRight : ArrowUp
+  const steerLabel = collapsible ? zhCN.settings.steerAction : zhCN.chat.queueSteer
+  const rows = () => items.map((item, index) => {
+    const preview = item.preview.trim() || zhCN.chat.queuePending
+    const itemId = item.id
+    const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
+    const actionDisabled = disabled || itemId === undefined || pendingAction !== undefined
+    return (
+      <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
+        {collapsible ? (
+          <Pressable
+            accessibilityRole="button"
+            style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+            onPress={() => Alert.alert(title, preview)}
+          >
+            <Text style={styles.queueDockPreview} numberOfLines={1}>{index + 1}   {preview}</Text>
+          </Pressable>
+        ) : <Text style={styles.queueDockText} numberOfLines={1}>{preview}</Text>}
+        {showSteer && (onSteer === undefined || itemId !== undefined) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={steerLabel}
+            accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
+            disabled={actionDisabled}
+            hitSlop={4}
+            onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
+            style={({ pressed }) => [
+              styles.queueDockSteerButton,
+              pressed && !actionDisabled && styles.queueDockSteerPressed,
+              actionDisabled && styles.queueDockSteerDisabled,
+            ]}
+          >
+            {pendingAction === 'steer'
+              ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
+              : <SteerIcon size={13} color={colors.ink} strokeWidth={2.4} />}
+            <Text style={styles.queueDockSteerText}>{steerLabel}</Text>
+          </Pressable>
+        )}
+        {itemId !== undefined && (
+          <IconButton
+            label={zhCN.chat.queueRemove}
+            icon={X}
+            dense
+            disabled={actionDisabled}
+            onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
+          />
+        )}
+      </View>
+    )
+  })
+
+  if (collapsible) {
+    const Chevron = expanded ? ChevronDown : ChevronUp
+    return (
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(value => !value)}
+          style={[styles.queueDockHeader, { minHeight: 36, paddingHorizontal: 8 }]}
+        >
+          <ListTree size={16} color={colors.muted} />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.queueDockTitle, { flexShrink: 1 }]}>{title}</Text>
+          <Text style={styles.queueDockText} numberOfLines={1}>{expanded ? '' : items[0]?.preview}</Text>
+          <Chevron size={16} color={colors.muted} />
+        </Pressable>
+        {expanded && (
+          <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ maxHeight: 132, paddingHorizontal: 8 }}>
+            {rows()}
+          </ScrollView>
+        )}
+      </View>
+    )
+  }
   return (
-    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={zhCN.chat.queueTitle(items.length)}>
+    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={title}>
       <View style={styles.queueDockHeader}>
         <ListTree size={14} color={colors.muted} />
-        <Text style={styles.queueDockTitle}>{zhCN.chat.queueTitle(items.length)}</Text>
+        <Text style={styles.queueDockTitle}>{title}</Text>
       </View>
-      {items.map((item, index) => {
-        const itemId = item.id
-        const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
-        const actionDisabled = disabled || itemId === undefined || pendingAction !== undefined
-        return (
-          <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
-            <Text style={styles.queueDockText} numberOfLines={1}>{item.preview.trim().length > 0 ? item.preview.trim() : zhCN.chat.queuePending}</Text>
-            {showSteer && (onSteer === undefined || itemId !== undefined) && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={zhCN.chat.queueSteer}
-                accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
-                disabled={actionDisabled}
-                hitSlop={4}
-                onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
-                style={({ pressed }) => [
-                  styles.queueDockSteerButton,
-                  pressed && !actionDisabled && styles.queueDockSteerPressed,
-                  actionDisabled && styles.queueDockSteerDisabled,
-                ]}
-              >
-                {pendingAction === 'steer'
-                  ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
-                  : <ArrowUp size={13} color={colors.ink} strokeWidth={2.4} />}
-                <Text style={styles.queueDockSteerText}>{zhCN.chat.queueSteer}</Text>
-              </Pressable>
-            )}
-            {itemId !== undefined && (
-              <IconButton
-                label={zhCN.chat.queueRemove}
-                icon={X}
-                dense
-                disabled={actionDisabled}
-                onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
-              />
-            )}
-          </View>
-        )
-      })}
+      {rows()}
     </View>
   )
 }

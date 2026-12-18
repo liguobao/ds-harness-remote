@@ -6,6 +6,7 @@ import {
   BotRemoteClient,
   botConversationInbox,
   botMessageRequest,
+  canFinishBotSteer,
   botSteerQueueRequest,
   steerBotQueueItem,
   canDeleteBot,
@@ -514,6 +515,22 @@ describe('Android Bot client authority', () => {
     ] as const) {
       expect(BOT_OPERATIONS).toContain(op)
     }
+  })
+
+  it('guards a staged steer against a stopped, replaced or switched turn', async () => {
+    const current = { ...session('part-2'), running: true }
+    const turn = { running: true, turn: 'a', startedAt: 10 }
+    await runScenarios([
+      { name: 'unchanged', selected: current, live: { ...turn }, allowed: true },
+      { name: 'changed part', selected: { ...current, sessionId: 'part-3' }, live: turn },
+      { name: 'idle catalog', selected: session('part-2'), live: turn },
+      { name: 'stopped', selected: current, live: { ...turn, running: false } },
+      { name: 'new turn', selected: current, live: { ...turn, turn: 'b' } },
+      { name: 'restarted', selected: current, live: { ...turn, startedAt: 20 } },
+      { name: 'lost lifecycle', selected: current, live: undefined },
+    ].map(row => ({ name: row.name, run: () => {
+      expect(canFinishBotSteer('part-2', row.selected, turn, row.live)).toBe(row.allowed === true)
+    } })))
   })
 
   it('routes queue and steer sends without a host version gate', () => {

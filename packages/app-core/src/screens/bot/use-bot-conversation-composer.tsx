@@ -9,6 +9,7 @@ import { forgetPendingCamera } from '../../services/android-camera-result'
 import {
   botConversationInbox,
   botMessageRequest,
+  canFinishBotSteer,
   formatBotSubmission,
   steerBotQueueItem,
   type BotEntry,
@@ -113,6 +114,10 @@ export function useBotConversationComposer({
   const selectionRef = useRef({ start: 0, end: 0 })
   const inputRef = useRef<TextInput>(null)
   const sendingRef = useRef(false)
+  const [submitting, setSubmitting] = useState(false)
+  const activeRun = useMemo(() => botRunning && !stopping ? { sessionId } : undefined, [botRunning, stopping, sessionId])
+  const runRef = useRef(activeRun)
+  runRef.current = activeRun
   const [atQuery, setAtQuery] = useState<string | null>(null)
   const atSpanStartRef = useRef(0)
   const [plusMenuOpen, setPlusMenuOpen] = useState(false)
@@ -280,7 +285,7 @@ export function useBotConversationComposer({
     }
   }, [])
 
-  const sendSubmission = useCallback(async (rawText: string, clearDraft: boolean): Promise<boolean> => {
+  const sendSubmission = useCallback(async (rawText: string, clearDraft: boolean, action?: BusySendMode): Promise<boolean> => {
     if (sendingRef.current || disabled) return false
     const rawDraft = rawText.trim()
     const submittedRefs = stagedReferences
@@ -289,11 +294,12 @@ export function useBotConversationComposer({
     const submitted = formatBotSubmission(rawDraft, submittedRefs.map(item => item.mentionText))
     const hasMedia = submittedImages.length > 0 || submittedFiles.length > 0
     if (!submitted && !hasMedia) return false
+    if (action && (!activeRun || !bot)) return false
     sendingRef.current = true
     onFollowEnd()
     setError(undefined)
     let message: { endpoint: BotOperation; payload: BotObject }
-    const sendMode = botRunning && bot !== undefined && busySendMode === 'steer' ? 'steer' : 'queue'
+    const sendMode = botRunning && bot !== undefined && (action ?? busySendMode) === 'steer' ? 'steer' : 'queue'
     try {
       message = submitted
         ? botMessageRequest(state, logicalOwnerId, submitted, sendMode)
@@ -313,6 +319,7 @@ export function useBotConversationComposer({
       setError(reason instanceof Error ? reason.message : s.bots.unavailable)
       return false
     }
+    setSubmitting(true)
     const sendSessionId = sessionId
     const activeRequest = requestRef.current
     if (clearDraft) {
@@ -350,6 +357,7 @@ export function useBotConversationComposer({
       let payload = message.payload
       if (message.endpoint === 'send' && hasMedia) {
         if (!client) throw new Error(s.bots.unavailable)
+        const lifecycle = sendMode === 'steer' ? useAppStore.getState().sessionLifecycles[sessionId] : undefined
         const imageIds = await Promise.all(
           submittedImages.map(img => stageBotImage(client, img, activeRequest.signal)),
         )
@@ -357,6 +365,15 @@ export function useBotConversationComposer({
           submittedFiles.map(file => stageBotFile(client, file, activeRequest.signal)),
         )
         if (!mountedRef.current || activeRequest.signal.aborted) return false
+        // Uploads can outlive the turn. Never redirect an in-flight steer to a new one.
+        if (sendMode === 'steer') {
+          const current = useAppStore.getState()
+          const live = current.sessionLifecycles[sessionId]
+          if (!activeRun || runRef.current !== activeRun
+            || !canFinishBotSteer(sessionId, current.selectedSession, lifecycle, live)) {
+            throw new Error(s.bots.sessionUnavailable)
+          }
+        }
         payload = {
           ...payload,
           ...(imageIds.length > 0 ? { images: imageIds } : {}),
@@ -377,6 +394,7 @@ export function useBotConversationComposer({
       }
       return false
     } finally {
+      setSubmitting(false)
       sendingRef.current = false
     }
   }, [
@@ -387,6 +405,7 @@ export function useBotConversationComposer({
     onFollowEnd,
     setError,
     botRunning,
+    activeRun,
     bot,
     busySendMode,
     state,
@@ -399,7 +418,7 @@ export function useBotConversationComposer({
     perform,
   ])
 
-  const send = useCallback(() => sendSubmission(draftRef.current, true), [sendSubmission])
+  const send = useCallback((action?: BusySendMode) => sendSubmission(draftRef.current, true, action), [sendSubmission])
 
   const steerQueueItem = useCallback(async (id: string, rpcId?: string) => {
     if (disabled || (!botRunning && !sessionRunning)) return
@@ -457,8 +476,10 @@ export function useBotConversationComposer({
 
   const composerLabel = bot ? s.bots.askBot(bot.name) : room ? s.bots.askBot(room.name) : s.bots.message
   const hasComposerContent = draft.trim().length > 0 || stagedReferences.length > 0 || stagedImages.length > 0 || stagedFiles.length > 0
+  const canChooseAction = bot !== undefined && botRunning && !/^\/(?:btw|side)(?:\s|$)/.test(draft.trimStart())
+  const placeholder = canChooseAction ? s.settings.busyPlaceholder : composerLabel
   const replyActive = sessionRunning
-  const composerSendDisabled = disabled || !hasComposerContent
+  const composerSendDisabled = disabled || submitting || !hasComposerContent
 
   const draftChangeRef = useRef(handleDraftChange)
   draftChangeRef.current = handleDraftChange
@@ -466,6 +487,11 @@ export function useBotConversationComposer({
   selectionChangeRef.current = handleSelectionChange
   const sendRef = useRef(send)
   sendRef.current = send
+  const busyActions = useMemo(() => canChooseAction ? {
+    preferred: busySendMode,
+    submit: (action: BusySendMode) => sendRef.current(action),
+  } : undefined, [canChooseAction, busySendMode])
+  const hasAttachments = stagedReferences.length + stagedImages.length + stagedFiles.length > 0
   const stopRef = useRef(stopSession)
   stopRef.current = stopSession
 
@@ -490,11 +516,13 @@ export function useBotConversationComposer({
         onSelectionChange: event => selectionChangeRef.current(event),
       },
       accessibilityLabel: composerLabel,
-      placeholder: composerLabel,
+      placeholder,
+      busyActions,
+      hasAttachments,
       highlightMentionTokens: false,
       replyActive,
       stopping,
-      sending: busy,
+      sending: busy || submitting,
       sendDisabled: composerSendDisabled,
       onSubmit: () => void sendRef.current(),
       onStop: () => void stopRef.current(),
@@ -504,9 +532,13 @@ export function useBotConversationComposer({
     composerExpanded,
     draft,
     composerLabel,
+    placeholder,
+    busyActions,
+    hasAttachments,
     replyActive,
     stopping,
     busy,
+    submitting,
     composerSendDisabled,
   ])
 
@@ -538,12 +570,15 @@ export function useBotConversationComposer({
     botAtMentionGroups,
     pickBotImages,
     pickBotFiles,
+    submitting,
     sendSubmission,
     send,
     steerQueueItem,
     pickQuickPrompt,
     onSendPrompt,
     composerLabel,
+    placeholder,
+    busyActions,
     hasComposerContent,
     replyActive,
     composerSendDisabled,
