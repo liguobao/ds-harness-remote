@@ -16,8 +16,9 @@ export function canTriggerHaptics(platformOS: string | undefined): boolean {
 export function invokeNativeHaptic(
   platformOS: string | undefined,
   trigger: () => Promise<void>,
+  enabled = true,
 ): boolean {
-  if (!canTriggerHaptics(platformOS)) return false
+  if (!enabled || !canTriggerHaptics(platformOS)) return false
   try {
     void trigger().catch(() => undefined)
     return true

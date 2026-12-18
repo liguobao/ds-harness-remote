@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native'
 import { Alert } from '../../ui/alert'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import {
   ArrowLeftRight,
   ChevronLeft,
@@ -230,7 +230,7 @@ export function BotProfilePage({
       key: 'copy-id',
       icon: Copy,
       label: s.bots.copyId,
-      onPress: () => void Clipboard.setStringAsync(bot.id),
+      onPress: () => void copyText(bot.id),
     })
     if (canDeleteBot(state, bot)) {
       popoverActions.push({
@@ -254,7 +254,7 @@ export function BotProfilePage({
       key: 'copy-id',
       icon: Copy,
       label: s.bots.copyId,
-      onPress: () => void Clipboard.setStringAsync(room.id),
+      onPress: () => void copyText(room.id),
     })
     popoverActions.push({
       key: 'delete',

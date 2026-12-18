@@ -806,6 +806,7 @@ const deDE = {
     title: "Einstellungen", thisPhone: "Dieses Telefon", androidDevice: "Android-Gerät", accountAndServer: "Konto und Server", diagnostics: "Diagnose", server: "Server", account: "Konto", loginMethod: "Anmeldemethode", protocol: "Protokoll", notConfigured: "Nicht konfiguriert", notSignedIn: "Nicht angemeldet",
     language: "Sprache", languageSystem: "Systemsprache", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "Die Einstellung für die kompakte Konversation konnte nicht gespeichert werden",
+    haptics: 'Haptisches Feedback', hapticsNote: 'Beim Senden oder langen Drücken vibrieren, wenn das System es erlaubt.',
     compactHistory: "Kompakte Gespräche", compactHistoryNote: "Verkürzt den Werkzeugverlauf und behält Text und Status bei. Erfordert Hostunterstützung. Öffnen Sie die Konversation erneut, nachdem Sie dies geändert haben.",
     chatAppearance: "Chat-Schrift & Farben",
     chatAppearanceReset: "Zurücksetzen",

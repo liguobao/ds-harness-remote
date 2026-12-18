@@ -1,5 +1,4 @@
 import { useAttentionStore } from '../state/attention-store'
-import * as Haptics from 'expo-haptics'
 import { ArrowDown, ArrowLeft, ArrowRightLeft, FileText, Film, Menu, MessageSquare, MoreHorizontal, RefreshCw, X } from 'lucide-react-native'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import {
@@ -80,7 +79,7 @@ import { spacing } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { useThemedStyles } from '../ui/use-themed-styles'
 import { easingCurve, resolveMotion, type Rect } from '../ui/motion'
-import { triggerLightHaptic } from '../ui/haptics'
+import { triggerSelectionHaptic } from '../ui/haptics'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { AutomationTasksModal } from './automation-tasks-modal'
 import { ChatErrorBoundary } from './chat-error-boundary'
@@ -353,7 +352,7 @@ export function ChatScreen({
   const [handoffTarget, setHandoffTarget] = useState<{ session: RemoteSession; workspace?: WorkspaceView } | undefined>(undefined)
 
   const drawerBackRef = useRef<(() => boolean) | undefined>(undefined)
-  const drawerCloseRef = useRef<((options?: { withHaptic?: boolean; force?: boolean }) => void) | undefined>(undefined)
+  const drawerCloseRef = useRef<((options?: { force?: boolean }) => void) | undefined>(undefined)
   const drawerOpenRef = useRef(sessionsOpen && !splitNav)
   drawerOpenRef.current = sessionsOpen && !splitNav
   const splitNavRef = useRef(splitNav)
@@ -437,7 +436,6 @@ export function ChatScreen({
     if (typeof Keyboard.isVisible !== 'function' || Keyboard.isVisible()) Keyboard.dismiss()
     closeMentionRef.current?.()
     cancelScrollRef.current?.()
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
     // Reached from a conversation, so the sidebar may be swiped away again.
     setDrawerSwipeUnlocked(true)
     setDrawerEntrance('slide')
@@ -500,7 +498,7 @@ export function ChatScreen({
       if (selectRequestSeqRef.current !== seq) return
       if (splitNavRef.current) return
       if (drawerCloseRef.current !== undefined) {
-        drawerCloseRef.current({ withHaptic: false, force: true })
+        drawerCloseRef.current({ force: true })
       } else {
         setDrawerSwipeUnlocked(true)
         setSessionsOpen(false)
@@ -1432,7 +1430,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const composerInputMaxHeight = compactComposer ? Math.max(48, Math.min(96, Math.round(height * 0.22))) : 126
   const readableColumn = { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
 
-  // Swipe right gesture to open sessions drawer with haptic feedback
+  // Swipe right gesture to open sessions drawer
   const swipeRightTouchProps = useEdgeSwipeOpen(splitNav, drawerOpenRef, trajectoryRef, onOpenSessionsDrawer)
 
   const stopping = busy === 'stop-session'
@@ -2519,7 +2517,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
             accessibilityLabel={strings.chat.cancelUpload}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             onPress={() => {
-              triggerLightHaptic()
+              triggerSelectionHaptic()
               uploadControllerRef.current?.abort()
             }}
           >
@@ -2754,7 +2752,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               onOpenSession={targetSession => void openSession(targetSession)}
             />
           )}
-          {queueItems.length > 0 && <QueueDock items={queueItems} />}
+          {queueItems.length > 0 && <QueueDock sessionId={session.sessionId} items={queueItems} />}
           <ComposerFocusGate disabled={composerExpanded}>
             <ChatComposer
               // Remounting on session/expand changes resets the display

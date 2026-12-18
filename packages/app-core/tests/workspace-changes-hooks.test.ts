@@ -166,6 +166,7 @@ vi.mock('expo-clipboard', () => ({
 
 vi.mock('../src/ui/haptics', () => ({
   triggerLightHaptic: vi.fn(),
+  triggerSelectionHaptic: vi.fn(),
 }))
 
 vi.mock('../src/services/workspace-git', () => ({

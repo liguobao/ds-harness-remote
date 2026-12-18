@@ -806,6 +806,7 @@ const enUS = {
     title: 'Settings', thisPhone: 'This phone', androidDevice: 'Android device', accountAndServer: "Account and server", diagnostics: "Diagnostics", server: 'Server', account: 'Account', loginMethod: 'Sign-in method', protocol: 'Protocol', notConfigured: 'Not configured', notSignedIn: 'Not signed in',
     language: 'Language', languageSystem: 'System default', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Could not save compact conversation setting',
+    haptics: 'Haptic feedback', hapticsNote: 'Vibrate on send, long press and similar actions when allowed by the system.',
     compactHistory: 'Compact conversations', compactHistoryNote: 'Shortens tool history, keeping text and status. Requires Host support. Reopen the conversation after changing this.',
     chatAppearance: 'Chat appearance',
     chatAppearanceReset: 'Reset',

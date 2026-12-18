@@ -80,7 +80,7 @@ export function useSessionRouting({
       return
     }
     push(device.trusted && device.online
-      ? { name: 'connecting', deviceId: device.deviceId }
+      ? { name: 'connecting', deviceId: device.deviceId, manual: true }
       : { name: 'device', deviceId: device.deviceId })
   }, [push, reset, selectOfflineTrustedDevice])
 
@@ -223,6 +223,7 @@ export function useSessionRouting({
       name: 'connecting',
       deviceId: device.deviceId,
       sheet: true,
+      manual: true,
       ...(targetItem !== undefined
         ? { sessionId: targetItem.sessionId, sessionMode: targetItem.mode }
         : { openAttentionInbox: true }),

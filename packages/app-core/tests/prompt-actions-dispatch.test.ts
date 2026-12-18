@@ -29,6 +29,16 @@ vi.mock('expo-secure-store', () => ({
   deleteItemAsync: async () => undefined,
 }))
 vi.mock('../src/services/rpc-id', () => ({ createNativeRpcId: () => 'rpc-dispatch-1' }))
+const hapticMocks = vi.hoisted(() => ({
+  light: vi.fn(),
+  selection: vi.fn(),
+  result: vi.fn(),
+}))
+vi.mock('../src/ui/haptics', () => ({
+  triggerLightHaptic: hapticMocks.light,
+  triggerSelectionHaptic: hapticMocks.selection,
+  triggerResultHaptic: hapticMocks.result,
+}))
 
 import { createPromptActions } from '../src/state/prompt-actions'
 import { resolveOptimisticAcpTitle } from '../src/state/prompt-dispatch'
@@ -231,6 +241,84 @@ describe('prompt-actions sendMessage dispatch stages', () => {
       sessionId: session.sessionId,
       text: 'Compaction still running on host',
     })
+  })
+
+  it('plays a Harness send haptic only while the original session is still selected', async () => {
+    const session: RemoteSession = {
+      sessionId: 'harness:s-haptic',
+      backend: 'harness',
+      updatedAt: 1,
+      running: false,
+      blank: false,
+    }
+    let resolvePrompt!: () => void
+    const sessionPrompt = vi.fn(() => new Promise<void>(resolve => { resolvePrompt = resolve }))
+    const harness = createHarnessHarness(session, {
+      runtime: { connection: { requireProxy: () => ({ sessionPrompt }) } },
+    })
+
+    hapticMocks.selection.mockClear()
+    const pending = harness.actions.sendMessage('hello')
+    await vi.waitFor(() => expect(sessionPrompt).toHaveBeenCalledOnce())
+    harness.setState({
+      selectedSession: { ...session, sessionId: 'harness:s-other' },
+    })
+    harness.runtime.sessionLoadGeneration += 1
+    resolvePrompt()
+    expect(await pending).toBe('sent')
+    expect(hapticMocks.selection).not.toHaveBeenCalled()
+
+    const currentSession: RemoteSession = { ...session, sessionId: 'harness:s-current' }
+    const currentPrompt = vi.fn(async () => undefined)
+    const current = createHarnessHarness(currentSession, {
+      runtime: { connection: { requireProxy: () => ({ sessionPrompt: currentPrompt }) } },
+    })
+    expect(await current.actions.sendMessage('hello again')).toBe('sent')
+    expect(hapticMocks.selection).toHaveBeenCalledOnce()
+  })
+
+  it('plays an approval haptic only for a live response in the current session', async () => {
+    const session: RemoteSession = {
+      sessionId: 'harness:s-approval',
+      backend: 'harness',
+      updatedAt: 1,
+      running: false,
+      blank: false,
+    }
+    const approval: ChatItem = {
+      id: 'approval-1',
+      kind: 'approval',
+      sessionId: session.sessionId,
+      approvalId: 'req-1',
+      frameRpcId: 'rpc-1',
+      toolName: 'bash',
+      createdAt: 1,
+    }
+    let resolveApproval!: () => void
+    const respondApproval = vi.fn(() => new Promise<void>(resolve => { resolveApproval = resolve }))
+    const harness = createHarnessHarness(session, {
+      state: { messages: { [session.sessionId]: [approval] } },
+      runtime: { connection: { requireProxy: () => ({ respondApproval }) } },
+    })
+
+    hapticMocks.light.mockClear()
+    const pending = harness.actions.respondApproval('approval-1', 'allowed-once', session.sessionId)
+    await vi.waitFor(() => expect(respondApproval).toHaveBeenCalledOnce())
+    harness.setState({ selectedSession: { ...session, sessionId: 'harness:s-other' } })
+    harness.runtime.sessionLoadGeneration += 1
+    resolveApproval()
+    await pending
+    expect(hapticMocks.light).not.toHaveBeenCalled()
+
+    const liveSession: RemoteSession = { ...session, sessionId: 'harness:s-live' }
+    const live = createHarnessHarness(liveSession, {
+      state: { messages: { [liveSession.sessionId]: [{ ...approval, sessionId: liveSession.sessionId }] } },
+      runtime: {
+        connection: { requireProxy: () => ({ respondApproval: vi.fn(async () => undefined) }) },
+      },
+    })
+    await live.actions.respondApproval('approval-1', 'allowed-once', liveSession.sessionId)
+    expect(hapticMocks.light).toHaveBeenCalledOnce()
   })
 
   it.each(['cursor', 'pi'] as const)('rejects image attachments on %s ACP backend via rollback', async backend => {

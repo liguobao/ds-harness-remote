@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import { Check, Copy, Download, FileText } from 'lucide-react-native'
 import { StyleSheet, Text, View, Pressable } from 'react-native'
 import { strings as s } from '../../locales/i18n'
@@ -265,7 +265,7 @@ function ReplyCopy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false)
   return <Pressable accessibilityRole="button" accessibilityLabel={copied ? s.messageActions.copied : s.messageActions.copy}
     disabled={!text} hitSlop={8} style={{ minWidth: 32, minHeight: 32, alignItems: 'center', justifyContent: 'center' }}
-    onPress={async () => { await Clipboard.setStringAsync(text); setCopied(true) }}>
+    onPress={async () => { await copyText(text); setCopied(true) }}>
     {copied ? <Check size={14} color={colors.muted} /> : <Copy size={14} color={colors.muted} />}
   </Pressable>
 }

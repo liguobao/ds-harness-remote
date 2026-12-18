@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
@@ -659,7 +659,7 @@ export function WorkspaceFileViewer({
   const copyPath = async () => {
     setMenuOpen(false)
     if (messageAttachment) return
-    await Clipboard.setStringAsync(file)
+    await copyText(file)
     showNotice(t.tools.pathCopied)
   }
 
@@ -667,7 +667,7 @@ export function WorkspaceFileViewer({
     setMenuOpen(false)
     if (loading || error !== undefined || text === undefined) return
     try {
-      await Clipboard.setStringAsync(text)
+      await copyText(text)
       showNotice(t.messageActions.copied)
     } catch {
       Alert.alert(t.tools.copyContent, t.tools.failed)

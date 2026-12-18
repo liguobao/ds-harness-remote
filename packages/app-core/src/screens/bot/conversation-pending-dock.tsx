@@ -205,7 +205,7 @@ export interface BotConversationStatusStripsProps {
   queueItems: BotQueueItem[]
   onSelectTask: (taskId: string | undefined) => void
   onOpenSideChat: () => void
-  onSteerQueueItem: (id: string, rpcId?: string) => Promise<void>
+  onSteerQueueItem: (id: string, rpcId?: string) => Promise<boolean>
   perform: BotPerform
 }
 
@@ -277,6 +277,7 @@ export function BotConversationStatusStrips({
       {bot === undefined && queueItems.length > 0 && (
         <View style={{ paddingHorizontal: 14, paddingBottom: 4 }}>
           <QueueDock
+            sessionId={sessionId}
             items={queueItems}
             showSteer={botRunning || sessionRunning}
             disabled={disabled}

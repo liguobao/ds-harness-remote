@@ -69,7 +69,7 @@ export interface HostSessionsDrawerProps {
   /** 由 ChatScreen 统一协调硬件返回键顺序。 */
   backRef?: MutableRefObject<(() => boolean) | undefined>
   /** 由 ChatScreen 触发常驻 overlay 抽屉的平滑关闭动画。 */
-  closeRef?: MutableRefObject<((options?: { withHaptic?: boolean; force?: boolean }) => void) | undefined>
+  closeRef?: MutableRefObject<((options?: { force?: boolean }) => void) | undefined>
   /** 冷启动点选当前会话等显式动作时，同步解锁外层 dismissible 状态。 */
   onUnlockDismissible?: () => void
   /**
@@ -121,7 +121,7 @@ export interface HostSessionsDrawerBodyProps {
   onOpenAbout?: () => void
   onBotModeChange?: (botMode: boolean) => void
   onSelectBot?: (botId: string) => void
-  smoothClose: (withHaptic?: boolean, force?: boolean, unlockOnComplete?: boolean) => void
+  smoothClose: (force?: boolean, unlockOnComplete?: boolean) => void
   releaseFreeze: () => void
   resetRef: RefObject<(() => void) | undefined>
   backOverlayRef: RefObject<(() => boolean) | undefined>

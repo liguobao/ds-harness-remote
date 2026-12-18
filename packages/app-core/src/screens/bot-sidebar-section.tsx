@@ -11,8 +11,8 @@ import {
   View,
 } from 'react-native'
 import { useInputFocus } from '../ui/themed-text-input'
-import * as Clipboard from 'expo-clipboard'
-import * as Haptics from 'expo-haptics'
+import { copyText } from '../ui/copy-text'
+import { triggerLightHaptic } from '../ui/haptics'
 import {
   AlignLeft,
   ArrowLeftRight,
@@ -551,7 +551,7 @@ export function BotSidebarSection({
               accessibilityState={{ selected: isSelected }}
               onPress={() => onSelectBot(entry.id)}
               onLongPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                triggerLightHaptic()
                 setContextMenu({ kind: 'bot', id: entry.id })
               }}
               style={({ pressed }) => [
@@ -613,7 +613,7 @@ export function BotSidebarSection({
               accessibilityState={{ selected: isSelected }}
               onPress={() => onSelectBot(entry.id)}
               onLongPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                triggerLightHaptic()
                 setContextMenu({ kind: 'room', id: entry.id })
               }}
               style={({ pressed }) => [
@@ -692,7 +692,7 @@ export function BotSidebarSection({
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => onSelectBot(sid)}
                   onLongPress={() => {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                    triggerLightHaptic()
                     setContextMenu({ kind: 'agent', id: agent.id })
                   }}
                   style={({ pressed }) => [
@@ -864,7 +864,7 @@ export function BotModalsHost() {
       label: s.bots.copyId,
       onPress: () => {
         const targetId = menuBot?.id ?? menuRoom?.id ?? ''
-        if (targetId) void Clipboard.setStringAsync(targetId)
+        if (targetId) void copyText(targetId)
       },
     })
   }
@@ -1082,8 +1082,7 @@ function DsBotInstallCopyRow({ label, value }: { label: string; value: string })
         accessibilityRole="button"
         accessibilityLabel={`${s.plugins.copy}: ${value}`}
         onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined)
-          void Clipboard.setStringAsync(value).then(() => setCopied(true)).catch(() => undefined)
+          void copyText(value).then(() => setCopied(true)).catch(() => undefined)
         }}
         style={({ pressed }) => [styles.installCodeBox, pressed && styles.rowPressed]}
       >

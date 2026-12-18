@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg'
 import { strings as s } from '../../locales/i18n'
@@ -152,7 +152,7 @@ export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
           const lines = categories.map((label, idx) =>
             [label, ...series.map(entry => (Number.isFinite(entry.values[idx]) ? asText(entry.values[idx]) : ''))].map(escape).join(','),
           )
-          void Clipboard.setStringAsync([header, ...lines].join('\n'))
+          void copyText([header, ...lines].join('\n'))
         }}
       />
       <Button variant="quiet" label={s.bots.chartData} onPress={() => setTable(current => !current)} />

@@ -25,7 +25,7 @@ import {
 } from '../../lib/unified-diff'
 import { strings as t } from '../../locales/i18n'
 import { Button } from '../../ui/components'
-import { triggerLightHaptic } from '../../ui/haptics'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { elevationStyle } from '../../ui/platform-style'
 import { useResponsiveLayout } from '../../ui/responsive'
 import { spacing } from '../../ui/theme'
@@ -246,7 +246,6 @@ export function ChangesDiffViewer({
             accessibilityRole="button"
             accessibilityLabel={selectedFile.path}
             onPress={() => {
-              triggerLightHaptic()
               onCopyPath(selectedFile.path)
             }}
             style={({ pressed }) => [styles.copyPathButton, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
@@ -297,7 +296,7 @@ export function ChangesDiffViewer({
                 accessibilityRole="button"
                 accessibilityLabel={t.tools.changesQuoteFile}
                 onPress={() => {
-                  triggerLightHaptic()
+                  triggerSelectionHaptic()
                   onQuoteToComposer(formatDiffReference(selectedFile.path))
                 }}
                 style={({ pressed }) => [
@@ -405,7 +404,7 @@ export function ChangesDiffViewer({
                           accessibilityRole="button"
                           accessibilityLabel={t.tools.changesQuoteModify}
                           onPress={() => {
-                            triggerLightHaptic()
+                            triggerSelectionHaptic()
                             onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
                           }}
                           style={({ pressed }) => [

@@ -806,6 +806,7 @@ const esES = {
     title: "Ajustes", thisPhone: "este telefono", androidDevice: "dispositivo Android", accountAndServer: "Cuenta y servidor", diagnostics: "Diagnóstico", server: "Servidor", account: "Cuenta", loginMethod: "Método de inicio de sesión", protocol: "Protocolo", notConfigured: "No configurado", notSignedIn: "No iniciado sesión",
     language: "Idioma", languageSystem: "Seguir el sistema", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "No se pudo guardar la configuración de conversación compacta",
+    haptics: 'Respuesta háptica', hapticsNote: 'Vibrar al enviar o mantener pulsado si el sistema lo permite.',
     compactHistory: "Conversaciones compactas", compactHistoryNote: "Acorta el historial de la herramienta, manteniendo el texto y el estado. Requiere soporte de anfitrión. Vuelva a abrir la conversación después de cambiar esto.",
     chatAppearance: "Tipografía y color del chat",
     chatAppearanceReset: "Restablecer",

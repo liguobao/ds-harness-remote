@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type RefObject } from 'react'
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic, triggerMediumHaptic } from '../../ui/haptics'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import type { SessionGroupBy, SessionOrderBy } from '../../services/storage'
 import { computeDragReorderedSessionIds, isSessionRowPinned } from './drawer-sections'
@@ -79,11 +79,11 @@ export function useDrawerDragReorder({
     isPinned: boolean,
   ) => {
     if (ctxRef.current.searchQuery.trim() || sectionId.startsWith('recent:')) {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+      triggerLightHaptic()
       ctxRef.current.onOpenMenu(item)
       return
     }
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+    triggerMediumHaptic()
     setDragState({
       sessionId: item.sessionId,
       sectionId,
@@ -146,7 +146,7 @@ export function useDrawerDragReorder({
       })
       if (next !== undefined) {
         ctx.updateManualOrders(currentAccountKey, next, ctx.orderBy === 'updated')
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
+        triggerLightHaptic()
       }
     }
   }, [dragActiveRef])

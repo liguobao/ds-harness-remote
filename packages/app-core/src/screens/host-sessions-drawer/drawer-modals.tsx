@@ -1,6 +1,5 @@
 import { Modal, Text, View } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
-import * as Haptics from 'expo-haptics'
+import { copyText } from '../../ui/copy-text'
 import type { AgentBackend, RemoteSession, WorkspaceView } from '../../types'
 import { strings } from '../../locales/i18n'
 import { isSubagentSession } from '../../lib/session-kind'
@@ -278,9 +277,8 @@ export function DrawerModals({
         onCopySessionId={target => {
           void (async () => {
             try {
-              await Clipboard.setStringAsync(target.sessionId)
+              await copyText(target.sessionId)
               onSetToastMessage(strings.sessions.sessionIdCopied)
-              void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined)
             } catch {
               onSetToastMessage(strings.sessions.copyFailed)
             }

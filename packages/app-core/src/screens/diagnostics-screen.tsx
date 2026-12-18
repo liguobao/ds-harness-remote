@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import * as Application from 'expo-application'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { AlertTriangle, Check, Copy, Download, Globe, Laptop, Route, UserRound } from 'lucide-react-native'
 import appPackage from '../../package.json'
@@ -54,7 +54,7 @@ export function DiagnosticsScreen({ onBack, embedded = false }: { onBack: () => 
 
   const copyLog = async () => {
     try {
-      await Clipboard.setStringAsync(connectionLogText(appVersion))
+      await copyText(connectionLogText(appVersion))
       setCopied(true)
       Alert.alert(zhCN.settings.logCopied)
     } catch {

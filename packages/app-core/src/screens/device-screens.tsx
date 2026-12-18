@@ -1,3 +1,4 @@
+import { triggerResultHaptic } from '../ui/haptics'
 import { useEffect, useRef, useState } from 'react'
 import { dshWebServicePortsSchema } from '@ds-harness-remote/protocol'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
@@ -71,10 +72,11 @@ export function useLiveSessionStatus(enabled = true): void {
 const connectionStages = ['authenticating', 'transport', 'secure', 'loading'] as const satisfies readonly ConnectionStage[]
 const CONNECTION_STUCK_MS = 3000
 
-export function ConnectionScreen({ device, onBack, onConnected, embedded = false }: {
+export function ConnectionScreen({ device, onBack, onConnected, manual = false, embedded = false }: {
   device: RemoteDevice
   onBack: () => void
   onConnected: () => void
+  manual?: boolean
   embedded?: boolean
 }) {
   const selectedDevice = useAppStore(state => state.selectedDevice)
@@ -88,6 +90,7 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const [stuck, setStuck] = useState(false)
   const launchedAttempt = useRef(-1)
   const completedAttempt = useRef(-1)
+  const reportedAttempt = useRef(-1)
   const leaving = useRef(false)
   const onConnectedRef = useRef(onConnected)
   onConnectedRef.current = onConnected
@@ -106,12 +109,23 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const compactHero = landscape || compactHeight
 
   useEffect(() => {
+    // The store can publish 'connected' before connect() finishes saving the device.
+    // Report once, before navigation unmounts this screen. Automatic retries stay quiet.
+    const report = (result: 'success' | 'error') => {
+      if ((!manual && attempt === 0) || leaving.current || launchedAttempt.current !== attempt
+        || reportedAttempt.current === attempt) return
+      reportedAttempt.current = attempt
+      triggerResultHaptic(result)
+    }
+    const complete = () => {
+      if (completedAttempt.current === attempt) return
+      completedAttempt.current = attempt
+      report('success')
+      onConnectedRef.current()
+    }
     const current = useAppStore.getState()
     if (current.selectedDevice?.deviceId === device.deviceId && current.connection.phase === 'connected') {
-      if (completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      complete()
       return
     }
     if (current.selectedDevice?.deviceId === device.deviceId
@@ -120,17 +134,19 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
     launchedAttempt.current = attempt
     let active = true
     void connect(device).then(async connected => {
-      if (!connected) return
+      if (!connected) {
+        const state = useAppStore.getState()
+        if (state.selectedDevice?.deviceId === device.deviceId && state.connection.phase === 'offline'
+          && state.connection.error) report('error')
+        return
+      }
       // Match the Plugin hand-off: let assistive technology and the visible
       // progress state announce completion before replacing this screen.
       await new Promise(resolve => setTimeout(resolve, 220))
-      if (active && !leaving.current && completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      if (active && !leaving.current) complete()
     })
     return () => { active = false }
-  }, [attempt, connect, connection.phase, device, selectedDevice?.deviceId])
+  }, [attempt, connect, connection.phase, device, manual, selectedDevice?.deviceId])
 
   const currentStage = connectionStage ?? 'authenticating'
   const selectedProbe = probeTransportForMode(connection.stats.mode)

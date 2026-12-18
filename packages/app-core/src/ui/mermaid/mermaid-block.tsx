@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../copy-text'
 import { Code, Maximize2, Shapes, X } from 'lucide-react-native'
 import { SvgXml } from 'react-native-svg'
 import { WebView } from 'react-native-webview'
@@ -46,7 +46,7 @@ export const MermaidBlock = memo(function MermaidBlock({ code }: { code: string 
 
   const copy = useCallback(async () => {
     try {
-      await Clipboard.setStringAsync(source)
+      await copyText(source)
       setCopied(true)
       if (copyTimer.current) clearTimeout(copyTimer.current)
       copyTimer.current = setTimeout(() => setCopied(false), COPY_RESET_MS)

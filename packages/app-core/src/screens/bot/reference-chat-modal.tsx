@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useInputFocus } from '../../ui/themed-text-input'
-import * as Haptics from 'expo-haptics'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { CalendarDays, ImagePlus, MessageCircle, MessageSquare, Paperclip, Search, X } from 'lucide-react-native'
 import { strings } from '../../locales/i18n'
 import type { BotState } from '../../services/bot-catalog'
@@ -159,7 +159,7 @@ export function ReferenceChatModal({
   const isEmpty = groups.bots.length === 0 && groups.conversations.length === 0
 
   const handleSelect = (item: ReferenceChatCandidate) => {
-    void Haptics.selectionAsync().catch(() => undefined)
+    triggerSelectionHaptic()
     onPick(item.mentionText, item)
     onClose()
   }

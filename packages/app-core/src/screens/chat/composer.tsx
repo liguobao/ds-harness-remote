@@ -199,10 +199,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
               accessibilityLabel={strings.chat.moreActions}
               accessibilityState={{ disabled: composerDisabled }}
               disabled={composerDisabled}
-              onPress={() => {
-                triggerLightHaptic()
-                onOpenActions()
-              }}
+              onPress={onOpenActions}
               hitSlop={6}
               style={({ pressed }) => [styles.plusButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
             >
@@ -215,10 +212,7 @@ export function ChatComposer({ backend, draft, quotes, onRemoveQuote, headerSlot
                   accessibilityLabel={strings.chat.quickPrompts}
                   accessibilityState={{ disabled: composerDisabled }}
                   disabled={composerDisabled}
-                  onPress={() => {
-                    triggerLightHaptic()
-                    onOpenPrompts()
-                  }}
+                  onPress={onOpenPrompts}
                   hitSlop={6}
                   style={({ pressed }) => [styles.composerShortcutButton, pressed && styles.plusPressed, composerDisabled && styles.plusDisabled]}
                 >

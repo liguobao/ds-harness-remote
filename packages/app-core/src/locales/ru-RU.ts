@@ -817,6 +817,7 @@ const ruRU = {
     title: 'Настройки', thisPhone: 'Этот телефон', androidDevice: 'Android-устройство', accountAndServer: "Аккаунт и сервер", diagnostics: "Диагностика", server: 'Сервер', account: 'Аккаунт', loginMethod: 'Способ входа', protocol: 'Протокол', notConfigured: 'Не настроено', notSignedIn: 'Вход не выполнен',
     language: 'Язык', languageSystem: 'Как в системе', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Не удалось сохранить настройку компактных диалогов',
+    haptics: 'Тактильный отклик', hapticsNote: 'Вибрация при отправке и долгом нажатии, если разрешено системой.',
     compactHistory: 'Компактные диалоги', compactHistoryNote: 'Сокращает историю инструментов, сохраняя текст и статусы. Требуется поддержка на хосте. После изменения откройте диалог заново.',
     chatAppearance: 'Оформление чата',
     chatAppearanceReset: 'Сбросить',

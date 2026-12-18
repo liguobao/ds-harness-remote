@@ -519,6 +519,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             queue={bot !== undefined && queueItems.length > 0 && (
               <QueueDock
                 key={session.sessionId}
+                sessionId={session.sessionId}
                 collapsible
                 items={queueItems}
                 showSteer={botRunning || sessionRunning}
