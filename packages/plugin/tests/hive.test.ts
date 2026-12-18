@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { SafeLogger } from '../src/logging.js'
 import { HiveHost } from '../src/hive/host.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -44,6 +45,30 @@ describe('DSH Go Hive', () => {
     expect(on.codex.call).not.toHaveBeenCalled()
     expect(on.acp.call).not.toHaveBeenCalled()
     expect(on.acp.callHive).not.toHaveBeenCalled()
+  })
+
+  it('reports rejected sends without leaking values, arbitrary keys or operation names', async () => {
+    const { hive, codex } = fixture()
+    const logger = new SafeLogger({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() })
+    const warn = vi.spyOn(logger, 'warn')
+    const secret = 'sensitive-test-data'
+    const open = { op: 'room-open', agents: ['codex'], text: secret }
+    await runScenarios([
+      { name: 'mode', request: { ...open, modes: { [secret]: secret } }, field: 'modes' },
+      { name: 'extra key', request: { ...open, [secret]: secret }, field: 'request' },
+      { name: 'members', request: { ...open, agents: Array(5).fill('codex') }, field: 'agents' },
+      { name: 'length', request: { op: 'room-say', room: secret, text: secret.repeat(1000) }, field: 'text' },
+      { name: 'unknown operation', request: { op: secret } },
+    ].map(({ name, request, field }) => ({ name, run: async () => {
+      warn.mockClear()
+      const reply = await hive.call(envelope(request), logger)
+      expect(reply).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+      if (field) expect(warn.mock.calls[0]?.[1]).toMatchObject({ operation: request.op, field })
+      else expect(warn).not.toHaveBeenCalled()
+      expect(JSON.stringify([reply, warn.mock.calls])).not.toContain(secret)
+    } })))
+    expect(codex.call).not.toHaveBeenCalled()
+    hive.close()
   })
 
   it('revokes Hive on an existing connection and starts fresh when enabled again', async () => {

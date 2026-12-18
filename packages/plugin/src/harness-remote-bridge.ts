@@ -468,7 +468,7 @@ export class HarnessRemoteBridge {
     }
     if (this.hive && params.endpoint === 'agentBackends/call') {
       this.lifetime.signal.throwIfAborted()
-      return { ok: true, value: await this.hive.call(params.payload) }
+      return { ok: true, value: await this.hive.call(params.payload, this.logger) }
     }
     this.assertAllowed(params.endpoint)
     if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')

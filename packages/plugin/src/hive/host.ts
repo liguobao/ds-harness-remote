@@ -5,6 +5,7 @@ import type { AcpPeerBridge } from '../acp/peer-bridge.js'
 import { acpBackendLabel } from '../acp/virtual-catalog.js'
 import { extractText } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
+import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
@@ -37,6 +38,36 @@ const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: n
 type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
 type AcpPeer = Pick<AcpPeerBridge, 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
+
+// Never echo a peer-supplied operation, unknown key, map index or Zod message.
+// Only the schema's own field names and fixed classifications may leave here.
+function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: SafeLogger) {
+  const request = record(record(record(payload).args).request)
+  const schema = hiveRequest.options.find(option => option.shape.op.value === request.op)
+  const operation = schema?.shape.op.value ?? 'unknown'
+  const field = Object.keys(schema?.shape ?? {}).find(key => key === issue.path[2]) ?? 'request'
+  const reason = issue.code
+  let hint = 'Unsupported Agent operation or arguments.'
+  if (field === 'mode' || field === 'modes') {
+    hint = 'Use the default permission mode for every member (Auto for Codex).'
+  } else if ((field === 'agents' || field === 'first') && reason === 'too_big') {
+    hint = `Select at most ${issue.maximum} members.`
+  } else if (field === 'text' && reason === 'too_big') {
+    hint = `Shorten the room message to ${issue.maximum} characters or fewer.`
+  } else if (field === 'cwd' || field === 'folders') {
+    hint = 'Select an existing workspace on the host.'
+  } else if (field === 'placement') {
+    hint = 'Wait for the current turn to finish before sending another message.'
+  } else if (field === 'feed') {
+    hint = 'Reconnect to Hive in DSH Go before opening this session.'
+  } else if (issue.code === 'unrecognized_keys' && (
+    (operation === 'room-say' && issue.keys.includes('files')) || (operation === 'submit' && issue.keys.includes('images'))
+  )) {
+    hint = 'Only text messages are supported here.'
+  }
+  if (operation !== 'unknown') logger?.warn('hive request rejected', { operation, field, reason })
+  return { ok: false as const, error: { code: 'unsupported', message: `${hint} [${operation}.${field}/${reason}]` } }
+}
 
 class Session {
   readonly key: string
@@ -304,9 +335,11 @@ export class HiveHost {
     } finally { this.opening = false }
   }
 
-  async call(payload: unknown) {
+  async call(payload: unknown, logger?: SafeLogger): Promise<
+    { ok: true; result: unknown; error?: never } | { ok: false; result?: never; error: { code: string; message: string } }
+  > {
     const parsed = hiveEnvelope.safeParse(payload)
-    if (!parsed.success) return { ok: false, error: { code: 'unsupported', message: 'Unsupported Agent operation or arguments.' } }
+    if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0]!, logger)
     try {
       return { ok: true, result: await this.dispatch(parsed.data.args.request) }
     } catch {

@@ -134070,7 +134070,7 @@ var HarnessRemoteBridge = class {
     }
     if (this.hive && params.endpoint === "agentBackends/call") {
       this.lifetime.signal.throwIfAborted();
-      return { ok: true, value: await this.hive.call(params.payload) };
+      return { ok: true, value: await this.hive.call(params.payload, this.logger) };
     }
     this.assertAllowed(params.endpoint);
     if (core03Streams.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
@@ -136526,6 +136526,31 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
 var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
+function rejectedRequest(payload, issue2, logger2) {
+  const request2 = record5(record5(record5(payload).args).request);
+  const schema = hiveRequest.options.find((option) => option.shape.op.value === request2.op);
+  const operation = schema?.shape.op.value ?? "unknown";
+  const field = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
+  const reason = issue2.code;
+  let hint = "Unsupported Agent operation or arguments.";
+  if (field === "mode" || field === "modes") {
+    hint = "Use the default permission mode for every member (Auto for Codex).";
+  } else if ((field === "agents" || field === "first") && reason === "too_big") {
+    hint = `Select at most ${issue2.maximum} members.`;
+  } else if (field === "text" && reason === "too_big") {
+    hint = `Shorten the room message to ${issue2.maximum} characters or fewer.`;
+  } else if (field === "cwd" || field === "folders") {
+    hint = "Select an existing workspace on the host.";
+  } else if (field === "placement") {
+    hint = "Wait for the current turn to finish before sending another message.";
+  } else if (field === "feed") {
+    hint = "Reconnect to Hive in DSH Go before opening this session.";
+  } else if (issue2.code === "unrecognized_keys" && (operation === "room-say" && issue2.keys.includes("files") || operation === "submit" && issue2.keys.includes("images"))) {
+    hint = "Only text messages are supported here.";
+  }
+  if (operation !== "unknown") logger2?.warn("hive request rejected", { operation, field, reason });
+  return { ok: false, error: { code: "unsupported", message: `${hint} [${operation}.${field}/${reason}]` } };
+}
 var Session2 = class {
   constructor(feeds, sessionId, cwd2, agent) {
     this.feeds = feeds;
@@ -136802,9 +136827,9 @@ var HiveHost = class {
       this.opening = false;
     }
   }
-  async call(payload) {
+  async call(payload, logger2) {
     const parsed = hiveEnvelope.safeParse(payload);
-    if (!parsed.success) return { ok: false, error: { code: "unsupported", message: "Unsupported Agent operation or arguments." } };
+    if (!parsed.success) return rejectedRequest(payload, parsed.error.issues[0], logger2);
     try {
       return { ok: true, result: await this.dispatch(parsed.data.args.request) };
     } catch {
