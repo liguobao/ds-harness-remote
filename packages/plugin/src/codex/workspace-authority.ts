@@ -227,6 +227,8 @@ export class CodexWorkspaceAuthorityService {
       for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
         const result = sanitizeThreadList(await this.callUpstream('thread/list', {
           limit: CODEX_PAGE_LIMIT,
+          // Match the mobile catalog when deriving exact fallback roots.
+          modelProviders: [],
           sortKey: 'updated_at',
           sortDirection: 'desc',
           archived: false,
@@ -276,7 +278,8 @@ export class CodexWorkspaceAuthorityService {
     let cursor: string | null | undefined
     for (let page = 0; page < MAX_CODEX_PAGES; page += 1) {
       const result = sanitizeThreadList(await this.callUpstream('thread/list', {
-        limit: 100,
+        limit: CODEX_PAGE_LIMIT,
+        modelProviders: [],
         sortKey: 'updated_at',
         sortDirection: 'desc',
         archived: false,

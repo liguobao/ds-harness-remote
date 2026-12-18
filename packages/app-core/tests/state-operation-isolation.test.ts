@@ -358,6 +358,27 @@ describe('workspace operation isolation', () => {
       } }))), prepare)
   })
 
+  it('keeps the Codex catalog refresh across thread restoration but not a new mutation', async () => {
+    const opening = 'session:codex:restored'
+    await runScenarios([
+      { name: 'open starts', before: undefined, after: opening, applied: true },
+      { name: 'open finishes', before: opening, after: undefined, applied: true },
+      { name: 'send starts', before: opening, after: 'send-message', applied: false },
+    ].map(({ name, before, after, applied }) => ({ name, run: async () => {
+      const fixture = workspaceFixture()
+      fixture.set({ busyAction: before })
+      const response = deferred<{ workspaces: WorkspaceView[]; sessions: never[] }>()
+      mocks.loadCodex.mockReturnValueOnce(response.promise)
+      const refresh = fixture.get().refreshWorkspaces('codex')
+      await vi.waitFor(() => expect(mocks.loadCodex).toHaveBeenCalledOnce())
+      fixture.set({ busyAction: after })
+      response.resolve({ workspaces: [workspace('fresh', 'codex')], sessions: [] })
+      await refresh
+      expect(fixture.get().workspaces.some(item => item.workspaceId === 'fresh')).toBe(applied)
+      expect(fixture.get().busyAction).toBe(after)
+    } })), prepare)
+  })
+
   it('ignores catalog results and failures after another category opens', async () => {
     await runScenarios(['success', 'error'].map(outcome => ({ name: outcome, run: async () => {
       const fixture = workspaceFixture()

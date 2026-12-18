@@ -177,6 +177,20 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
     })))
   })
 
+  it('revalidates a previous provider’s fallback workspace and thread without widening its root', async () => {
+    const cwd = makeTempDir('codex-provider-')
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      if (method === 'thread/read') throw new RpcError('CODEX_THREAD_BUSY', 'Busy')
+      expect(method).toBe('thread/list')
+      expect(params).toMatchObject({ modelProviders: [], archived: false })
+      return { data: [{ id: 'previous', cwd }] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+    await expect(service.readKnownThread('previous')).resolves.toMatchObject({ cwd })
+    await expect(service.readKnownThread('unknown')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+  })
+
   it('enforces workspace-path-guard across thread/start, dsh/directoryList, thread/list, thread/read, and resolveThreadWorkspace', async () => {
     const fakeHome = makeTempDir('codex-guard-home-')
     const fakeDshHome = join(fakeHome, '.dsh')

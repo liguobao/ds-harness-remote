@@ -38,7 +38,7 @@ import { browseKey, browseScope, getCachedSessionMessages, recordHandoffOrigin, 
 import type { AgentBackend, ChatItem, RemoteSession, WorkspaceView } from '../types'
 import { syncActiveCodexTurn } from './codex-reconcile'
 import { withCodexPermissionState } from './codex-session-state'
-import { foldHistory, settleTurnItems } from './event-reducer'
+import { foldHistory, hasVisibleMessageText, settleTurnItems } from './event-reducer'
 import { inboxRpcIds, isPendingInteraction, isSettledEphemeralInteraction, mergeHistoryAndLive, oldestSeq, prependHistory, reconcileDeliveryStates, reconcileUserQuestionsProjection, reuseUnchangedChatItems } from './message-helpers'
 import type { SessionAccess } from './session-runtime'
 import { applyFeedback, latestHistoryLifecycle, record } from './session-state'
@@ -47,10 +47,22 @@ import type { AppState, HandoffSessionResult } from './store-state'
 export const ACP_PAGE_SIZE = 60
 const BUILT_IN_ACP_HISTORY_BACKENDS = new Set<string>(ACP_BUILT_IN_BACKENDS.filter(backend => backend !== 'cursor'))
 const AUTO_HISTORY_PAGES = 3
+const CODEX_CONTEXT_PROMPTS = 8
 export const cachedSnapshotItems = new WeakSet<ChatItem>()
 
 function isHistoryPrompt(item: ChatItem): boolean {
   return item.kind === 'message' && item.role === 'user' && !item.id.startsWith('local:')
+}
+
+// The fast Codex tail counts tool results and reasoning against its 16 rows.
+// Prefetch recent conversation within the existing three-page background budget.
+function needsCodexContext(state: AppState, id: string): boolean {
+  if (state.selectedSession?.backend !== 'codex' || !state.historyHasMore) return false
+  let prompts = 0
+  for (const item of state.messages[id] ?? []) {
+    if (isHistoryPrompt(item) && ++prompts >= CODEX_CONTEXT_PROMPTS) return false
+  }
+  return true
 }
 
 function canFillTurn(state: AppState, id: string): boolean {
@@ -620,15 +632,21 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       }
       const cachedPage = runtime.browsePages.get(pageKey(session.sessionId))
       const cachedItems = inMemoryMessages?.length ? preservedMessages ?? [] : []
-      const cachedIds = new Set(cachedItems.map(item => item.id))
+      const cachedById = new Map(cachedItems.map(item => [item.id, item]))
       let contiguousCache = false
       const browseLive = (items: import('../types').ChatItem[], existing: import('../types').ChatItem[]) => {
-        contiguousCache = items.some(item => cachedIds.has(item.id))
+        // A live Codex echo can overlap a fresh tail even after a gap in the
+        // persisted records. Only matching history positions bridge the gap.
+        contiguousCache = items.some(item => {
+          const cached = cachedById.get(item.id)
+          return cached !== undefined && (session.backend !== 'codex'
+            || (item.nativeSeq !== undefined && cached.nativeSeq === item.nativeSeq))
+        })
         // When the tail no longer overlaps, pagination starts from the new tail.
         // Retain live/optimistic rows and pending approvals/questions, not a misleading gap in cached history.
         const retained = contiguousCache
           ? existing
-          : existing.filter(item => !cachedIds.has(item.id) || item.id.startsWith('local:') || isPendingInteraction(item))
+          : existing.filter(item => !cachedById.has(item.id) || item.id.startsWith('local:') || isPendingInteraction(item))
         return retained.filter(item => !isSettledEphemeralInteraction(item))
       }
       runtime.clearCodexRecoveryTimer()
@@ -1174,11 +1192,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!current()) return false
         runtime.offlineOnlySessionIds.delete(session.sessionId)
         const opened = await finishOpen()
-        if (opened && current() && options?.fillCompletedTurn !== false && completed && !hasPrompt
+        if (opened && current() && options?.fillCompletedTurn !== false && completed
+          && (!hasPrompt || needsCodexContext(get(), session.sessionId))
           && get().historyHasMore && canFillTurn(get(), session.sessionId)) {
-          set({ historyTurnIncomplete: true })
+          if (!hasPrompt) set({ historyTurnIncomplete: true })
+          const before = get().oldestLoadedSeq
           setTimeout(() => {
-            if (current() && get().historyTurnIncomplete) void get().loadOlderHistory('auto')
+            if (current() && get().oldestLoadedSeq === before) void get().loadOlderHistory('auto')
           }, 0)
         }
         return opened
@@ -2198,11 +2218,13 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
       const current = () => generation === runtime.sessionLoadGeneration && connectionGeneration === runtime.connectionGeneration
         && get().selectedSession?.sessionId === id
       const filling = mode !== 'page'
-      const budget = mode === 'auto' ? AUTO_HISTORY_PAGES : mode === 'page' ? 1 : Infinity
+      const budget = mode === 'turn' ? Infinity
+        : mode === 'auto' || session.backend === 'codex' ? AUTO_HISTORY_PAGES : 1
       set({ historyLoadingOlder: true })
       try {
         for (let pageIndex = 0; pageIndex < budget; pageIndex++) {
-          if (filling && (!get().historyTurnIncomplete || !canFillTurn(get(), id))) {
+          const prefetch = mode === 'auto' && needsCodexContext(get(), id)
+          if (filling && ((!get().historyTurnIncomplete && !prefetch) || !canFillTurn(get(), id))) {
             set({ historyTurnIncomplete: false })
             return
           }
@@ -2288,7 +2310,14 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             historyTurnIncomplete: state.historyTurnIncomplete && hasMore && !items.some(isHistoryPrompt),
             oldestLoadedSeq: older ?? beforeSeq,
           }))
-          if (!get().historyTurnIncomplete || older === undefined) return
+          if (!hasMore || older === undefined) return
+          if (mode === 'page') {
+            // A byte-limited page can consist entirely of collapsed tool
+            // activity. Keep the rows and continue to visible conversation.
+            if (session.backend !== 'codex' || items.some(item => item.kind === 'message'
+              && !item.context && !item.usageOnly
+              && (hasVisibleMessageText(item.text) || item.images?.length || item.files?.length))) return
+          }
           beforeSeq = older
         }
       } catch (error) {
