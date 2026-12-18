@@ -34,7 +34,7 @@ describe('DSH Go Hive', () => {
     await runScenarios([
       { name: 'persistent permission', request: { op: 'permission', key: 'x', requestId: 'a', decision: { kind: 'allow-always' } } },
       { name: 'guest permission override', request: { op: 'room-open', agents: ['claude', 'claude@guest'], text: 'x', modes: { 'claude@guest': 'bypassPermissions' } } },
-      { name: 'full access room', request: { op: 'room-open', agents: ['codex'], text: 'x', modes: { codex: 'full-access' } } },
+      { name: 'full access guest', request: { op: 'room-open', agents: ['claude', 'codex@guest'], text: 'x', modes: { 'codex@guest': 'full-access' } } },
       { name: 'full access ACP', request: { op: 'open', backend: 'claude', mode: 'full-access', feed: true, target: { kind: 'create' } } },
       { name: 'operator command', request: { op: 'install', backend: 'codex' } },
       { name: 'unconfigured adapter', request: { op: 'open', backend: 'acp:unknown', feed: true, target: { kind: 'create' } } },
@@ -96,6 +96,20 @@ describe('DSH Go Hive', () => {
     expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true })
     codex.call.mockResolvedValueOnce({ turn: { id: 'turn' } })
     expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+    hive.close()
+  })
+
+  it('requires Codex to confirm full access before any room prompt, without replaying the change', async () => {
+    const { hive, codex } = fixture()
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' },
+      sandbox: 'workspace-write', approvalPolicy: 'on-request' })
+    const result = await hive.call(envelope({ op: 'room-open', agents: ['codex'], text: 'x', cwd: '/project',
+      modes: { codex: 'full-access' } }))
+    expect(result.ok).toBe(false)
+    expect(codex.call.mock.calls).toEqual([[{ method: 'thread/start', params: {
+      cwd: '/project', permissionPreset: 'danger-full-access',
+    } }]])
+    expect(codex.closeStream).toHaveBeenCalledOnce()
     hive.close()
   })
 

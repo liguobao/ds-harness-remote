@@ -117,7 +117,7 @@ class Session {
   }
 
   view() {
-    const options = this.agent.acp ? goOptions(this.options) : this.options
+    const options = this.agent.acp || this.agent.id === 'dsh' ? goOptions(this.options) : this.options
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
       instanceId: this.key, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
@@ -267,6 +267,22 @@ export class HiveHost {
     return agent
   }
 
+  async consumeDshApproval(clientId: string, frame: JsonRecord, signal: AbortSignal): Promise<boolean> {
+    if (this.closed || frame.type !== 'waterfall' || frame.event !== 'approval/request' || typeof frame.agentId !== 'string') return false
+    const session = this.sessions.get('dsh/' + frame.agentId)
+    if (!session?.native || !session.syntheticBypass || !session.busy) return false
+    try {
+      return await session.native.allowOnce(clientId, frame, signal, () =>
+        !this.closed && session.syntheticBypass && this.sessions.get(session.key) === session)
+    } catch {
+      if (!this.closed && this.sessions.get(session.key) === session && session.syntheticBypass) {
+        this.changeBypass(session, false)
+        session.room?.recordMode(session)
+      }
+      return false
+    }
+  }
+
   consumeAcp(data: AgentAcpFrameData | AgentAcpStreamClosedData): boolean {
     // ACP uses session-scoped frame ids and the original stream id on close.
     const session = this.streams.get(data.streamId)
@@ -367,7 +383,8 @@ export class HiveHost {
 
   private async setMode(session: Session, mode: DirectMode) {
     if (this.closed || this.streams.get(session.streamId) !== session) throw new Error('closed')
-    if (session.agent.acp && mode === bypass) {
+    if (!acceptsMode(session.agent, mode)) throw new ModeUnavailable()
+    if ((session.agent.acp || session.native) && mode === bypass) {
       if (session.modeChange !== 'idle') throw new Error('busy')
       this.changeBypass(session, true)
       await this.settleTools(session)
@@ -447,7 +464,9 @@ export class HiveHost {
           cwd = hiveFolder.parse(record(roots[0]).path)
         }
         if (this.closed) throw new Error('closed')
-        result = await this.peer.call({ method: 'thread/start', params: { cwd } })
+        result = await this.peer.call({ method: 'thread/start', params: {
+          cwd, ...(forRoom && mode === 'full-access' ? { permissionPreset: 'danger-full-access' } : {}),
+        } })
       }
       if (this.closed) throw new Error('closed')
       const thread = record(record(result).thread)
@@ -458,7 +477,7 @@ export class HiveHost {
       }
       if (agent.id === 'codex') {
         session.nativeMode = confirmedCodexMode(result)
-        session.options = forRoom ? codexOptions.filter(option => option.id === 'auto') : codexOptions
+        session.options = codexOptions
       } else if (agent.acp) {
         const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
           backend: agent.acp, sessionId: session.sessionId,
@@ -472,6 +491,7 @@ export class HiveHost {
       session.state()
       try {
         if (agent.id === 'dsh') {
+          session.nativeMode = 'default'
           session.native = new DshSession(this.dsh!, session.sessionId)
           await session.native.follow(this.lifetime.signal, (kind, answer) => {
             if (!session.busy || this.closed) return
@@ -484,6 +504,9 @@ export class HiveHost {
           await this.acp!.openStream({ streamId: session.streamId, sessionId: session.sessionId })
         } else await this.peer.openStream({ streamId: session.streamId, threadId: session.sessionId })
         if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
+        // A new room thread must confirm full access on creation. Never retry
+        // an ambiguous elevation through thread/resume.
+        if (forRoom && agent.id === 'codex' && mode === 'full-access' && session.mode !== mode) throw new ModeUnavailable()
         // Go sends 'default' even for adapters without a permission picker.
         const backendDefault = mode === 'default' && (!session.options.length ||
           (forRoom && session.mode && !session.options.some(option => option.id === 'default')))

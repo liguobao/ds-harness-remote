@@ -5,8 +5,7 @@ import { array, record, string, type JsonRecord } from '../virtual-harness-core.
 const acpModes = z.enum(['default', 'plan', 'auto', 'acceptEdits', 'accept-edits', 'read-only', 'agent', 'ask', 'build', 'code'])
 const codexModes = z.enum(['auto', 'full-access'])
 export const bypass = 'bypassPermissions'
-export const roomMode = z.union([acpModes, z.literal('accept_edits'), z.literal(bypass)])
-export const directMode = z.union([roomMode, codexModes])
+export const directMode = z.union([acpModes, z.literal('accept_edits'), z.literal(bypass), codexModes])
 export type DirectMode = z.infer<typeof directMode>
 export interface ModeOption { id: DirectMode; label: string }
 export const codexOptions: ModeOption[] = [{ id: 'auto', label: 'Auto' }, { id: 'full-access', label: 'Full Access' }]
@@ -18,7 +17,7 @@ function acceptsAcpMode(backend: string, mode: DirectMode) {
 
 export function acceptsMode(agent: { id: string; acp?: string }, mode: DirectMode) {
   if (agent.id === 'codex') return codexModes.safeParse(mode).success
-  return agent.acp ? mode === bypass || acceptsAcpMode(agent.acp, mode) : mode === 'default'
+  return agent.acp ? mode === bypass || acceptsAcpMode(agent.acp, mode) : agent.id === 'dsh' && (mode === 'default' || mode === bypass)
 }
 
 export function confirmedCodexMode(result: unknown): DirectMode | undefined {

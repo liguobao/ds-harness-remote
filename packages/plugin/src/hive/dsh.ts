@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { HarnessRemoteBridge } from '../harness-remote-bridge.js'
 import type { LocalTypertGateway } from '../typert-gateway-contract.js'
-import { array, record, string } from '../virtual-harness-core.js'
+import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
 import { assertAllowedWorkspacePath } from '../workspace-path-guard.js'
 
 export interface DshCarrier {
@@ -52,6 +52,9 @@ export async function createDsh(carrier: DshCarrier, requested: string | undefin
 export class DshSession {
   private readonly stop = new AbortController()
   private current?: number
+  private readonly asked = new Map<string, { callId: string; toolName: string }>()
+  private readonly answered = new Set<string>()
+  private readonly waiting = new Set<() => void>()
   private pending?: { requestId: string; turn?: number; answer?: string }
   constructor(private readonly carrier: DshCarrier, private readonly sessionId: string) {}
 
@@ -96,6 +99,45 @@ export class DshSession {
     }
   }
 
+  // The session audit stream and the owner's $events stream are independent.
+  // Match both before answering. A native UI can also prompt this session.
+  async allowOnce(clientId: string, frame: JsonRecord, signal: AbortSignal, enabled: () => boolean) {
+    const { eventId } = frame
+    const { callId, toolName } = record(frame.request)
+    const pending = this.pending
+    if (!pending || !clientId || frame.agentId !== this.sessionId || typeof eventId !== 'string' || !eventId ||
+      typeof callId !== 'string' || !callId || typeof toolName !== 'string' ||
+      !['bash', 'read', 'write', 'edit', 'apply_patch', 'glob', 'grep', 'web_fetch', 'web_search'].includes(toolName)) return false
+    if (this.answered.has(eventId)) return true
+    const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId && ask.toolName === toolName)
+    if (!match() && !signal.aborted && !this.stop.signal.aborted) {
+      await new Promise<void>(resolve => {
+        const done = () => {
+          clearTimeout(timer)
+          this.waiting.delete(check)
+          signal.removeEventListener('abort', done)
+          this.stop.signal.removeEventListener('abort', done)
+          resolve()
+        }
+        const check = () => { if (this.pending !== pending || match()) done() }
+        const timer = setTimeout(done, 1000)
+        this.waiting.add(check)
+        signal.addEventListener('abort', done, { once: true })
+        this.stop.signal.addEventListener('abort', done, { once: true })
+      })
+    }
+    const audit = match()
+    if (!audit || signal.aborted || this.stop.signal.aborted || !enabled() || this.pending !== pending ||
+      this.current === undefined || pending.turn !== this.current || this.answered.has(eventId) || this.answered.size >= 2048) return false
+    this.asked.delete(audit[0])
+    this.answered.add(eventId)
+    const result = await this.carrier.bridge.call({ endpoint: '$events/result', payload: { args: {
+      clientId, eventId, outcome: { kind: 'result', value: 'allowed-once' },
+    } } })
+    if (!result.ok) throw new Error('approval-unconfirmed')
+    return true
+  }
+
   async cancel() {
     if (this.current === undefined || this.pending?.turn !== this.current) return false
     const result = await call(this.carrier, 'session/cancel', { sessionId: this.sessionId })
@@ -126,6 +168,14 @@ export class DshSession {
           } else {
             return // mixed turn: do not publish another caller's output
           }
+        } else if (event.type === 'approval/asked' && this.current !== undefined && this.pending?.turn === this.current) {
+          const { id, callId, toolName } = data
+          if (this.asked.size < 256 && typeof id === 'string' && id && typeof callId === 'string' && typeof toolName === 'string') {
+            this.asked.set(id, { callId, toolName })
+            for (const check of this.waiting) check()
+          }
+        } else if (event.type === 'approval/decided' && typeof data.id === 'string') {
+          this.asked.delete(data.id)
         } else if (this.current !== undefined && data.turn === this.current) {
           const own = this.pending?.turn === this.current
           if (event.type === 'assistant/message' && own && !data.interrupted) {
@@ -134,9 +184,11 @@ export class DshSession {
             if (text) this.pending!.answer = text.slice(0, 32768)
           } else if (event.type === 'turn/end') {
             this.current = undefined
+            this.asked.clear()
             if (!own) continue
             const answer = this.pending!.answer
             this.pending = undefined
+            for (const check of this.waiting) check()
             const kind = record(data.reason).kind
             complete(kind === 'completed' ? 'completed' : kind === 'aborted' ? 'cancelled' : 'failed', answer)
           }

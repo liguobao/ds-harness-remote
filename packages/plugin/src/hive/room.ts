@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { bypass, roomMode, type DirectMode } from './modes.js'
+import { bypass, directMode, type DirectMode } from './modes.js'
 import { HiveFeeds, hiveId } from './feed.js'
 
 export const agentId = z.string().regex(/^(dsh|codex|claude|acp:[a-zA-Z0-9_-]{1,32})$/)
@@ -12,10 +12,10 @@ const roomToSchema = z.string().min(1).max(64)
 export const roomRequests = [
   z.object({ op: z.literal('room-open'), agents: z.array(roomAgent).min(1).max(maxRoomMembers), text: roomTextSchema,
     title: roomTitleSchema.optional(), cwd: z.string().min(1).max(4096).optional(), each: z.boolean().optional(),
-    modes: z.record(roomAgent, roomMode).optional(),
+    modes: z.record(roomAgent, directMode).optional(),
     folders: z.record(z.string(), z.string().min(1).max(4096)).optional(),
     first: z.array(roomAgent).min(1).max(maxRoomMembers).optional() }).strict(),
-  z.object({ op: z.literal('room-seat-mode'), room: roomIdSchema, seat: roomToSchema, mode: roomMode }).strict(),
+  z.object({ op: z.literal('room-seat-mode'), room: roomIdSchema, seat: roomToSchema, mode: directMode }).strict(),
   z.object({ op: z.literal('room-say'), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-add'), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-assign'), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),

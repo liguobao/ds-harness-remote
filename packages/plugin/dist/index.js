@@ -134681,6 +134681,7 @@ var HarnessRemoteBridge = class {
       else signal.addEventListener("abort", notifyClosed, { once: true });
     }
     try {
+      let eventClientId;
       let followSessionId = sessionId;
       for await (const value of source) {
         if (signal.aborted) break;
@@ -134702,6 +134703,10 @@ var HarnessRemoteBridge = class {
           }
         }
         if (forwardedEvents) {
+          if (isRecord32(value) && value.type === "ready") {
+            eventClientId = typeof value.clientId === "string" ? value.clientId : void 0;
+          }
+          if (eventClientId && this.hive && isRecord32(value) && value.type === "waterfall" && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue;
           if (this.sessionListCache !== void 0 && isRecord32(value) && value.type === "emit" && typeof value.event === "string" && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
             this.sessionListCache.invalidate();
           }
@@ -136198,6 +136203,9 @@ var DshSession = class {
   }
   stop = new AbortController();
   current;
+  asked = /* @__PURE__ */ new Map();
+  answered = /* @__PURE__ */ new Set();
+  waiting = /* @__PURE__ */ new Set();
   pending;
   async follow(lifetime2, complete, lost) {
     const signal = AbortSignal.any([lifetime2, this.stop.signal]);
@@ -136243,6 +136251,45 @@ var DshSession = class {
       throw error62;
     }
   }
+  // The session audit stream and the owner's $events stream are independent.
+  // Match both before answering. A native UI can also prompt this session.
+  async allowOnce(clientId, frame, signal, enabled) {
+    const { eventId } = frame;
+    const { callId, toolName } = record5(frame.request);
+    const pending = this.pending;
+    if (!pending || !clientId || frame.agentId !== this.sessionId || typeof eventId !== "string" || !eventId || typeof callId !== "string" || !callId || typeof toolName !== "string" || !["bash", "read", "write", "edit", "apply_patch", "glob", "grep", "web_fetch", "web_search"].includes(toolName)) return false;
+    if (this.answered.has(eventId)) return true;
+    const match = () => Array.from(this.asked).find(([, ask]) => ask.callId === callId && ask.toolName === toolName);
+    if (!match() && !signal.aborted && !this.stop.signal.aborted) {
+      await new Promise((resolve13) => {
+        const done = () => {
+          clearTimeout(timer2);
+          this.waiting.delete(check2);
+          signal.removeEventListener("abort", done);
+          this.stop.signal.removeEventListener("abort", done);
+          resolve13();
+        };
+        const check2 = () => {
+          if (this.pending !== pending || match()) done();
+        };
+        const timer2 = setTimeout(done, 1e3);
+        this.waiting.add(check2);
+        signal.addEventListener("abort", done, { once: true });
+        this.stop.signal.addEventListener("abort", done, { once: true });
+      });
+    }
+    const audit = match();
+    if (!audit || signal.aborted || this.stop.signal.aborted || !enabled() || this.pending !== pending || this.current === void 0 || pending.turn !== this.current || this.answered.has(eventId) || this.answered.size >= 2048) return false;
+    this.asked.delete(audit[0]);
+    this.answered.add(eventId);
+    const result = await this.carrier.bridge.call({ endpoint: "$events/result", payload: { args: {
+      clientId,
+      eventId,
+      outcome: { kind: "result", value: "allowed-once" }
+    } } });
+    if (!result.ok) throw new Error("approval-unconfirmed");
+    return true;
+  }
   async cancel() {
     if (this.current === void 0 || this.pending?.turn !== this.current) return false;
     const result = await call(this.carrier, "session/cancel", { sessionId: this.sessionId });
@@ -136272,6 +136319,14 @@ var DshSession = class {
           } else {
             return;
           }
+        } else if (event2.type === "approval/asked" && this.current !== void 0 && this.pending?.turn === this.current) {
+          const { id: id7, callId, toolName } = data2;
+          if (this.asked.size < 256 && typeof id7 === "string" && id7 && typeof callId === "string" && typeof toolName === "string") {
+            this.asked.set(id7, { callId, toolName });
+            for (const check2 of this.waiting) check2();
+          }
+        } else if (event2.type === "approval/decided" && typeof data2.id === "string") {
+          this.asked.delete(data2.id);
         } else if (this.current !== void 0 && data2.turn === this.current) {
           const own2 = this.pending?.turn === this.current;
           if (event2.type === "assistant/message" && own2 && !data2.interrupted) {
@@ -136279,9 +136334,11 @@ var DshSession = class {
             if (text) this.pending.answer = text.slice(0, 32768);
           } else if (event2.type === "turn/end") {
             this.current = void 0;
+            this.asked.clear();
             if (!own2) continue;
             const answer = this.pending.answer;
             this.pending = void 0;
+            for (const check2 of this.waiting) check2();
             const kind = record5(data2.reason).kind;
             complete(kind === "completed" ? "completed" : kind === "aborted" ? "cancelled" : "failed", answer);
           }
@@ -136297,15 +136354,14 @@ var DshSession = class {
 var acpModes = external_exports.enum(["default", "plan", "auto", "acceptEdits", "accept-edits", "read-only", "agent", "ask", "build", "code"]);
 var codexModes = external_exports.enum(["auto", "full-access"]);
 var bypass = "bypassPermissions";
-var roomMode = external_exports.union([acpModes, external_exports.literal("accept_edits"), external_exports.literal(bypass)]);
-var directMode = external_exports.union([roomMode, codexModes]);
+var directMode = external_exports.union([acpModes, external_exports.literal("accept_edits"), external_exports.literal(bypass), codexModes]);
 var codexOptions = [{ id: "auto", label: "Auto" }, { id: "full-access", label: "Full Access" }];
 function acceptsAcpMode(backend, mode2) {
   return mode2 === "accept_edits" ? backend === "hermes" : acpModes.safeParse(mode2).success;
 }
 function acceptsMode(agent, mode2) {
   if (agent.id === "codex") return codexModes.safeParse(mode2).success;
-  return agent.acp ? mode2 === bypass || acceptsAcpMode(agent.acp, mode2) : mode2 === "default";
+  return agent.acp ? mode2 === bypass || acceptsAcpMode(agent.acp, mode2) : agent.id === "dsh" && (mode2 === "default" || mode2 === bypass);
 }
 function confirmedCodexMode(result) {
   const preset = codexPermissionPresetFromResponse(result);
@@ -136357,11 +136413,11 @@ var roomRequests = [
     title: roomTitleSchema.optional(),
     cwd: external_exports.string().min(1).max(4096).optional(),
     each: external_exports.boolean().optional(),
-    modes: external_exports.record(roomAgent, roomMode).optional(),
+    modes: external_exports.record(roomAgent, directMode).optional(),
     folders: external_exports.record(external_exports.string(), external_exports.string().min(1).max(4096)).optional(),
     first: external_exports.array(roomAgent).min(1).max(maxRoomMembers).optional()
   }).strict(),
-  external_exports.object({ op: external_exports.literal("room-seat-mode"), room: roomIdSchema, seat: roomToSchema, mode: roomMode }).strict(),
+  external_exports.object({ op: external_exports.literal("room-seat-mode"), room: roomIdSchema, seat: roomToSchema, mode: directMode }).strict(),
   external_exports.object({ op: external_exports.literal("room-say"), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   external_exports.object({ op: external_exports.literal("room-add"), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
   external_exports.object({ op: external_exports.literal("room-assign"), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),
@@ -136670,7 +136726,7 @@ var Session2 = class {
   turnId;
   attempt;
   view() {
-    const options = this.agent.acp ? goOptions(this.options) : this.options;
+    const options = this.agent.acp || this.agent.id === "dsh" ? goOptions(this.options) : this.options;
     return {
       key: this.key,
       sessionId: this.sessionId,
@@ -136824,6 +136880,20 @@ var HiveHost = class {
     if (!agent) throw new Error("unavailable");
     return agent;
   }
+  async consumeDshApproval(clientId, frame, signal) {
+    if (this.closed || frame.type !== "waterfall" || frame.event !== "approval/request" || typeof frame.agentId !== "string") return false;
+    const session2 = this.sessions.get("dsh/" + frame.agentId);
+    if (!session2?.native || !session2.syntheticBypass || !session2.busy) return false;
+    try {
+      return await session2.native.allowOnce(clientId, frame, signal, () => !this.closed && session2.syntheticBypass && this.sessions.get(session2.key) === session2);
+    } catch {
+      if (!this.closed && this.sessions.get(session2.key) === session2 && session2.syntheticBypass) {
+        this.changeBypass(session2, false);
+        session2.room?.recordMode(session2);
+      }
+      return false;
+    }
+  }
   consumeAcp(data2) {
     const session2 = this.streams.get(data2.streamId);
     if (!session2?.agent.acp) return false;
@@ -136923,7 +136993,8 @@ var HiveHost = class {
   }
   async setMode(session2, mode2) {
     if (this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("closed");
-    if (session2.agent.acp && mode2 === bypass) {
+    if (!acceptsMode(session2.agent, mode2)) throw new ModeUnavailable();
+    if ((session2.agent.acp || session2.native) && mode2 === bypass) {
       if (session2.modeChange !== "idle") throw new Error("busy");
       this.changeBypass(session2, true);
       await this.settleTools(session2);
@@ -137002,7 +137073,10 @@ var HiveHost = class {
           cwd2 = hiveFolder.parse(record5(roots[0]).path);
         }
         if (this.closed) throw new Error("closed");
-        result = await this.peer.call({ method: "thread/start", params: { cwd: cwd2 } });
+        result = await this.peer.call({ method: "thread/start", params: {
+          cwd: cwd2,
+          ...forRoom && mode2 === "full-access" ? { permissionPreset: "danger-full-access" } : {}
+        } });
       }
       if (this.closed) throw new Error("closed");
       const thread = record5(record5(result).thread);
@@ -137013,7 +137087,7 @@ var HiveHost = class {
       }
       if (agent.id === "codex") {
         session2.nativeMode = confirmedCodexMode(result);
-        session2.options = forRoom ? codexOptions.filter((option) => option.id === "auto") : codexOptions;
+        session2.options = codexOptions;
       } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
           backend: agent.acp,
@@ -137028,6 +137102,7 @@ var HiveHost = class {
       session2.state();
       try {
         if (agent.id === "dsh") {
+          session2.nativeMode = "default";
           session2.native = new DshSession(this.dsh, session2.sessionId);
           await session2.native.follow(this.lifetime.signal, (kind, answer) => {
             if (!session2.busy || this.closed) return;
@@ -137040,6 +137115,7 @@ var HiveHost = class {
           await this.acp.openStream({ streamId: session2.streamId, sessionId: session2.sessionId });
         } else await this.peer.openStream({ streamId: session2.streamId, threadId: session2.sessionId });
         if (!this.streams.has(session2.streamId) || this.closed) throw new Error("closed");
+        if (forRoom && agent.id === "codex" && mode2 === "full-access" && session2.mode !== mode2) throw new ModeUnavailable();
         const backendDefault = mode2 === "default" && (!session2.options.length || forRoom && session2.mode && !session2.options.some((option) => option.id === "default"));
         if (mode2 && session2.mode !== mode2 && !backendDefault) {
           await this.setMode(session2, mode2);

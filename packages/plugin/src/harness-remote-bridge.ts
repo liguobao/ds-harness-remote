@@ -1168,6 +1168,7 @@ export class HarnessRemoteBridge {
       else signal.addEventListener('abort', notifyClosed, { once: true })
     }
     try {
+      let eventClientId: string | undefined
       let followSessionId = sessionId
       for await (const value of source) {
         if (signal.aborted) break
@@ -1193,6 +1194,11 @@ export class HarnessRemoteBridge {
           }
         }
         if (forwardedEvents) {
+          if (isRecord(value) && value.type === 'ready') {
+            eventClientId = typeof value.clientId === 'string' ? value.clientId : undefined
+          }
+          if (eventClientId && this.hive && isRecord(value) && value.type === 'waterfall'
+            && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue
           if (this.sessionListCache !== undefined && isRecord(value) && value.type === 'emit'
             && typeof value.event === 'string' && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
             this.sessionListCache.invalidate()
