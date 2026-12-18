@@ -7,6 +7,8 @@ import { extractText } from '../acp/virtual-contract.js'
 import type { CodexPeerBridge } from '../codex/peer-bridge.js'
 import type { SafeLogger } from '../logging.js'
 import { array, record, string, type JsonRecord } from '../virtual-harness-core.js'
+import { CODEX_HISTORY_PAGE_MAX_MESSAGES } from '../codex/virtual-values.js'
+import { goCodexHistory } from './codex-history.js'
 import { HiveFeeds, hiveId, nodeName } from './feed.js'
 import { createDsh, DshSession, type DshCarrier } from './dsh.js'
 import { acceptsMode, acpModeCatalog, bypass, goOptions, isOrdinaryToolPermission, codexOptions, confirmedCodexMode, directMode, type DirectMode, type ModeOption } from './modes.js'
@@ -26,6 +28,8 @@ const hiveRequest = z.discriminatedUnion('op', [
   ...roomRequests,
   z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('sessions'), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
+  z.object({ op: z.literal('preview'), backend: z.literal('codex'), sessionId: hiveKey, cwd: hiveFolder.optional(),
+    limit: z.number().int().positive().optional() }).strict(),
   z.object({ op: z.literal('frames'), node: nodeName, frames: z.unknown() }).strict(),
   z.object({ op: z.literal('open'), backend: agentId, lang, mode: directMode.optional(), feed: z.literal(true), target: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('create'), cwd: hiveFolder.optional() }).strict(),
@@ -89,9 +93,11 @@ function goCodexUpdatedAt(value: unknown): number | undefined {
 
 class ModeUnavailable extends Error {}
 class RoomLimit extends Error {}
+class NotLive extends Error {}
 
 class Session {
   readonly key: string
+  readonly instanceId: string
   private answer = ''
   readonly streamId = randomUUID()
   readonly approvals = new Map<string, {
@@ -119,14 +125,17 @@ class Session {
   attempt?: string
 
   constructor(readonly feeds: HiveFeeds, readonly sessionId: string, readonly cwd: string, readonly agent: Agent) {
-    this.key = agent.id + '/' + (agent.id === 'dsh' ? sessionId : hiveId())
-    this.feed = feeds.id + '/s/' + this.key
+    // Go addresses a saved Codex thread by backend/sessionId. Keep each
+    // live incarnation distinct for feed subscriptions and cancellation.
+    this.key = hiveKey.parse(agent.id + '/' + (agent.acp ? hiveId() : sessionId))
+    this.instanceId = agent.id === 'codex' ? 'codex/' + hiveId() : this.key
+    this.feed = feeds.id + '/s/' + this.instanceId
   }
 
   view() {
     const options = this.agent.acp || this.agent.id === 'dsh' ? goOptions(this.options) : this.options
     return { key: this.key, sessionId: this.sessionId, backendId: this.agent.id, cwd: this.cwd, feed: this.feed,
-      instanceId: this.key, status: this.busy ? 'running' : 'idle',
+      instanceId: this.instanceId, status: this.busy ? 'running' : 'idle',
       activeTurn: this.busy ? { turnToken: this.turn } : null,
       capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {} }
   }
@@ -432,6 +441,12 @@ export class HiveHost {
     }
   }
 
+  private async codexHistory(threadId: string, cwd?: string, limit = 100) {
+    const page = await this.peer.call({ method: 'dsh/sessionHistory', params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } })
+    if (this.closed) throw new Error('closed')
+    return goCodexHistory(page, threadId, cwd)
+  }
+
   private async open(agent: Agent, target: Extract<z.infer<typeof hiveRequest>, { op: 'open' }>['target'],
     mode?: DirectMode, forRoom = false) {
     if (mode && !acceptsMode(agent, mode)) throw new ModeUnavailable()
@@ -440,6 +455,7 @@ export class HiveHost {
     this.opening = true
     try {
       let result: unknown
+      let history: ReturnType<typeof goCodexHistory> | undefined
       if (agent.id === 'dsh') {
         if (target.kind !== 'create') throw new Error('unsupported')
         const created = await createDsh(this.dsh!, target.cwd, this.lifetime.signal)
@@ -457,10 +473,12 @@ export class HiveHost {
         result = { thread: { id: created.sessionId, cwd } }
       } else if (target.kind === 'resume') {
         for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
+          if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
           if (s.room && mode) throw new ModeUnavailable()
           if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
           return s
         }
+        history = await this.codexHistory(target.sessionId, target.cwd)
         result = await this.peer.call({ method: 'thread/resume', params: { threadId: target.sessionId } })
       } else {
         let cwd = target.cwd
@@ -478,13 +496,21 @@ export class HiveHost {
       if (this.closed) throw new Error('closed')
       const thread = record(record(result).thread)
       const session = new Session(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent)
-      if (target.kind === 'resume' && session.sessionId !== target.sessionId) throw new Error('session-mismatch')
+      if (target.kind === 'resume' && (session.sessionId !== target.sessionId ||
+        (history?.cwd && session.cwd !== history.cwd))) throw new Error('session-mismatch')
       for (const live of this.streams.values()) {
         if ((live.agent.id === agent.id || (agent.acp && live.agent.acp)) && live.sessionId === session.sessionId) throw new Error('session-collision')
       }
       if (agent.id === 'codex') {
         session.nativeMode = confirmedCodexMode(result)
         session.options = codexOptions
+        if (history) {
+          session.turn = history.turn
+          session.seq = history.seq
+          session.turnId = history.activeTurnId
+          session.busy = !!session.turnId
+          for (const event of history.events) this.feeds.append(session.feed, event)
+        }
       } else if (agent.acp) {
         const modes = await this.acp!.callHive({ method: 'dsh/sessionModes', params: {
           backend: agent.acp, sessionId: session.sessionId,
@@ -542,6 +568,9 @@ export class HiveHost {
     try {
       return { ok: true, result: await this.dispatch(parsed.data.args.request) }
     } catch (error) {
+      if (error instanceof NotLive) {
+        return { ok: false, error: { code: 'not-live', message: 'This session is not running on the Host.' } }
+      }
       if (error instanceof RoomLimit) {
         return { ok: false, error: { code: 'busy', message: 'This connection has too many active room members. Reconnect to start fresh.' } }
       }
@@ -564,6 +593,11 @@ export class HiveHost {
     if (req.op === 'frames') {
       this.feeds.receive(req.node, req.frames)
       return {}
+    }
+    if (req.op === 'preview') {
+      this.agent(req.backend)
+      const { events, hasEarlier } = await this.codexHistory(req.sessionId, req.cwd, req.limit)
+      return { events, hasEarlier }
     }
     if (req.op === 'sessions') {
       if (this.agent(req.backend).id !== 'codex') return { sessions: [] }
@@ -644,6 +678,7 @@ export class HiveHost {
       return {}
     }
     const session = this.sessions.get(req.key)
+    if (!session && req.op === 'attach') throw new NotLive()
     if (!session) throw new Error('not-live')
     const threadId = session.sessionId
     const backend = this.agent(session.agent.id).acp
@@ -689,7 +724,7 @@ export class HiveHost {
       }
     }
     if (req.op === 'cancel') {
-      if (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session.turn)) return { outcome: 'unknown' }
+      if (req.target && (req.target.instanceId !== session.instanceId || req.target.turnToken !== session.turn)) return { outcome: 'unknown' }
       if (session.native) return { outcome: await session.native.cancel() ? 'requested' : 'unknown' }
       if (!session.turnId) {
         return { outcome: 'unknown' }

@@ -135925,6 +135925,50 @@ var CodexWorkspaceBridge = class extends WorkspaceBridge {
 // packages/plugin/src/hive/host.ts
 import { randomUUID as randomUUID28 } from "node:crypto";
 
+// packages/plugin/src/hive/codex-history.ts
+function goCodexHistory(page, threadId, cwd2) {
+  if (!isCodexNativeHistoryPage(page, "codex:" + threadId) || cwd2 && cwd2 !== "~" && page.header.cwd !== cwd2) throw new Error("history-mismatch");
+  const events = [];
+  let turn = 0;
+  for (const { event: event2 } of page.records) {
+    const data2 = record5(event2.data);
+    if (typeof data2.turn === "number") turn = data2.turn;
+    const base = { seq: event2.seq + 1, time: event2.time, turn };
+    if (event2.type === "turn/start") {
+      events.push({ ...base, type: "turn.start", origin: "user" });
+    } else if (event2.type === "turn/end") {
+      const reason = record5(data2.reason).kind;
+      const kind = reason === "completed" ? "completed" : reason === "interrupted" ? "cancelled" : "failed";
+      events.push({ ...base, type: "turn.end", reason: { kind } });
+    } else if (event2.type === "user/message" || event2.type === "assistant/message") {
+      const user = event2.type === "user/message";
+      const message = user ? data2 : record5(data2.message);
+      const text = array2(message.content).map(record5).filter((block) => block.type === "text").map((block) => string4(block.text) ?? "").join("");
+      if (!text) continue;
+      const id7 = string4(message.id) || "history-" + event2.seq;
+      events.push(user ? { ...base, type: "user.message", id: id7, anchor: id7, source: "user", text, blocks: [] } : { ...base, type: "assistant.message", canonical: true, attemptId: id7, anchor: id7, blocks: [{ type: "text", text }] });
+    }
+  }
+  let bytes = 0;
+  let start = events.length;
+  while (start > 0 && events.length - start < 1e3) {
+    bytes += Buffer.byteLength(JSON.stringify(events[start - 1]));
+    if (bytes > 768 * 1024) break;
+    start--;
+  }
+  if (start > 0 && !events.slice(start).some((event2) => event2.type === "assistant.message" || event2.type === "user.message")) {
+    throw new Error("history-too-large");
+  }
+  return {
+    cwd: page.header.cwd,
+    events: events.slice(start),
+    hasEarlier: page.hasMore || start > 0,
+    turn: page.nextTurn,
+    seq: page.cursor + 1,
+    activeTurnId: page.activeTurnId
+  };
+}
+
 // packages/plugin/src/hive/feed.ts
 import { randomBytes as randomBytes17 } from "node:crypto";
 
@@ -136635,6 +136679,13 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   ...roomRequests,
   external_exports.object({ op: external_exports.literal("list"), only: external_exports.array(hiveKey).max(64).optional(), lang, refresh: external_exports.boolean().optional() }).strict(),
   external_exports.object({ op: external_exports.literal("sessions"), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
+  external_exports.object({
+    op: external_exports.literal("preview"),
+    backend: external_exports.literal("codex"),
+    sessionId: hiveKey,
+    cwd: hiveFolder.optional(),
+    limit: external_exports.number().int().positive().optional()
+  }).strict(),
   external_exports.object({ op: external_exports.literal("frames"), node: nodeName, frames: external_exports.unknown() }).strict(),
   external_exports.object({ op: external_exports.literal("open"), backend: agentId, lang, mode: directMode.optional(), feed: external_exports.literal(true), target: external_exports.discriminatedUnion("kind", [
     external_exports.object({ kind: external_exports.literal("create"), cwd: hiveFolder.optional() }).strict(),
@@ -136697,16 +136748,20 @@ var ModeUnavailable = class extends Error {
 };
 var RoomLimit = class extends Error {
 };
+var NotLive = class extends Error {
+};
 var Session2 = class {
   constructor(feeds, sessionId, cwd2, agent) {
     this.feeds = feeds;
     this.sessionId = sessionId;
     this.cwd = cwd2;
     this.agent = agent;
-    this.key = agent.id + "/" + (agent.id === "dsh" ? sessionId : hiveId());
-    this.feed = feeds.id + "/s/" + this.key;
+    this.key = hiveKey.parse(agent.id + "/" + (agent.acp ? hiveId() : sessionId));
+    this.instanceId = agent.id === "codex" ? "codex/" + hiveId() : this.key;
+    this.feed = feeds.id + "/s/" + this.instanceId;
   }
   key;
+  instanceId;
   answer = "";
   streamId = randomUUID28();
   approvals = /* @__PURE__ */ new Map();
@@ -136737,7 +136792,7 @@ var Session2 = class {
       backendId: this.agent.id,
       cwd: this.cwd,
       feed: this.feed,
-      instanceId: this.key,
+      instanceId: this.instanceId,
       status: this.busy ? "running" : "idle",
       activeTurn: this.busy ? { turnToken: this.turn } : null,
       capabilities: options.length ? { modes: { current: this.mode, options }, syntheticBypass: this.syntheticBypass } : {}
@@ -137039,6 +137094,11 @@ var HiveHost = class {
       throw error62;
     }
   }
+  async codexHistory(threadId, cwd2, limit = 100) {
+    const page = await this.peer.call({ method: "dsh/sessionHistory", params: { threadId, maxMessages: Math.min(limit, CODEX_HISTORY_PAGE_MAX_MESSAGES) } });
+    if (this.closed) throw new Error("closed");
+    return goCodexHistory(page, threadId, cwd2);
+  }
   async open(agent, target3, mode2, forRoom = false) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
     if (this.closed || this.opening) throw new Error("busy");
@@ -137046,6 +137106,7 @@ var HiveHost = class {
     this.opening = true;
     try {
       let result;
+      let history2;
       if (agent.id === "dsh") {
         if (target3.kind !== "create") throw new Error("unsupported");
         const created = await createDsh(this.dsh, target3.cwd, this.lifetime.signal);
@@ -137063,10 +137124,12 @@ var HiveHost = class {
         result = { thread: { id: created.sessionId, cwd: cwd2 } };
       } else if (target3.kind === "resume") {
         for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target3.sessionId) {
+          if (target3.cwd && target3.cwd !== "~" && target3.cwd !== s.cwd) throw new Error("workspace-mismatch");
           if (s.room && mode2) throw new ModeUnavailable();
           if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
           return s;
         }
+        history2 = await this.codexHistory(target3.sessionId, target3.cwd);
         result = await this.peer.call({ method: "thread/resume", params: { threadId: target3.sessionId } });
       } else {
         let cwd2 = target3.cwd;
@@ -137085,13 +137148,20 @@ var HiveHost = class {
       if (this.closed) throw new Error("closed");
       const thread = record5(record5(result).thread);
       const session2 = new Session2(this.feeds, hiveKey.parse(thread.id), hiveFolder.parse(thread.cwd), agent);
-      if (target3.kind === "resume" && session2.sessionId !== target3.sessionId) throw new Error("session-mismatch");
+      if (target3.kind === "resume" && (session2.sessionId !== target3.sessionId || history2?.cwd && session2.cwd !== history2.cwd)) throw new Error("session-mismatch");
       for (const live of this.streams.values()) {
         if ((live.agent.id === agent.id || agent.acp && live.agent.acp) && live.sessionId === session2.sessionId) throw new Error("session-collision");
       }
       if (agent.id === "codex") {
         session2.nativeMode = confirmedCodexMode(result);
         session2.options = codexOptions;
+        if (history2) {
+          session2.turn = history2.turn;
+          session2.seq = history2.seq;
+          session2.turnId = history2.activeTurnId;
+          session2.busy = !!session2.turnId;
+          for (const event2 of history2.events) this.feeds.append(session2.feed, event2);
+        }
       } else if (agent.acp) {
         const modes = await this.acp.callHive({ method: "dsh/sessionModes", params: {
           backend: agent.acp,
@@ -137145,6 +137215,9 @@ var HiveHost = class {
     try {
       return { ok: true, result: await this.dispatch(parsed.data.args.request) };
     } catch (error62) {
+      if (error62 instanceof NotLive) {
+        return { ok: false, error: { code: "not-live", message: "This session is not running on the Host." } };
+      }
       if (error62 instanceof RoomLimit) {
         return { ok: false, error: { code: "busy", message: "This connection has too many active room members. Reconnect to start fresh." } };
       }
@@ -137171,6 +137244,11 @@ var HiveHost = class {
     if (req.op === "frames") {
       this.feeds.receive(req.node, req.frames);
       return {};
+    }
+    if (req.op === "preview") {
+      this.agent(req.backend);
+      const { events, hasEarlier } = await this.codexHistory(req.sessionId, req.cwd, req.limit);
+      return { events, hasEarlier };
     }
     if (req.op === "sessions") {
       if (this.agent(req.backend).id !== "codex") return { sessions: [] };
@@ -137257,6 +137335,7 @@ var HiveHost = class {
       return {};
     }
     const session2 = this.sessions.get(req.key);
+    if (!session2 && req.op === "attach") throw new NotLive();
     if (!session2) throw new Error("not-live");
     const threadId = session2.sessionId;
     const backend = this.agent(session2.agent.id).acp;
@@ -137302,7 +137381,7 @@ var HiveHost = class {
       }
     }
     if (req.op === "cancel") {
-      if (req.target && (req.target.instanceId !== req.key || req.target.turnToken !== session2.turn)) return { outcome: "unknown" };
+      if (req.target && (req.target.instanceId !== session2.instanceId || req.target.turnToken !== session2.turn)) return { outcome: "unknown" };
       if (session2.native) return { outcome: await session2.native.cancel() ? "requested" : "unknown" };
       if (!session2.turnId) {
         return { outcome: "unknown" };

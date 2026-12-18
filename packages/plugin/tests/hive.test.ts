@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { SafeLogger } from '../src/logging.js'
+import { paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-history.js'
 import { HiveHost } from '../src/hive/host.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
@@ -88,6 +89,67 @@ describe('DSH Go Hive', () => {
     ] } } })
     expect(data[0]!.updatedAt).toBe(1_780_000_001)
     await bridge.closeAll()
+  })
+
+  it('restores a Go Codex conversation after restart, then attaches without replaying any prompt', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'saved', cwd: '/project', turns: [{ id: 'one', status: 'completed', items: [
+      { id: 'user', type: 'userMessage', content: [{ type: 'text', text: 'question' }] },
+      { id: 'hidden', type: 'reasoning', summary: [{ type: 'summaryText', text: 'private' }] },
+      { id: 'tool', type: 'commandExecution', command: 'private', aggregatedOutput: 'private' },
+      { id: 'reply', type: 'agentMessage', text: 'answer' },
+    ] }] }
+    const page = paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:saved'), { maxMessages: 100 })
+    const key = 'codex/saved'
+    const attach = { op: 'attach', key, feed: true }
+    const saved = { sessionId: thread.id, cwd: thread.cwd }
+    const resume = { op: 'open', backend: 'codex', feed: true, target: { kind: 'resume', ...saved } }
+    expect(await send(attach)).toMatchObject({ ok: false, error: { code: 'not-live' } })
+    expect(codex.call).not.toHaveBeenCalled()
+    codex.call.mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValueOnce({ thread })
+    const preview = (await send({ op: 'preview', backend: 'codex', ...saved })).result as { events: unknown[] }
+    expect(preview).toMatchObject({ hasEarlier: false, events: [
+      { type: 'turn.start' }, { type: 'user.message', text: 'question' },
+      { type: 'assistant.message', blocks: [{ type: 'text', text: 'answer' }] },
+      { type: 'turn.end', reason: { kind: 'completed' } },
+    ] })
+    expect(JSON.stringify(preview)).not.toContain('private')
+    expect(codex.openStream).not.toHaveBeenCalled()
+    const opened = await send(resume)
+    expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle' } })
+    expect(await send(attach)).toEqual(opened)
+    expect(await send(resume)).toEqual(opened)
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    await stream.next()
+    await stream.next()
+    const { feed } = opened.result as { feed: string }
+    await send({ op: 'frames', node: 'phone', frames: [['open', 1, feed, {}]] })
+    const { frames } = (await stream.next()).value as { frames: [string, number, [number, { type: string }][]][] }
+    expect(frames[0]![2].map(([, row]) => row).filter(row => row.type !== 'host.state')).toEqual(preview.events)
+    expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['dsh/sessionHistory', 'dsh/sessionHistory', 'thread/resume'])
+    expect(codex.openStream).toHaveBeenCalledOnce()
+    expect(codex.respond).not.toHaveBeenCalled()
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
+
+  it('keeps unavailable or mismatched Codex history from replacing a saved chat with an empty feed', async () => {
+    const { hive, codex } = fixture()
+    const saved = { sessionId: 'saved', cwd: '/project' }
+    const page = { cursor: 1, nextTurn: 1, records: [], hasMore: false }
+    codex.call.mockRejectedValueOnce(new Error('not allowed'))
+      .mockResolvedValueOnce({ ...page, header: { id: 'codex:other', cwd: '/project' } })
+      .mockResolvedValueOnce({ ...page, header: { id: 'codex:saved', cwd: '/other' } })
+    expect((await hive.call(envelope({ op: 'preview', backend: 'codex', ...saved }))).ok).toBe(false)
+    const resume = envelope({ op: 'open', backend: 'codex', feed: true, target: { kind: 'resume', ...saved } })
+    expect((await hive.call(resume)).ok).toBe(false)
+    expect((await hive.call(resume)).ok).toBe(false)
+    expect(codex.call.mock.calls.every(([req]) => req.method === 'dsh/sessionHistory')).toBe(true)
+    expect(codex.openStream).not.toHaveBeenCalled()
+    hive.close()
   })
 
   it('blocks sends while a permission change is pending or unconfirmed', async () => {
