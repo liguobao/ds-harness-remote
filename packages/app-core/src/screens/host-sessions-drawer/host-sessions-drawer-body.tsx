@@ -663,7 +663,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           accountKey={section.workspaceId ? `workspace:${backend}:${section.workspaceId}` : section.id}
           index={index}
           isSelected={isSelected}
-          isFirstInList={prefs.groupBy === 'list' && index === 0}
+          outlinedGroup={prefs.groupBy !== 'list' && colors.outlineWidth > 0}
+          isFirstInCard={index === 0 && (prefs.groupBy === 'list' || (!section.title && colors.outlineWidth > 0))}
           isLastInCard={index === section.data.length - 1 && !hasFooter}
           attentionStatus={attentionStatus}
           scheme={scheme}
