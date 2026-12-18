@@ -820,6 +820,7 @@ const ukUA = {
     title: 'Налаштування', thisPhone: 'Цей телефон', androidDevice: 'Пристрій Android', accountAndServer: "Обліковий запис і сервер", diagnostics: "Діагностика", server: 'Сервер', account: 'Обліковий запис', loginMethod: 'Спосіб входу', protocol: 'Протокол', notConfigured: 'Не налаштовано', notSignedIn: 'Вхід не виконано',
     language: 'Мова', languageSystem: 'Як у системі', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: 'Не вдалося зберегти налаштування компактних діалогів',
+    haptics: 'Тактильний відгук', hapticsNote: 'Вібрація під час надсилання й тривалого натискання, якщо система дозволяє.',
     compactHistory: 'Компактні діалоги', compactHistoryNote: 'Скорочує історію інструментів, зберігаючи текст і стани. Потребує підтримки на Хості. Після зміни відкрийте діалог знову.',
     chatAppearance: 'Вигляд чату',
     chatAppearanceReset: 'Скинути',

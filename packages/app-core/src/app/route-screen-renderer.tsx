@@ -92,6 +92,7 @@ export function renderRouteScreen({
       if (entryDevice === undefined) return renderMissingRoute(() => nav.reset({ name: 'chat' }))
       return (
         <ConnectionScreen
+          manual={entry.manual && !exiting}
           device={entryDevice}
           onBack={exiting ? noop : () => {
             if (nav.routes.length > 1) nav.pop()

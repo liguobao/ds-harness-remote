@@ -1,7 +1,6 @@
 import { ArrowUp, CornerDownRight } from 'lucide-react-native'
 import { Pressable, Text } from 'react-native'
 import { strings } from '../../locales/i18n'
-import { triggerLightHaptic } from '../../ui/haptics'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import type { BusySendMode } from './composer-gate'
@@ -34,7 +33,6 @@ export function BusySendActions({ actions, disabled, onClose }: {
           disabled={disabled}
           accessibilityState={{ disabled }}
           onPress={() => {
-            triggerLightHaptic()
             void actions.submit(action).then(sent => { if (sent) onClose?.() })
           }}
           style={({ pressed }) => [

@@ -36,6 +36,7 @@ const KEYS = {
   activityDockMode: 'dshremote.activity-dock-mode.v1',
   quickPromptActionMode: 'dshremote.quick-prompt-action-mode.v1',
   busySendMode: 'dshremote.busy-send-mode.v1',
+  hapticsEnabled: 'dshremote.haptics.v1',
   compactHistory: 'dshremote.compact-history.v1',
   memberShortcutScopes: 'dshremote.member-shortcut-scopes.v1',
   membershipLinkHiddenUntil: 'dshremote.membership-link-hidden.v1',
@@ -618,6 +619,15 @@ export function saveCustomPrompts(items: readonly CustomPrompt[], removed: reado
   })
   customPromptsWrite = nextWrite.catch(() => undefined)
   return nextWrite
+}
+
+export async function loadHapticsEnabled(): Promise<boolean> {
+  const stored = await readJson<{ value: unknown }>(KEYS.hapticsEnabled)
+  return stored?.value !== false
+}
+
+export async function saveHapticsEnabled(value: boolean): Promise<void> {
+  await writeJson(KEYS.hapticsEnabled, { value })
 }
 
 export async function loadCompactHistory(): Promise<boolean> {

@@ -806,6 +806,7 @@ const frFR = {
     title: "Paramètres", thisPhone: "Ce téléphone", androidDevice: "Appareil Android", accountAndServer: "Compte et serveur", diagnostics: "Diagnostic", server: "Serveur", account: "Compte", loginMethod: "Méthode de connexion", protocol: "Protocole", notConfigured: "Non configuré", notSignedIn: "Non connecté",
     language: "Langue", languageSystem: "Langue du système", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "Impossible d'enregistrer le paramètre de conversation compacte",
+    haptics: 'Retour haptique', hapticsNote: 'Vibrer lors des envois et des appuis longs si le système le permet.',
     compactHistory: "Conversations compactes", compactHistoryNote: "Raccourcit l'historique de l'outil, en conservant le texte et l'état. Nécessite le support de l'hôte. Rouvrez la conversation après avoir modifié cela.",
     chatAppearance: "Typographie et couleurs",
     chatAppearanceReset: "Réinitialiser",

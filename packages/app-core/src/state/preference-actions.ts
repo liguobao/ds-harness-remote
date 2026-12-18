@@ -8,6 +8,7 @@ import {
   saveDefaultPermissionPreset,
   saveQuickPromptActionMode,
   saveCompactHistory,
+  saveHapticsEnabled,
   saveLanguagePreference,
   saveHighContrast,
   saveThemePreference,
@@ -21,8 +22,18 @@ import type { AppState } from './store-state'
 import type { SessionAccess } from './session-runtime'
 
 export function createPreferenceActions({ set, get, runtime }: SessionAccess): Pick<AppState,
-  'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setHighContrastPreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
+  'setHapticsEnabled' | 'setCompactHistory' | 'setTransportPreference' | 'setLanguagePreference' | 'setThemePreference' | 'setHighContrastPreference' | 'setChatAppearance' | 'resetChatAppearance' | 'setActivityDockMode' | 'setQuickPromptActionMode' | 'setBusySendMode' | 'setStatusBarVisible' | 'hideMembershipLink' | 'refreshAccountMembership' | 'setDefaultPermissionPreset' | 'syncSystemLocales'> {
   return {
+    async setHapticsEnabled(hapticsEnabled) {
+      const previous = get().hapticsEnabled
+      set({ hapticsEnabled })
+      try {
+        await saveHapticsEnabled(hapticsEnabled)
+      } catch (error) {
+        set({ hapticsEnabled: previous })
+        throw error
+      }
+    },
     async setCompactHistory(compactHistory) {
       await saveCompactHistory(compactHistory)
       set({ compactHistory })

@@ -18,11 +18,15 @@ import { useAttentionStore } from './src/state/attention-store'
 import { useAppStore } from './src/state/store'
 import { AlertHost } from './src/ui/alert'
 import { Button } from './src/ui/components'
+import { bindHaptics } from './src/ui/haptics'
+import { playNativeHaptic } from './src/ui/native-haptics'
 import { MermaidRendererHost } from './src/ui/mermaid/mermaid-renderer'
 import { useResponsiveLayout } from './src/ui/responsive'
 import { spacing, type } from './src/ui/theme'
 import { ThemeProvider, useTheme, type ThemeColors } from './src/ui/theme-context'
 import { useThemedStyles } from './src/ui/use-themed-styles'
+
+bindHaptics(kind => playNativeHaptic(kind, useAppStore.getState().hapticsEnabled))
 
 // Keep the native first frame visible until boot completes. The native splash
 // is the only startup view; the app then enters the login or chat route.

@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError } from '../lib/errors'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import {
@@ -423,9 +423,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return existing
       }
       set({ favoriteWorkspaces: next })
-      await Haptics.notificationAsync(existing
-        ? Haptics.NotificationFeedbackType.Warning
-        : Haptics.NotificationFeedbackType.Success)
+      triggerSelectionHaptic()
       return !existing
     },
 

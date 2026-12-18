@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { Animated, PanResponder } from 'react-native'
-import * as Haptics from 'expo-haptics'
 import { shouldAllowDrawerClose, type StoreGate } from '../../lib/gated-store'
 import { clampDrawerTranslate, shouldConfirmSwipeLeftClose, shouldStartSwipeLeftToClose } from '../../lib/gesture-swipe-rules'
 
@@ -15,7 +14,7 @@ export interface UseDrawerOverlayMotionParams {
   onClose: () => void
   onUnlockDismissible?: () => void
   backRef?: MutableRefObject<(() => boolean) | undefined>
-  closeRef?: MutableRefObject<((options?: { withHaptic?: boolean; force?: boolean }) => void) | undefined>
+  closeRef?: MutableRefObject<((options?: { force?: boolean }) => void) | undefined>
   bodyResetRef: RefObject<(() => void) | undefined>
   bodyBackRef: RefObject<(() => boolean) | undefined>
   dragActiveRef: RefObject<boolean>
@@ -92,7 +91,7 @@ export function useDrawerOverlayMotion({
     currentAnim.current = null
   }, [cancelReleaseFreeze])
 
-  const smoothClose = useCallback((withHaptic = true, force = false, unlockOnComplete = false) => {
+  const smoothClose = useCallback((force = false, unlockOnComplete = false) => {
     if (!shouldAllowDrawerClose({
       inline,
       open: openRef.current,
@@ -108,7 +107,6 @@ export function useDrawerOverlayMotion({
     if (unlockOnComplete) pendingUnlockRef.current = true
     gestureSeq.current++
     dragReady.current = false
-    if (withHaptic) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
     const seq = ++animSeq.current
     currentAnim.current?.stop()
 
@@ -136,7 +134,7 @@ export function useDrawerOverlayMotion({
   }, [inline, translateX, overlayOpacity, cancelReleaseFreeze])
 
   const handleBackdropPress = useCallback(() => {
-    smoothClose(true)
+    smoothClose()
   }, [smoothClose])
 
   const skippedInitialHiddenRef = useRef(!inline && !open)
@@ -220,7 +218,7 @@ export function useDrawerOverlayMotion({
       return
     }
     closeRef.current = options => {
-      smoothClose(options?.withHaptic ?? true, options?.force ?? false)
+      smoothClose(options?.force ?? false)
     }
     return () => {
       closeRef.current = undefined
@@ -236,7 +234,7 @@ export function useDrawerOverlayMotion({
     backRef.current = () => {
       if (bodyBackRef.current?.()) return true
       if (!dismissibleRef.current) return false
-      smoothClose(true)
+      smoothClose()
       return true
     }
     return () => {
@@ -273,7 +271,7 @@ export function useDrawerOverlayMotion({
         onPanResponderRelease: (_e, g) => {
           if (closingRef.current || !openRef.current) return
           if (shouldConfirmSwipeLeftClose({ dx: g.dx, dy: g.dy, x0: g.x0, vx: g.vx })) {
-            smoothClose(true)
+            smoothClose()
           } else {
             const seq = ++animSeq.current
             currentAnim.current?.stop()
@@ -310,7 +308,7 @@ export function useDrawerOverlayMotion({
         shouldStartSwipeLeftToClose({ dx, dy, x0: start.x0 })
         && shouldConfirmSwipeLeftClose({ dx, dy, x0: start.x0, vx })
       ) {
-        smoothClose(true)
+        smoothClose()
       }
     },
   }), [panResponder, inline, smoothClose, dragActiveRef])

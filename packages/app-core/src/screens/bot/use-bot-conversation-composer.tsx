@@ -1,3 +1,4 @@
+import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { File as LocalFile } from 'expo-file-system'
@@ -386,6 +387,10 @@ export function useBotConversationComposer({
         restoreFailedDraft()
         return false
       }
+      if (mountedRef.current && !activeRequest.signal.aborted && sessionIdRef.current === sendSessionId) {
+        if (sendMode === 'steer') triggerLightHaptic()
+        else triggerSelectionHaptic()
+      }
       return true
     } catch (reason) {
       if (mountedRef.current && !activeRequest.signal.aborted && sessionIdRef.current === sendSessionId) {
@@ -468,6 +473,7 @@ export function useBotConversationComposer({
     try {
       const message = botMessageRequest(state, logicalOwnerId, trimmed)
       const result = await perform(message.endpoint, message.payload)
+      if (result.ok) triggerSelectionHaptic()
       return result.ok
     } catch {
       return false

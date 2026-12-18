@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronUp, MessageSquare, MessageSquarePlus, Send, X } from 'lucide-react-native'
 import { strings as t } from '../../locales/i18n'
 import { IconButton } from '../../ui/components'
-import { triggerLightHaptic } from '../../ui/haptics'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { motionTokens } from '../../ui/motion'
 import { floatingShadow, spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
@@ -79,10 +79,7 @@ export function ChangesFloatingBars({
               label={t.tools.changesSelectionClear}
               icon={X}
               dense
-              onPress={() => {
-                triggerLightHaptic()
-                onClearSelection()
-              }}
+              onPress={onClearSelection}
             />
           </View>
           <View style={styles.selectionActionRow}>
@@ -90,7 +87,7 @@ export function ChangesFloatingBars({
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  triggerLightHaptic()
+                  triggerSelectionHaptic()
                   onQuoteSelection(selectedReference)
                 }}
                 style={({ pressed }) => [
@@ -109,10 +106,7 @@ export function ChangesFloatingBars({
             {canAddReviewComment && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  triggerLightHaptic()
-                  onOpenCreateComment()
-                }}
+                onPress={onOpenCreateComment}
                 style={({ pressed }) => [
                   styles.primaryBarButton,
                   styles.selectionActionPrimary,
@@ -148,10 +142,7 @@ export function ChangesFloatingBars({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${t.tools.changesDraftOpen}: ${t.tools.changesDraftSummary(reviewCommentsCount, stagedFileCount)}`}
-              onPress={() => {
-                triggerLightHaptic()
-                onOpenDraftDrawer()
-              }}
+              onPress={onOpenDraftDrawer}
               style={({ pressed }) => [
                 styles.draftSummaryPill,
                 { backgroundColor: colors.surfaceStrong },

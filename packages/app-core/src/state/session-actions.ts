@@ -1,3 +1,4 @@
+import { triggerLightHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { extractHandoffOriginFromItems, formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { firstLineSnippet } from '../lib/handoff-preview'
 import { isSessionInTargetWorkspace } from '../lib/handoff-workspace'
@@ -1717,6 +1718,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             } : {}),
           }))
           persistCatalogState()
+          triggerLightHaptic()
           return true
         }
         if (isAcpManagedBackend(session?.backend)) {
@@ -1746,6 +1748,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             } : {}),
           }))
           persistCatalogState()
+          triggerLightHaptic()
           return true
         }
         const proxy = runtime.connection.requireProxy()
@@ -1771,6 +1774,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           } : {}),
         }))
         persistCatalogState()
+        triggerLightHaptic()
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false
@@ -1794,6 +1798,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (!get().sessions.some(item => item.sessionId === sessionId) && generation === runtime.connectionGeneration) {
           await get().syncHarnessCatalog()
         }
+        triggerLightHaptic()
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false
@@ -1818,6 +1823,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             busyAction: undefined,
           }))
           persistCatalogState()
+          triggerSelectionHaptic()
           return true
         } catch (error) {
           if (generation !== runtime.connectionGeneration) return false
@@ -1838,6 +1844,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           busyAction: undefined,
         }))
         persistCatalogState()
+        triggerSelectionHaptic()
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false
@@ -1863,6 +1870,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             busyAction: undefined,
           }))
           persistCatalogState()
+          triggerSelectionHaptic()
           return true
         } catch (error) {
           if (generation !== runtime.connectionGeneration) return false
@@ -1884,6 +1892,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           busyAction: undefined,
         }))
         persistCatalogState()
+        triggerSelectionHaptic()
         return true
       } catch (error) {
         if (generation !== runtime.connectionGeneration) return false

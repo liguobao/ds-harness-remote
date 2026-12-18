@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from '../../ui/haptics'
 import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
 import { dispatchSessionCatalogCommand } from '../../state/session-catalog-commands'
@@ -457,7 +457,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       if (inline) {
         closeDrawer()
       } else {
-        smoothClose(true, true, true)
+        smoothClose(true, true)
       }
       return
     }
@@ -477,7 +477,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [justDraggedRef, inline, gate, closeDrawer, smoothClose, releaseFreeze])
 
   const handleRowMorePress = useCallback((item: RemoteSession) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
     setMenuSession(item)
   }, [setMenuSession])
 
@@ -486,7 +485,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [])
 
   const handleWorkspaceLongPress = useCallback((workspace: WorkspaceView) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+    triggerLightHaptic()
     setWorkspaceActionsEverOpened(true)
     setWorkspaceActionTarget(workspace)
   }, [setWorkspaceActionsEverOpened, setWorkspaceActionTarget])
@@ -798,7 +797,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   closeDrawer()
                 } else {
                   overlays.clearTransientOverlays()
-                  smoothClose(false, true, true)
+                  smoothClose(true, true)
                 }
               } finally {
                 if (!inline) releaseFreeze()

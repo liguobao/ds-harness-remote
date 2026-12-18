@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from '../ui/haptics'
 import { friendlyError, isApprovalNotFoundError, isQueueItemNotFoundError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
@@ -254,9 +254,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
           messages: mapApprovalOutcome(state.messages, item.sessionId, itemId, outcome),
           busyAction: undefined,
         }))
-        await Haptics.notificationAsync(outcome === 'rejected'
-          ? Haptics.NotificationFeedbackType.Warning
-          : Haptics.NotificationFeedbackType.Success)
+        triggerLightHaptic()
       } catch (error) {
         if (isApprovalNotFoundError(error)) {
           set(state => {
@@ -303,7 +301,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
             busyAction: undefined,
           }))
         }
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        triggerLightHaptic()
       } catch (error) {
         set({ busyAction: undefined, error: friendlyError(error) })
       }

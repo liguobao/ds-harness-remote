@@ -804,6 +804,7 @@ const zhCN = {
     title: '设置', thisPhone: '此手机', androidDevice: 'Android 设备', accountAndServer: "账号与服务器", diagnostics: "诊断", server: '服务器', account: '账号', loginMethod: '登录方式', protocol: '协议', notConfigured: '未配置', notSignedIn: '未登录',
     language: '语言', languageSystem: '跟随系统', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: '无法保存会话精简设置',
+    haptics: '触感反馈', hapticsNote: '在系统允许时为发送、长按等操作提供振动反馈。',
     compactHistory: '会话精简模式', compactHistoryNote: '缩减历史工具详情，保留正文和状态。需 Host 支持；切换后重新打开会话生效。',
     chatAppearance: '会话排版与配色',
     chatAppearanceReset: '恢复默认',

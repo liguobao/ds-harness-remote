@@ -3,7 +3,7 @@ import { AccessibilityInfo, Animated, Modal, Platform, Pressable, StyleSheet, Te
 import { TextSelectionSheet } from '../ui/selectable-text'
 import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
 import { useAppStore } from '../state/store'
 import { isSubagentSession } from '../lib/session-kind'
@@ -195,7 +195,7 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   const handleCopy = () => {
     if (item.text.length === 0) return
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
-    Clipboard.setStringAsync(item.text)
+    copyText(item.text)
       .then(() => {
         Animated.sequence([
           Animated.timing(copyOpacity, { toValue: 0.3, duration: 80, useNativeDriver: true }),

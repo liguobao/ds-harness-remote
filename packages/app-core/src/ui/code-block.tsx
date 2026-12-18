@@ -10,7 +10,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from './copy-text'
 import { SelectableText } from './selectable-text'
 import { useTheme } from './theme-context'
 import {
@@ -282,7 +282,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
 
   const handleCopy = useCallback(async () => {
     try {
-      await Clipboard.setStringAsync(cleanCode)
+      await copyText(cleanCode)
       setCopied(true)
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
       timeoutRef.current = setTimeout(() => setCopied(false), COPY_RESET_MS)

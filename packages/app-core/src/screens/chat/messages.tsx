@@ -248,10 +248,7 @@ function TurnDiffChip({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${zhCN.tools.changesTurnChip(summary.totalFiles)} +${summary.totalAdditions} -${summary.totalDeletions}`}
-      onPress={() => {
-        triggerLightHaptic()
-        onPress()
-      }}
+      onPress={onPress}
       style={({ pressed }) => [
         turnDiffChipStyles.chip,
         { backgroundColor: pressed ? colors.surfaceStrong : 'transparent' },
@@ -1850,6 +1847,7 @@ function QuestionCard({ item, busy, onRespond }: {
   }
 
   const toggle = (questionId: string, label: string, multi: boolean) => {
+    triggerSelectionHaptic()
     const values = selected[questionId] ?? []
     const next = multi
       ? (values.includes(label) ? values.filter(value => value !== label) : [...values, label])
@@ -1937,7 +1935,8 @@ export function QueueDock({ items, onSteer, showSteer = true, disabled = false, 
   const handleQueueAction = async (itemId: string, action: 'steer' | 'remove', rpcId?: string) => {
     if (pendingIdsRef.current.has(itemId)) return
     pendingIdsRef.current.add(itemId)
-    triggerLightHaptic()
+    if (action === 'steer') triggerLightHaptic()
+    else triggerSelectionHaptic()
     setPendingById(current => ({ ...current, [itemId]: action }))
     try {
       if (action === 'steer' && onSteer !== undefined) await onSteer(itemId, rpcId)

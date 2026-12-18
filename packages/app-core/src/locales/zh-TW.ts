@@ -804,6 +804,7 @@ const zhTW = {
     title: '設定', thisPhone: '此手機', androidDevice: 'Android 裝置', accountAndServer: "帳號與伺服器", diagnostics: "診斷", server: '伺服器', account: '賬號', loginMethod: '登入方式', protocol: '協議', notConfigured: '未配置', notSignedIn: '未登入',
     language: '語言', languageSystem: '跟隨系統', languageChinese: '简体中文', languageEnglish: 'English',
     compactHistorySaveFailed: '無法儲存會話精簡設定',
+    haptics: '觸覺回饋', hapticsNote: '系統允許時，在傳送、長按等操作時提供震動回饋。',
     compactHistory: '會話精簡模式', compactHistoryNote: '縮減歷史工具詳情，保留正文和狀態。需 Host 支援；切換後重新開啟會話生效。',
     chatAppearance: '會話排版與配色',
     chatAppearanceReset: '恢復預設',

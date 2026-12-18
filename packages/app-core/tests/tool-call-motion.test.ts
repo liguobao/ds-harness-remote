@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { canTriggerHaptics, invokeNativeHaptic } from '../src/ui/haptics-gate'
 import {
@@ -392,6 +392,15 @@ describe('cross-platform haptics gating', () => {
           expect(invokeNativeHaptic('ios', trigger)).toBe(true)
           expect(invokeNativeHaptic('android', trigger)).toBe(true)
           expect(calls).toBe(2)
+        },
+      },
+      {
+        name: 'does not invoke native feedback while disabled',
+        run: () => {
+          const trigger = vi.fn(async () => {})
+          expect(invokeNativeHaptic('android', trigger, false)).toBe(false)
+          expect(invokeNativeHaptic('ios', trigger, false)).toBe(false)
+          expect(trigger).not.toHaveBeenCalled()
         },
       },
       {

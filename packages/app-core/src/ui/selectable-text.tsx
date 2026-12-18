@@ -12,7 +12,7 @@ import {
   useWindowDimensions,
   type TextProps,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from './copy-text'
 import { Check, X } from 'lucide-react-native'
 import { strings } from '../locales/i18n'
 import { Alert } from './alert'
@@ -63,7 +63,7 @@ export function TextSelectionSheet({
 
   const copy = async (content: string) => {
     try {
-      await Clipboard.setStringAsync(content)
+      await copyText(content)
       setCopied(true)
       AccessibilityInfo.announceForAccessibility(strings.messageActions.copied)
     } catch {

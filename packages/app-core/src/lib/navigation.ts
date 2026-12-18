@@ -7,6 +7,7 @@ export type AppRoute =
   | {
       name: 'connecting'
       deviceId: string
+      manual?: boolean
       sheet?: boolean
       focusWorkspaceKey?: string
       sessionId?: string

@@ -140,6 +140,8 @@ export interface AppState {
    * cellular-learned downgrade from suppressing LAN back on Wi-Fi.
    */
   relayDowngrades?: Record<string, { until: number; learnedTransport: string }>
+  hapticsEnabled: boolean
+  setHapticsEnabled(value: boolean): Promise<void>
   compactHistory: boolean
   setCompactHistory(value: boolean): Promise<void>
   languagePreference: LanguagePreference

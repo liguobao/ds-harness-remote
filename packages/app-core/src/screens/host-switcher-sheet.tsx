@@ -101,6 +101,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
             <View style={{ height: Math.min(560, sheetMaxHeight - 110 - insets.bottom) }}>
               <ConnectionScreen
                 embedded
+                manual={chosenDevice !== undefined}
                 device={connectingDevice}
                 onBack={() => {
                   setChosenDevice(undefined)

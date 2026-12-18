@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { ChevronDown, ChevronUp, FileDiff } from 'lucide-react-native'
 import type { ParsedDiffReviewPrompt } from '../lib/unified-diff'
 import { strings } from '../locales/i18n'
-import { triggerLightHaptic } from './haptics'
+import { triggerSelectionHaptic } from './haptics'
 import { continuousRadius, elevationStyle, monoFontFamily, tabularNumsStyle } from './platform-style'
 import { spacing, type ThemeColors } from './theme'
 import { useTheme } from './theme-context'
@@ -74,7 +74,7 @@ export function SubmittedReviewCard({ parsed }: { parsed: ParsedDiffReviewPrompt
   const hiddenCount = Math.max(0, parsed.items.length - PREVIEW_ROW_LIMIT)
 
   const toggleExpanded = () => {
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     setExpanded((prev) => !prev)
   }
 

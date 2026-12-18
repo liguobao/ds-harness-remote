@@ -806,6 +806,7 @@ const jaJP = {
     title: "設定", thisPhone: "この電話", androidDevice: "Androidデバイス", accountAndServer: "アカウントとサーバー", diagnostics: "診断", server: "サーバ", account: "アカウント", loginMethod: "サインイン方法", protocol: "プロトコル", notConfigured: "未設定", notSignedIn: "サインインしていません",
     language: "言語", languageSystem: "システム設定に従う", languageChinese: "简体中文", languageEnglish: "English",
     compactHistorySaveFailed: "コンパクト会話設定を保存できませんでした",
+    haptics: '触覚フィードバック', hapticsNote: 'システム設定で許可されている場合、送信や長押しなどの操作時に振動します。',
     compactHistory: "会話履歴を簡略化", compactHistoryNote: "ツール履歴を短縮し、テキストとステータスを保持します。ホストのサポートが必要です。これを変更した後、会話を再開してください。",
     chatAppearance: "チャットの書体と配色",
     chatAppearanceReset: "リセット",

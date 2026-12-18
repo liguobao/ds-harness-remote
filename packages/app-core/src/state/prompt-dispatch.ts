@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic, triggerResultHaptic, triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError, isRecoverableTransportError, isRpcTimeoutError } from '../lib/errors'
 import { parseHandoffMessage } from '../lib/handoff-context'
 import { firstLineSnippet, harnessDisplayName, isHandoffRawText, sanitizeHandoffDisplayTitle } from '../lib/handoff-preview'
@@ -343,9 +343,10 @@ export function prepareOptimisticPrompt(
   }
 }
 
-async function finishStandardPromptSend(set: SessionAccess['set']): Promise<'sent'> {
+function finishStandardPromptSend(set: SessionAccess['set'], mode: 'send' | 'steer' = 'send'): 'sent' {
   set(state => state.busyAction === 'send-message' ? { busyAction: undefined } : {})
-  await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+  if (mode === 'steer') triggerLightHaptic()
+  else triggerSelectionHaptic()
   return 'sent'
 }
 
@@ -454,7 +455,7 @@ export async function dispatchCodexPrompt(
     : undefined
   if (activeTurnId !== undefined) {
     await client.request('turn/steer', { threadId, expectedTurnId: activeTurnId, input: promptInput })
-    return finishStandardPromptSend(set)
+    return finishStandardPromptSend(set, 'steer')
   }
   const earlyOutcome = await startCodexTurn(access, session, client, threadId, promptInput, optimisticId, isCurrentTarget)
   return earlyOutcome ?? finishStandardPromptSend(set)
@@ -601,11 +602,8 @@ export async function dispatchHarnessPrompt(
     prepared.harnessSendMode,
   )
   reconcileHarnessPromptAck(access.set, session.sessionId, prepared)
-  await Haptics.impactAsync(
-    prepared.harnessSendMode === 'steer' && prepared.runningAtSend
-      ? Haptics.ImpactFeedbackStyle.Medium
-      : Haptics.ImpactFeedbackStyle.Light,
-  )
+  if (prepared.harnessSendMode === 'steer' && prepared.runningAtSend) triggerLightHaptic()
+  else triggerSelectionHaptic()
   return 'sent'
 }
 
@@ -615,7 +613,7 @@ export async function dispatchHarnessPrompt(
  * `running` state on deterministic failures.
  */
 export function rollbackFailedSend(
-  { set }: SessionAccess,
+  { set, get }: SessionAccess,
   session: RemoteSession,
   optimisticId: string,
   error: unknown,
@@ -651,5 +649,9 @@ export function rollbackFailedSend(
       : {}),
     ...(state.busyAction === 'send-message' ? { busyAction: undefined } : {}),
   }))
+  if (!unconfirmed && get().selectedSession?.sessionId === session.sessionId
+    && get().messages[session.sessionId]?.some(item => item.id === optimisticId && item.kind === 'message' && item.sendState === 'failed')) {
+    triggerResultHaptic('error')
+  }
   return 'kept'
 }

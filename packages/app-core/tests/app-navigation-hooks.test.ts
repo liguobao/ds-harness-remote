@@ -624,7 +624,7 @@ describe('useSessionRouting', () => {
     vi.clearAllMocks()
     const onlineDevice = makeDevice({ deviceId: 'host-online', online: true, trusted: true })
     routing.openDevice(onlineDevice)
-    expect(push).toHaveBeenCalledWith({ name: 'connecting', deviceId: 'host-online' })
+    expect(push).toHaveBeenCalledWith({ name: 'connecting', deviceId: 'host-online', manual: true })
 
     // 4. Untrusted device pushes device detail.
     vi.clearAllMocks()

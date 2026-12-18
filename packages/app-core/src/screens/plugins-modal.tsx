@@ -15,7 +15,7 @@ import { Alert } from '../ui/alert'
 import { Toggle } from '../ui/toggle'
 import { ArrowLeft, Check, ChevronRight, Copy, Download, Puzzle, RefreshCw, Smartphone, X } from 'lucide-react-native'
 import { SvgXml } from 'react-native-svg'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { HarnessSettingsNamespace, HarnessSettingsPathOp } from '@ds-harness-remote/client-core'
 import { strings } from '../locales/i18n'
@@ -355,7 +355,7 @@ function CopyRow({ label, value }: { label: string; value: string }) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${strings.plugins.copy}: ${value}`}
-        onPress={() => void Clipboard.setStringAsync(value).then(() => setCopied(true)).catch(() => undefined)}
+        onPress={() => void copyText(value).then(() => setCopied(true)).catch(() => undefined)}
         style={({ pressed }) => [styles.codeBox, pressed && styles.pressed]}
       >
         <Text style={styles.codeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{value}</Text>

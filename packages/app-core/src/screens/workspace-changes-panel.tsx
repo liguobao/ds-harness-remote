@@ -5,7 +5,7 @@ import type { WorkspaceGitScope, WorkspaceGitTurnSummary } from '@ds-harness-rem
 import type { DiffReviewComment } from '../lib/unified-diff'
 import { strings as t } from '../locales/i18n'
 import { BlurHeaderFrame, IconButton, TopBar } from '../ui/components'
-import { triggerLightHaptic } from '../ui/haptics'
+import { triggerSelectionHaptic } from '../ui/haptics'
 import { useReduceMotion } from '../ui/use-reduce-motion'
 import { ChangesControlsBar } from './workspace-changes/changes-controls-bar'
 import { ChangesDiffViewer } from './workspace-changes/changes-diff-viewer'
@@ -89,13 +89,13 @@ export function WorkspaceChangesPanel({
 
   const handleModeChange = useCallback((nextMode: ChangesViewMode) => {
     if (!selectMode(nextMode)) return
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     clearSelection()
     setTurnDrawerOpen(false)
   }, [clearSelection, selectMode, setTurnDrawerOpen])
 
   const handleTurnSelect = useCallback((turn: WorkspaceGitTurnSummary) => {
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     setTurnDrawerOpen(false)
     clearSelection()
     selectTurn(turn)
@@ -103,7 +103,7 @@ export function WorkspaceChangesPanel({
 
   const handleScopeChange = useCallback((nextScope: WorkspaceGitScope) => {
     if (!selectScope(nextScope)) return
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     clearSelection()
   }, [clearSelection, selectScope])
 

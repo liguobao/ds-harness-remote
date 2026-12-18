@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, AppState, Easing, Pressable, ScrollView, Text, View } from 'react-native'
 import { Alert } from '../ui/alert'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   ArrowLeftRight,
@@ -330,7 +330,7 @@ export function BotModeScreen({
       label: s.bots.copyId,
       onPress: () => {
         const id = bot?.id ?? room?.id ?? ''
-        if (id) void Clipboard.setStringAsync(id)
+        if (id) void copyText(id)
       },
     })
     if ((bot && canDeleteBot(state, bot)) || room) {
