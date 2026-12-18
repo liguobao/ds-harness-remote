@@ -136543,6 +136543,10 @@ var maxDirectSessions = 8;
 var hiveKey = external_exports.string().min(1).max(256);
 var hiveFolder = external_exports.string().min(1).max(4096);
 var lang = external_exports.string().max(32).optional();
+var onceDecision = external_exports.discriminatedUnion("kind", [
+  external_exports.object({ kind: external_exports.literal("allow-once"), optionId: external_exports.literal("allow-once").optional() }).strict(),
+  external_exports.object({ kind: external_exports.literal("reject"), optionId: external_exports.literal("reject").optional(), message: external_exports.string().max(1024).optional() }).strict()
+]);
 var hiveRequest = external_exports.discriminatedUnion("op", [
   ...roomRequests,
   external_exports.object({ op: external_exports.literal("list"), only: external_exports.array(hiveKey).max(64).optional(), lang, refresh: external_exports.boolean().optional() }).strict(),
@@ -136562,11 +136566,14 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
     input: external_exports.object({ text: external_exports.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict()
   }).strict(),
   external_exports.object({ op: external_exports.literal("cancel"), key: hiveKey, target: external_exports.object({ instanceId: hiveKey, turnToken: external_exports.number().int() }).strict().optional() }).strict(),
-  external_exports.object({ op: external_exports.literal("ask-answer"), key: hiveKey, ask: hiveKey, option: external_exports.enum(["allow-once", "reject"]) }).strict(),
-  external_exports.object({ op: external_exports.literal("permission"), key: hiveKey, requestId: hiveKey, decision: external_exports.object({
-    kind: external_exports.enum(["allow-once", "reject"]),
-    message: external_exports.string().max(1024).optional()
-  }).strict() }).strict()
+  external_exports.object({
+    op: external_exports.literal("ask-answer"),
+    key: hiveKey,
+    ask: hiveKey,
+    option: external_exports.enum(["allow-once", "reject"]),
+    text: external_exports.string().max(1024).optional()
+  }).strict(),
+  external_exports.object({ op: external_exports.literal("permission"), key: hiveKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
 var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
@@ -136577,7 +136584,9 @@ function rejectedRequest(payload, issue2, logger2) {
   const field = Object.keys(schema?.shape ?? {}).find((key) => key === issue2.path[2]) ?? "request";
   const reason = issue2.code;
   let hint = "Unsupported Agent operation or arguments.";
-  if (field === "mode" || field === "modes") {
+  if (field === "decision" || operation === "ask-answer" && field === "option" || operation === "mode" && request2.mode === "bypassPermissions") {
+    hint = "This Host supports Allow once or Reject. Answer each pending request separately.";
+  } else if (field === "mode" || field === "modes") {
     const member = field === "modes" && Array.isArray(request2.agents) ? request2.agents.indexOf(issue2.path[3]) : -1;
     hint = (member >= 0 ? `Member #${member + 1}: ` : "") + "Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.";
   } else if ((field === "agents" || field === "first") && reason === "too_big") {
@@ -136650,6 +136659,7 @@ var Session2 = class {
     this.answer = "";
     this.busy = false;
     this.turnId = this.attempt = void 0;
+    for (const requestId2 of this.approvals.keys()) this.emit("permission.settled", { requestId: requestId2, outcome: "cancelled" });
     this.approvals.clear();
     this.emit("turn.end", { reason: { kind } });
     this.state();
@@ -136657,7 +136667,7 @@ var Session2 = class {
   acpFrame(method, params) {
     if (method === "session/request_permission") {
       const tool = record5(params.toolCall);
-      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind);
+      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind, params.options);
       return;
     }
     if (method !== "session/update") return;
@@ -136679,21 +136689,26 @@ var Session2 = class {
       this.finish(kind === "prompt_failed" ? "failed" : update.stopReason === "cancelled" ? "cancelled" : "completed");
     }
   }
-  permission(handle, title, callId, toolName) {
-    if (typeof handle !== "string") return;
-    const options = [{ id: "allow-once", kind: "allow-once" }, { id: "reject", kind: "reject" }];
+  permission(handle, title, callId, toolName, upstream) {
+    if (typeof handle !== "string" || !handle || this.approvals.has(handle)) return;
+    const options = [
+      { id: "allow-once", kind: "allow-once", label: "Allow once" },
+      { id: "reject", kind: "reject", label: "Reject" }
+    ].filter(({ kind }) => upstream === void 0 || array2(upstream).filter((option) => record5(option).kind === (kind === "allow-once" ? "allow_once" : "reject_once")).length === 1);
+    const description = string4(title)?.slice(0, 4e3);
     this.approvals.set(handle, {
       id: hiveId(),
       kind: "permission",
       title: string4(toolName) ?? "tool",
-      text: string4(title),
+      text: description,
       options
     });
     this.emit("permission.request", { request: {
       requestId: handle,
       toolName: string4(toolName) ?? "tool",
       callId,
-      title: string4(title),
+      title: description,
+      description,
       options
     } });
   }
@@ -137124,8 +137139,12 @@ var HiveHost = class {
     }
     if (req.op === "permission" || req.op === "ask-answer") {
       const requestHandle = req.op === "permission" ? req.requestId : Array.from(session2.approvals).find(([, ask]) => ask.id === req.ask)?.[0];
-      if (!requestHandle || !session2.approvals.delete(requestHandle)) throw new Error("unknown-approval");
-      const allow = (req.op === "permission" ? req.decision.kind : req.option) === "allow-once";
+      const chosen = req.op === "permission" ? req.decision.kind : req.option;
+      if (!requestHandle || !session2.approvals.get(requestHandle)?.options.some((option) => option.id === chosen)) {
+        throw new Error("unknown-approval");
+      }
+      session2.approvals.delete(requestHandle);
+      const allow = chosen === "allow-once";
       this.publish();
       if (backend) await this.acp.respond({ requestHandle, decision: allow ? "allow-once" : "reject-once" });
       else await this.peer.respond({ requestHandle, decision: allow ? "accept" : "decline" });

@@ -771,6 +771,8 @@ Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-g
 `agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
 调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
 后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
+蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
 建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
 仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改空闲的本机成员权限。群记录用 `seat.mode` 表示初始模式，
 用 `seatMode {seat,mode}` 通知后端已确认的切换。外部成员限默认模式，不能通过群记录发起切换。

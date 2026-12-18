@@ -313,6 +313,84 @@ describe('DSH Go Hive', () => {
     hive.close()
   })
 
+  it('accepts Go option IDs on every ACP adapter without trusting upstream IDs or consuming mismatches', async () => {
+    const backends = ['antigravity', 'claude', 'pi', 'opencode', 'cursor', 'hermes', 'kimi', 'copilot']
+    await runScenarios(backends.map(id => ({ name: id, run: async () => {
+      const { codex, acp } = fixture()
+      const host = new HiveHost(codex, () => false, acp, () => [id])
+      const send = (req: unknown) => host.call(envelope(req))
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({})
+      const backend = id === 'claude' ? id : 'acp:' + id
+      const { key } = (await send({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: '/project' } })).result as { key: string }
+      const options = [{ kind: 'allow_once', optionId: 'native-1' }, { kind: 'reject_once', optionId: 'native-2' },
+        { kind: 'allow_always', optionId: 'native-3' }]
+      const ask = (requestHandle: string, choices = options) => host.consumeAcp({ streamId: 'session:s',
+        frame: { method: 'session/request_permission', params: { requestHandle, options: choices } } })
+      ask('read')
+      ask('bash')
+      const reply = (requestId: string, decision: unknown) => send({ op: 'permission', key, requestId, decision })
+      const allow = { kind: 'allow-once', optionId: 'allow-once' }
+      const reject = { kind: 'reject', optionId: 'reject', message: 'no' }
+      for (const decision of [{ ...allow, optionId: 'native-1' }, { ...allow, optionId: 'reject' },
+        { ...reject, optionId: 'allow-once' }, { ...allow, unexpected: true }, { kind: 'allow-always', optionId: 'native-3' }]) {
+        expect((await reply('read', decision)).ok).toBe(false)
+      }
+      expect(acp.respond).not.toHaveBeenCalled()
+      const both = await Promise.all([reply('read', allow), reply('read', allow)])
+      expect(both.map(r => r.ok)).toEqual([true, false])
+      expect((await reply('bash', reject)).ok).toBe(true)
+      ask('limited', options.slice(1))
+      expect((await reply('limited', allow)).ok).toBe(false)
+      expect((await reply('limited', { kind: 'reject' })).ok).toBe(true)
+      expect(acp.respond.mock.calls).toEqual([
+        [{ requestHandle: 'read', decision: 'allow-once' }],
+        [{ requestHandle: 'bash', decision: 'reject-once' }],
+        [{ requestHandle: 'limited', decision: 'reject-once' }],
+      ])
+      expect(codex.respond).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('shares pending handles between Go chat and Hive, and settles leftover cards when a turn ends', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    const opened = await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const { key, feed } = opened.result as { key: string; feed: string }
+    await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    await stream.next()
+    const rows = async (ch: number, name: string) => {
+      await send({ op: 'frames', node: 'phone', frames: [['open', ch, name, {}]] })
+      const { frames } = (await stream.next()).value as { frames: [string, number, [number, Record<string, unknown>][]][] }
+      return frames[0]![2].map(([, row]) => row)
+    }
+    for (const requestHandle of ['a', 'b']) {
+      hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission',
+        params: { requestHandle, toolCall: { kind: 'read', title: 'Read a file' },
+          options: [{ kind: 'allow_once', optionId: 'private' }, { kind: 'reject_once', optionId: 'no' }] } } })
+    }
+    const index = (await rows(1, self + '/hive'))[0]!.here as { sessions: { asks: { id: string }[] }[] }
+    const ask = index.sessions[0]!.asks[0]!.id
+    expect((await send({ op: 'ask-answer', key, ask, option: 'reject', text: 'not now' })).ok).toBe(true)
+    expect((await send({ op: 'permission', key, requestId: 'a', decision: { kind: 'allow-once' } })).ok).toBe(false)
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update', params: { sessionUpdate: 'prompt_failed' } } })
+    const events = await rows(2, feed)
+    expect(events.find(row => row.type === 'permission.request')).toMatchObject({ request: {
+      description: 'Read a file', options: [{ id: 'allow-once' }, { id: 'reject' }],
+    } })
+    expect(events.filter(row => row.type === 'permission.settled')).toMatchObject([
+      { requestId: 'a', outcome: 'rejected' }, { requestId: 'b', outcome: 'cancelled' },
+    ])
+    expect(acp.respond.mock.calls).toEqual([[{ requestHandle: 'a', decision: 'reject-once' }]])
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
+
   it('routes room tasks only to the chosen live adapter and limits permission replies to its own handle', async () => {
     const { hive, codex, acp } = fixture()
     const send = (req: unknown) => hive.call(envelope(req))

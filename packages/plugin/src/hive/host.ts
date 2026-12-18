@@ -16,6 +16,12 @@ const maxDirectSessions = 8
 const hiveKey = z.string().min(1).max(256)
 const hiveFolder = z.string().min(1).max(4096)
 const lang = z.string().max(32).optional()
+// Go echoes the option id from permission.request. Older clients send only
+// the kind. Never pass a client-supplied option id to an ACP process.
+const onceDecision = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('allow-once'), optionId: z.literal('allow-once').optional() }).strict(),
+  z.object({ kind: z.literal('reject'), optionId: z.literal('reject').optional(), message: z.string().max(1024).optional() }).strict(),
+])
 const hiveRequest = z.discriminatedUnion('op', [
   ...roomRequests,
   z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional() }).strict(),
@@ -31,10 +37,9 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('submit'), key: hiveKey, placement: z.literal('turn').optional(),
     input: z.object({ text: z.string().min(1).max(64 * 1024), clientMessageId: hiveKey }).strict() }).strict(),
   z.object({ op: z.literal('cancel'), key: hiveKey, target: z.object({ instanceId: hiveKey, turnToken: z.number().int() }).strict().optional() }).strict(),
-  z.object({ op: z.literal('ask-answer'), key: hiveKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']) }).strict(),
-  z.object({ op: z.literal('permission'), key: hiveKey, requestId: hiveKey, decision: z.object({
-    kind: z.enum(['allow-once', 'reject']), message: z.string().max(1024).optional(),
-  }).strict() }).strict(),
+  z.object({ op: z.literal('ask-answer'), key: hiveKey, ask: hiveKey, option: z.enum(['allow-once', 'reject']),
+    text: z.string().max(1024).optional() }).strict(),
+  z.object({ op: z.literal('permission'), key: hiveKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
 const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: nodeName }).strict() }).strict() }).strict()
@@ -51,7 +56,10 @@ function rejectedRequest(payload: unknown, issue: z.core.$ZodIssue, logger?: Saf
   const field = Object.keys(schema?.shape ?? {}).find(key => key === issue.path[2]) ?? 'request'
   const reason = issue.code
   let hint = 'Unsupported Agent operation or arguments.'
-  if (field === 'mode' || field === 'modes') {
+  if (field === 'decision' || (operation === 'ask-answer' && field === 'option') ||
+    (operation === 'mode' && request.mode === 'bypassPermissions')) {
+    hint = 'This Host supports Allow once or Reject. Answer each pending request separately.'
+  } else if (field === 'mode' || field === 'modes') {
     const member = field === 'modes' && Array.isArray(request.agents) ? request.agents.indexOf(issue.path[3]) : -1
     hint = (member >= 0 ? `Member #${member + 1}: ` : '') + 'Choose a supported permission mode. Use Default for ACP or DSH and Auto for Codex.'
   } else if ((field === 'agents' || field === 'first') && reason === 'too_big') {
@@ -80,7 +88,10 @@ class Session {
   readonly key: string
   private answer = ''
   readonly streamId = randomUUID()
-  readonly approvals = new Map<string, JsonRecord>()
+  readonly approvals = new Map<string, {
+    id: string; kind: 'permission'; title: string; text?: string
+    options: { id: string; kind: string; label: string }[]
+  }>()
   readonly submitted = new Set<string>()
   readonly feed: string
   mode?: DirectMode
@@ -118,6 +129,7 @@ class Session {
     this.answer = ''
     this.busy = false
     this.turnId = this.attempt = undefined
+    for (const requestId of this.approvals.keys()) this.emit('permission.settled', { requestId, outcome: 'cancelled' })
     this.approvals.clear()
     this.emit('turn.end', { reason: { kind } })
     this.state()
@@ -126,7 +138,7 @@ class Session {
   acpFrame(method: string, params: JsonRecord) {
     if (method === 'session/request_permission') {
       const tool = record(params.toolCall)
-      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind)
+      this.permission(params.requestHandle, tool.title, tool.toolCallId, tool.kind, params.options)
       return
     }
     if (method !== 'session/update') return
@@ -149,14 +161,19 @@ class Session {
     }
   }
 
-  private permission(handle: unknown, title: unknown, callId: unknown, toolName: unknown) {
-    if (typeof handle !== 'string') return
-    const options = [{ id: 'allow-once', kind: 'allow-once' }, { id: 'reject', kind: 'reject' }]
+  private permission(handle: unknown, title: unknown, callId: unknown, toolName: unknown, upstream?: unknown) {
+    if (typeof handle !== 'string' || !handle || this.approvals.has(handle)) return
+    const options = [
+      { id: 'allow-once', kind: 'allow-once', label: 'Allow once' },
+      { id: 'reject', kind: 'reject', label: 'Reject' },
+    ].filter(({ kind }) => upstream === undefined || array(upstream).filter(option =>
+      record(option).kind === (kind === 'allow-once' ? 'allow_once' : 'reject_once')).length === 1)
+    const description = string(title)?.slice(0, 4000)
     this.approvals.set(handle, {
-      id: hiveId(), kind: 'permission', title: string(toolName) ?? 'tool', text: string(title), options,
+      id: hiveId(), kind: 'permission', title: string(toolName) ?? 'tool', text: description, options,
     })
     this.emit('permission.request', { request: { requestId: handle, toolName: string(toolName) ?? 'tool',
-      callId, title: string(title), options } })
+      callId, title: description, description, options } })
   }
 
   private delta(attemptId: string, text: string) {
@@ -585,8 +602,13 @@ export class HiveHost {
     if (req.op === 'permission' || req.op === 'ask-answer') {
       const requestHandle = req.op === 'permission' ? req.requestId
         : Array.from(session.approvals).find(([, ask]) => ask.id === req.ask)?.[0]
-      if (!requestHandle || !session.approvals.delete(requestHandle)) throw new Error('unknown-approval')
-      const allow = (req.op === 'permission' ? req.decision.kind : req.option) === 'allow-once'
+      const chosen = req.op === 'permission' ? req.decision.kind : req.option
+      if (!requestHandle || !session.approvals.get(requestHandle)?.options.some(option => option.id === chosen)) {
+        throw new Error('unknown-approval')
+      }
+      // Consume before awaiting the adapter, including when both Go views answer.
+      session.approvals.delete(requestHandle)
+      const allow = chosen === 'allow-once'
       this.publish()
       if (backend) await this.acp!.respond({ requestHandle, decision: allow ? 'allow-once' : 'reject-once' })
       else await this.peer.respond({ requestHandle, decision: allow ? 'accept' : 'decline' })
