@@ -782,6 +782,10 @@ Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionI
 建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
 仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
 用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+`room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
+`room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
+同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
 跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
 群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
 转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。

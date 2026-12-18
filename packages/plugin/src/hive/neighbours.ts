@@ -52,6 +52,14 @@ export class HiveNeighbours {
     this.sources.set(ch, { node, room, host: this.hosts.get(node)?.id, position: 0, pending: new Set() })
   }
 
+  prune() {
+    for (const [ch, source] of this.sources) {
+      if (!source.room || !source.host || this.invited(source.room, source.host)) continue
+      this.sources.delete(ch)
+      if (this.outgoing.length < 256) this.queue(['close', ch])
+    }
+  }
+
   update(seq: number, nodes: string[]) {
     if (seq <= this.sequence) return
     this.sequence = seq

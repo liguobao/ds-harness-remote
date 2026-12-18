@@ -73,6 +73,21 @@ export class HiveFeeds {
     for (const link of this.links.values()) link.wake?.()
   }
 
+  compactDeletedRoom(id: string) {
+    const feed = this.feeds.get(this.id + '/t/' + id)
+    if (!feed?.entries.length) return
+    // Retain only the terminal record, keeping the sequence for existing readers.
+    feed.entries = feed.entries.slice(-1)
+    feed.bytes = feed.entries[0]!.size
+  }
+
+  pruneNeighbours() {
+    for (const link of this.links.values()) {
+      link.peers.prune()
+      link.wake?.()
+    }
+  }
+
   remove(name: string): void {
     this.feeds.delete(name)
     for (const link of this.links.values()) link.wake?.()

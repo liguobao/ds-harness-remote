@@ -506,6 +506,111 @@ describe('DSH Go Hive', () => {
     await stream.return?.()
   })
 
+  it('keeps partial starts addressable, cancels live work and exposes only a deletion marker', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    let count = 0
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: 's' + ++count }
+      if (method === 'dsh/sessionModes') return {}
+      return { accepted: params.sessionId === 's1' }
+    })
+    const opened = await send({ op: 'room-open', agents: ['claude', 'claude'], first: ['claude'], text: 'hello', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    expect(room).toBeTruthy()
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/prompt')).toHaveLength(2)
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    await stream.next()
+    const remove = { op: 'room-delete', room }
+    expect((await send(remove)).ok).toBe(true)
+    expect((await send(remove)).ok).toBe(true)
+    expect(acp.call).toHaveBeenCalledOnce()
+    expect(acp.call).toHaveBeenCalledWith({ method: 'session/cancel', params: { sessionId: 's1' } })
+    expect(acp.closeStream).toHaveBeenCalledTimes(2)
+    expect(await send({ op: 'list' })).toMatchObject({ result: { live: [] } })
+    expect((await send({ op: 'room-say', room, text: 'no' })).ok).toBe(false)
+    await send({ op: 'frames', node: 'phone', frames: [['open', 1, self + '/t/' + room, {}]] })
+    const data = (await stream.next()).value as { frames: unknown[][] }
+    expect(data.frames[0]![2]).toMatchObject([[expect.any(Number), { deleted: true }, expect.anything()]])
+    controller.abort()
+    hive.close()
+  })
+
+  it('starts only the first identical seat by default and swaps idle seats without taking over another session', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    let count = 0
+    acp.callHive.mockImplementation(async ({ method }) => {
+      if (method === 'session/new') return { sessionId: 's' + ++count }
+      return { accepted: true }
+    })
+    const opened = await send({ op: 'room-open', agents: ['claude', 'claude'], text: 'hello', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/prompt')).toHaveLength(1)
+    const change = { op: 'room-seat-rebind', room, seat: 'claude-2' }
+    expect((await send({ ...change, session: 'codex/s1' })).ok).toBe(false)
+    expect((await send({ ...change, session: 'claude/s1' })).ok).toBe(false)
+    expect((await send({ ...change, seat: 'claude' })).ok).toBe(false)
+    acp.callHive.mockRejectedValueOnce(new Error('unavailable'))
+    expect((await send(change)).ok).toBe(false)
+    expect(acp.closeStream).not.toHaveBeenCalled()
+    expect((await send(change)).ok).toBe(true)
+    expect(acp.closeStream).toHaveBeenCalledOnce()
+    expect((await send({ op: 'room-seat-remove', room, seat: 'claude' })).ok).toBe(true)
+    expect((await send({ op: 'room-say', room, text: 'next' })).ok).toBe(true)
+    expect(acp.callHive).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'session/prompt',
+      params: expect.objectContaining({ sessionId: 's3' }) }))
+    hive.close()
+  })
+
+  it('reuses room and member capacity after repeated deletion and removal, but not pause', async () => {
+    const { hive, acp } = fixture()
+    let id = 0
+    acp.callHive.mockImplementation(async ({ method }) => method === 'session/new' ? { sessionId: String(++id) } : { accepted: true })
+    const send = (req: unknown) => hive.call(envelope(req))
+    const open = () => send({ op: 'room-open', agents: ['claude'], cwd: '/project', text: 'hi' })
+    for (let cycle = 0; cycle < 5; cycle++) {
+      const rooms = []
+      for (let i = 0; i < 16; i++) rooms.push(((await open()).result as { room: string }).room)
+      expect((await send({ op: 'room-stop', room: rooms[0] })).ok).toBe(true)
+      expect((await open()).ok).toBe(false)
+      expect((await send({ op: 'room-seat-remove', room: rooms[0], seat: 'claude' })).ok).toBe(true)
+      expect((await open()).ok).toBe(false)
+      for (const room of rooms) expect((await send({ op: 'room-delete', room })).ok).toBe(true)
+    }
+    expect(acp.closeStream).toHaveBeenCalledTimes(80)
+    hive.close()
+  })
+
+  it('stops automatic approval at the first unconfirmed response without replaying it', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const key = 'claude/s'
+    await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+    const ask = (requestHandle: string) => hive.consumeAcp({ streamId: 'session:s',
+      frame: { method: 'session/request_permission', params: { requestHandle,
+        toolCall: { kind: 'read', toolCallId: requestHandle }, options: [{ kind: 'allow_once', optionId: 'local' }] } } })
+    ask('one')
+    ask('two')
+    let fail!: () => void
+    acp.respond.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('unknown')) }))
+    const mode = send({ op: 'mode', key, mode: 'bypassPermissions' })
+    ask('three')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    fail()
+    expect((await mode).ok).toBe(false)
+    ask('one')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    const allow = { op: 'permission', key, decision: { kind: 'allow-once' } }
+    expect((await send({ ...allow, requestId: 'one' })).ok).toBe(false)
+    expect((await send({ ...allow, requestId: 'two' })).ok).toBe(true)
+    hive.close()
+  })
+
   it('opens all 16 local seats with first speakers even alongside a direct session', async () => {
     const { codex, acp } = fixture()
     const ids = Array.from({ length: 16 }, (_, i) => 'member' + i)

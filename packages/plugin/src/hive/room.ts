@@ -19,6 +19,11 @@ export const roomRequests = [
   z.object({ op: z.literal('room-say'), room: roomIdSchema, text: roomTextSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-add'), room: roomIdSchema, title: roomTitleSchema, to: roomToSchema.optional() }).strict(),
   z.object({ op: z.literal('room-assign'), room: roomIdSchema, task: roomIdSchema, to: roomToSchema }).strict(),
+  z.object({ op: z.literal('room-delete'), room: roomIdSchema }).strict(),
+  z.object({ op: z.literal('room-seat-remove'), room: roomIdSchema, seat: roomToSchema }).strict(),
+  z.object({ op: z.literal('room-seat-rebind'), room: roomIdSchema, seat: roomToSchema,
+    agent: roomAgent.optional(), session: z.string().min(1).max(1024).optional(),
+    cwd: z.string().min(1).max(4096).optional(), mode: directMode.optional() }).strict(),
   z.object({ op: z.literal('room-stop'), room: roomIdSchema }).strict(),
 ] as const
 
@@ -78,21 +83,20 @@ export class Room {
   constructor(
     private readonly feeds: HiveFeeds,
     members: (Member | Guest)[],
-    title: string,
-    each: boolean,
+    private readonly title: string,
+    private readonly each: boolean,
     private readonly submit: (key: string, text: string) => Promise<void>,
     private readonly cancel: (key: string) => Promise<void>,
   ) {
     const cwd = members[0]!.cwd
     this.put('you', { open: { title, cwd, each } })
-    const nodes = new Set([feeds.id])
+    this.cwd = cwd
     for (const member of members) {
       const base = member.agent.id.replace(/^acp:/, '')
       let id = base
       for (let n = 2; this.seats.has(id) || this.guests.has(id) || id === 'you'; n++) id = base + '-' + n
       const node = 'host' in member ? member.host : feeds.id
       if ('host' in member) {
-        nodes.add(node)
         this.guests.set(id, member)
       } else {
         this.seats.set(id, member)
@@ -102,7 +106,67 @@ export class Room {
       this.put('you', { seat: { id, agent: member.agent.id, node, label: member.agent.label, cwd: member.cwd,
         ...(!('host' in member) && member.mode ? { mode: member.mode } : {}) } })
     }
-    feeds.append(feeds.id + '/hive', { room: this.id, title, cwd, nodes: [...nodes] }, 'r/' + this.id)
+    this.index()
+  }
+
+  private readonly cwd?: string
+  private deleted = false
+  private readonly lost = new WeakSet<Member>()
+
+  private index() {
+    const nodes = [...new Set([this.feeds.id, ...Array.from(this.guests.values(), guest => guest.host)])]
+    this.feeds.append(this.feeds.id + '/hive', { room: this.id, title: this.title, cwd: this.cwd, nodes }, 'r/' + this.id)
+    this.feeds.pruneNeighbours()
+  }
+
+  member(id: string) {
+    const member = this.seats.get(id) ?? this.guests.get(id)
+    if (!member) throw new Error('unknown-seat')
+    return member
+  }
+
+  replace(id: string, next?: Member | Guest) {
+    const previous = this.member(id)
+    const release = (task: Task) => {
+      task.state = this.each ? 'done' : 'open'
+      task.rev = this.put('you', { task: task.id, on: task.rev, change: { state: task.state, who: null } })
+    }
+    if ('host' in previous) {
+      this.guests.delete(id)
+      for (const [key, owner] of this.remoteTasks) if (owner === id) {
+        this.remoteTasks.delete(key)
+        release(this.tasks.get(key)!)
+      }
+    } else {
+      this.seats.delete(id)
+      const task = this.pending.get(previous)?.task
+      this.pending.delete(previous)
+      if (task) release(task)
+    }
+    if (!next) this.put('you', { seatRemove: { seat: id } })
+    else {
+      if ('host' in next) this.guests.set(id, next)
+      else {
+        this.seats.set(id, next)
+        next.room = this
+        next.seat = id
+      }
+      this.put('you', { seatRebind: { seat: id, agent: next.agent.id, label: next.agent.label,
+        node: 'host' in next ? next.host : this.feeds.id, cwd: next.cwd,
+        mode: 'host' in next ? (next.agent.id === 'codex' ? 'auto' : 'default') : next.mode, reset: true } })
+    }
+    this.index()
+  }
+
+  delete() {
+    this.deleted = true
+    this.pending.clear()
+    this.guests.clear()
+    this.seats.clear()
+    this.put('you', { deleted: true })
+    this.feeds.compactDeletedRoom(this.id)
+    this.feeds.append(this.feeds.id + '/hive', { room: this.id, deleted: true }, 'r/' + this.id)
+    this.feeds.pruneNeighbours()
   }
 
   invited(host: string) {
@@ -172,9 +236,14 @@ export class Room {
     if (current.task) this.change(current.task, result ? 'done' : 'open', seat, result)
   }
 
+  disconnected(member: Member) {
+    this.lost.add(member)
+    this.ended(member, false)
+  }
+
   private ready(to: string) {
     const member = this.seats.get(to)
-    if (!member || member.busy || this.pending.has(member) || member.modeChange !== 'idle') throw new Error('seat-unavailable')
+    if (!member || this.lost.has(member) || member.busy || this.pending.has(member) || member.modeChange !== 'idle') throw new Error('seat-unavailable')
     return member
   }
 
@@ -208,9 +277,12 @@ export class Room {
   }
 
   async say(text: string, to?: string, start = false, first?: string[]) {
+    if (this.deleted) throw new Error('deleted')
     const locals = Array.from(this.seats.keys()).filter(id => !first || first.includes(this.seats.get(id)!.agent.id))
     const guests = Array.from(this.guests).filter(([, guest]) => !first || first.includes(guest.agent.id + '@' + guest.host))
-    const ids = to ? [to] : [...locals, ...guests.map(([id]) => id)]
+    const ids = to ? [to] : start && !this.each && !first
+      ? locals.slice(0, 1) : [...locals, ...guests.map(([id]) => id)]
+    if (!ids.length) throw new Error('no-recipients')
     const members: Member[] = []
     for (const id of ids) {
       const guest = this.guests.get(id)
@@ -222,7 +294,11 @@ export class Room {
     // The Go Host uses a separate wake for start records. Directed owner
     // messages are self-contained, so a guest needs only the room feed.
     this.put('you', { say: text, to: ids, start: start && !ids.some(id => this.guests.has(id)) })
-    await Promise.all(members.map(member => this.send(member, text)))
+    const sends = members.map(member => this.send(member, text))
+    // After publishing the opening record, a guest or local seat may already
+    // have acted. Keep the room addressable and report failures in its feed.
+    if (start) await Promise.allSettled(sends)
+    else await Promise.all(sends)
   }
 
   private assignable(guest: Guest, to: string) {

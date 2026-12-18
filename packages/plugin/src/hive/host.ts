@@ -110,6 +110,9 @@ class Session {
   readonly feed: string
   nativeMode?: DirectMode
   syntheticBypass = false
+  bypassGeneration = 0
+  settling?: Promise<void>
+  dshApproval?: Promise<boolean>
   get mode(): DirectMode | undefined {
     return this.syntheticBypass ? bypass : this.nativeMode ?? (this.agent.acp && !this.options.length ? 'default' : undefined)
   }
@@ -256,6 +259,8 @@ export class HiveHost {
     (room, host) => this.rooms.get(room)?.invited(host) === true,
     (room, host, body) => this.rooms.get(room)?.receive(host, body),
   )
+  private readonly deletedRooms = new Set<string>()
+  private readonly changingRooms = new Set<string>()
   private readonly rooms = new Map<string, Room>()
   private readonly sessions = new Map<string, Session>()
   private readonly streams = new Map<string, Session>()
@@ -289,9 +294,22 @@ export class HiveHost {
     if (this.closed || frame.type !== 'waterfall' || frame.event !== 'approval/request' || typeof frame.agentId !== 'string') return false
     const session = this.sessions.get('dsh/' + frame.agentId)
     if (!session?.native || !session.syntheticBypass || !session.busy) return false
+    const generation = session.bypassGeneration
+    const previous = session.dshApproval
+    const approval = this.resolveDshApproval(session, generation, previous, clientId, frame, signal)
+    session.dshApproval = approval
+    try { return await approval } finally {
+      if (session.dshApproval === approval) session.dshApproval = undefined
+    }
+  }
+
+  private async resolveDshApproval(session: Session, generation: number, previous: Promise<boolean> | undefined,
+    clientId: string, frame: JsonRecord, signal: AbortSignal) {
+    if (previous) await previous
+    if (generation !== session.bypassGeneration || !session.syntheticBypass || this.closed) return false
     try {
-      return await session.native.allowOnce(clientId, frame, signal, () =>
-        !this.closed && session.syntheticBypass && this.sessions.get(session.key) === session)
+      return await session.native!.allowOnce(clientId, frame, signal, () =>
+        !this.closed && generation === session.bypassGeneration && session.syntheticBypass && this.sessions.get(session.key) === session)
     } catch {
       if (!this.closed && this.sessions.get(session.key) === session && session.syntheticBypass) {
         this.changeBypass(session, false)
@@ -345,15 +363,20 @@ export class HiveHost {
   }
 
   private forget(session: Session) {
-    session.room?.ended(session, false)
-    this.sessions.delete(session.key)
+    session.room?.disconnected(session)
+    session.syntheticBypass = false
+    session.bypassGeneration++
+    if (this.sessions.get(session.key) === session) this.sessions.delete(session.key)
     this.streams.delete(session.streamId)
-    if (session.agent.acp) this.streams.delete('session:' + session.sessionId)
+    if (session.agent.acp && this.streams.get('session:' + session.sessionId) === session) {
+      this.streams.delete('session:' + session.sessionId)
+    }
     this.feeds.remove(session.feed)
     this.publish()
   }
 
   private changeBypass(session: Session, enabled: boolean) {
+    if (session.syntheticBypass !== enabled) session.bypassGeneration++
     session.syntheticBypass = enabled
     session.emit('mode.changed', { modeId: session.mode, synthetic: enabled })
     session.state()
@@ -361,16 +384,30 @@ export class HiveHost {
   }
 
   private async settleTools(session: Session) {
-    const pending: Promise<void>[] = []
+    if (session.settling) return session.settling
+    const drain = this.drainTools(session)
+    session.settling = drain
+    try { await drain } finally {
+      session.settling = undefined
+      if (session.syntheticBypass && session.busy && session.eligible.size && this.sessions.get(session.key) === session) {
+        await this.settleTools(session)
+      }
+    }
+  }
+
+  private async drainTools(session: Session) {
     for (const handle of session.eligible) {
       if (!session.syntheticBypass || this.closed || this.sessions.get(session.key) !== session || !session.busy) break
-      pending.push(this.answer(session, handle, true, true).catch(() => {
-        if (this.closed || this.sessions.get(session.key) !== session || !session.syntheticBypass) return
-        this.changeBypass(session, false)
-        session.room?.recordMode(session)
-      }))
+      try {
+        await this.answer(session, handle, true, true)
+      } catch {
+        if (!this.closed && this.sessions.get(session.key) === session && session.syntheticBypass) {
+          this.changeBypass(session, false)
+          session.room?.recordMode(session)
+        }
+        break
+      }
     }
-    await Promise.all(pending)
   }
 
   // Consume before awaiting the peer. Only a confirmed automatic answer can
@@ -491,6 +528,7 @@ export class HiveHost {
       if (target.kind === 'resume') {
         if (agent.id === 'dsh') throw new Error('unsupported')
         for (const s of this.sessions.values()) if (s.agent.id === agent.id && s.sessionId === target.sessionId) {
+          if (forRoom) throw new Error('already-live')
           if (target.cwd && target.cwd !== '~' && target.cwd !== s.cwd) throw new Error('workspace-mismatch')
           if (s.room && mode) throw new ModeUnavailable()
           if (mode && (s.mode !== mode || s.modeChange !== 'idle')) await this.setMode(s, mode)
@@ -506,6 +544,7 @@ export class HiveHost {
           result = { thread: { id: loaded.sessionId ?? sessionId, cwd: history.cwd } }
         } else {
           history = await this.codexHistory(sessionId, target.cwd)
+          if (forRoom && history.activeTurnId) throw new Error('busy')
           result = await this.peer.call({ method: 'thread/resume', params: { threadId: sessionId } })
         }
       } else if (agent.id === 'dsh') {
@@ -580,7 +619,7 @@ export class HiveHost {
         if (!this.streams.has(session.streamId) || this.closed) throw new Error('closed')
         // A new room thread must confirm full access on creation. Never retry
         // an ambiguous elevation through thread/resume.
-        if (forRoom && agent.id === 'codex' && mode === 'full-access' && session.mode !== mode) throw new ModeUnavailable()
+        if (forRoom && target.kind === 'create' && agent.id === 'codex' && mode === 'full-access' && session.mode !== mode) throw new ModeUnavailable()
         // Go sends 'default' even for adapters without a permission picker.
         const backendDefault = mode === 'default' && (!session.options.length ||
           (forRoom && session.mode && !session.options.some(option => option.id === 'default')))
@@ -613,7 +652,7 @@ export class HiveHost {
         return { ok: false, error: { code: 'not-live', message: 'This session is not running on the Host.' } }
       }
       if (error instanceof RoomLimit) {
-        return { ok: false, error: { code: 'busy', message: 'This connection has too many active room members. Reconnect to start fresh.' } }
+        return { ok: false, error: { code: 'busy', message: 'This connection has too many active room members. Remove a member or delete a room.' } }
       }
       if (error instanceof ModeUnavailable) {
         const operation = parsed.data.args.request.op
@@ -659,7 +698,7 @@ export class HiveHost {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).view()
     }
     if (req.op === 'room-open') {
-      if (req.agents[0]!.includes('@') || this.rooms.size >= 8) throw new Error('invalid-room')
+      if (req.agents[0]!.includes('@') || this.rooms.size >= 16) throw new Error('invalid-room')
       for (const [id, mode] of Object.entries(req.modes ?? {})) {
         if (!req.agents.includes(id)) throw new ModeUnavailable()
         if (id.includes('@')) {
@@ -705,12 +744,29 @@ export class HiveHost {
       for (const member of members) if (!('host' in member)) this.sessions.set(member.key, member)
       this.rooms.set(room.id, room)
       this.publish()
-      await room.say(req.text, undefined, true, req.each ? undefined : req.first ?? [req.agents[0]!])
+      try {
+        await room.say(req.text, undefined, true, req.each ? undefined : req.first)
+      } catch (error) {
+        // Opening sends settle individually. Only pre-dispatch validation can fail here.
+        await this.deleteRoom(room)
+        throw error
+      }
       return { room: room.id }
     }
     if ('room' in req) {
+      if (req.op === 'room-delete' && this.deletedRooms.has(req.room)) return {}
       const room = this.rooms.get(req.room)
       if (!room) throw new Error('unknown-room')
+      if (this.changingRooms.has(room.id)) throw new Error('busy')
+      if (req.op === 'room-delete') {
+        await this.deleteRoom(room)
+        return {}
+      }
+      if (req.op === 'room-seat-remove' || req.op === 'room-seat-rebind') {
+        this.changingRooms.add(room.id)
+        try { return await this.replaceSeat(room, req) }
+        finally { this.changingRooms.delete(room.id) }
+      }
       if (req.op === 'room-seat-mode') {
         await room.setSeatMode(req.seat, req.mode, async key => {
           const member = this.sessions.get(key)
@@ -728,6 +784,7 @@ export class HiveHost {
     const session = this.sessions.get(req.key)
     if (!session && req.op === 'attach') throw new NotLive()
     if (!session) throw new Error('not-live')
+    if (session.room && this.changingRooms.has(session.room.id) && req.op !== 'cancel') throw new Error('busy')
     const threadId = session.sessionId
     const backend = this.agent(session.agent.id).acp
     if (req.op === 'mode') {
@@ -800,6 +857,69 @@ export class HiveHost {
     return {}
   }
 
+  private async deleteRoom(room: Room) {
+    this.rooms.delete(room.id)
+    this.deletedRooms.add(room.id)
+    if (this.deletedRooms.size > 64) {
+      const oldest = this.deletedRooms.values().next().value!
+      this.deletedRooms.delete(oldest)
+      this.feeds.remove(this.feeds.id + '/t/' + oldest)
+    }
+    room.delete()
+    const members = Array.from(this.sessions.values()).filter(s => s.room === room)
+    await Promise.all(members.map(s => this.releaseMember(s)))
+  }
+
+  private async releaseMember(session: Session) {
+    // Start cancellation while the original key still resolves. Do not route
+    // late approvals or stream events to a replacement with the same seat.
+    const cancel = session.busy && this.sessions.get(session.key) === session
+      ? this.dispatch({ op: 'cancel', key: session.key }) : undefined
+    this.forget(session)
+    await Promise.allSettled([cancel, this.closeStream(session)])
+  }
+
+  private async replaceSeat(room: Room, req: Extract<z.infer<typeof hiveRequest>, { op: 'room-seat-remove' | 'room-seat-rebind' }>) {
+    const old = room.member(req.seat)
+    const bound = 'host' in old ? undefined : this.sessions.get(old.key)
+    const local = bound === old ? bound : undefined
+    let next: Session | Guest | undefined
+    if (req.op === 'room-seat-rebind') {
+      if (local && (local.busy || local.approvals.size || local.modeChange === 'pending')) throw new Error('busy')
+      const address = req.agent ?? ('host' in old ? old.agent.id + '@' + old.host : old.agent.id)
+      const [id, host] = address.split('@')
+      const cwd = req.cwd ?? old.cwd
+      if (host) {
+        if (req.session || (req.mode && req.mode !== (id === 'codex' ? 'auto' : 'default'))) throw new ModeUnavailable()
+        const remote = this.feeds.remoteAgent(host, id!)
+        next = { host, agent: { id: remote.id, label: remote.label ?? remote.id }, cwd }
+      } else {
+        if (!local && Array.from(this.sessions.values()).filter(s => s.room).length >= maxRoomMembers) throw new RoomLimit()
+        const agent = this.agent(id!)
+        const prefix = agent.id + '/'
+        if (req.session && !req.session.startsWith(prefix)) throw new Error('session-mismatch')
+        const target = req.session
+          ? { kind: 'resume' as const, sessionId: hiveKey.parse(req.session.slice(prefix.length)), cwd }
+          : { kind: 'create' as const, cwd }
+        next = await this.open(agent, target, req.mode, true)
+      }
+    }
+    try {
+      if (next && !('host' in next) && (this.closed || this.streams.get(next.streamId) !== next)) throw new Error('closed')
+      room.replace(req.seat, next)
+    } catch (error) {
+      if (next && !('host' in next)) {
+        this.forget(next)
+        await this.closeStream(next).catch(() => {})
+      }
+      throw error
+    }
+    if (next && !('host' in next)) this.sessions.set(next.key, next)
+    if (local) await this.releaseMember(local)
+    this.publish()
+    return {}
+  }
+
   private async closeStream(session: Session) {
     if (session.native) return session.native.close()
     const peer = session.agent.acp ? this.acp! : this.peer
@@ -816,6 +936,8 @@ export class HiveHost {
   close() {
     this.closed = true
     this.lifetime.abort()
+    for (const session of this.sessions.values()) session.syntheticBypass = false
+    this.deletedRooms.clear()
     this.rooms.clear()
     this.sessions.clear()
     this.streams.clear()
