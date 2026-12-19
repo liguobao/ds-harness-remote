@@ -136723,6 +136723,10 @@ var hiveIncoming = external_exports.array(external_exports.union([
   external_exports.tuple([external_exports.literal("ack"), hiveChannel, nodeName, hiveChannel]),
   external_exports.tuple([external_exports.literal("close"), hiveChannel])
 ])).min(1).max(256);
+function allowedHiveOnlyFeed(name2) {
+  const own2 = name2.slice(name2.indexOf("/") + 1);
+  return own2 === "hive" || own2 === "talk" || own2.startsWith("t/") || own2.startsWith("to/");
+}
 var HiveFeeds = class {
   constructor(invited = () => false, result = () => {
   }) {
@@ -136787,6 +136791,10 @@ var HiveFeeds = class {
       if (frame[0] === "open") {
         if (link3.readers.size >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
         const [, , name2, from2] = frame;
+        if (link3.hiveOnly && !allowedHiveOnlyFeed(name2)) {
+          link3.denied.push(["data", ch, null]);
+          continue;
+        }
         const feed = this.feeds.get(name2);
         const resume = feed && feed.epoch === from2.epoch && (!from2.mark || from2.mark === this.boot) && (from2.after ?? 0) <= feed.head;
         link3.readers.set(ch, { name: name2, sent: resume ? from2.after ?? 0 : -1, first: true, waiting: false });
@@ -136798,9 +136806,16 @@ var HiveFeeds = class {
     }
     link3.wake?.();
   }
-  watch(node2, signal) {
+  watch(node2, signal, options = {}) {
     if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
-    const link3 = { node: node2, signal, readers: /* @__PURE__ */ new Map(), peers: new HiveNeighbours(this.id, this.invited, this.result) };
+    const link3 = {
+      node: node2,
+      hiveOnly: options.hiveOnly === true,
+      denied: [],
+      signal,
+      readers: /* @__PURE__ */ new Map(),
+      peers: new HiveNeighbours(this.id, this.invited, this.result)
+    };
     this.links.set(node2, link3);
     const close = () => {
       if (this.links.get(node2) === link3) this.links.delete(node2);
@@ -136814,7 +136829,7 @@ var HiveFeeds = class {
       yield { v: 1, node: this.id };
       yield { frames: [["node", this.id, ++this.sequence, [link3.node], this.boot]] };
       while (!link3.signal.aborted) {
-        const frames = link3.peers.drain();
+        const frames = [...link3.denied.splice(0), ...link3.peers.drain()];
         for (const [ch, reader] of link3.readers) {
           const feed = this.feeds.get(reader.name);
           if (!feed) {
@@ -137438,7 +137453,14 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
-var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
+var hiveSubscription = external_exports.object({
+  args: external_exports.object({
+    request: external_exports.object({
+      node: nodeName,
+      hiveOnly: external_exports.boolean().optional()
+    }).strict()
+  }).strict()
+}).strict();
 function rejectedRequest(payload, issue2, logger2) {
   const request2 = record5(record5(record5(payload).args).request);
   const schema = hiveRequest.options.find((option) => option.shape.op.value === request2.op);
@@ -137728,8 +137750,8 @@ var HiveHost = class {
     this.feeds.append(this.feeds.id + "/hive", { here: { id: this.feeds.id, name: "Remote", agents: this.agents(), sessions } }, "here");
   }
   watch(payload, signal) {
-    const { node: node2 } = hiveSubscription.parse(payload).args.request;
-    const stream = this.feeds.watch(node2, signal);
+    const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;
+    const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
     this.publish();
     return stream;
   }

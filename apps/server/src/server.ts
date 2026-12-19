@@ -8,6 +8,15 @@ import { z } from 'zod'
 import { MAX_DEVICE_NAME_LENGTH, deviceRegistrationRequestSchema, deviceRefreshRequestSchema, parseWireJson, registerOwnedRoleRequestSchema } from '@ds-harness-remote/protocol'
 import { ApiError, Store, equal, hash, redactPersistError, secret } from './store.js'
 import { Gateway } from './gateway.js'
+import {
+  PAIRING_PROTOCOL,
+  PAIRING_QR_FORMAT,
+  PAIR_PAGE_CSP,
+  PAIR_PAGE_HTML,
+  PairingService,
+  readPairingJsonBody,
+  readSinglePairingProofHeader,
+} from './pairing.js'
 import { P2pSignaling } from './p2p.js'
 import { fileP2pHistory, type P2pHistory } from './p2p-history.js'
 import { AttentionWebhookDispatcher, type AttentionWebhookOptions } from './attention-webhook.js'
@@ -28,6 +37,14 @@ import {
   parseAttentionWebhookUrl,
 } from './config.js'
 
+export interface DevicePairingConfig {
+  enabled?: boolean
+  createRateLimit?: number
+  resolveRateLimit?: number
+  requestRateLimit?: number
+  maxActiveSessions?: number
+}
+
 export interface Config {
   account: string
   password: string
@@ -43,6 +60,7 @@ export interface Config {
   logLevel?: LogLevel
   ice?: IceConfig
   p2p?: { enabled: boolean; history?: P2pHistory }
+  devicePairing?: boolean | DevicePairingConfig
   attentionWebhookUrl?: string
   attentionWebhookOptions?: Omit<AttentionWebhookOptions, 'logger'>
 }
@@ -232,6 +250,16 @@ export function createRemoteServer(config: Config) {
   const p2p = config.p2p?.enabled === true
     ? new P2pSignaling(ice.stunUrls, config.p2p.history ?? fileP2pHistory(config.dataFile), req => clientAddress(req, trustedProxyIps))
     : undefined
+  const pairingCfg: DevicePairingConfig = typeof config.devicePairing === 'boolean'
+    ? { enabled: config.devicePairing }
+    : (config.devicePairing ?? {})
+  const pairingEnabled = pairingCfg.enabled !== false
+  const pairingCreateRateLimit = pairingCfg.createRateLimit ?? 5
+  const pairingResolveRateLimit = pairingCfg.resolveRateLimit ?? 30
+  const pairingRequestRateLimit = pairingCfg.requestRateLimit ?? 120
+  const pairing = pairingEnabled
+    ? new PairingService(store, { maxActiveSessions: pairingCfg.maxActiveSessions })
+    : undefined
   const gateway = new Gateway(server, store, url.origin, {
     p2p,
     ...timing,
@@ -247,11 +275,11 @@ export function createRemoteServer(config: Config) {
       ? hostId => attentionWebhook.cancel(hostId)
       : undefined,
   })
-  function descriptor(d: ReturnType<Store['get']>) {
+  function descriptor(d: ReturnType<Store['get']>, membershipId?: string) {
     const attentionDigest = gateway.attentionDigest(d.descriptor.deviceId)
     return {
       ...d.descriptor,
-      membershipId: `account:${hash(store.account).slice(0, 16)}`,
+      membershipId: membershipId ?? `account:${hash(store.ownerOf(d)).slice(0, 16)}`,
       online: gateway.peers.has(d.descriptor.deviceId),
       lastSeenAt: d.lastSeenAt,
       ...(attentionDigest !== undefined ? { attentionDigest } : {}),
@@ -263,6 +291,12 @@ export function createRemoteServer(config: Config) {
     const method = req.method
     if (req.headers.origin && req.headers.origin !== url.origin) throw new ApiError('AUTH_INVALID', 403)
     if (req.headers['sec-fetch-site'] === 'cross-site') throw new ApiError('AUTH_INVALID', 403)
+    if (method === 'GET' && path === '/pair' && pairingEnabled) {
+      res.setHeader('Content-Security-Policy', PAIR_PAGE_CSP)
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.end(PAIR_PAGE_HTML)
+      return
+    }
     const staticAsset = path.startsWith('/assets/') || ['/icon.png', '/brand-whale.webp', '/landing-atmosphere.webp'].includes(path)
     // SPA fallback: any GET that is not API / WebSocket / health-check returns index.html.
     // Without this, refreshing a client route such as /app/remote hits the unknown-method branch and yields METHOD_NOT_FOUND.
@@ -279,6 +313,80 @@ export function createRemoteServer(config: Config) {
     if (method === 'GET' && (path === '/health' || path === '/healthz' || path === '/ready')) { json(res, 200, { status: 'ok' }); return }
     const client = clientAddress(req, trustedProxyIps)
     rate(`api:${client}`, 240)
+    if (method === 'GET' && path === '/api/v1/auth/oauth/providers') {
+      json(res, 200, {
+        items: [],
+        capabilities: pairingEnabled
+          ? { devicePairing: PAIRING_PROTOCOL, devicePairingQr: PAIRING_QR_FORMAT }
+          : {},
+      })
+      return
+    }
+    if (pairing && method === 'POST' && path === '/api/v1/device-pairing/sessions') {
+      rate(`pairing-create:${client}`, pairingCreateRateLimit)
+      const { parsed } = await readPairingJsonBody(req)
+      json(res, 200, pairing.createSession(parsed))
+      return
+    }
+    if (pairing && method === 'POST' && path === '/api/v1/device-pairing/resolve') {
+      rate(`pairing-resolve:${client}`, pairingResolveRateLimit)
+      const { parsed } = await readPairingJsonBody(req)
+      json(res, 200, pairing.resolveTicket(parsed))
+      return
+    }
+    const pairingActionMatch = pairing && method === 'POST'
+      ? /^\/api\/v1\/device-pairing\/sessions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(claim|host\/status|mobile\/status|host\/confirm|host\/cancel|mobile\/cancel)$/i.exec(path)
+      : null
+    if (pairing && pairingActionMatch) {
+      rate(`pairing-req:${client}`, pairingRequestRateLimit)
+      const sessionId = pairingActionMatch[1]!
+      const action = pairingActionMatch[2]!
+      const { rootJsonText, parsed } = await readPairingJsonBody(req)
+      const proof = readSinglePairingProofHeader(req)
+      if (action === 'claim') {
+        json(res, 200, pairing.claim(sessionId, path, rootJsonText, parsed, proof))
+        return
+      }
+      if (action === 'host/status' || action === 'mobile/status') {
+        const side = action === 'host/status' ? 'host' : 'mobile'
+        json(res, 200, pairing.status(sessionId, side, path, rootJsonText, parsed, proof))
+        return
+      }
+      if (action === 'host/confirm') {
+        json(res, 200, await pairing.confirm(sessionId, path, rootJsonText, parsed, proof))
+        return
+      }
+      const side = action === 'host/cancel' ? 'host' : 'mobile'
+      json(res, 200, pairing.cancel(sessionId, side, path, rootJsonText, parsed, proof))
+      return
+    }
+    if (method === 'GET' && path === '/api/v1/device-memberships') {
+      const source = deviceAuth(req)
+      const rawLimit = requestUrl.searchParams.get('limit')
+      let limit = 50
+      if (rawLimit !== null) {
+        if (!/^\d+$/.test(rawLimit)) throw new ApiError('INVALID_MESSAGE', 422)
+        limit = Number(rawLimit)
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new ApiError('INVALID_MESSAGE', 422)
+      }
+      const rawCursor = requestUrl.searchParams.get('cursor') ?? undefined
+      if (rawCursor !== undefined && (rawCursor.length === 0 || rawCursor.length > 256)) {
+        throw new ApiError('INVALID_MESSAGE', 422)
+      }
+      json(res, 200, store.listMemberships(source.descriptor.deviceId, limit, rawCursor))
+      return
+    }
+    const membershipDeleteMatch = /^\/api\/v1\/device-memberships\/([^/]+)$/.exec(path)
+    if (method === 'DELETE' && membershipDeleteMatch) {
+      const selfId = deviceAuth(req).descriptor.deviceId
+      await store.revokeMembership(selfId, membershipDeleteMatch[1]!, {
+        authorize: () => {
+          if (deviceAuth(req).descriptor.deviceId !== selfId) throw new ApiError('AUTH_INVALID', 401)
+        },
+      })
+      json(res, 200, { status: 'revoked' })
+      return
+    }
     if (method === 'POST' && path === '/api/v1/auth/login') {
       rate(`login:${client}`, 20)
       const credentials = loginSchema.parse(await body(req))
@@ -295,7 +403,7 @@ export function createRemoteServer(config: Config) {
       sessions.delete(hash(token(req))); res.setHeader('Set-Cookie', cookie('', 0)); json(res, 200, { status: 'ok' }); return
     }
     if (method === 'GET' && path === '/api/v1/account/devices') {
-      accountAuth(req); json(res, 200, { items: store.list().map(descriptor), serverUrl: url.origin, transport: 'webrtc' }); return
+      accountAuth(req); json(res, 200, { items: store.listForAccount(store.account).map(d => descriptor(d)), serverUrl: url.origin, transport: 'webrtc' }); return
     }
     const accountDeviceMatch = /^\/api\/v1\/account\/devices\/([^/]+)$/.exec(path)
     if (method === 'PATCH' && accountDeviceMatch) {
@@ -303,9 +411,16 @@ export function createRemoteServer(config: Config) {
       const authorizePatch = () => {
         if ((sessions.get(hash(token(req))) ?? 0) <= Date.now()) {
           const source = deviceAuth(req)
-          if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+          if (source.descriptor.role !== 'client'
+            || store.isPairingRestricted(source)
+            || store.accountKindOf(source) !== 'standard'
+            || !store.membershipFor(source.descriptor.deviceId, targetId)) {
+            throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+          }
+        } else {
+          const target = store.get(targetId)
+          if (store.ownerOf(target) !== store.account) throw new ApiError('DEVICE_NOT_FOUND', 404)
         }
-        // All registered devices in this store belong to the configured account.
         if (store.get(targetId).descriptor.role !== 'host') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
       }
       authorizePatch()
@@ -315,8 +430,13 @@ export function createRemoteServer(config: Config) {
       json(res, 200, { name }); return
     }
     if (method === 'DELETE' && accountDeviceMatch) {
-      accountAuth(req)
-      await store.revoke(accountDeviceMatch[1]!, { authorize: () => accountAuth(req) })
+      const targetId = accountDeviceMatch[1]!
+      const authorizeDelete = () => {
+        accountAuth(req)
+        if (store.ownerOf(store.get(targetId)) !== store.account) throw new ApiError('DEVICE_NOT_FOUND', 404)
+      }
+      authorizeDelete()
+      await store.revoke(targetId, { authorize: authorizeDelete })
       json(res, 200, { status: 'revoked' }); return
     }
     if (method === 'POST' && (path === '/api/v1/devices/register' || path === '/api/v1/devices/register-owned-role')) {
@@ -327,6 +447,9 @@ export function createRemoteServer(config: Config) {
       const authorizeRegister = () => {
         if (isOwnedRole) {
           const source = deviceAuth(req)
+          if (store.isPairingRestricted(source) || store.isInboundOnly(source) || store.accountKindOf(source) === 'device_only') {
+            throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
+          }
           if (source.descriptor.deviceId === device.deviceId || source.descriptor.role === device.role || source.descriptor.identityKey === device.identityKey) {
             throw new ApiError('INVALID_MESSAGE', 409)
           }
@@ -360,25 +483,30 @@ export function createRemoteServer(config: Config) {
     }
     if (method === 'GET' && path === '/api/v1/devices') {
       const source = deviceAuth(req)
-      if (source.descriptor.role !== 'client') throw new ApiError('MEMBERSHIP_REQUIRED', 403)
-      const items = store.list().filter(d => d.descriptor.role === 'host').map(d => {
-        const { identityKey: _key, ...item } = descriptor(d)
+      const items = store.listVisibleHosts(source.descriptor.deviceId).map(({ device: d, membershipId }) => {
+        const { identityKey: _key, ...item } = descriptor(d, membershipId)
         return item
       })
       json(res, 200, { items, nextCursor: null }); return
     }
     const renameMatch = /^\/api\/v1\/devices\/([^/]+)\/name$/.exec(path)
     if (method === 'POST' && renameMatch) {
-      accountAuth(req)
+      const targetId = renameMatch[1]!
+      const authorizeRename = () => {
+        accountAuth(req)
+        if (store.ownerOf(store.get(targetId)) !== store.account) throw new ApiError('DEVICE_NOT_FOUND', 404)
+      }
+      authorizeRename()
       const { name } = z.object({ name: z.string().trim().min(1).max(80) }).parse(await body(req))
-      const updated = await store.rename(renameMatch[1]!, name, { authorize: () => accountAuth(req) })
+      const updated = await store.rename(targetId, name, { authorize: authorizeRename })
       json(res, 200, descriptor(updated)); return
     }
     const match = /^\/api\/v1\/devices\/([^/]+)(\/presence)?$/.exec(path)
     if (method === 'GET' && match) {
       const source = deviceAuth(req), target = store.get(match[1]!)
-      if (source.descriptor.role === target.descriptor.role) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
-      const d = descriptor(target)
+      const membership = store.membershipFor(source.descriptor.deviceId, target.descriptor.deviceId)
+      if (!membership) throw new ApiError('MEMBERSHIP_REQUIRED', 403)
+      const d = descriptor(target, membership.membershipId)
       json(res, 200, match[2]
         ? {
             deviceId: d.deviceId,
@@ -393,6 +521,7 @@ export function createRemoteServer(config: Config) {
   return {
     server, store, gateway, logger,
     close: async () => {
+      pairing?.close()
       attentionWebhook?.close()
       gateway.close()
       const p2pClosed = p2p?.close()

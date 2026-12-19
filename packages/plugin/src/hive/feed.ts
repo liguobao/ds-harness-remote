@@ -31,9 +31,17 @@ interface Reader {
 interface Link {
   peers: HiveNeighbours
   node: string
+  hiveOnly: boolean
+  denied: unknown[]
   readers: Map<number, Reader>
   wake?: () => void
   signal: AbortSignal
+}
+
+/** Feeds a neighbouring computer with `hiveOnly: true` may subscribe to (never private `s/*` chats). */
+function allowedHiveOnlyFeed(name: string): boolean {
+  const own = name.slice(name.indexOf('/') + 1)
+  return own === 'hive' || own === 'talk' || own.startsWith('t/') || own.startsWith('to/')
 }
 
 // One authenticated connection owns the node and all of its readers. Never resolve
@@ -109,6 +117,10 @@ export class HiveFeeds {
       if (frame[0] === 'open') {
         if (link.readers.size >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
         const [, , name, from] = frame
+        if (link.hiveOnly && !allowedHiveOnlyFeed(name)) {
+          link.denied.push(['data', ch, null])
+          continue
+        }
         const feed = this.feeds.get(name)
         const resume = feed && feed.epoch === from.epoch && (!from.mark || from.mark === this.boot) && (from.after ?? 0) <= feed.head
         link.readers.set(ch, { name, sent: resume ? from.after ?? 0 : -1, first: true, waiting: false })
@@ -121,9 +133,16 @@ export class HiveFeeds {
     link.wake?.()
   }
 
-  watch(node: string, signal: AbortSignal): AsyncIterable<unknown> {
+  watch(node: string, signal: AbortSignal, options: { hiveOnly?: boolean } = {}): AsyncIterable<unknown> {
     if (this.links.has(node) || this.links.size >= 8 || node === this.id) throw new Error('already-linked')
-    const link: Link = { node, signal, readers: new Map(), peers: new HiveNeighbours(this.id, this.invited, this.result) }
+    const link: Link = {
+      node,
+      hiveOnly: options.hiveOnly === true,
+      denied: [],
+      signal,
+      readers: new Map(),
+      peers: new HiveNeighbours(this.id, this.invited, this.result),
+    }
     this.links.set(node, link)
     const close = () => {
       if (this.links.get(node) === link) this.links.delete(node)
@@ -138,7 +157,7 @@ export class HiveFeeds {
       yield { v: 1, node: this.id }
       yield { frames: [['node', this.id, ++this.sequence, [link.node], this.boot]] }
       while (!link.signal.aborted) {
-        const frames: unknown[] = link.peers.drain()
+        const frames: unknown[] = [...link.denied.splice(0), ...link.peers.drain()]
         for (const [ch, reader] of link.readers) {
           const feed = this.feeds.get(reader.name)
           if (!feed) {
