@@ -164,6 +164,39 @@ describe('PluginControlRuntime settings setup', () => {
     })
   })
 
+  it('returns the new settings view after a pending write even when settings.get overlaps it', async () => {
+    let value: Config = {
+      remoteTools: { enabled: true },
+      acp: {
+        enabled: true,
+        backends: [{ id: 'probe-delay', command: 'definitely-missing-backend-binary', enabled: true, args: [] }],
+      },
+    }
+    let started!: () => void
+    let release!: () => void
+    const replacing = new Promise<void>(resolve => { started = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const settings: PluginSettingsBinding = {
+      get: () => structuredClone(value),
+      replace: async section => {
+        started()
+        await gate
+        value = structuredClone(section)
+      },
+    }
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    const write = handler('settings.development.set', { remoteToolsEnabled: false }, signal())
+    await replacing
+    const concurrent = handler('settings.get', {}, signal())
+    release()
+    expect(await write).toMatchObject({ ok: true, value: { config: { remoteTools: { enabled: false } } } })
+    expect(await concurrent).toMatchObject({ ok: true })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteTools: { enabled: false } } },
+    })
+  })
+
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
     const directory = await temporaryDirectory()
     const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn' })

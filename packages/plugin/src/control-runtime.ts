@@ -225,10 +225,6 @@ export class PluginControlRuntime {
 
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     try {
-      if (endpoint.startsWith('settings.') && endpoint !== 'settings.get' && !endpoint.startsWith('settings.logs.')) {
-        this.settingsViewFlight = undefined
-        this.invalidateBackendAvailability()
-      }
       // A request arriving during replacement must use the new Server runtime.
       if (endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
         && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') await this.serverSwitchFlight
@@ -428,7 +424,7 @@ export class PluginControlRuntime {
       status: 'authorized',
       role: value.role,
       ...(authorization.account === undefined ? {} : { account: authorization.account }),
-      settings: await this.settingsView(),
+      settings: await this.refreshSettingsView(),
     }
   }
 
@@ -467,7 +463,7 @@ export class PluginControlRuntime {
         this.setStartupFailure(error)
         throw error
       }
-      return this.settingsView()
+      return this.refreshSettingsView()
     })()
     this.serverSwitchFlight = flight
     try {
@@ -506,7 +502,7 @@ export class PluginControlRuntime {
         this.setStartupFailure(error, isStorageUnavailableFailure(error) ? { storageAvailable: false } : undefined)
         throw error
       }
-      return this.settingsView()
+      return this.refreshSettingsView()
     })()
     this.serverSwitchFlight = flight
     try {
@@ -541,9 +537,9 @@ export class PluginControlRuntime {
         }
       }
       this.config = next
-      return { ...await this.settingsView(), applies: 'live' }
+      return { ...await this.refreshSettingsView(), applies: 'live' }
     }
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async resetIdentity(payload: unknown): Promise<PluginSettingsView> {
@@ -591,9 +587,9 @@ export class PluginControlRuntime {
         this.setStartupFailure(error)
         throw error
       }
-      return { ...await this.settingsView(), applies: 'live' }
+      return { ...await this.refreshSettingsView(), applies: 'live' }
     }
-    return { ...await this.settingsView(), applies: this.startupFailure === undefined ? 'live' : 'restart' }
+    return { ...await this.refreshSettingsView(), applies: this.startupFailure === undefined ? 'live' : 'restart' }
   }
 
   private async setRole(payload: unknown): Promise<PluginSettingsView> {
@@ -612,7 +608,7 @@ export class PluginControlRuntime {
       await this.authorizeOwnedRole(current.serverUrl, currentRole, role)
     }
     await this.settings.replace({ ...current, role })
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private currentLogLevel(): 'debug' | 'info' | 'warn' | 'error' {
@@ -675,7 +671,7 @@ export class PluginControlRuntime {
     if (value.hiveEnabled !== undefined) this.host?.setHiveEnabled?.(value.hiveEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async setAppearance(payload: unknown): Promise<PluginSettingsView> {
@@ -684,7 +680,7 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async setNotifications(payload: unknown): Promise<PluginSettingsView> {
@@ -693,7 +689,7 @@ export class PluginControlRuntime {
     if (typeof enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The task notification switch must be a boolean.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })))
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async setCodex(payload: unknown): Promise<PluginSettingsView> {
@@ -726,7 +722,7 @@ export class PluginControlRuntime {
     })
     await this.settings.replace(editableConfig(next))
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async setAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -745,7 +741,7 @@ export class PluginControlRuntime {
       acp: { enabled: enabled || current.acp.enabled, backends },
     })
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async addAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -767,7 +763,7 @@ export class PluginControlRuntime {
     const next = resolveConfig({ ...editableConfig(current), acp: { enabled: enabled || (current.acp?.enabled ?? true), backends } })
     await this.settings.replace(editableConfig(next))
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async removeAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -778,7 +774,7 @@ export class PluginControlRuntime {
     const backends = (current.acp?.backends ?? []).filter(item => item.id !== id)
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }))
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    return { ...await this.settingsView(), applies: 'live' }
+    return { ...await this.refreshSettingsView(), applies: 'live' }
   }
 
   private async installOrConfigureAcp(payload: unknown): Promise<PluginSettingsView> {
@@ -830,7 +826,7 @@ export class PluginControlRuntime {
       acp: { enabled: true, backends },
     })
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
-    const view = await this.settingsView()
+    const view = await this.refreshSettingsView()
     return {
       ...view,
       applies: 'live',
@@ -917,7 +913,7 @@ export class PluginControlRuntime {
     if (this.client !== undefined && !this.host?.hostStatus?.()?.pairingHostOnly) {
       await this.client.syncIdentityIfStarted?.()
     }
-    return this.settingsView()
+    return this.refreshSettingsView()
   }
 
   private async persistHostControlEnabled(enabled: boolean, options?: { onlyIfChanged?: boolean }): Promise<void> {
@@ -928,6 +924,7 @@ export class PluginControlRuntime {
     const current = resolveConfig(this.settings.get())
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
+    this.settingsViewFlight = undefined
   }
 
   private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
@@ -1121,6 +1118,12 @@ export class PluginControlRuntime {
       // Keep settings and log views readable even when persisted config caused startup validation to fail.
       return editableConfig(this.config)
     }
+  }
+
+  private refreshSettingsView(): Promise<PluginSettingsView> {
+    this.settingsViewFlight = undefined
+    this.invalidateBackendAvailability()
+    return this.settingsView()
   }
 
   private settingsView(): Promise<PluginSettingsView> {
