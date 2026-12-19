@@ -110596,6 +110596,8 @@ function mayExceedJsonUtf8Limit(value, limitBytes) {
       }
       return false;
     }
+    const proto = Object.getPrototypeOf(obj);
+    if (proto !== Object.prototype && proto !== null) return true;
     const keys = Object.keys(obj);
     total += 2;
     if (total > limitBytes) return true;
@@ -110650,7 +110652,6 @@ var CodexFrameBuffer = class {
     this.ttlMs = ttlMs;
   }
   recentFrames = /* @__PURE__ */ new Map();
-  unorderedThreads = /* @__PURE__ */ new Set();
   nextBufferSeq = 1;
   lastGlobalPruneAt = 0;
   get entries() {
@@ -110661,11 +110662,9 @@ var CodexFrameBuffer = class {
   }
   deleteThread(threadId) {
     this.recentFrames.delete(threadId);
-    this.unorderedThreads.delete(threadId);
   }
   clear() {
     this.recentFrames.clear();
-    this.unorderedThreads.clear();
     this.lastGlobalPruneAt = 0;
   }
   bufferFrame(threadId, frame, receivedAt = Date.now()) {
@@ -110685,7 +110684,7 @@ var CodexFrameBuffer = class {
     const entry2 = this.recentFrames.get(threadId) ?? { frames: [], truncated: false, truncatedAtSeq: 0 };
     this.recentFrames.delete(threadId);
     const previous = entry2.frames.at(-1);
-    if (previous !== void 0 && receivedAt < previous.at) this.unorderedThreads.add(threadId);
+    if (previous !== void 0 && receivedAt < previous.at) entry2.unordered = true;
     entry2.frames.push({ seq: this.nextBufferSeq++, method: frame.method, params: frame.params, at: receivedAt });
     if (entry2.frames.length > this.maxFrames) {
       entry2.frames = entry2.frames.slice(entry2.frames.length - this.maxFrames);
@@ -110808,7 +110807,13 @@ var CodexFrameBuffer = class {
       nextTruncatedAtSeq = this.nextBufferSeq;
     }
     this.recentFrames.delete(threadId);
-    this.recentFrames.set(threadId, { frames: combined, truncated: nextTruncated, truncatedAtSeq: nextTruncatedAtSeq });
+    const unordered = existing?.unordered === true || hasUnorderedTimestamps(combined);
+    this.recentFrames.set(threadId, {
+      frames: combined,
+      truncated: nextTruncated,
+      truncatedAtSeq: nextTruncatedAtSeq,
+      ...unordered ? { unordered: true } : {}
+    });
     this.evictExcessBufferedThreads();
   }
   pruneFrameBuffer(threadId, now = Date.now()) {
@@ -110819,7 +110824,7 @@ var CodexFrameBuffer = class {
         this.deleteThread(id7);
         return;
       }
-      if (!this.unorderedThreads.has(id7)) {
+      if (!entry2.unordered) {
         if (frames[0].at >= validAfter) return;
         if (frames[frames.length - 1].at < validAfter) {
           this.deleteThread(id7);
@@ -110863,6 +110868,12 @@ var CodexFrameBuffer = class {
     }
   }
 };
+function hasUnorderedTimestamps(frames) {
+  for (let i = 1; i < frames.length; i += 1) {
+    if (frames[i].at < frames[i - 1].at) return true;
+  }
+  return false;
+}
 function isOversizedCodexFrame(frame) {
   const envelopeBudget = CODEX_ENVELOPE_UPPER_BOUND_BYTES + frame.method.length * 6;
   if (!mayExceedJsonUtf8Limit(frame.params, MAX_SECURE_MESSAGE_BYTES - envelopeBudget)) return false;
@@ -124776,6 +124787,7 @@ var AcpRemoteGateway = class {
   inboundChain = Promise.resolve();
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   recentFrames = /* @__PURE__ */ new Map();
+  unorderedFrameLists = /* @__PURE__ */ new WeakSet();
   bufferWarnState = /* @__PURE__ */ new Map();
   lastBufferGlobalPruneAt = 0;
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
@@ -126849,8 +126861,12 @@ var AcpRemoteGateway = class {
     }
     const list2 = this.recentFrames.get(sessionId) ?? [];
     this.recentFrames.delete(sessionId);
+    const previous = list2.at(-1);
+    let unordered = this.unorderedFrameLists.has(list2);
+    if (previous !== void 0 && now < previous.at) unordered = true;
     list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
     const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
+    if (unordered) this.unorderedFrameLists.add(bounded);
     this.recentFrames.set(sessionId, bounded);
     this.evictExcessBufferedSessions(now);
     const warnState = this.bufferWarnState.get(sessionId);
@@ -126876,26 +126892,24 @@ var AcpRemoteGateway = class {
       return;
     }
     const validAfter = now - ACP_FRAME_BUFFER_TTL_MS;
-    if (list2[0].at >= validAfter && list2[list2.length - 1].at >= validAfter) return;
-    if (list2[list2.length - 1].at < validAfter && list2[0].at < validAfter) {
-      let anyValid = false;
-      for (let i = 1; i < list2.length - 1; i += 1) {
-        if (list2[i].at >= validAfter) {
-          anyValid = true;
-          break;
-        }
-      }
-      if (!anyValid) {
+    if (!this.unorderedFrameLists.has(list2)) {
+      if (list2[0].at >= validAfter) return;
+      if (list2[list2.length - 1].at < validAfter) {
         this.recentFrames.delete(sessionId);
         this.bufferWarnState.delete(sessionId);
         return;
       }
+      let firstValid = 1;
+      while (firstValid < list2.length && list2[firstValid].at < validAfter) firstValid += 1;
+      this.recentFrames.set(sessionId, list2.slice(firstValid));
+      return;
     }
     const next = list2.filter((frame) => frame.at >= validAfter);
     if (next.length === 0) {
       this.recentFrames.delete(sessionId);
       this.bufferWarnState.delete(sessionId);
     } else {
+      this.unorderedFrameLists.add(next);
       this.recentFrames.set(sessionId, next);
     }
   }

@@ -189,6 +189,7 @@ export class AcpRemoteGateway {
   private inboundChain: Promise<void> = Promise.resolve()
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   private readonly recentFrames = new Map<string, BufferedAcpFrame[]>()
+  private readonly unorderedFrameLists = new WeakSet<BufferedAcpFrame[]>()
   private readonly bufferWarnState = new Map<string, { at: number; suppressed: number }>()
   private lastBufferGlobalPruneAt = 0
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
@@ -2646,10 +2647,14 @@ export class AcpRemoteGateway {
     }
     const list = this.recentFrames.get(sessionId) ?? []
     this.recentFrames.delete(sessionId)
+    const previous = list.at(-1)
+    let unordered = this.unorderedFrameLists.has(list)
+    if (previous !== undefined && now < previous.at) unordered = true
     list.push({ method: frame.method, params: frame.params, at: now, ...(origin ? { origin } : {}) })
     const bounded = list.length > MAX_BUFFERED_ACP_FRAMES
       ? list.slice(list.length - MAX_BUFFERED_ACP_FRAMES)
       : list
+    if (unordered) this.unorderedFrameLists.add(bounded)
     this.recentFrames.set(sessionId, bounded)
     this.evictExcessBufferedSessions(now)
 
@@ -2677,24 +2682,24 @@ export class AcpRemoteGateway {
       return
     }
     const validAfter = now - ACP_FRAME_BUFFER_TTL_MS
-    // Fast path for the normal monotonic queue: O(1) when the head is still valid.
-    if (list[0]!.at >= validAfter && list[list.length - 1]!.at >= validAfter) return
-    if (list[list.length - 1]!.at < validAfter && list[0]!.at < validAfter) {
-      let anyValid = false
-      for (let i = 1; i < list.length - 1; i += 1) {
-        if (list[i]!.at >= validAfter) { anyValid = true; break }
-      }
-      if (!anyValid) {
+    if (!this.unorderedFrameLists.has(list)) {
+      if (list[0]!.at >= validAfter) return
+      if (list[list.length - 1]!.at < validAfter) {
         this.recentFrames.delete(sessionId)
         this.bufferWarnState.delete(sessionId)
         return
       }
+      let firstValid = 1
+      while (firstValid < list.length && list[firstValid]!.at < validAfter) firstValid += 1
+      this.recentFrames.set(sessionId, list.slice(firstValid))
+      return
     }
     const next = list.filter(frame => frame.at >= validAfter)
     if (next.length === 0) {
       this.recentFrames.delete(sessionId)
       this.bufferWarnState.delete(sessionId)
     } else {
+      this.unorderedFrameLists.add(next)
       this.recentFrames.set(sessionId, next)
     }
   }

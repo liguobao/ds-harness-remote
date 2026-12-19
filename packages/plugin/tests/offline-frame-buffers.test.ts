@@ -41,6 +41,13 @@ describe('mayExceedJsonUtf8Limit', () => {
     expect(mayExceedJsonUtf8Limit({ text: '\u0000'.repeat(20) }, 100)).toBe(true)
     expect(mayExceedJsonUtf8Limit({ toJSON: () => 'x'.repeat(10_000) }, 1024)).toBe(true)
 
+    // Non-plain boxed primitive with overridden toString must fall back to exact encoding.
+    const boxed = Object.defineProperty(new String(''), 'toString', {
+      value: () => 'x'.repeat(5 * 1024 * 1024),
+    })
+    expect(mayExceedJsonUtf8Limit(boxed, 1024)).toBe(true)
+    expect(mayExceedJsonUtf8Limit({ payload: boxed }, 1024)).toBe(true)
+
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
     expect(mayExceedJsonUtf8Limit(cyclic, 1024)).toBe(true)
@@ -99,6 +106,35 @@ describe('CodexFrameBuffer offline buffering', () => {
       // Frame 'a' (at=900) expired at t=2000 (validAfter=1000); only 'b' (at=1500) replays.
       expect(replayed).toEqual(['b'])
       expect(res).toEqual({ count: 1, truncated: true })
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('prunes middle expired frames after restoreBufferedFrames merges out-of-order timestamps', async () => {
+    const { logger } = createCaptureLogger()
+    const buffer = new CodexFrameBuffer(logger, 10, 4, 1000)
+    buffer.bufferFrame('thr-1', { method: 'item/agentMessage/delta', params: { delta: 'first' } }, 1000)
+    buffer.bufferFrame('thr-1', { method: 'item/agentMessage/delta', params: { delta: 'second' } }, 1050)
+
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1100)
+    try {
+      await expect(buffer.replayBufferedFrames('thr-1', async frame => {
+        if ((frame.params as { delta: string }).delta === 'first') {
+          // Simulate an out-of-order frame arriving during failed replay before rollback restores older frames.
+          buffer.bufferFrame('thr-1', { method: 'item/agentMessage/delta', params: { delta: 'backstep' } }, 900)
+          buffer.bufferFrame('thr-1', { method: 'item/agentMessage/delta', params: { delta: 'latest' } }, 1100)
+          throw new Error('transient')
+        }
+      })).rejects.toThrow('transient')
+
+      // At t=1950 (validAfter=950), 'first'(1000), 'second'(1050), 'latest'(1100) are valid; middle 'backstep'(900) is expired.
+      nowSpy.mockReturnValue(1950)
+      const replayed: string[] = []
+      await buffer.replayBufferedFrames('thr-1', async frame => {
+        replayed.push((frame.params as { delta: string }).delta)
+      })
+      expect(replayed).toEqual(['first', 'second', 'latest'])
     } finally {
       nowSpy.mockRestore()
     }
@@ -164,6 +200,39 @@ describe('AcpRemoteGateway offline buffering', () => {
       expect(internal.recentFrames.size).toBeLessThanOrEqual(64)
       expect(internal.recentFrames.has('cursor:s1')).toBe(false)
       expect(internal.recentFrames.has('cursor:bulk-69')).toBe(true)
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('prunes middle expired ACP frames when wall clock jumps backwards', async () => {
+    const { logger } = createCaptureLogger()
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [] }, logger)
+    const internal = gateway as unknown as {
+      recentFrames: Map<string, Array<{ method: string; params: unknown; at: number }>>
+      publishToSession: (sessionId: string, frame: { method: string; params: unknown }) => Promise<void>
+      pruneFrameBuffer: (sessionId: string, now?: number) => void
+    }
+    const makeFrame = (text: string) => ({
+      method: 'session/update',
+      params: { sessionId: 'cursor:clock', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } },
+    })
+
+    let clock = 1_000_000
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock)
+    try {
+      await internal.publishToSession('cursor:clock', makeFrame('first'))
+      clock = 900_000
+      await internal.publishToSession('cursor:clock', makeFrame('stale-middle'))
+      clock = 1_100_000
+      await internal.publishToSession('cursor:clock', makeFrame('third'))
+
+      // TTL is 300_000ms; at now=1_250_000 (validAfter=950_000), only 'stale-middle' (900_000) is expired.
+      internal.pruneFrameBuffer('cursor:clock', 1_250_000)
+      const remaining = (internal.recentFrames.get('cursor:clock') ?? []).map(
+        f => ((f.params as { update: { content: { text: string } } }).update.content.text),
+      )
+      expect(remaining).toEqual(['first', 'third'])
     } finally {
       nowSpy.mockRestore()
     }

@@ -2,10 +2,12 @@ const MAX_ESTIMATE_DEPTH = 32
 const MAX_ESTIMATE_NODES = 4096
 
 /**
- * Conservative upper bound on the UTF-8 byte length of `JSON.stringify(value)`.
- * Returns `false` only when the serialized bytes are mathematically guaranteed
- * to fit within `limitBytes`; returns `true` for large, deep, cyclic, or custom
- * `toJSON` values so callers fall back to exact `encodeMessage()` sizing.
+ * Conservative upper bound on the UTF-8 byte length of `JSON.stringify(value)`
+ * for plain JSON values (primitives, arrays, and plain/null-prototype objects).
+ * Returns `false` only when the serialized plain JSON bytes are guaranteed to
+ * fit within `limitBytes`; returns `true` for non-plain objects (boxed
+ * primitives, class instances, `toJSON` objects), large/deep/cyclic inputs, so
+ * callers fall back to exact `encodeMessage()` sizing.
  */
 export function mayExceedJsonUtf8Limit(value: unknown, limitBytes: number): boolean {
   if (limitBytes <= 0) return true
@@ -49,6 +51,9 @@ export function mayExceedJsonUtf8Limit(value: unknown, limitBytes: number): bool
       }
       return false
     }
+
+    const proto: unknown = Object.getPrototypeOf(obj)
+    if (proto !== Object.prototype && proto !== null) return true
 
     const keys = Object.keys(obj)
     total += 2

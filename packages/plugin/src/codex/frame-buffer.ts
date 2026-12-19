@@ -55,11 +55,11 @@ export interface BufferedCodexThread {
   frames: BufferedCodexFrame[]
   truncated: boolean
   truncatedAtSeq: number
+  unordered?: boolean
 }
 
 export class CodexFrameBuffer {
   private readonly recentFrames = new Map<string, BufferedCodexThread>()
-  private readonly unorderedThreads = new Set<string>()
   private nextBufferSeq = 1
   private lastGlobalPruneAt = 0
 
@@ -80,12 +80,10 @@ export class CodexFrameBuffer {
 
   deleteThread(threadId: string): void {
     this.recentFrames.delete(threadId)
-    this.unorderedThreads.delete(threadId)
   }
 
   clear(): void {
     this.recentFrames.clear()
-    this.unorderedThreads.clear()
     this.lastGlobalPruneAt = 0
   }
 
@@ -106,7 +104,7 @@ export class CodexFrameBuffer {
     const entry = this.recentFrames.get(threadId) ?? { frames: [], truncated: false, truncatedAtSeq: 0 }
     this.recentFrames.delete(threadId)
     const previous = entry.frames.at(-1)
-    if (previous !== undefined && receivedAt < previous.at) this.unorderedThreads.add(threadId)
+    if (previous !== undefined && receivedAt < previous.at) entry.unordered = true
     entry.frames.push({ seq: this.nextBufferSeq++, method: frame.method, params: frame.params, at: receivedAt })
     if (entry.frames.length > this.maxFrames) {
       entry.frames = entry.frames.slice(entry.frames.length - this.maxFrames)
@@ -250,7 +248,13 @@ export class CodexFrameBuffer {
       nextTruncatedAtSeq = this.nextBufferSeq
     }
     this.recentFrames.delete(threadId)
-    this.recentFrames.set(threadId, { frames: combined, truncated: nextTruncated, truncatedAtSeq: nextTruncatedAtSeq })
+    const unordered = existing?.unordered === true || hasUnorderedTimestamps(combined)
+    this.recentFrames.set(threadId, {
+      frames: combined,
+      truncated: nextTruncated,
+      truncatedAtSeq: nextTruncatedAtSeq,
+      ...(unordered ? { unordered: true } : {}),
+    })
     this.evictExcessBufferedThreads()
   }
 
@@ -262,7 +266,7 @@ export class CodexFrameBuffer {
         this.deleteThread(id)
         return
       }
-      if (!this.unorderedThreads.has(id)) {
+      if (!entry.unordered) {
         if (frames[0]!.at >= validAfter) return
         if (frames[frames.length - 1]!.at < validAfter) {
           this.deleteThread(id)
@@ -306,6 +310,13 @@ export class CodexFrameBuffer {
       this.deleteThread(oldest)
     }
   }
+}
+
+function hasUnorderedTimestamps(frames: ReadonlyArray<{ at: number }>): boolean {
+  for (let i = 1; i < frames.length; i += 1) {
+    if (frames[i]!.at < frames[i - 1]!.at) return true
+  }
+  return false
 }
 
 function isOversizedCodexFrame(frame: { method: string; params: unknown }): boolean {
