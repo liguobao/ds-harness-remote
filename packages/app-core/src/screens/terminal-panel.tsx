@@ -334,6 +334,7 @@ function createStyles(colors: ThemeColors) {
       minWidth: 40,
       paddingHorizontal: 12,
       ...continuousRadius(radius.sm),
+      borderWidth: 0,
       overflow: 'hidden',
       alignItems: 'center',
       justifyContent: 'center',
