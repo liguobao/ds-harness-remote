@@ -690,6 +690,9 @@ importers:
       '@deepseek-ai/dsh-api-remote-access':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))
+      '@deepseek-ai/dsh-attachment':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))
       '@deepseek-ai/dsh-brand':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
@@ -717,6 +720,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-slots':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
+      '@deepseek-ai/dsh-llm':
+        specifier: 0.2.3-alpha.4
+        version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))
       '@deepseek-ai/dsh-scope':
         specifier: 0.2.3-alpha.4
         version: 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
@@ -1307,6 +1313,12 @@ packages:
 
   '@deepseek-ai/dsh-atomic-write@0.2.3-alpha.4':
     resolution: {integrity: sha512-xpvIvORGiwcV7mpyf7UvJcMGFZuGCi7hJrUyx2t4/h1VAPtu3fvh7BREcmX6O2gtJpQdDrQ08lCuPfCWeLJPLg==}
+    peerDependencies:
+      '@deepseek-ai/cordis': ~4.2.0-alpha.3
+      '@deepseek-ai/dsh-error': 0.2.3-alpha.4
+
+  '@deepseek-ai/dsh-attachment@0.2.3-alpha.4':
+    resolution: {integrity: sha512-aKdMEIIc/X8l4pK9LnJgJIcMvA699Eb/1bt6V3W7XxzSaJc8Lm0tjrgYJA3mrf5kICERP3MiDZSs8KxoELQ3xQ==}
     peerDependencies:
       '@deepseek-ai/cordis': ~4.2.0-alpha.3
       '@deepseek-ai/dsh-error': 0.2.3-alpha.4
@@ -6107,6 +6119,11 @@ snapshots:
       - '@deepseek-ai/dsh-error'
 
   '@deepseek-ai/dsh-atomic-write@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))':
+    dependencies:
+      '@deepseek-ai/cordis': 4.2.0-alpha.3(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)
+      '@deepseek-ai/dsh-error': 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
+
+  '@deepseek-ai/dsh-attachment@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)(@deepseek-ai/dsh-error@0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3))':
     dependencies:
       '@deepseek-ai/cordis': 4.2.0-alpha.3(@deepseek-ai/cordis-plugin-include@1.2.0-alpha.3)(@deepseek-ai/cordis-plugin-loader@1.2.0-alpha.3)
       '@deepseek-ai/dsh-error': 0.2.3-alpha.4(@deepseek-ai/cordis@4.2.0-alpha.3)
