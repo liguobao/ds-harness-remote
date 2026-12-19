@@ -159,6 +159,7 @@ export interface HostAuthorizationControl {
   setHiveEnabled?(enabled: boolean): void
   setTerminalEnabled?(enabled: boolean): void
   setLoopbackPorts?(ports: readonly number[]): void
+  setRemoteRpcAllowlist?(endpoints: readonly string[]): void
   pairingControl?(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<import('./pairing-contract.js').HostPairingView | undefined>
   hostStatus(): {
     deviceId?: string

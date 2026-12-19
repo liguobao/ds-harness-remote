@@ -37,6 +37,7 @@ import {
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
+import { normalizeRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 /** Everything the settings page needs for one view. */
 export interface ModelShareView {
@@ -257,6 +258,7 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.identity.reset') return ok(await this.resetIdentity(payload))
       if (endpoint === 'settings.logs.get') return ok(await this.getLogs(payload))
       if (endpoint === 'settings.logs.clear') return ok(await this.clearLogs())
+      if (endpoint === 'settings.remoteRpcAllowlist.set') return ok(await this.setRemoteRpcAllowlist(payload))
       if (endpoint === 'modelshare.connections') return ok(await this.modelShareConnections(payload))
       if (endpoint === 'modelshare.get') return ok(await this.modelShareGet())
       if (endpoint === 'modelshare.set') return ok(await this.modelShareSet(payload))
@@ -665,6 +667,26 @@ export class PluginControlRuntime {
     if (value.hiveEnabled !== undefined) this.host?.setHiveEnabled?.(value.hiveEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
+    return this.settingsView()
+  }
+
+  private async setRemoteRpcAllowlist(payload: unknown): Promise<PluginSettingsView> {
+    if (this.settings === undefined) {
+      throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    }
+    const value = record(payload)
+    if (!Array.isArray(value.remoteRpcAllowlist)) {
+      throw new ClientModeError('INVALID_MESSAGE', 'remoteRpcAllowlist must be a list of endpoint names.')
+    }
+    let allowlist: string[]
+    try {
+      allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist)
+    } catch (error) {
+      throw new ClientModeError('INVALID_MESSAGE', error instanceof Error ? error.message : 'The additional RPC allowlist is invalid.')
+    }
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, remoteRpcAllowlist: allowlist })))
+    this.host?.setRemoteRpcAllowlist?.(allowlist)
     return this.settingsView()
   }
 
@@ -1263,6 +1285,7 @@ function editableConfig(config: ResolvedConfig): Config {
     role: config.role,
     ...(config.serverUrl === undefined ? {} : { serverUrl: config.serverUrl }),
     httpServerAllowlist: config.httpServerAllowlist,
+    remoteRpcAllowlist: config.remoteRpcAllowlist,
     terminal: config.terminal,
     hive: config.hive,
     remoteTools: config.remoteTools,

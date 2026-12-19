@@ -45,6 +45,7 @@ import { MOVED_UNARY_ENDPOINTS } from './typert-unary-compat.js'
 import { isMessageFilePath, MessageFileAttachments, type MessageFileAttachment } from './message-file-attachment.js'
 import { CodexWorkspaceBridge } from './codex-workspace-bridge.js'
 import { BOT_REMOTE_OPERATION_SET, sanitizeBotRequestBody, sanitizeBotResponseJson } from './plugin-route-bridge.js'
+import { isAdditionalRemoteRpcEndpointAllowed } from './remote-rpc-allowlist.js'
 import { createTransferSchemas, PeerTransferStore } from './virtual-peer-transfer.js'
 import { extractSessionIdFromGatewayPayload } from './session-history-cache.js'
 import {
@@ -442,6 +443,7 @@ export class HarnessRemoteBridge {
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
     private hive?: HiveHost,
+    private readonly additionalAllowedEndpoints?: () => ReadonlySet<string>,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
   }
@@ -471,7 +473,7 @@ export class HarnessRemoteBridge {
       this.lifetime.signal.throwIfAborted()
       return { ok: true, value: await this.hive.call(params.payload, this.logger) }
     }
-    this.assertAllowed(params.endpoint)
+    this.assertAllowed(params.endpoint, { additional: true })
     if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
     if (params.endpoint === 'actionCards/act') await this.checkCardAction(params.payload)
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this terminal endpoint.')
@@ -849,6 +851,7 @@ export class HarnessRemoteBridge {
   async commitTransfer(input: unknown): Promise<HarnessApiTransferCommitResult> {
     const params = transferIdSchema.parse(input)
     const request = this.transfers.takeIncomingRequest(params.transferId, raw => callSchema.parse(raw))
+    this.assertAllowed(request.endpoint)
     const response = await this.call(request)
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request, response))
   }
@@ -1129,8 +1132,10 @@ export class HarnessRemoteBridge {
     }
   }
 
-  private assertAllowed(endpoint: string): void {
-    if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint)) {
+  private assertAllowed(endpoint: string, options?: { additional?: boolean }): void {
+    const additional = options?.additional === true
+      && isAdditionalRemoteRpcEndpointAllowed(endpoint, this.additionalAllowedEndpoints?.())
+    if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint) && !additional) {
       throw new RpcError('METHOD_NOT_ALLOWED', 'The requested Harness Remote endpoint is not allowed.')
     }
     if (endpoint === '$events' && !this.gateway.supportsCarrier) {

@@ -718,6 +718,7 @@ async function activate(
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false
       liveModelShareEnabled = current.modelShare.enabled
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist)
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare()
         return

@@ -101,6 +101,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const serverDraftEdited = React.useRef(false)
     const [remoteToolsBusy, setRemoteToolsBusy] = React.useState(false)
     const [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? true)
+    const [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState<string[]>([])
+    const [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState('')
+    const [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(false)
+    const remoteRpcAllowlistDraftEdited = React.useRef(false)
     const [associations, setAssociations] = React.useState<Partial<Record<'host' | 'client', PluginAssociation>>>({})
     const [loaded, setLoaded] = React.useState(false)
     const [writable, setWritable] = React.useState(false)
@@ -193,6 +197,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const nextRemoteToolsEnabled = view.config.remoteTools?.enabled !== false
       setRemoteToolsEnabled(nextRemoteToolsEnabled)
       props.remoteTools?.publish(nextRemoteToolsEnabled)
+      const nextRemoteRpcAllowlist = view.config.remoteRpcAllowlist ?? []
+      setRemoteRpcAllowlist(nextRemoteRpcAllowlist)
+      if (!remoteRpcAllowlistDraftEdited.current) setRemoteRpcAllowlistDraft(nextRemoteRpcAllowlist.join('\n'))
       const nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
       setSidebarEntry(nextSidebarEntry)
       props.sidebarEntry?.publish(nextSidebarEntry)
@@ -822,6 +829,72 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       } catch (reason) { reportError(reason) }
       finally { setDebugBusy(false) }
     }
+
+    const saveRemoteRpcAllowlist = async (): Promise<void> => {
+      if (remoteRpcAllowlistBusy || !writable) return
+      setRemoteRpcAllowlistBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        const endpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
+        const view = await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: endpoints })
+        remoteRpcAllowlistDraftEdited.current = false
+        applyView(view)
+        setRemoteRpcAllowlistDraft((view.config.remoteRpcAllowlist ?? []).join('\n'))
+        setNotice({ key: 'remoteRpcAllowlistSaved' })
+      } catch (reason) {
+        reportError(reason)
+      } finally {
+        setRemoteRpcAllowlistBusy(false)
+      }
+    }
+
+    const remoteRpcAllowlistDirty = remoteRpcAllowlistDraft
+      .split(/\r?\n/).map(line => line.trim()).filter(line => line !== '').join('\n') !== remoteRpcAllowlist.join('\n')
+
+    const remoteRpcAllowlistSetting = React.createElement('details', { className: 'dshRemoteAuthorizationSetting dshRemoteAcpSetting' },
+      React.createElement('summary', null,
+        React.createElement('div', { className: 'dshRemoteAcpSummaryText' },
+          React.createElement('strong', null, t('remoteRpcAllowlist')),
+          React.createElement('p', null, t('remoteRpcAllowlistHint'))),
+        React.createElement('span', { className: 'dshRemoteAcpSummaryMeta' },
+          remoteRpcAllowlist.length === 0 ? null : React.createElement('span', { className: 'dshRemoteAcpCountText' }, String(remoteRpcAllowlist.length)),
+          React.createElement('span', { className: 'dshRemoteAcpChevron', 'aria-hidden': true },
+            React.createElement('svg', {
+              viewBox: '0 0 16 16', width: 16, height: 16, fill: 'none',
+              stroke: 'currentColor', strokeWidth: 1.75, strokeLinecap: 'round', strokeLinejoin: 'round',
+            }, React.createElement('path', { d: 'M4 6l4 4 4-4' }))))),
+      React.createElement('div', { className: 'dshRemoteAcpAddForm' },
+        React.createElement('p', { className: 'dshRemoteSettingsState', role: 'note' }, t('remoteRpcAllowlistRisk')),
+        React.createElement('textarea', {
+          rows: 4,
+          placeholder: t('remoteRpcAllowlistPlaceholder'),
+          'aria-label': t('remoteRpcAllowlist'),
+          disabled: busy || remoteRpcAllowlistBusy || !writable,
+          value: remoteRpcAllowlistDraft,
+          onChange: (event: Event) => {
+            remoteRpcAllowlistDraftEdited.current = true
+            setRemoteRpcAllowlistDraft((event.target as HTMLTextAreaElement).value)
+          },
+          style: {
+            width: '100%',
+            minHeight: '84px',
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+            fontSize: '12px',
+            lineHeight: 1.5,
+            resize: 'vertical',
+          },
+        }),
+        React.createElement('div', { className: 'dshRemoteAcpAddInputs' },
+          React.createElement('button', {
+            type: 'button',
+            className: 'dshRemoteAcpActionBtn',
+            disabled: busy || remoteRpcAllowlistBusy || !writable || !remoteRpcAllowlistDirty,
+            onClick: () => void saveRemoteRpcAllowlist(),
+          }, remoteRpcAllowlistBusy ? t('saving') : t('remoteRpcAllowlistSave')),
+          remoteRpcAllowlistDirty
+            ? React.createElement('span', { className: 'dshRemoteSettingsState' }, t('remoteRpcAllowlistUnsaved'))
+            : null)))
 
     const developmentSetting = React.createElement('section', { className: 'dshRemoteDevelopmentSettings' },
       React.createElement('div', { className: 'dshRemoteDebugLogGroup' },
@@ -1473,6 +1546,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               taskNotificationSetting,
               hiveSetting,
               acpSetting,
+              remoteRpcAllowlistSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
                 t,
@@ -1536,6 +1610,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               taskNotificationSetting,
               hiveSetting,
               acpSetting,
+              remoteRpcAllowlistSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
                 t,

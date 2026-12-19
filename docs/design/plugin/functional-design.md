@@ -48,6 +48,7 @@ Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；
 Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，不读取 Harness 内部 SessionStore 或重建业务模型。
 
 - Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait`（断线释放 claim）；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
+- 第三方插件兼容仅通过 Host 本机 `remoteRpcAllowlist` 显式 opt-in：精确 `<namespace>/<method>`、默认空、最多 64 条，仅作用于 unary `call`；内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，`openStream` 不接受附加端点，远程客户端不能修改该配置；本机修改后对存量连接即时生效。
 - 图片 Prompt 和大 History / attachment 走已协商的有界 transfer，保持原生业务 envelope。
 - 官方命令仅使用 Host 注册的目录与 handler；不允许反射任意 service。
 - 官方 settings 写入限实时注册的命名空间，`settings/update|replace|mutate` 禁远程改 `ds-harness-remote`/`dsh-remote`；启动仅自动禁用自有 `@dsh-remote/plugin`，严禁误禁他人 `dsh-remote`；credential 只写入有界引用，不返回秘密值。
