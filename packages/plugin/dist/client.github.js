@@ -5418,7 +5418,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           timers.set(backend, setTimeout(resolve, ACP_CHECK_MIN_VISIBLE_MS));
         }), outcome;
         try {
-          let view = await props.control("settings.get");
+          let view = await props.control("settings.acp.check", { backend });
           applyView(view);
           let available = view.acpAvailability?.[backend] === !0;
           !available && view.writable && view.config.acp?.backends?.some((item) => item.id === backend && item.enabled !== !1) && applyView(await props.control("settings.acp.set", { backend, enabled: !1 })), outcome = { available };

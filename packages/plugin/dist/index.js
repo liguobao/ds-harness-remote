@@ -127834,6 +127834,7 @@ var PluginControlRuntime = class {
   settingsViewFlight;
   availabilityCache = /* @__PURE__ */ new Map();
   availabilityFlights = /* @__PURE__ */ new Map();
+  availabilityFlightTickets = /* @__PURE__ */ new Map();
   availabilityGeneration = 0;
   startupFailure;
   storageAvailable = true;
@@ -127906,6 +127907,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.codex.set") return ok3(await this.setCodex(payload));
       if (endpoint === "settings.cursor.set") return ok3(await this.setCursor(payload));
       if (endpoint === "settings.acp.set") return ok3(await this.setAcp(payload));
+      if (endpoint === "settings.acp.check") return ok3(await this.checkAcp(payload));
       if (endpoint === "settings.acp.add") return ok3(await this.addAcp(payload));
       if (endpoint === "settings.acp.remove") return ok3(await this.removeAcp(payload));
       if (endpoint === "settings.acp.installOrConfigure") return ok3(await this.installOrConfigureAcp(payload));
@@ -128700,9 +128702,9 @@ var PluginControlRuntime = class {
     this.invalidateSettingsView();
     return this.settingsView();
   }
-  settingsView() {
-    if (this.settingsViewFlight !== void 0) return this.settingsViewFlight;
-    const flight = this.buildSettingsView();
+  settingsView(refreshBackend) {
+    if (refreshBackend === void 0 && this.settingsViewFlight !== void 0) return this.settingsViewFlight;
+    const flight = this.buildSettingsView(refreshBackend);
     this.settingsViewFlight = flight;
     const settle2 = () => {
       if (this.settingsViewFlight === flight) this.settingsViewFlight = void 0;
@@ -128710,22 +128712,39 @@ var PluginControlRuntime = class {
     void flight.then(settle2, settle2);
     return flight;
   }
-  backendAvailability(backend, command) {
+  async checkAcp(payload) {
+    const backend = record12(payload).backend;
+    if (typeof backend !== "string" || backend.trim() === "") {
+      throw new ClientModeError("INVALID_MESSAGE", "A backend id is required.");
+    }
+    if (!(this.currentEditableConfig().acp?.backends ?? []).some((item) => item.id === backend)) {
+      throw new ClientModeError("INVALID_MESSAGE", "The requested backend is not configured.");
+    }
+    return this.settingsView(backend);
+  }
+  backendAvailability(backend, command, refresh = false) {
     const key = `${backend}\0${command}`;
-    const cached2 = this.availabilityCache.get(key);
-    if (cached2 !== void 0 && cached2.expiresAt > Date.now()) return Promise.resolve(cached2.available);
-    const inFlight = this.availabilityFlights.get(key);
-    if (inFlight !== void 0) return inFlight;
+    if (!refresh) {
+      const cached2 = this.availabilityCache.get(key);
+      if (cached2 !== void 0 && cached2.expiresAt > Date.now()) return Promise.resolve(cached2.available);
+      const inFlight = this.availabilityFlights.get(key);
+      if (inFlight !== void 0) return inFlight;
+    }
     const generation = this.availabilityGeneration;
+    const ticket = {};
+    this.availabilityFlightTickets.set(key, ticket);
     const probe = backendCommandAvailableAsync(backend, command).then((available) => {
-      if (generation === this.availabilityGeneration) {
+      if (generation === this.availabilityGeneration && this.availabilityFlightTickets.get(key) === ticket) {
         this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS });
       }
       return available;
     });
     this.availabilityFlights.set(key, probe);
     const settle2 = () => {
-      if (this.availabilityFlights.get(key) === probe) this.availabilityFlights.delete(key);
+      if (this.availabilityFlights.get(key) === probe) {
+        this.availabilityFlights.delete(key);
+        this.availabilityFlightTickets.delete(key);
+      }
     };
     void probe.then(settle2, settle2);
     return probe;
@@ -128734,8 +128753,9 @@ var PluginControlRuntime = class {
     this.availabilityGeneration += 1;
     this.availabilityCache.clear();
     this.availabilityFlights.clear();
+    this.availabilityFlightTickets.clear();
   }
-  async buildSettingsView() {
+  async buildSettingsView(refreshBackend) {
     const config2 = this.currentEditableConfig();
     const associations = await this.associations(config2);
     const role2 = config2.role === "client" ? "client" : "host";
@@ -128744,7 +128764,7 @@ var PluginControlRuntime = class {
     const acpAvailabilityEntries = await Promise.all(
       (config2.acp?.backends ?? []).map(async (item) => [
         item.id,
-        await this.backendAvailability(item.id, item.command ?? "")
+        await this.backendAvailability(item.id, item.command ?? "", refreshBackend === item.id)
       ])
     );
     return {

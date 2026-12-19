@@ -208,6 +208,35 @@ describe('PluginControlRuntime settings setup', () => {
     })
   })
 
+  it('manual ACP check bypasses the availability cache after a backend recovers', async () => {
+    const directory = await temporaryDirectory()
+    const binary = join(directory, process.platform === 'win32' ? 'recovered-acp.exe' : 'recovered-acp')
+    const settings = settingsBinding({
+      acp: {
+        enabled: true,
+        backends: [{ id: 'recovered', command: binary, enabled: true, args: [] }],
+      },
+    })
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, undefined))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: false } },
+    })
+    await writeFile(binary, process.platform === 'win32' ? '' : '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: false } },
+    })
+    expect(await handler('settings.acp.check', { backend: 'recovered' }, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: true } },
+    })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: true } },
+    })
+  })
+
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
     const directory = await temporaryDirectory()
     const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn' })
