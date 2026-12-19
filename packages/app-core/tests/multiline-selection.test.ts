@@ -453,8 +453,7 @@ describe('multiline text selection helpers', () => {
     expect(twice).toBe(once)
     expect(once.match(/override fun onActionModeStarted/g)?.length).toBe(1)
     expect(once.match(/override fun onWindowStartingActionMode/g)?.length).toBe(1)
-    // The expand item is only injected for floating ActionModes: only that path
-    // wraps callback.onActionItemClicked to handle EXPAND_SELECTION_MENU_ID.
+    // The expand item is only injected for floating ActionModes.
     expect(once).toContain('allowExpand: Boolean = false')
     expect(once).toContain('val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING')
     expect(once).toContain('reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand)')
@@ -462,5 +461,16 @@ describe('multiline text selection helpers', () => {
       'val shouldShowExpand = allowExpand && !isEditable && RemoteProcessTextModule.canExpandSelection',
     )
     expect(once).toContain('reorderActionModeMenu(menu, actionModeOriginViewRef?.get(), true)')
+    // DecorView builds FloatingActionMode with its own wrapper around the
+    // TextView callback, so the Activity-level callback wrapper never sees
+    // clicks (super returns null for TYPE_FLOATING). The expand item must be
+    // intercepted via OnMenuItemClickListener, which MenuItemImpl.invoke
+    // consults before dispatching to the mode callback, and the active mode
+    // must be retained so the click can finish it.
+    expect(once).toContain('expandItem.setOnMenuItemClickListener')
+    expect(once).toContain('emitExpandSelectionForCurrentSelection(origin)')
+    expect(once).toContain('activeActionModeRef = java.lang.ref.WeakReference(currentMode)')
+    expect(once).toContain('mode?.finish()')
+    expect(once).toContain('RemoteProcessTextModule.emitExpandSelection(rawText, s, e)')
   })
 })

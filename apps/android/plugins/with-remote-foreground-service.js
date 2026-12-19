@@ -16,6 +16,7 @@ const { stringLocales, writeStringResources } = require('./remote-notification-s
 
 const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
+  private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
 
   private fun findSelectedTextView(root: android.view.View?): android.widget.TextView? {
     if (root == null) return null
@@ -39,6 +40,28 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     if (candidate is android.widget.TextView) return candidate
     if (focused is android.widget.TextView) return focused
     return null
+  }
+
+  // FloatingActionMode is built by DecorView with its own wrapper around the
+  // TextView callback, so an Activity-level callback wrapper installed via
+  // onWindowStartingActionMode never receives clicks (super returns null for
+  // TYPE_FLOATING and DecorView creates the mode itself). MenuItemImpl.invoke
+  // consults OnMenuItemClickListener before dispatching to the mode callback,
+  // so the expand item is intercepted there instead.
+  private fun emitExpandSelectionForCurrentSelection(
+    origin: android.view.View? = null,
+    modeToFinish: android.view.ActionMode? = null
+  ) {
+    val tv = resolveActionModeTextView(origin)
+    val rawText = tv?.text?.toString() ?: ""
+    val rawLen = rawText.length
+    val s = if (tv != null) minOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
+    val e = if (tv != null) maxOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
+    actionModeOriginViewRef = null
+    val mode = modeToFinish ?: activeActionModeRef?.get()
+    activeActionModeRef = null
+    mode?.finish()
+    RemoteProcessTextModule.emitExpandSelection(rawText, s, e)
   }
 
   private fun reorderActionModeMenu(
@@ -125,6 +148,10 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
           getString(R.string.expand_selection_action)
         )
         expandItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        expandItem.setOnMenuItemClickListener {
+          emitExpandSelectionForCurrentSelection(origin)
+          true
+        }
       }
 
       if (selectAllItem != null) {
@@ -144,6 +171,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   override fun onActionModeStarted(mode: android.view.ActionMode?) {
     super.onActionModeStarted(mode)
     val currentMode = mode ?: return
+    activeActionModeRef = java.lang.ref.WeakReference(currentMode)
     // Only floating ActionModes use the wrapped callback that handles the expand item.
     val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING
     currentMode.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand) }
@@ -152,6 +180,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   override fun onActionModeFinished(mode: android.view.ActionMode?) {
     super.onActionModeFinished(mode)
     actionModeOriginViewRef = null
+    activeActionModeRef = null
   }
 
   override fun onWindowStartingActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode? {
@@ -169,20 +198,14 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
         }
         override fun onActionItemClicked(mode: android.view.ActionMode?, item: android.view.MenuItem?): Boolean {
           if (item?.itemId == RemoteProcessTextModule.EXPAND_SELECTION_MENU_ID) {
-            val tv = resolveActionModeTextView()
-            val rawText = tv?.text?.toString() ?: ""
-            val rawLen = rawText.length
-            val s = if (tv != null) minOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
-            val e = if (tv != null) maxOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
-            actionModeOriginViewRef = null
-            mode?.finish()
-            RemoteProcessTextModule.emitExpandSelection(rawText, s, e)
+            emitExpandSelectionForCurrentSelection(actionModeOriginViewRef?.get(), mode)
             return true
           }
           return callback.onActionItemClicked(mode, item)
         }
         override fun onDestroyActionMode(mode: android.view.ActionMode?) {
           actionModeOriginViewRef = null
+          activeActionModeRef = null
           callback.onDestroyActionMode(mode)
         }
         override fun onGetContentRect(mode: android.view.ActionMode?, view: android.view.View?, outRect: android.graphics.Rect?) {
