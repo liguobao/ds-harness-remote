@@ -1832,9 +1832,9 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
     this.outgoing.enableLargeMessages()
   }
 
-  send(message: RemoteMessage): Promise<void> {
-    if (this.closed) return Promise.reject(new Error('secure channel is closed'))
-    return this.sendEncoded(message, encodeMessage(message))
+  async send(message: RemoteMessage): Promise<void> {
+    if (this.closed) throw new Error('secure channel is closed')
+    await this.sendEncoded(message, encodeMessage(message))
   }
 
   async sendEncoded(message: RemoteMessage, encoded: Uint8Array): Promise<void> {
