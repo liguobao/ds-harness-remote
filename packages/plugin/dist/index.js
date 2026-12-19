@@ -117744,6 +117744,22 @@ var CursorAcpClient = class {
       ...contextUsage !== void 0 ? { contextUsage } : {}
     };
   }
+  seedSessionMetadata(sessionId, metadata) {
+    if (metadata?.commands && metadata.commands.length > 0 && !this.sessionCommands.has(sessionId)) {
+      this.sessionCommands.set(sessionId, [...metadata.commands]);
+      if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionCommands.keys().next().value;
+        if (oldest !== void 0) this.sessionCommands.delete(oldest);
+      }
+    }
+    if (metadata?.contextUsage !== void 0 && !this.sessionContextUsage.has(sessionId)) {
+      this.sessionContextUsage.set(sessionId, { ...metadata.contextUsage });
+      if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionContextUsage.keys().next().value;
+        if (oldest !== void 0) this.sessionContextUsage.delete(oldest);
+      }
+    }
+  }
   lastContextUsage(sessionId) {
     return this.sessionContextUsage.get(sessionId);
   }
@@ -120492,7 +120508,9 @@ var ClaudeAcpClient = class extends CursorAcpClient {
         responded = true;
         this.assertLoaded(result, id7);
         this.loads.delete(id7);
+        const cachedHistory = this.historyMetadata.get(id7);
         this.rememberLive(id7, result);
+        this.seedSessionMetadata(id7, cachedHistory);
         this.historyMetadata.delete(id7);
         this.clearLoadSuppression(id7, gen);
         return result;
@@ -125547,7 +125565,7 @@ var AcpRemoteGateway = class {
         throw new RpcError("METHOD_NOT_ALLOWED", `The ${backend} ACP backend does not support session fork.`);
       }
       const messageId = typeof call2.params.messageId === "string" ? call2.params.messageId.trim() : void 0;
-      if (messageId !== void 0 && backend !== "antigravity") {
+      if (messageId !== void 0 && (backend !== "antigravity" || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== void 0))) {
         throw new RpcError("METHOD_NOT_ALLOWED", "Per-message session fork is not supported by this ACP backend.");
       }
       if (!this.sessionCwds.has(sessionId)) {
@@ -125752,7 +125770,9 @@ var AcpRemoteGateway = class {
         return;
       }
       const stopReason = isRecord28(result) && typeof result.stopReason === "string" ? result.stopReason : "end_turn";
-      const usage = isRecord28(result) ? sanitizeUsage(result.usage) ?? sanitizeUsage(isRecord28(result._meta) && isRecord28(result._meta.antigravity) ? result._meta.antigravity.turnUsage : void 0) : void 0;
+      const primaryUsage = isRecord28(result) ? sanitizeUsage(result.usage) : void 0;
+      const turnUsage = isRecord28(result) && isRecord28(result._meta) && isRecord28(result._meta.antigravity) ? sanitizeUsage(result._meta.antigravity.turnUsage) : void 0;
+      const usage = primaryUsage !== void 0 || turnUsage !== void 0 ? { ...turnUsage, ...primaryUsage } : void 0;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
       this.logger.info("ACP prompt finished", {
         sessionId: shortSessionId(sessionId),

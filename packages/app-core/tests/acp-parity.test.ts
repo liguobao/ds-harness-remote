@@ -33,6 +33,7 @@ import { applyCursorFrame, createAcpSession, createAcpWorkspace } from '../src/s
 import { createSessionActions } from '../src/state/session-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { SessionRuntime } from '../src/state/session-runtime'
+import { createWorkspaceActions } from '../src/state/workspace-actions'
 import type { AppState, StoreAccess } from '../src/state/store-state'
 import type { ChatMessage, QuestionActivity, RemoteSession } from '../src/types'
 
@@ -747,10 +748,423 @@ describe('ACP stream frame batching', () => {
       // renameSession supports antigravity, keeps codex rejected
       expect(await state.renameSession('antigravity:agy-16', '  Renamed AGY  ', 'antigravity')).toBe(true)
       expect(renameSessionMock).toHaveBeenCalledWith('agy-16', 'antigravity', 'Renamed AGY')
-      expect(state.sessions.find(item => item.sessionId === 'antigravity:agy-16')?.title).toBe('Renamed AGY')
+      expect(state.sessions.find(item => item.sessionId === 'antigravity:agy-16')).toMatchObject({
+        title: 'Renamed AGY',
+        blank: false,
+        titleOverridden: true,
+      })
       expect(await state.renameSession('codex:t1', 'Nope', 'codex')).toBe(false)
     } finally {
       vi.restoreAllMocks()
     }
+  })
+
+  it('preserves history-backfilled acpMessageId across reuseUnchangedChatItems in openSession', async () => {
+    const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-fork-msg', cwd: '/tmp/repo' })
+    const existingReply: ChatMessage = {
+      kind: 'message',
+      id: 'antigravity-history:agy-fork-msg:1',
+      sessionId: session.sessionId,
+      role: 'assistant',
+      text: 'Answer',
+      createdAt: 1000,
+      nativeTime: 1000,
+      nativeSeq: 2,
+      nativeOrderSeq: 2,
+      nativeRevisionSeq: 2,
+    }
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: session,
+      sessions: [session],
+      workspaces: [{ ...createAcpWorkspace('antigravity', '/tmp/repo'), sessionIds: [session.sessionId] }],
+      messages: { [session.sessionId]: [existingReply] },
+      acpMessageForkSupported: true,
+      sessionLifecycles: {},
+      sessionProjectionSeqs: {},
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+      currentWorkSessionIds: [],
+      feedbackBySession: {},
+      historyHasMore: false,
+      historyTurnIncomplete: false,
+      historyLoadingOlder: false,
+      modelSelecting: false,
+      permissionSelecting: false,
+      agentPresetLoading: false,
+      agentPresetSelecting: false,
+      agentTeamToggling: false,
+    } as unknown as AppState
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const sessionActions = createSessionActions({ ...access, runtime })
+    access.set(sessionActions as unknown as Partial<AppState>)
+    const forkSessionMock = vi.fn(async () => ({ sessionId: 'agy-forked-2' }))
+    vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+      supportsHistoryPagination: () => false,
+      loadSessionDetails: vi.fn(async () => ({
+        running: false,
+        events: [
+          {
+            event: {
+              type: 'assistant/message',
+              seq: 2,
+              time: 1000,
+              data: {
+                acpMessageId: 'step-7',
+                message: { id: existingReply.id, content: [{ type: 'text', text: 'Answer' }] },
+              },
+            },
+          },
+        ],
+      })),
+      openStream: vi.fn(async () => ({ streamId: 'sf1', close: async () => undefined })),
+      forkSession: forkSessionMock,
+    } as any)
+    try {
+      await state.openSession(session)
+      const hydrated = state.messages[session.sessionId]?.find(item => item.id === existingReply.id)
+      expect(hydrated?.kind).toBe('message')
+      expect((hydrated as ChatMessage).acpMessageId).toBe('step-7')
+      expect(await state.forkChatMessage(hydrated as ChatMessage)).toBe(true)
+      expect(forkSessionMock).toHaveBeenCalledWith('agy-fork-msg', 'antigravity', undefined, { messageId: 'step-7' })
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('protects titleOverridden from session_info_update, filters OpenCode default titles, and keeps catalog flag', async () => {
+    const agySession = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-title', cwd: '/tmp/repo', title: 'Initial' })
+    const opencodeSession = createAcpSession({ backend: 'opencode', acpSessionId: 'oc-blank', cwd: '/tmp/repo' })
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: agySession,
+      sessions: [agySession, opencodeSession],
+      workspaces: [createAcpWorkspace('antigravity', '/tmp/repo')],
+      messages: { [agySession.sessionId]: [], [opencodeSession.sessionId]: [] },
+      sessionLifecycles: {},
+      sessionProjectionSeqs: {},
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+      currentWorkSessionIds: [],
+      feedbackBySession: {},
+      historyHasMore: false,
+      historyTurnIncomplete: false,
+      historyLoadingOlder: false,
+      modelSelecting: false,
+      permissionSelecting: false,
+      agentPresetLoading: false,
+      agentPresetSelecting: false,
+      agentTeamToggling: false,
+    } as unknown as AppState
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const eventActions = createSessionEventActions({ ...access, runtime })
+    const sessionActions = createSessionActions({ ...access, runtime })
+    access.set({ ...eventActions, ...sessionActions } as unknown as Partial<AppState>)
+    vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+      renameSession: vi.fn(async (_id: string, _backend: string, title: string) => ({ sessionId: 'agy-title', title })),
+    } as any)
+    try {
+      expect(await state.renameSession(agySession.sessionId, 'Custom Title', 'antigravity')).toBe(true)
+      state.handleCursorFrames([
+        { streamId: 'st1', frame: { method: 'session/update', params: { sessionId: 'agy-title', update: { sessionUpdate: 'session_info_update', title: 'Auto Overwrite' } } } },
+      ])
+      expect(state.selectedSession).toMatchObject({ title: 'Custom Title', titleOverridden: true })
+
+      access.set({ selectedSession: opencodeSession })
+      state.handleCursorFrames([
+        { streamId: 'st2', frame: { method: 'session/update', params: { sessionId: 'oc-blank', update: { sessionUpdate: 'session_info_update', title: 'New session - 2026-12-19T00:00:00.000Z' } } } },
+      ])
+      expect(state.selectedSession?.blank).toBe(true)
+      expect(state.selectedSession?.title).toBeUndefined()
+
+      const catalog = await loadAcpDirectoryCatalog({
+        backend: 'antigravity',
+        label: 'AGY',
+        client: {
+          call: async method => method === 'dsh/workspaceList'
+            ? [{ path: '/tmp/repo', title: 'Repo' }]
+            : { items: [{ conversationId: 's-ovr', title: 'Pinned Title', titleOverridden: true, updatedAt: 100 }] },
+        },
+        createWorkspace: (path, title) => createAcpWorkspace('antigravity', path, title),
+        createSession: input => createAcpSession({ backend: 'antigravity', ...input }),
+      })
+      expect(catalog.sessions[0]).toMatchObject({ title: 'Pinned Title', titleOverridden: true })
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('recovers missing sessionModels, coalesces trailing refreshes, and drops stale refresh responses', async () => {
+    const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-race', cwd: '/tmp/repo' })
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: session,
+      sessions: [session],
+      workspaces: [createAcpWorkspace('antigravity', '/tmp/repo')],
+      messages: { [session.sessionId]: [] },
+      sessionModels: undefined,
+      sessionLifecycles: {},
+      sessionProjectionSeqs: {},
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+      currentWorkSessionIds: [],
+      feedbackBySession: {},
+      historyHasMore: false,
+      historyTurnIncomplete: false,
+      historyLoadingOlder: false,
+      modelSelecting: false,
+      permissionSelecting: false,
+      agentPresetLoading: false,
+      agentPresetSelecting: false,
+      agentTeamToggling: false,
+    } as unknown as AppState
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const eventActions = createSessionEventActions({ ...access, runtime })
+    access.set(eventActions as unknown as Partial<AppState>)
+
+    const resolvers: Array<(value: unknown) => void> = []
+    const sessionModelsMock = vi.fn(() => new Promise(resolve => { resolvers.push(resolve) }))
+    vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+      sessionModels: sessionModelsMock,
+    } as any)
+    try {
+      // 1. config_option_update triggers recovery when sessionModels is undefined
+      state.handleCursorFrames([
+        {
+          streamId: 'sm1',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-race',
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [{ id: 'model', category: 'model', currentValue: 'gemini-4-neon' }],
+              },
+            },
+          },
+        },
+      ])
+      expect(sessionModelsMock).toHaveBeenCalledTimes(1)
+
+      // 2. A second config_option_update while in flight queues a trailing refresh
+      state.handleCursorFrames([
+        {
+          streamId: 'sm1',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-race',
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [{ id: 'effort', category: 'thought_level', currentValue: 'medium' }],
+              },
+            },
+          },
+        },
+      ])
+      resolvers[0]!({ current: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'low' }, routable: true, groups: [], failures: [] })
+      await vi.waitFor(() => expect(sessionModelsMock).toHaveBeenCalledTimes(2))
+      resolvers[1]!({ current: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'medium' }, routable: true, groups: [], failures: [] })
+      await vi.waitFor(() => expect(state.sessionModels?.current).toEqual({
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        reasoningEffort: 'medium',
+      }))
+
+      // 3. A late refresh response must not revert a newer model_selection received in flight
+      state.handleCursorFrames([
+        {
+          streamId: 'sm1',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-race',
+              update: {
+                sessionUpdate: 'config_option_update',
+                configOptions: [{ id: 'effort', category: 'thought_level', currentValue: 'low' }],
+              },
+            },
+          },
+        },
+      ])
+      await vi.waitFor(() => expect(sessionModelsMock).toHaveBeenCalledTimes(3))
+      state.handleCursorFrames([
+        {
+          streamId: 'sm1',
+          frame: {
+            method: 'session/update',
+            params: {
+              sessionId: 'agy-race',
+              update: {
+                sessionUpdate: 'model_selection',
+                selected: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'high' },
+              },
+            },
+          },
+        },
+      ])
+      resolvers[2]!({ current: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'low' }, routable: true, groups: [], failures: [] })
+      await new Promise(resolve => setTimeout(resolve, 10))
+      expect(state.sessionModels?.current).toEqual({
+        provider: 'antigravity',
+        model: 'gemini-4-neon',
+        reasoningEffort: 'high',
+      })
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('preserves live title, mode, commands, todos, contextUsage, and model selection during openSession', async () => {
+    const session = createAcpSession({ backend: 'antigravity', acpSessionId: 'agy-open-live', cwd: '/tmp/repo', title: 'Old Title' })
+    let state = {
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      selectedSession: session,
+      sessions: [session],
+      workspaces: [{ ...createAcpWorkspace('antigravity', '/tmp/repo'), sessionIds: [session.sessionId] }],
+      messages: { [session.sessionId]: [] },
+      sessionLifecycles: {},
+      sessionProjectionSeqs: {},
+      pinnedSessionIds: [],
+      archivedSessionIds: [],
+      currentWorkSessionIds: [],
+      feedbackBySession: {},
+      historyHasMore: false,
+      historyTurnIncomplete: false,
+      historyLoadingOlder: false,
+      modelSelecting: false,
+      permissionSelecting: false,
+      agentPresetLoading: false,
+      agentPresetSelecting: false,
+      agentTeamToggling: false,
+    } as unknown as AppState
+    const access: StoreAccess = {
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+    }
+    const runtime = new SessionRuntime(access)
+    const eventActions = createSessionEventActions({ ...access, runtime })
+    const sessionActions = createSessionActions({ ...access, runtime })
+    access.set({ ...eventActions, ...sessionActions } as unknown as Partial<AppState>)
+
+    let resolveHistory!: (val: unknown) => void
+    vi.spyOn(runtime.connection, 'requireAntigravity').mockReturnValue({
+      supportsHistoryPagination: () => false,
+      loadSessionDetails: vi.fn(() => new Promise(resolve => { resolveHistory = resolve })),
+      openStream: vi.fn(async () => ({ streamId: 'so1', close: async () => undefined })),
+    } as any)
+    try {
+      const opening = state.openSession(session)
+      await vi.waitFor(() => expect(resolveHistory).toBeTypeOf('function'))
+      state.handleCursorFrames([
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'session_info_update', title: 'Live Title' } } } },
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'config_option_update', configOptions: [{ id: 'mode', category: 'mode', currentValue: 'plan' }] } } } },
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'live-cmd' }] } } } },
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'plan', entries: [{ id: 't1', content: 'Live task', status: 'in_progress' }] } } } },
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'usage_update', used: 9000, size: 100000 } } } },
+        { streamId: 'so1', frame: { method: 'session/update', params: { sessionId: 'agy-open-live', update: { sessionUpdate: 'model_selection', selected: { provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'high' } } } } },
+      ])
+      resolveHistory({
+        events: [],
+        running: false,
+        modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] },
+        commands: [{ name: 'stale-cmd' }],
+        contextUsage: { used: 1000, size: 100000 },
+        models: {
+          current: { provider: 'antigravity', model: 'gemini-3.1-pro', reasoningEffort: 'low' },
+          routable: true,
+          groups: [{ id: 'antigravity', name: 'Antigravity', models: [{ id: 'gemini-3.1-pro', name: 'Gemini 3.1 Pro' }] }],
+          failures: [],
+        },
+      })
+      await opening
+      expect(state.selectedSession).toMatchObject({
+        title: 'Live Title',
+        blank: false,
+        agentPreset: 'plan',
+        availableCommands: [{ name: 'live-cmd' }],
+      })
+      expect(state.selectedSession?.projections?.values?.contextPressure).toEqual({ used: 9000, size: 100000, ratio: 0.09 })
+      expect(state.selectedSession?.projections?.values?.todos).toMatchObject([{ content: 'Live task' }])
+      expect(state.sessionModels?.current).toEqual({ provider: 'antigravity', model: 'gemini-4-neon', reasoningEffort: 'high' })
+      expect(state.agentPresetOptions?.find(m => m.id === 'plan')?.isDefault).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it('syncs acpMessageForkSupported on refreshWorkspaces', async () => {
+    let forkSupported = true
+    const antigravityClient = {
+      call: async (method: string) => method === 'dsh/workspaceList' ? [] : { items: [] },
+    }
+    const connection = {
+      refreshBackends: vi.fn(async () => undefined),
+      hasWorkspaceGit: () => false,
+      hasWorkspaceGitTurns: () => false,
+      hasAcpMessageFork: () => forkSupported,
+      hasCodex: () => false,
+      hasCursor: () => false,
+      hasAntigravity: () => true,
+      hasPi: () => false,
+      hasOpencode: () => false,
+      hasClaude: () => false,
+      hasHermes: () => false,
+      hasKimi: () => false,
+      hasCopilot: () => false,
+      customAcpBackends: () => [],
+      requireAntigravity: () => antigravityClient,
+    }
+    let state = {
+      config: { baseUrl: 'https://example.com', account: 'u1' },
+      identity: { deviceId: 'c1' },
+      selectedDevice: { deviceId: 'h1', platform: 'darwin' },
+      connection: { phase: 'connected' as const, stats: { mode: 'Relay' as const, connected: true } },
+      acpMessageForkSupported: false,
+      workspaces: [],
+      sessions: [],
+      archivedSessionIds: [],
+      pinnedSessionIds: [],
+      workspaceCatalog: { backend: 'antigravity' as const, loading: false },
+    } as unknown as AppState
+    const workspaceActions = createWorkspaceActions({
+      get: () => state,
+      set: partial => {
+        const patch = typeof partial === 'function' ? partial(state) : partial
+        state = { ...state, ...patch }
+      },
+      connection: connection as any,
+      getConnectionGeneration: () => 1,
+      closeActiveCursorStream: async () => undefined,
+    })
+    await workspaceActions.refreshWorkspaces('antigravity')
+    expect(state.acpMessageForkSupported).toBe(true)
+    forkSupported = false
+    await workspaceActions.refreshWorkspaces('antigravity')
+    expect(state.acpMessageForkSupported).toBe(false)
   })
 })

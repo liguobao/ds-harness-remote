@@ -10,7 +10,7 @@ import {
   withCodexPermission,
 } from '../services/codex'
 import { isAcpManagedBackend } from '../lib/workspace-key'
-import { applyCursorFrame, cursorNativeId, normalizeAcpTodos } from '../services/cursor'
+import { applyCursorFrame, cursorNativeId, normalizeAcpNativeTitle, normalizeAcpTodos } from '../services/cursor'
 import type { ChatItem, RemoteSession } from '../types'
 import { applyMuxFrameToMessages, sessionRunningForMuxFrame, settleOrphanedQueuedItems } from './event-reducer'
 import { inboxRpcIds, reconcileUserQuestionsProjection } from './message-helpers'
@@ -73,8 +73,8 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           if (parsed !== undefined) nextTodos = parsed
         }
         if (kind === 'session_info_update' && update !== undefined && typeof update.title === 'string') {
-          const trimmedTitle = update.title.trim()
-          if (trimmedTitle.length > 0 && trimmedTitle !== 'Untitled Session') nextTitle = trimmedTitle
+          const normalizedTitle = normalizeAcpNativeTitle(session.backend, update.title)
+          if (normalizedTitle !== undefined) nextTitle = normalizedTitle
         }
         if (kind === 'model_selection' && update !== undefined && isRecord(update.selected)
           && update.selected.provider === session.backend && typeof update.selected.model === 'string'
@@ -109,14 +109,14 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
             }
             if ((option.id === 'model' || option.category === 'model')
               && typeof option.currentValue === 'string' && option.currentValue.length > 0
-              && effectiveModel?.provider === session.backend
-              && option.currentValue !== effectiveModel.model) {
+              && (effectiveModel === undefined
+                || (effectiveModel.provider === session.backend && option.currentValue !== effectiveModel.model))) {
               shouldRefreshModels = true
             }
             if ((option.id === 'effort' || option.id === 'thought_level' || option.category === 'thought_level')
               && typeof option.currentValue === 'string' && option.currentValue.length > 0
-              && effectiveModel?.provider === session.backend
-              && option.currentValue !== effectiveModel.reasoningEffort) {
+              && (effectiveModel === undefined
+                || (effectiveModel.provider === session.backend && option.currentValue !== effectiveModel.reasoningEffort))) {
               shouldRefreshModels = true
             }
           }
@@ -158,6 +158,14 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
 
     if (matchingFrames.length === 0) return
 
+    const effectiveNextTitle = nextTitle !== undefined && !session.titleOverridden ? nextTitle : undefined
+    if (effectiveNextTitle !== undefined) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'title')
+    if (nextMode !== undefined) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'mode')
+    if (nextCommands !== undefined) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'commands')
+    if (nextTodos !== undefined) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'todos')
+    if (nextContextPressure !== undefined) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'contextPressure')
+    if (markOpencodePending) runtime.markAcpOpenLiveMeta?.(session.sessionId, 'pendingCatalog')
+
     const applySessionMetadata = (item: RemoteSession): RemoteSession => {
       if (item.sessionId !== session.sessionId) return item
       const nextValues = {
@@ -169,7 +177,7 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
       return {
         ...item,
         ...(runningState === undefined ? {} : { running: runningState }),
-        ...(nextTitle !== undefined ? { title: nextTitle, blank: false } : {}),
+        ...(effectiveNextTitle !== undefined && !item.titleOverridden ? { title: effectiveNextTitle, blank: false } : {}),
         ...(nextMode !== undefined ? { agentPreset: nextMode } : {}),
         ...(nextCommands !== undefined ? { availableCommands: nextCommands } : {}),
         ...((nextTodos !== undefined || nextContextPressure !== undefined || markOpencodePending)
@@ -180,8 +188,9 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
     const needsRunningRestore = runningState === true
       && (!session.running || get().sessions.some(item => item.sessionId === session.sessionId && !item.running))
     const sessionMetaChanged = runningState === false || needsRunningRestore || markOpencodePending || failedError !== undefined
-      || nextTodos !== undefined || nextTitle !== undefined || nextMode !== undefined || nextCommands !== undefined || nextContextPressure !== undefined
+      || nextTodos !== undefined || effectiveNextTitle !== undefined || nextMode !== undefined || nextCommands !== undefined || nextContextPressure !== undefined
     const modelSelectionChanged = nextModelSelection !== undefined || nextCurrentModelId !== undefined
+    const modelRevision = modelSelectionChanged ? (runtime.bumpAcpModelRevision?.() ?? 0) : 0
     set(state => {
       const currentMessages = state.messages[session.sessionId] ?? []
       let nextMessages = currentMessages
@@ -195,10 +204,10 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
           console.warn('acp frame dropped:', entry.method)
         }
       }
-      const nextSessionModels = modelSelectionChanged
-        && state.sessionModels !== undefined
-        && state.sessionModels.current.provider === session.backend
-        ? {
+      let nextSessionModels = state.sessionModels
+      if (modelSelectionChanged) {
+        if (state.sessionModels !== undefined && state.sessionModels.current.provider === session.backend) {
+          nextSessionModels = {
             ...state.sessionModels,
             current: nextModelSelection !== undefined
               ? nextModelSelection
@@ -206,7 +215,11 @@ export function createSessionEventActions({ get, set, runtime }: SessionAccess):
                 ? state.sessionModels.current
                 : { provider: state.sessionModels.current.provider, model: nextCurrentModelId! },
           }
-        : state.sessionModels
+          runtime.clearPendingAcpModelSelection?.(session.sessionId)
+        } else if (state.sessionModels === undefined) {
+          runtime.recordPendingAcpModelSelection?.(session.sessionId, nextModelSelection, nextCurrentModelId, modelRevision)
+        }
+      }
       const modelsChanged = nextSessionModels !== state.sessionModels
       if (nextMessages === currentMessages && !sessionMetaChanged && !modelsChanged) return {}
       return {

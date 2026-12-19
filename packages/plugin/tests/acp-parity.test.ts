@@ -746,6 +746,17 @@ describe('Issue #469 ACP parity (plugin)', () => {
             fake.stdout.write(`${JSON.stringify({
               jsonrpc: '2.0',
               method: 'session/update',
+              params: {
+                sessionId: 'agy-s1',
+                update: {
+                  sessionUpdate: 'available_commands_update',
+                  availableCommands: [{ name: 'compact', description: 'Compact conversation' }],
+                },
+              },
+            })}\n`)
+            fake.stdout.write(`${JSON.stringify({
+              jsonrpc: '2.0',
+              method: 'session/update',
               params: { sessionId: 'agy-s1', update: { sessionUpdate: 'usage_update', used: 2400, size: 100000 } },
             })}\n`)
             fake.stdout.write(`${JSON.stringify({
@@ -798,6 +809,10 @@ describe('Issue #469 ACP parity (plugin)', () => {
       await expect(client.call('dsh/sessionModels', { sessionId: 'agy-s1', backend: 'antigravity' })).resolves.toMatchObject({
         current: { provider: 'antigravity', model: 'gemini-4-neon' },
       })
+      await expect(client.call('dsh/sessionCommands', { sessionId: 'agy-s1', backend: 'antigravity' })).resolves.toEqual({
+        commands: [{ name: 'compact', description: 'Compact conversation' }],
+      })
+      expect(client.lastContextUsage('agy-s1')).toEqual({ used: 2400, size: 100000 })
 
       // -32000 from session/resume transitions authStatus to auth_required
       failResumeAuth = true
@@ -841,10 +856,10 @@ describe('Issue #469 ACP parity (plugin)', () => {
         if (method === 'session/prompt') {
           return {
             stopReason: 'end_turn',
-            usage: {},
+            usage: { input_tokens: 120, output_tokens: 30 },
             _meta: {
               antigravity: {
-                turnUsage: { input_tokens: 120, output_tokens: 30, cache_read_tokens: 40, thought_tokens: 15, total_tokens: 150 },
+                turnUsage: { input_tokens: 999, cache_read_tokens: 40, thought_tokens: 15, total_tokens: 150 },
               },
             },
           }
@@ -902,6 +917,60 @@ describe('Issue #469 ACP parity (plugin)', () => {
     } finally {
       await gw.close()
       await rm(root, { recursive: true, force: true })
+    }
+
+    // 5. Legacy agy 1.5.10 (fork without resume or antigravity meta) rejects messageId fork with METHOD_NOT_ALLOWED
+    const legacyRoot = await mkdtemp(join(tmpdir(), 'acp-agy15-gw-'))
+    const legacyRepo = await realpath(join(legacyRoot, 'repo').replace(/repo$/, '')).then(async base => {
+      const target = join(base, 'repo')
+      await mkdir(target, { recursive: true })
+      return realpath(target)
+    })
+    const legacyCalls: Array<{ method: string; params: unknown }> = []
+    const legacyGw = new AcpRemoteGateway(
+      {
+        enabled: true,
+        backends: [{ id: 'antigravity', enabled: true, command: 'agy', args: ['acp'] }],
+      },
+      logger(),
+      () => ({
+        start: vi.fn(async () => undefined),
+        isReady: () => true,
+        close: vi.fn(async () => undefined),
+        onInbound: () => () => undefined,
+        onUnavailable: () => () => undefined,
+        respond: vi.fn(async () => undefined),
+        respondError: vi.fn(async () => undefined),
+        capabilities: () => ({ loadSession: true, sessionCapabilities: { list: true, fork: true } }),
+        history: vi.fn(async () => []),
+        call: vi.fn(async (method: string, params: unknown) => {
+          legacyCalls.push({ method, params })
+          if (method === 'session/list') {
+            return { sessions: [{ sessionId: 's-15', cwd: legacyRepo, title: 'Legacy', updatedAt: '2026-12-19T00:00:00.000Z' }] }
+          }
+          if (method === 'session/load') return { sessionId: 's-15' }
+          if (method === 'session/fork') return { sessionId: 's-15-fork' }
+          return {}
+        }),
+      }),
+      [100],
+      () => false,
+      undefined,
+      AcpWorkspaceStore.inDirectory(join(legacyRoot, 'store')),
+    )
+    try {
+      await legacyGw.start()
+      legacyGw.createPeer({ connectionId: 'c15', peerDeviceId: 'p15' }, async () => undefined)
+      await legacyGw.call('c15', { method: 'session/load', params: { backend: 'antigravity', sessionId: 's-15' } })
+      await expect(legacyGw.call('c15', { method: 'session/fork', params: { backend: 'antigravity', sessionId: 's-15', messageId: 'step-1' } }))
+        .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      expect(legacyCalls.some(entry => entry.method === 'session/fork')).toBe(false)
+      await expect(legacyGw.call('c15', { method: 'session/fork', params: { backend: 'antigravity', sessionId: 's-15' } }))
+        .resolves.toMatchObject({ sessionId: 's-15-fork' })
+      expect(legacyCalls.filter(entry => entry.method === 'session/fork')).toHaveLength(1)
+    } finally {
+      await legacyGw.close()
+      await rm(legacyRoot, { recursive: true, force: true })
     }
   })
 })

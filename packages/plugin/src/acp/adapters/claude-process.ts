@@ -135,7 +135,9 @@ export class ClaudeAcpClient extends CursorAcpClient {
         responded = true
         this.assertLoaded(result, id)
         this.loads.delete(id)
+        const cachedHistory = this.historyMetadata.get(id)
         this.rememberLive(id, result)
+        this.seedSessionMetadata(id, cachedHistory)
         this.historyMetadata.delete(id)
         this.clearLoadSuppression(id, gen)
         return result

@@ -963,6 +963,16 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           // Retire or drop dead in-flight streaming chunks from the prior connection
           const cleanExisting = existingMessages.filter(item => !(item.kind === 'message' && (item.streaming || item.id === 'cursor-assistant-live' || item.id === 'cursor-user-live')))
           const initialAcpIds = new Set(cleanExisting.map(item => item.id))
+          const initialTitle = session.title
+          const initialBlank = session.blank
+          const initialTitleOverridden = session.titleOverridden
+          const initialAgentPreset = session.agentPreset
+          const initialAvailableCommands = session.availableCommands
+          const initialTodos = session.projections?.values?.todos
+          const initialContextPressure = session.projections?.values?.contextPressure
+          runtime.beginAcpOpenMeta?.(session.sessionId)
+          runtime.clearPendingAcpModelSelection?.()
+          const openModelRevision = runtime.bumpAcpModelRevision?.() ?? 0
           // History replaces the previous connection's projection. Retain existing displayed
           // messages so opening or reconnecting does not flash white, then in-place merge.
           set(state => ({
@@ -1013,7 +1023,6 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           }
           const models = normalizeAcpModels(details.models, acpBackend)
           const items = foldAcpHistory(details.events, session.sessionId)
-          const initialContextPressure = session.projections?.values?.contextPressure
           const historyContextPressure = details.contextUsage !== undefined
             ? {
                 used: details.contextUsage.used,
@@ -1081,24 +1090,64 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
             const nextList = reuseUnchangedChatItems(prevList, paged.tail)
             if (nextList !== prevList && canPersistSnapshot()) saveSessionMessagesSnapshot(memoryScope, session.sessionId, nextList)
             syncHandoffOrigin(settled)
-            const liveContextPressure = state.selectedSession?.sessionId === session.sessionId
-              ? state.selectedSession.projections?.values?.contextPressure
+            const liveSelected = state.selectedSession?.sessionId === session.sessionId
+              ? state.selectedSession
               : undefined
-            const keepLiveContextPressure = liveContextPressure !== undefined && liveContextPressure !== initialContextPressure
-            const mergedSession = keepLiveContextPressure
-              ? {
-                  ...enrichedSession,
-                  projections: {
-                    ...enrichedSession.projections,
-                    values: {
-                      ...enrichedSession.projections?.values,
-                      contextPressure: liveContextPressure,
+            const liveFields = runtime.getAcpOpenLiveMeta?.(session.sessionId)
+            const keepLiveTitle = liveSelected !== undefined && (
+              liveSelected.title !== initialTitle
+              || liveSelected.blank !== initialBlank
+              || liveSelected.titleOverridden !== initialTitleOverridden
+              || liveFields?.has('title') === true
+            )
+            const keepLiveMode = liveSelected?.agentPreset !== undefined && (
+              liveSelected.agentPreset !== initialAgentPreset
+              || liveFields?.has('mode') === true
+            )
+            const keepLiveCommands = liveSelected?.availableCommands !== undefined && (
+              liveSelected.availableCommands !== initialAvailableCommands
+              || liveFields?.has('commands') === true
+            )
+            const liveTodos = liveSelected?.projections?.values?.todos
+            const keepLiveTodos = liveTodos !== undefined && (
+              liveTodos !== initialTodos
+              || liveFields?.has('todos') === true
+            )
+            const liveContextPressure = liveSelected?.projections?.values?.contextPressure
+            const keepLiveContextPressure = liveContextPressure !== undefined && (
+              liveContextPressure !== initialContextPressure
+              || liveFields?.has('contextPressure') === true
+            )
+            const keepLivePendingCatalog = liveSelected?.projections?.values?.pendingCatalog === true
+              || liveFields?.has('pendingCatalog') === true
+            const mergedSession: RemoteSession = {
+              ...enrichedSession,
+              ...(keepLiveTitle ? {
+                title: liveSelected.title,
+                blank: liveSelected.blank,
+                ...(liveSelected.titleOverridden ? { titleOverridden: true } : {}),
+              } : {}),
+              ...(keepLiveMode ? { agentPreset: liveSelected.agentPreset } : {}),
+              ...(keepLiveCommands ? { availableCommands: liveSelected.availableCommands } : {}),
+              ...(keepLiveTodos || keepLiveContextPressure || keepLivePendingCatalog
+                ? {
+                    projections: {
+                      ...enrichedSession.projections,
+                      values: {
+                        ...enrichedSession.projections?.values,
+                        ...(keepLiveTodos ? { todos: liveTodos } : {}),
+                        ...(keepLiveContextPressure ? { contextPressure: liveContextPressure } : {}),
+                        ...(keepLivePendingCatalog ? { pendingCatalog: true } : {}),
+                      },
                     },
-                  },
-                }
-              : enrichedSession
-            const active = state.selectedSession?.sessionId === session.sessionId
-              ? { ...state.selectedSession, ...mergedSession, running: resolvedRunning }
+                  }
+                : {}),
+            }
+            const resolvedModels = runtime.applyPendingAcpModelSelection
+              ? runtime.applyPendingAcpModelSelection(session.sessionId, acpBackend, models, openModelRevision)
+              : models
+            const active = liveSelected !== undefined
+              ? { ...liveSelected, ...mergedSession, running: resolvedRunning }
               : { ...mergedSession, running: resolvedRunning }
             enrichedSession = active
             return {
@@ -1112,7 +1161,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                   ...state.messages,
                   [session.sessionId]: nextList,
                 },
-              sessionModels: state.sessionModels ?? models,
+              sessionModels: state.sessionModels ?? resolvedModels,
               historyHasMore: paged.historyHasMore,
               oldestLoadedSeq: paged.oldestLoadedSeq,
               busyAction: undefined,
@@ -1121,7 +1170,7 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
                 ? {
                     agentPresetOptions: details.modes.availableModes.map(m => ({
                       id: m.id,
-                      isDefault: m.id === 'default' || m.id === details.modes?.currentModeId,
+                      isDefault: m.id === 'default' || m.id === (keepLiveMode ? liveSelected.agentPreset : details.modes?.currentModeId),
                       ...(m.name !== undefined ? { name: m.name } : {}),
                       ...(m.description !== undefined ? { description: m.description } : {}),
                     })),
@@ -1961,9 +2010,9 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
           const updatedTitle = result.title || trimmed
           set(state => ({
             busyAction: undefined,
-            sessions: state.sessions.map(s => (s.sessionId === sessionId ? { ...s, title: updatedTitle } : s)),
+            sessions: state.sessions.map(s => (s.sessionId === sessionId ? { ...s, title: updatedTitle, blank: false, titleOverridden: true } : s)),
             selectedSession: state.selectedSession?.sessionId === sessionId
-              ? { ...state.selectedSession, title: updatedTitle }
+              ? { ...state.selectedSession, title: updatedTitle, blank: false, titleOverridden: true }
               : state.selectedSession,
           }))
           persistCatalogState()
@@ -2027,6 +2076,8 @@ export function createSessionActions({ get, set, runtime }: SessionAccess): Pick
         if (isAcpManagedBackend(session.backend)) {
           const models = await selectAcpModel(acpClientForBackend(runtime.connection, session.backend), cursorNativeId(session), session.backend, selection)
           if (!isCurrent()) { releaseIfLatest(); return false }
+          runtime.bumpAcpModelRevision?.()
+          runtime.clearPendingAcpModelSelection?.(session.sessionId)
           set({ sessionModels: models, modelSelecting: false })
           return true
         }

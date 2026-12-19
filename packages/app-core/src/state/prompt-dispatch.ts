@@ -491,14 +491,14 @@ export async function dispatchAcpPrompt(
     && get().selectedSession?.sessionId === session.sessionId)
   set(state => ({
     sessions: state.sessions.map(item => item.sessionId === session.sessionId
-      ? { ...item, running: true, blank: false, title: item.blank ? prepared.optimisticAcpTitle : item.title }
+      ? { ...item, running: true, blank: false, title: item.blank && !item.titleOverridden ? prepared.optimisticAcpTitle : item.title }
       : item),
     selectedSession: state.selectedSession?.sessionId === session.sessionId
       ? {
         ...state.selectedSession,
         running: true,
         blank: false,
-        title: state.selectedSession.blank ? prepared.optimisticAcpTitle : state.selectedSession.title,
+        title: state.selectedSession.blank && !state.selectedSession.titleOverridden ? prepared.optimisticAcpTitle : state.selectedSession.title,
       }
       : state.selectedSession,
   }))

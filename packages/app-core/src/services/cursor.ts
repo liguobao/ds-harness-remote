@@ -59,11 +59,20 @@ export function acpPermissionsValue(currentValue = 'workspace-write') {
   }
 }
 
+const OPENCODE_DEFAULT_TITLE = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+export function normalizeAcpNativeTitle(backend: AgentBackend | undefined, title: string | undefined): string | undefined {
+  const next = title?.trim()
+  if (!next || next === 'Untitled Session' || (backend === 'opencode' && OPENCODE_DEFAULT_TITLE.test(next))) return undefined
+  return next
+}
+
 export function createAcpSession(input: {
   backend: AcpManagedBackend
   acpSessionId: string
   cwd?: string
   title?: string
+  titleOverridden?: boolean
 }): RemoteSession {
   const supportsImages = input.backend === 'antigravity' || input.backend === 'hermes' || input.backend === 'kimi'
   return {
@@ -74,6 +83,7 @@ export function createAcpSession(input: {
     running: false,
     blank: input.title === undefined,
     ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.titleOverridden ? { titleOverridden: true } : {}),
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     projections: {
       values: {

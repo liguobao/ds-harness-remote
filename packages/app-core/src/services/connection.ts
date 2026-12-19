@@ -272,6 +272,7 @@ export class AndroidRemoteConnection {
         this.sessionEventsSupported = false
         this.workspaceGitSupported = false
         this.workspaceGitTurnsSupported = false
+        this.acpMessageForkSupported = false
         this.attentionInboxSupported = false
         this.pushWakeSupported = false
         this.attentionClient = undefined

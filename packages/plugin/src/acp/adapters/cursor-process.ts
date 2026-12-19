@@ -166,6 +166,26 @@ export class CursorAcpClient implements CursorAcpLike {
     }
   }
 
+  protected seedSessionMetadata(
+    sessionId: string,
+    metadata: Pick<AcpHistoryMetadata, 'commands' | 'contextUsage'> | undefined,
+  ): void {
+    if (metadata?.commands && metadata.commands.length > 0 && !this.sessionCommands.has(sessionId)) {
+      this.sessionCommands.set(sessionId, [...metadata.commands])
+      if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionCommands.keys().next().value
+        if (oldest !== undefined) this.sessionCommands.delete(oldest)
+      }
+    }
+    if (metadata?.contextUsage !== undefined && !this.sessionContextUsage.has(sessionId)) {
+      this.sessionContextUsage.set(sessionId, { ...metadata.contextUsage })
+      if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionContextUsage.keys().next().value
+        if (oldest !== undefined) this.sessionContextUsage.delete(oldest)
+      }
+    }
+  }
+
   lastContextUsage(sessionId: string): AcpContextUsage | undefined {
     return this.sessionContextUsage.get(sessionId)
   }

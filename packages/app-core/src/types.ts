@@ -217,6 +217,7 @@ export interface RemoteSession {
   running: boolean
   blank: boolean
   title?: string
+  titleOverridden?: boolean
   parentSessionId?: string
   codexSubagent?: { agentPath: string; kind?: CodexSubagentActivity['kind'] }
   origin?: HarnessRemoteSession['origin']

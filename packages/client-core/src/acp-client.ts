@@ -288,7 +288,7 @@ export class AgentAcpClient {
     backend?: AcpAgentBackend,
     limit?: number,
     signal?: AbortSignal,
-  ): Promise<Array<{ conversationId: string; title: string; createdAt: number; updatedAt: number }>> {
+  ): Promise<Array<{ conversationId: string; title: string; titleOverridden?: boolean; createdAt: number; updatedAt: number }>> {
     const strict = backend !== undefined && STRICT_CATALOG_BACKENDS.has(backend)
     const result = await this.call('dsh/sessionList', {
       path,
@@ -304,6 +304,7 @@ export class AgentAcpClient {
     return isRecord(result) && Array.isArray(result.items) ? result.items as Array<{
       conversationId: string
       title: string
+      titleOverridden?: boolean
       createdAt: number
       updatedAt: number
     }> : []

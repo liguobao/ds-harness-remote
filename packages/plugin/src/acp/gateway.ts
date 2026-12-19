@@ -1259,7 +1259,7 @@ export class AcpRemoteGateway {
         throw new RpcError('METHOD_NOT_ALLOWED', `The ${backend} ACP backend does not support session fork.`)
       }
       const messageId = typeof call.params.messageId === 'string' ? call.params.messageId.trim() : undefined
-      if (messageId !== undefined && backend !== 'antigravity') {
+      if (messageId !== undefined && (backend !== 'antigravity' || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== undefined))) {
         throw new RpcError('METHOD_NOT_ALLOWED', 'Per-message session fork is not supported by this ACP backend.')
       }
       if (!this.sessionCwds.has(sessionId!)) {
@@ -1490,9 +1490,12 @@ export class AcpRemoteGateway {
       const stopReason = isRecord(result) && typeof result.stopReason === 'string'
         ? result.stopReason
         : 'end_turn'
-      const usage = isRecord(result)
-        ? (sanitizeUsage(result.usage)
-          ?? sanitizeUsage(isRecord(result._meta) && isRecord(result._meta.antigravity) ? result._meta.antigravity.turnUsage : undefined))
+      const primaryUsage = isRecord(result) ? sanitizeUsage(result.usage) : undefined
+      const turnUsage = isRecord(result) && isRecord(result._meta) && isRecord(result._meta.antigravity)
+        ? sanitizeUsage(result._meta.antigravity.turnUsage)
+        : undefined
+      const usage = primaryUsage !== undefined || turnUsage !== undefined
+        ? { ...turnUsage, ...primaryUsage }
         : undefined
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
       this.logger.info('ACP prompt finished', {

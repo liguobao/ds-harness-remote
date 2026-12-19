@@ -826,6 +826,8 @@ export function isSameChatItem(a: ChatItem, b: ChatItem): boolean {
         && a.streaming === b.streaming
         && a.streamingPhase === b.streamingPhase
         && a.requestRpcId === b.requestRpcId
+        && a.acpMessageId === b.acpMessageId
+        && a.codexTurnId === b.codexTurnId
         && a.acpPromptAfter === b.acpPromptAfter
         && a.sendState === b.sendState
         && a.sendError === b.sendError
