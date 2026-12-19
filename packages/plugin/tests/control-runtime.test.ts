@@ -146,6 +146,34 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
   })
 
+  it('persists the Host-local additional RPC allowlist and forwards it to the Host runtime', async () => {
+    const settings = settingsBinding({})
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { hostStatus: () => ({}), setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, host))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteRpcAllowlist: [] } },
+    })
+    expect(await handler('settings.remoteRpcAllowlist.set', {
+      remoteRpcAllowlist: [' usageMonitor/getSettings ', 'usageMonitor/getSettings'],
+    }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteRpcAllowlist: ['usageMonitor/getSettings'] } },
+    })
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+    expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: ['settings/update'] }, signal())).toMatchObject({
+      ok: false,
+      error: { details: { remoteCode: 'INVALID_MESSAGE' } },
+    })
+    expect(await handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: 'usageMonitor/getSettings' }, signal())).toMatchObject({
+      ok: false,
+      error: { details: { remoteCode: 'INVALID_MESSAGE' } },
+    })
+    expect(settings.get()).toMatchObject({ remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+  })
+
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
     const directory = await temporaryDirectory()
     const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn' })

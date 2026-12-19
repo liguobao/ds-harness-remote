@@ -75867,6 +75867,95 @@ defineMethod("transform", [
 // packages/plugin/src/sidebar-entry.ts
 var DEFAULT_SIDEBAR_ENTRY = "compact";
 
+// packages/plugin/src/remote-rpc-allowlist.ts
+var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS = 64;
+var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH = 128;
+var ENDPOINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
+  "$events",
+  "actioncards",
+  "agentbackends",
+  "agentpresets",
+  "agentteams",
+  "claudecodemods",
+  "commands",
+  "cottranslation",
+  "credentials",
+  "desktopfiles",
+  "devicehub",
+  "directorypicker",
+  "ds-harness-remote",
+  "dsbot",
+  "dsh-remote",
+  "filereferences",
+  "fileuploads",
+  "goals",
+  "hive",
+  "job",
+  "llm",
+  "mcpmanager",
+  "messagefeedback",
+  "models",
+  "officekit",
+  "officetopdf",
+  "permissionpresets",
+  "plugininventory",
+  "pluginmanager",
+  "pluginrecommendations",
+  "remoteaccess",
+  "remoteimages",
+  "remoteuploads",
+  "schedule",
+  "session",
+  "sessionautoresume",
+  "sessionreferenceresolver",
+  "sessionstatus",
+  "settings",
+  "skills",
+  "speech",
+  "subagents",
+  "terminal",
+  "toolresults",
+  "userquestions",
+  "workspace",
+  "workspacefiles"
+]);
+function isValidAdditionalRemoteRpcEndpoint(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH) {
+    return false;
+  }
+  if (!ENDPOINT_PATTERN.test(value)) return false;
+  const slash = value.indexOf("/");
+  const namespace = value.slice(0, slash);
+  const method = value.slice(slash + 1);
+  if (PROTOTYPE_KEYS.has(namespace) || PROTOTYPE_KEYS.has(method)) return false;
+  return !RESERVED_REMOTE_RPC_NAMESPACES.has(namespace.toLowerCase());
+}
+function normalizeRemoteRpcAllowlist(values) {
+  if (values === void 0 || values === null) return [];
+  if (!Array.isArray(values)) throw new TypeError("remoteRpcAllowlist must be an array of endpoint names");
+  if (values.length > MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS) {
+    throw new TypeError(`remoteRpcAllowlist supports at most ${MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS} endpoints`);
+  }
+  const normalized = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of values) {
+    if (typeof raw !== "string") throw new TypeError("remoteRpcAllowlist entries must be strings");
+    const value = raw.trim();
+    if (!isValidAdditionalRemoteRpcEndpoint(value)) {
+      throw new TypeError(`remoteRpcAllowlist contains an invalid or reserved endpoint: ${value}`);
+    }
+    if (seen.has(value)) continue;
+    seen.add(value);
+    normalized.push(value);
+  }
+  return normalized;
+}
+function isAdditionalRemoteRpcEndpointAllowed(endpoint, allowlist) {
+  return allowlist !== void 0 && allowlist.has(endpoint) && isValidAdditionalRemoteRpcEndpoint(endpoint);
+}
+
 // packages/plugin/src/config.ts
 var DEFAULT_REMOTE_SERVER_URL = "https://dsh.r2049.cn";
 var DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300;
@@ -75880,6 +75969,7 @@ var entryConfigSchema = Schema.object({
   role: Schema.union(["host", "client", "both"]),
   serverUrl: Schema.string(),
   httpServerAllowlist: Schema.array(Schema.string()),
+  remoteRpcAllowlist: Schema.array(Schema.string()),
   deviceName: Schema.string(),
   terminal: Schema.object({ enabled: Schema.boolean() }),
   hive: Schema.object({ enabled: Schema.boolean() }),
@@ -75931,6 +76021,7 @@ var configSchema = external_exports.object({
   role: external_exports.enum(["host", "client", "both"]).optional(),
   serverUrl: external_exports.string().url().optional(),
   httpServerAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
+  remoteRpcAllowlist: external_exports.array(external_exports.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: external_exports.string().trim().min(1).max(80).optional(),
   terminal: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
   hive: external_exports.object({ enabled: external_exports.boolean().optional() }).strict().optional(),
@@ -75970,6 +76061,7 @@ function resolveConfig(input4 = {}, env = process.env) {
   const httpServerAllowlist = normalizeHttpServerAllowlist(
     parsed.httpServerAllowlist ?? parseHttpServerAllowlistEnv(env.DSH_REMOTE_HTTP_SERVER_ALLOWLIST)
   );
+  const remoteRpcAllowlist = normalizeRemoteRpcAllowlist(parsed.remoteRpcAllowlist);
   const serverUrl = configuredServerUrl === void 0 ? void 0 : normalizeServerUrl(configuredServerUrl, httpServerAllowlist);
   const initialDelayMs = reconnect.initialDelayMs ?? 4e3;
   const maxDelayMs = reconnect.maxDelayMs ?? 3e4;
@@ -75981,6 +76073,7 @@ function resolveConfig(input4 = {}, env = process.env) {
     role: parsed.role ?? "host",
     ...serverUrl === void 0 ? {} : { serverUrl },
     httpServerAllowlist,
+    remoteRpcAllowlist,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname3(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === void 0 || env.DSH_REMOTE_TERMINAL_ENABLED === "true") },
@@ -106292,7 +106385,7 @@ import { createHash as createHash6, randomUUID as randomUUID14 } from "node:cryp
 import { mkdir as mkdir5, readFile as readFile6, rename as rename4, rm as rm4, writeFile as writeFile4 } from "node:fs/promises";
 import { dirname as dirname6, join as join8 } from "node:path";
 var DEFAULT_NEGATIVE_PROBE_TTL_MS = 24 * 60 * 60 * 1e3;
-var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var PROTOTYPE_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 var FUTURE_CLOCK_SKEW_MS = 6e4;
 function isBinaryUnavailableCode(code) {
   return typeof code === "string" && /^[A-Z0-9][A-Z0-9_-]*_BINARY_UNAVAILABLE$/.test(code);
@@ -106353,7 +106446,7 @@ var BackendProbeCache = class _BackendProbeCache {
   }
   async getNegative(backendId2, fingerprint3) {
     await this.load();
-    if (PROTOTYPE_KEYS.has(backendId2) || !Object.hasOwn(this.data.entries, backendId2)) {
+    if (PROTOTYPE_KEYS2.has(backendId2) || !Object.hasOwn(this.data.entries, backendId2)) {
       return void 0;
     }
     const entry2 = this.data.entries[backendId2];
@@ -106366,7 +106459,7 @@ var BackendProbeCache = class _BackendProbeCache {
     return { code: entry2.code, cachedAt: entry2.cachedAt };
   }
   async recordNegative(backendId2, fingerprint3, code) {
-    if (!isBinaryUnavailableCode(code) || PROTOTYPE_KEYS.has(backendId2)) return;
+    if (!isBinaryUnavailableCode(code) || PROTOTYPE_KEYS2.has(backendId2)) return;
     await this.load();
     this.data.entries[backendId2] = {
       fingerprint: fingerprint3,
@@ -106376,7 +106469,7 @@ var BackendProbeCache = class _BackendProbeCache {
     await this.persist();
   }
   async clear(backendId2) {
-    if (PROTOTYPE_KEYS.has(backendId2)) return;
+    if (PROTOTYPE_KEYS2.has(backendId2)) return;
     await this.load();
     if (!Object.hasOwn(this.data.entries, backendId2)) return;
     delete this.data.entries[backendId2];
@@ -106405,7 +106498,7 @@ function normalizeCache(value) {
   const entries = emptyEntries();
   if (isRecord13(value.entries)) {
     for (const [key, raw] of Object.entries(value.entries)) {
-      if (PROTOTYPE_KEYS.has(key) || !isRecord13(raw)) continue;
+      if (PROTOTYPE_KEYS2.has(key) || !isRecord13(raw)) continue;
       if (typeof raw.fingerprint === "string" && raw.fingerprint.length > 0 && typeof raw.code === "string" && isBinaryUnavailableCode(raw.code) && typeof raw.cachedAt === "number" && Number.isFinite(raw.cachedAt)) {
         entries[key] = {
           fingerprint: raw.fingerprint,
@@ -124358,7 +124451,7 @@ function safeMethod2(input4) {
 // packages/plugin/src/acp/workspace-store.ts
 import { mkdir as mkdir6, readFile as readFile9, rename as rename5, writeFile as writeFile5 } from "node:fs/promises";
 import { dirname as dirname9, join as join17 } from "node:path";
-var PROTOTYPE_KEYS2 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var PROTOTYPE_KEYS3 = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 function emptyBackends() {
   return /* @__PURE__ */ Object.create(null);
 }
@@ -124405,11 +124498,11 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
     this.loaded = true;
   }
   getBackend(backend) {
-    if (PROTOTYPE_KEYS2.has(backend) || !Object.hasOwn(this.data.backends, backend)) return void 0;
+    if (PROTOTYPE_KEYS3.has(backend) || !Object.hasOwn(this.data.backends, backend)) return void 0;
     return this.data.backends[backend];
   }
   ensureBackend(backend) {
-    if (PROTOTYPE_KEYS2.has(backend)) {
+    if (PROTOTYPE_KEYS3.has(backend)) {
       throw new Error(`Reserved ACP backend key: ${backend}`);
     }
     let entry2 = Object.hasOwn(this.data.backends, backend) ? this.data.backends[backend] : void 0;
@@ -124537,12 +124630,12 @@ var AcpWorkspaceStore = class _AcpWorkspaceStore {
   }
   async getSessionPermission(sessionId) {
     await this.load();
-    if (PROTOTYPE_KEYS2.has(sessionId) || !Object.hasOwn(this.data.sessionPermissions, sessionId)) return void 0;
+    if (PROTOTYPE_KEYS3.has(sessionId) || !Object.hasOwn(this.data.sessionPermissions, sessionId)) return void 0;
     return this.data.sessionPermissions[sessionId];
   }
   async setSessionPermission(sessionId, preset) {
     await this.load();
-    if (PROTOTYPE_KEYS2.has(sessionId)) {
+    if (PROTOTYPE_KEYS3.has(sessionId)) {
       throw new Error(`Reserved ACP session key: ${sessionId}`);
     }
     this.data.sessionPermissions[sessionId] = preset;
@@ -124558,7 +124651,7 @@ function normalizeStore2(value) {
   const backends = emptyBackends();
   if (isRecord27(value.backends)) {
     for (const [key, raw] of Object.entries(value.backends)) {
-      if (PROTOTYPE_KEYS2.has(key) || !isRecord27(raw)) continue;
+      if (PROTOTYPE_KEYS3.has(key) || !isRecord27(raw)) continue;
       const workspaces = Array.isArray(raw.workspaces) ? raw.workspaces.flatMap((item) => isRecord27(item) && typeof item.path === "string" && item.path.length > 0 ? [{
         path: item.path,
         ...typeof item.title === "string" && item.title.trim() ? { title: item.title.trim() } : {},
@@ -124578,7 +124671,7 @@ function normalizeStore2(value) {
   const sessionPermissions = emptyPermissions();
   if (isRecord27(value.sessionPermissions)) {
     for (const [key, preset] of Object.entries(value.sessionPermissions)) {
-      if (!PROTOTYPE_KEYS2.has(key) && (preset === "workspace-write" || preset === "danger-full-access")) {
+      if (!PROTOTYPE_KEYS3.has(key) && (preset === "workspace-write" || preset === "danger-full-access")) {
         sessionPermissions[key] = preset;
       }
     }
@@ -127674,6 +127767,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.identity.reset") return ok3(await this.resetIdentity(payload));
       if (endpoint === "settings.logs.get") return ok3(await this.getLogs(payload));
       if (endpoint === "settings.logs.clear") return ok3(await this.clearLogs());
+      if (endpoint === "settings.remoteRpcAllowlist.set") return ok3(await this.setRemoteRpcAllowlist(payload));
       if (endpoint === "modelshare.connections") return ok3(await this.modelShareConnections(payload));
       if (endpoint === "modelshare.get") return ok3(await this.modelShareGet());
       if (endpoint === "modelshare.set") return ok3(await this.modelShareSet(payload));
@@ -128059,6 +128153,25 @@ var PluginControlRuntime = class {
     if (value.hiveEnabled !== void 0) this.host?.setHiveEnabled?.(value.hiveEnabled);
     if (value.terminalEnabled !== void 0) this.host?.setTerminalEnabled?.(value.terminalEnabled);
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
+    return this.settingsView();
+  }
+  async setRemoteRpcAllowlist(payload) {
+    if (this.settings === void 0) {
+      throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
+    }
+    const value = record12(payload);
+    if (!Array.isArray(value.remoteRpcAllowlist)) {
+      throw new ClientModeError("INVALID_MESSAGE", "remoteRpcAllowlist must be a list of endpoint names.");
+    }
+    let allowlist;
+    try {
+      allowlist = normalizeRemoteRpcAllowlist(value.remoteRpcAllowlist);
+    } catch (error62) {
+      throw new ClientModeError("INVALID_MESSAGE", error62 instanceof Error ? error62.message : "The additional RPC allowlist is invalid.");
+    }
+    const current = editableConfig(resolveConfig(this.settings.get()));
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, remoteRpcAllowlist: allowlist })));
+    this.host?.setRemoteRpcAllowlist?.(allowlist);
     return this.settingsView();
   }
   async setAppearance(payload) {
@@ -128580,6 +128693,7 @@ function editableConfig(config2) {
     role: config2.role,
     ...config2.serverUrl === void 0 ? {} : { serverUrl: config2.serverUrl },
     httpServerAllowlist: config2.httpServerAllowlist,
+    remoteRpcAllowlist: config2.remoteRpcAllowlist,
     terminal: config2.terminal,
     hive: config2.hive,
     remoteTools: config2.remoteTools,
@@ -134170,7 +134284,7 @@ var PUBLIC_SCHEDULE_ERRORS = {
 };
 var allowedEndpoints = new Set(HARNESS_REMOTE_ALLOWLIST);
 var HarnessRemoteBridge = class {
-  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive) {
+  constructor(gateway, publish, logger2, harnessVersion, terminal = new TerminalPolicy(() => false, "", /* @__PURE__ */ new Map()), codexWorkspace, resolveWorkspaceRoot, schedule, uploadAttachment, attachmentHostPath, forwardedEventsObserver, sessionListCache, turnDiff, workspaceReadTransport, readArchivedSessionIds, hive, additionalAllowedEndpoints) {
     this.gateway = gateway;
     this.publish = publish;
     this.logger = logger2;
@@ -134187,6 +134301,7 @@ var HarnessRemoteBridge = class {
     this.workspaceReadTransport = workspaceReadTransport;
     this.readArchivedSessionIds = readArchivedSessionIds;
     this.hive = hive;
+    this.additionalAllowedEndpoints = additionalAllowedEndpoints;
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : void 0;
   }
   compactHistoryEnabled = false;
@@ -134231,7 +134346,7 @@ var HarnessRemoteBridge = class {
       this.lifetime.signal.throwIfAborted();
       return { ok: true, value: await this.hive.call(params.payload, this.logger) };
     }
-    this.assertAllowed(params.endpoint);
+    this.assertAllowed(params.endpoint, { additional: true });
     if (core03Streams.includes(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this endpoint.");
     if (params.endpoint === "actionCards/act") await this.checkCardAction(params.payload);
     if (TERMINAL_STREAMS.has(params.endpoint)) throw new RpcError("METHOD_NOT_ALLOWED", "Use a stream for this terminal endpoint.");
@@ -134811,8 +134926,9 @@ var HarnessRemoteBridge = class {
       throw new RpcError("PERMISSION_DENIED", "The Remote plugin can only be updated locally on the Host.");
     }
   }
-  assertAllowed(endpoint) {
-    if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint)) {
+  assertAllowed(endpoint, options) {
+    const additional = options?.additional === true && isAdditionalRemoteRpcEndpointAllowed(endpoint, this.additionalAllowedEndpoints?.());
+    if (!allowedEndpoints.has(endpoint) && !TERMINAL_CALLS.has(endpoint) && !TERMINAL_STREAMS.has(endpoint) && !additional) {
       throw new RpcError("METHOD_NOT_ALLOWED", "The requested Harness Remote endpoint is not allowed.");
     }
     if (endpoint === "$events" && !this.gateway.supportsCarrier) {
@@ -137882,6 +137998,7 @@ var HostPluginRuntime = class {
     this.modelShareFactory = modelShareFactory;
     this.terminalEnabled = config2.terminal.enabled;
     this.loopbackPorts = [...config2.loopback.ports];
+    this.remoteRpcAllowlist = new Set(config2.remoteRpcAllowlist);
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController());
     this.readArchivedSessionIds = () => readArchivedSessionIdsSafe(readArchivedSessionIds) ?? readArchivedSessionIdsSafe(() => transferServices?.().workspaces?.archivedSessionIds);
     this.sessionListCache = localGateway?.supportsCarrier === true ? new HostSessionListCache(localGateway, { readArchivedSessionIds: this.readArchivedSessionIds }) : void 0;
@@ -138006,7 +138123,9 @@ var HostPluginRuntime = class {
         this.sessionListCache,
         this.turnDiff,
         { mode: context.transportMode, member: context.memberRelayUpload },
-        this.readArchivedSessionIds
+        this.readArchivedSessionIds,
+        void 0,
+        () => this.remoteRpcAllowlist
       ) : void 0;
       if (codex && harnessRemote && peerGateway) {
         const dsh = harnessSessionGeneration(this.harnessVersion) === "v3" ? { bridge: harnessRemote, gateway: peerGateway } : void 0;
@@ -138100,6 +138219,7 @@ var HostPluginRuntime = class {
   hivePeers = /* @__PURE__ */ new Set();
   terminalEnabled;
   loopbackPorts;
+  remoteRpcAllowlist;
   webServicePolicies = /* @__PURE__ */ new Map();
   identity;
   serverApi;
@@ -138134,6 +138254,10 @@ var HostPluginRuntime = class {
   }
   setTerminalEnabled(enabled) {
     this.terminalEnabled = enabled;
+  }
+  setRemoteRpcAllowlist(endpoints) {
+    this.config.remoteRpcAllowlist = [...endpoints];
+    this.remoteRpcAllowlist = new Set(endpoints);
   }
   setLoopbackPorts(ports) {
     this.loopbackPorts = [...ports];

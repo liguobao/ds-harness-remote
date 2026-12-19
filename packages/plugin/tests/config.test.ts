@@ -141,6 +141,15 @@ describe('plugin config', () => {
     expect(normalizeServerUrl('https://REMOTE.example.com/')).toBe('https://remote.example.com')
   })
 
+  it('normalizes Host-local additional RPC endpoints and rejects reserved namespaces', () => {
+    expect(resolveConfig({}, {}).remoteRpcAllowlist).toEqual([])
+    expect(resolveConfig({
+      remoteRpcAllowlist: [' usageMonitor/getSettings ', 'usageMonitor/getSettings', 'dshmarket/usage'],
+    }, {}).remoteRpcAllowlist).toEqual(['usageMonitor/getSettings', 'dshmarket/usage'])
+    expect(() => resolveConfig({ remoteRpcAllowlist: ['settings/update'] })).toThrow(/invalid or reserved/)
+    expect(() => resolveConfig({ remoteRpcAllowlist: ['usageMonitor/*'] })).toThrow(/invalid or reserved/)
+  })
+
   it('rejects an inverted reconnect range', () => {
     expect(() => resolveConfig({ reconnect: { initialDelayMs: 5_000, maxDelayMs: 1_000 } })).toThrow(/maxDelayMs/)
   })

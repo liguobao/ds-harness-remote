@@ -376,6 +376,7 @@ function hostConnection(
       modelShare: { enabled: true },
       terminal: { enabled: false },
       httpServerAllowlist: [],
+      remoteRpcAllowlist: [],
       sidebar: { entry: 'standard' },
       loopback: { ports: [] },
       enabled: true,

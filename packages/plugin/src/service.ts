@@ -95,6 +95,7 @@ export class HostPluginRuntime {
   private readonly hivePeers = new Set<(enabled: boolean) => void>()
   private terminalEnabled: boolean
   private loopbackPorts: readonly number[]
+  private remoteRpcAllowlist: ReadonlySet<string>
   private readonly webServicePolicies = new Map<number, AbortController>()
   private identity?: HostIdentity
   private readonly serverApi?: HostServerApi
@@ -147,6 +148,7 @@ export class HostPluginRuntime {
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
+    this.remoteRpcAllowlist = new Set(config.remoteRpcAllowlist)
     for (const port of this.loopbackPorts) this.webServicePolicies.set(port, new AbortController())
     this.readArchivedSessionIds = () => (
       readArchivedSessionIdsSafe(readArchivedSessionIds)
@@ -283,6 +285,8 @@ export class HostPluginRuntime {
             this.turnDiff,
             { mode: context.transportMode, member: context.memberRelayUpload },
             this.readArchivedSessionIds,
+            undefined,
+            () => this.remoteRpcAllowlist,
           )
         : undefined
       if (codex && harnessRemote && peerGateway) {
@@ -384,6 +388,11 @@ export class HostPluginRuntime {
 
   setTerminalEnabled(enabled: boolean): void {
     this.terminalEnabled = enabled
+  }
+
+  setRemoteRpcAllowlist(endpoints: readonly string[]): void {
+    this.config.remoteRpcAllowlist = [...endpoints]
+    this.remoteRpcAllowlist = new Set(endpoints)
   }
 
   setLoopbackPorts(ports: readonly number[]): void {
