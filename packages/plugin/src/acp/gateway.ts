@@ -2530,7 +2530,25 @@ export class AcpRemoteGateway {
   ): Promise<void> {
     const ownerId = this.sessionOwners.get(sessionId)
     const owner = ownerId === undefined ? undefined : this.peers.get(ownerId)
-    const oversized = isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId, owner))
+    const maxBytes = this.sessionMaxSecureMessageBytes(sessionId, owner)
+    const outbound = owner !== undefined
+      && originFrame !== undefined
+      && ownerId === originFrame.origin.connectionId
+      && (originFrame.origin.peer === undefined || owner === originFrame.origin.peer)
+      ? originFrame.build()
+      : frame
+    // Reuse one encoded ACP event on the live owner path. The replay envelope
+    // differs from a live event by at most `hostTurnActive: true->false` (+1B)
+    // and `,"replayed":true` (+16B), so only frames within that 17-byte window
+    // need an exact replay-envelope size check.
+    const prepared = owner !== undefined && outbound === frame && typeof owner.prepareInbound === 'function'
+      ? owner.prepareInbound(sessionId, frame)
+      : undefined
+    const oversized = prepared !== undefined
+      ? (prepared.encoded.bytes.byteLength > maxBytes
+        || (prepared.encoded.bytes.byteLength + MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES > maxBytes
+          && isOversizedAcpFrame(sessionId, frame, maxBytes)))
+      : isOversizedAcpFrame(sessionId, frame, maxBytes)
     if (!oversized) this.recordTurnCatchUp(sessionId, frame)
     // A session belongs to exactly one connection (claimSession rejects a second
     // owner), so its live output must never reach another device. Unclaimed or
@@ -2546,13 +2564,8 @@ export class AcpRemoteGateway {
       this.bufferFrame(sessionId, frame, originFrame?.origin, true)
       return
     }
-    const outbound = originFrame !== undefined
-      && ownerId === originFrame.origin.connectionId
-      && (originFrame.origin.peer === undefined || owner === originFrame.origin.peer)
-      ? originFrame.build()
-      : frame
     try {
-      await owner.publishInbound(sessionId, outbound)
+      await owner.publishInbound(sessionId, outbound, false, prepared)
     } catch (error) {
       if (oversized || isResponseTooLarge(error)) {
         const list = this.turnCatchUp.get(sessionId)
@@ -3514,6 +3527,9 @@ function errorCode(error: unknown): string {
 }
 
 const OVERSIZED_FRAME_ERROR_CODES = new Set(['RESPONSE_TOO_LARGE', 'FRAME_TOO_LARGE', 'PAYLOAD_TOO_LARGE'])
+// Live vs replay ACP event envelope difference: `hostTurnActive: true` -> `false` (+1B),
+// `,"replayed":true` (+16B), plus margin for timestamp digit rollover.
+const MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES = 24
 
 function isOversizedAcpFrame(
   sessionId: string,
