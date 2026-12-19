@@ -433,6 +433,32 @@ describe('Remote CLI', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({ challenge, code: '123456' })
   })
 
+  it('reports unsupported reauthorization after a two-factor challenge', async () => {
+    const dshHome = join(tmpdir(), `ds-harness-remote-cli-reauthorize-2fa-unsupported-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const root = new IdentityStore({ env }).directory
+    const directory = serverStorageDirectory(root, 'https://dsh.r2049.cn', 'host')
+    await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Headless Host')
+    const challenge = 'B'.repeat(43)
+    const fetchMock = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) return json({ twoFactorRequired: true, challenge })
+      if (url.endsWith('/auth/2fa/verify')) return json({ token: 'web-account-token-value', expiresAt: 123456, account: 'host@example.com', isAdmin: false })
+      if (url.endsWith('/devices/reauthorize')) return json({ error: { code: 'METHOD_NOT_FOUND', message: 'missing route', retryable: false } }, 404)
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    const answers = ['correct horse battery staple', '123456']
+    const errors = writer()
+    await expect(runCli(['reauthorize', '--email', 'host@example.com'], {
+      env, stdout: writer(), stderr: errors,
+      prompt: async () => answers.shift() ?? '',
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock as unknown as typeof fetch),
+    })).resolves.toBe(1)
+    expect(errors.text).toContain('does not support reauthorizing an existing Host')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/devices/register'))).toBe(false)
+  })
+
   it('fails closed when the Server does not support reauthorization and preserves local state', async () => {
     const dshHome = join(tmpdir(), `ds-harness-remote-cli-reauthorize-unsupported-${crypto.randomUUID()}`)
     directories.push(dshHome)

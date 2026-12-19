@@ -131463,6 +131463,7 @@ var HostServerConnection = class {
   reconnectRequested = false;
   resumeQueued = false;
   awaitingCredentialRenewal = false;
+  failedCredentialRevision;
   authRecoveryAttempted = false;
   rtcFactory;
   negotiatedCapabilities = ["transport.relay"];
@@ -131579,7 +131580,7 @@ var HostServerConnection = class {
         }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === "UNSUPPORTED_VERSION" || code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" || code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") {
           await this.dropTunnels();
-          if ((code === "ACCOUNT_AUTH_REQUIRED" || code === "AUTH_INVALID") && await this.waitForCredentialRenewal()) continue;
+          if (this.config.reconnect.enabled && (code === "ACCOUNT_AUTH_REQUIRED" || code === "AUTH_INVALID" || code === "TOKEN_EXPIRED") && await this.waitForCredentialRenewal(this.failedCredentialRevision)) continue;
           if (!this.stopped && this.reconnectRequested) {
             this.reconnectRequested = false;
             continue;
@@ -131602,11 +131603,13 @@ var HostServerConnection = class {
     }
   }
   async connectOnce() {
+    this.failedCredentialRevision = await this.readStoredAuthorizationRevision();
     const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl;
     if (this.stopped) return;
     if (this.gatewayBaseUrl !== void 0 && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels();
     this.gatewayBaseUrl = gatewayBaseUrl;
     const credentials = await this.api.authenticate(this.identity);
+    this.failedCredentialRevision = await this.readStoredAuthorizationRevision();
     if (this.stopped) return;
     const offeredCapabilities = this.rtcFactoryProvider === void 0 || this.config.forceRelay ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.relay", "transport.relay.attach", ...this.hostCapabilities()] : [WEBRTC_RESUME_CAPABILITY, RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, "transport.lan", "transport.p2p", "transport.turn", "transport.relay", "transport.relay.attach", ...this.hostCapabilities()];
     const recoveryTickets = [...this.tunnels.values()].flatMap((tunnel) => tunnel.lease?.recoveryTicket() ?? []).slice(0, 64);
@@ -132803,11 +132806,19 @@ var HostServerConnection = class {
    * reauthorize`) writes usable credentials for this Host identity, then let
    * the normal connect loop resume without restarting Harness.
    */
-  async waitForCredentialRenewal() {
+  async readStoredAuthorizationRevision() {
+    if (typeof this.api.storedAuthorizationRevision !== "function") return { captured: false };
+    try {
+      return { captured: true, revision: await this.api.storedAuthorizationRevision() };
+    } catch {
+      return { captured: false };
+    }
+  }
+  async waitForCredentialRenewal(captured) {
     if (typeof this.api.hasUsableStoredAuthorization !== "function") return false;
     const revisionProbe = typeof this.api.storedAuthorizationRevision === "function" ? this.api.storedAuthorizationRevision.bind(this.api) : void 0;
-    let initialRevision;
-    if (revisionProbe !== void 0) {
+    let initialRevision = captured?.captured === true ? captured.revision : void 0;
+    if (captured?.captured !== true && revisionProbe !== void 0) {
       try {
         initialRevision = await revisionProbe();
       } catch {
@@ -139712,9 +139723,10 @@ async function reauthorize(args, runtime) {
   if (password === "") throw new CliUsageError("An account password is required.");
   let authorization;
   try {
-    authorization = await api.reauthorizeWithAccount(identity3, email3, password);
-  } catch (error62) {
-    if (error62 instanceof AccountTwoFactorRequired) {
+    try {
+      authorization = await api.reauthorizeWithAccount(identity3, email3, password);
+    } catch (error62) {
+      if (!(error62 instanceof AccountTwoFactorRequired)) throw error62;
       const code = (await runtime.prompt("Two-factor code: ", { secret: true })).trim();
       if (code === "") throw new CliUsageError("A two-factor code is required.");
       authorization = await api.reauthorizeWithAccount(identity3, "", "", {
@@ -139722,11 +139734,12 @@ async function reauthorize(args, runtime) {
         code,
         serverUrl: error62.serverUrl
       });
-    } else if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") {
-      throw unsupportedReauthorizeError();
-    } else {
-      throw error62;
     }
+  } catch (error62) {
+    if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") {
+      throw unsupportedReauthorizeError();
+    }
+    throw error62;
   }
   write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.
 `);

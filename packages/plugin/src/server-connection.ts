@@ -116,6 +116,8 @@ export function resolveWebRtcNegotiateTimeoutMs(hint: unknown): number {
   return Math.min(MAX_WEBRTC_NEGOTIATE_TIMEOUT_MS, Math.max(MIN_WEBRTC_NEGOTIATE_TIMEOUT_MS, hint))
 }
 
+type StoredAuthorizationRevision = { captured: true; revision: string | undefined } | { captured: false }
+
 export class HostServerConnection {
   private socket?: WebSocketLike
   private forceCloseSocket?: (code: number, reason: string) => void
@@ -129,6 +131,7 @@ export class HostServerConnection {
   private reconnectRequested = false
   private resumeQueued = false
   private awaitingCredentialRenewal = false
+  private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
@@ -265,7 +268,9 @@ export class HostServerConnection {
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
-          if ((code === 'ACCOUNT_AUTH_REQUIRED' || code === 'AUTH_INVALID') && await this.waitForCredentialRenewal()) continue
+          if (this.config.reconnect.enabled
+            && (code === 'ACCOUNT_AUTH_REQUIRED' || code === 'AUTH_INVALID' || code === 'TOKEN_EXPIRED')
+            && await this.waitForCredentialRenewal(this.failedCredentialRevision)) continue
           if (!this.stopped && this.reconnectRequested) {
             this.reconnectRequested = false
             continue
@@ -293,11 +298,13 @@ export class HostServerConnection {
   }
 
   private async connectOnce(): Promise<void> {
+    this.failedCredentialRevision = await this.readStoredAuthorizationRevision()
     const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl
     if (this.stopped) return
     if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
     this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
+    this.failedCredentialRevision = await this.readStoredAuthorizationRevision()
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
@@ -1651,13 +1658,22 @@ export class HostServerConnection {
    * reauthorize`) writes usable credentials for this Host identity, then let
    * the normal connect loop resume without restarting Harness.
    */
-  private async waitForCredentialRenewal(): Promise<boolean> {
+  private async readStoredAuthorizationRevision(): Promise<StoredAuthorizationRevision> {
+    if (typeof this.api.storedAuthorizationRevision !== 'function') return { captured: false }
+    try {
+      return { captured: true, revision: await this.api.storedAuthorizationRevision() }
+    } catch {
+      return { captured: false }
+    }
+  }
+
+  private async waitForCredentialRenewal(captured: StoredAuthorizationRevision | undefined): Promise<boolean> {
     if (typeof this.api.hasUsableStoredAuthorization !== 'function') return false
     const revisionProbe = typeof this.api.storedAuthorizationRevision === 'function'
       ? this.api.storedAuthorizationRevision.bind(this.api)
       : undefined
-    let initialRevision: string | undefined
-    if (revisionProbe !== undefined) {
+    let initialRevision = captured?.captured === true ? captured.revision : undefined
+    if (captured?.captured !== true && revisionProbe !== undefined) {
       try {
         initialRevision = await revisionProbe()
       } catch {

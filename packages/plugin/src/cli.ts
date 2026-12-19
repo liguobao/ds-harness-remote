@@ -174,9 +174,10 @@ async function reauthorize(args: readonly string[], runtime: CliRuntime): Promis
   if (password === '') throw new CliUsageError('An account password is required.')
   let authorization: DeviceAuthorization
   try {
-    authorization = await api.reauthorizeWithAccount(identity, email, password)
-  } catch (error) {
-    if (error instanceof AccountTwoFactorRequired) {
+    try {
+      authorization = await api.reauthorizeWithAccount(identity, email, password)
+    } catch (error) {
+      if (!(error instanceof AccountTwoFactorRequired)) throw error
       const code = (await runtime.prompt('Two-factor code: ', { secret: true })).trim()
       if (code === '') throw new CliUsageError('A two-factor code is required.')
       authorization = await api.reauthorizeWithAccount(identity, '', '', {
@@ -184,11 +185,12 @@ async function reauthorize(args: readonly string[], runtime: CliRuntime): Promis
         code,
         serverUrl: error.serverUrl,
       })
-    } else if (error instanceof ServerApiError && error.code === 'REAUTHORIZE_UNSUPPORTED') {
-      throw unsupportedReauthorizeError()
-    } else {
-      throw error
     }
+  } catch (error) {
+    if (error instanceof ServerApiError && error.code === 'REAUTHORIZE_UNSUPPORTED') {
+      throw unsupportedReauthorizeError()
+    }
+    throw error
   }
   write(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.\n`)
   return 0

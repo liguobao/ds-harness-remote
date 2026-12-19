@@ -697,6 +697,110 @@ describe('HostServerConnection', () => {
     await server.stop()
   })
 
+  it('captures the failed credential revision before external renewal can advance it', async () => {
+    const keys = generateKeyPair(new Uint8Array(32).fill(13))
+    let revision = 'rev-1'
+    const api = {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+      authenticate: vi.fn()
+        .mockImplementationOnce(async () => {
+          revision = 'rev-2'
+          throw new ServerApiError('AUTH_INVALID', 'stale token', false, 401)
+        })
+        .mockResolvedValue({ accessToken: 'renewed-access-token' }),
+      hasUsableStoredAuthorization: vi.fn(async () => true),
+      storedAuthorizationRevision: vi.fn(async () => revision),
+      resetCachedCredentials: vi.fn(),
+    } as unknown as HostServerApi
+    const server = new HostServerConnection(
+      { ...config(), reconnect: { ...config().reconnect, enabled: true } },
+      { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
+      { trustedPeer: vi.fn() } as unknown as IdentityStore,
+      api,
+      { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+      logger(),
+      () => new FakeWebSocket(),
+      undefined, undefined, undefined, undefined, 5,
+    )
+
+    server.start()
+    await vi.waitFor(() => expect(api.authenticate).toHaveBeenCalledTimes(2))
+    expect(api.resetCachedCredentials).toHaveBeenCalledTimes(1)
+    await server.stop()
+  })
+
+  it('resumes after TOKEN_EXPIRED once credentials are renewed', async () => {
+    const keys = generateKeyPair(new Uint8Array(32).fill(13))
+    let revision = 'rev-1'
+    const api = {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+      authenticate: vi.fn()
+        .mockRejectedValueOnce(new ServerApiError('TOKEN_EXPIRED', 'expired token', false, 401))
+        .mockResolvedValue({ accessToken: 'renewed-access-token' }),
+      hasUsableStoredAuthorization: vi.fn(async () => true),
+      storedAuthorizationRevision: vi.fn(async () => revision),
+      resetCachedCredentials: vi.fn(),
+    } as unknown as HostServerApi
+    const server = new HostServerConnection(
+      { ...config(), reconnect: { ...config().reconnect, enabled: true } },
+      { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
+      { trustedPeer: vi.fn() } as unknown as IdentityStore,
+      api,
+      { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+      logger(),
+      () => new FakeWebSocket(),
+      undefined, undefined, undefined, undefined, 5,
+    )
+
+    server.start()
+    await flush()
+    expect(api.authenticate).toHaveBeenCalledTimes(1)
+    expect(server.lastError()).toBe('TOKEN_EXPIRED')
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(api.authenticate).toHaveBeenCalledTimes(1)
+
+    revision = 'rev-2'
+    await vi.waitFor(() => expect(api.authenticate).toHaveBeenCalledTimes(2))
+    expect(api.resetCachedCredentials).toHaveBeenCalledTimes(1)
+    await server.stop()
+  })
+
+  it('does not wait for credential renewal when reconnect is disabled', async () => {
+    const keys = generateKeyPair(new Uint8Array(32).fill(13))
+    const api = {
+      baseUrl: 'https://dsh.r2049.cn',
+      forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined,
+      authenticate: vi.fn(async () => {
+        throw new ServerApiError('ACCOUNT_AUTH_REQUIRED', 'account login required', false, 401)
+      }),
+      hasUsableStoredAuthorization: vi.fn(async () => true),
+      storedAuthorizationRevision: vi.fn(async () => 'rev-1'),
+      resetCachedCredentials: vi.fn(),
+    } as unknown as HostServerApi
+    const server = new HostServerConnection(
+      { ...config(), reconnect: { ...config().reconnect, enabled: false } },
+      { schemaVersion: 1, deviceId: 'host-2', name: 'Host', fingerprint: 'HOST', ...keys },
+      { trustedPeer: vi.fn() } as unknown as IdentityStore,
+      api,
+      { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
+      logger(),
+      () => new FakeWebSocket(),
+      undefined, undefined, undefined, undefined, 5,
+    )
+
+    server.start()
+    await flush()
+    expect(api.authenticate).toHaveBeenCalledTimes(1)
+    expect(server.lastError()).toBe('ACCOUNT_AUTH_REQUIRED')
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(api.hasUsableStoredAuthorization).not.toHaveBeenCalled()
+    expect(api.authenticate).toHaveBeenCalledTimes(1)
+    expect(server.isReconnecting()).toBe(false)
+    await server.stop()
+  })
+
   it('reconnects immediately on request and retains the last Server activity time', async () => {
     const keys = generateKeyPair(new Uint8Array(32).fill(14))
     const sockets = [new FakeWebSocket(), new FakeWebSocket()]
