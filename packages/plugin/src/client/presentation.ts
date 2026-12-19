@@ -41,6 +41,26 @@ export function shortDeviceId(value: string): string {
   return value.length <= 14 ? value : `${value.slice(0, 8)}…${value.slice(-4)}`
 }
 
+/** Default device names Remote Web gives a browser, one per site language. */
+const remoteWebDefaultBrowserNames = new Set(
+  ['当前浏览器', 'Current browser', 'Navegador actual', '現在のブラウザー', '現在のブラウザ', 'Текущий браузер']
+    .map(normalizedDeviceName),
+)
+
+function normalizedDeviceName(value: string): string {
+  return value.normalize('NFC').trim().toLowerCase()
+}
+
+/**
+ * True when a Remote Web device still carries the default browser name the
+ * site gave it at registration, in whatever language the site used then.
+ * Case and Unicode form are ignored, so a small wording change in the site's
+ * casing does not bring back the foreign-language name.
+ */
+export function isRemoteWebDefaultBrowserName(name: string): boolean {
+  return remoteWebDefaultBrowserNames.has(normalizedDeviceName(name))
+}
+
 function serverHostname(value: string): string {
   try {
     return new URL(value).hostname
