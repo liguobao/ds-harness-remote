@@ -134893,6 +134893,7 @@ var HarnessRemoteBridge = class {
   async commitTransfer(input4) {
     const params = transferIdSchema3.parse(input4);
     const request2 = this.transfers.takeIncomingRequest(params.transferId, (raw) => callSchema2.parse(raw));
+    this.assertAllowed(request2.endpoint);
     const response = await this.call(request2);
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request2, response));
   }

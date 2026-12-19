@@ -851,6 +851,7 @@ export class HarnessRemoteBridge {
   async commitTransfer(input: unknown): Promise<HarnessApiTransferCommitResult> {
     const params = transferIdSchema.parse(input)
     const request = this.transfers.takeIncomingRequest(params.transferId, raw => callSchema.parse(raw))
+    this.assertAllowed(request.endpoint)
     const response = await this.call(request)
     return this.transfers.encodeResponse(params.transferId, response, this.completeWorkspaceResponseGuard(request, response))
   }

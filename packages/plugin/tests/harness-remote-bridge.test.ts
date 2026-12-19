@@ -3739,6 +3739,15 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     await expect(bridge.openStream({ streamId: 'additional', endpoint: 'usageMonitor/getSettings', payload: { args: {} } }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    const transferId = '00000000-0000-4000-8000-0000000000e1'
+    const transferBytes = new TextEncoder().encode(JSON.stringify({
+      endpoint: 'usageMonitor/getSettings',
+      payload: { args: {} },
+    }))
+    bridge.openTransfer({ transferId, totalBytes: transferBytes.byteLength, totalChunks: 1 })
+    bridge.appendTransfer({ transferId, index: 0, data: Buffer.from(transferBytes).toString('base64') })
+    await expect(bridge.commitTransfer({ transferId })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    expect(dispatch).toHaveBeenCalledTimes(1)
     // A hand-edited reserved endpoint stays rejected even if it reaches the getter.
     additional = new Set(['settings/unknown', 'session/unknown'])
     await expect(bridge.call({ endpoint: 'settings/unknown', payload: { args: { ns: 'other' } } }))
