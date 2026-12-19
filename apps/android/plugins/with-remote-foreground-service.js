@@ -14,6 +14,208 @@ const SOURCE_DIR = path.join(__dirname, 'remote-foreground-service')
 
 const { stringLocales, writeStringResources } = require('./remote-notification-strings.cjs')
 
+const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
+  private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
+
+  private fun findSelectedTextView(root: android.view.View?): android.widget.TextView? {
+    if (root == null) return null
+    if (root is android.widget.TextView && root.hasSelection()) return root
+    if (root is android.view.ViewGroup) {
+      for (i in 0 until root.childCount) {
+        val found = findSelectedTextView(root.getChildAt(i))
+        if (found != null) return found
+      }
+    }
+    return null
+  }
+
+  private fun resolveActionModeTextView(origin: android.view.View? = null): android.widget.TextView? {
+    val candidate = origin ?: actionModeOriginViewRef?.get()
+    if (candidate is android.widget.TextView && candidate.hasSelection()) return candidate
+    val focused = currentFocus
+    if (focused is android.widget.TextView && focused.hasSelection()) return focused
+    val fromDecor = findSelectedTextView(window?.decorView)
+    if (fromDecor != null) return fromDecor
+    if (candidate is android.widget.TextView) return candidate
+    if (focused is android.widget.TextView) return focused
+    return null
+  }
+
+  private fun reorderActionModeMenu(menu: android.view.Menu, origin: android.view.View? = null) {
+    try {
+      // Remove any previous injected item so repeated prepare/start calls stay idempotent.
+      menu.removeItem(RemoteProcessTextModule.EXPAND_SELECTION_MENU_ID)
+
+      val targetTextView = resolveActionModeTextView(origin)
+      val isEditable = menu.findItem(android.R.id.cut) != null ||
+        menu.findItem(android.R.id.paste) != null ||
+        (targetTextView is android.widget.EditText && targetTextView.isEnabled && targetTextView.keyListener != null)
+      val shouldShowExpand = !isEditable && RemoteProcessTextModule.canExpandSelection
+
+      var askAgentItem: android.view.MenuItem? = null
+      var copyItem: android.view.MenuItem? = null
+      var selectAllItem: android.view.MenuItem? = null
+      val otherItems = mutableListOf<Triple<Int, CharSequence?, android.content.Intent?>>()
+
+      for (i in 0 until menu.size()) {
+        val item = menu.getItem(i)
+        val title = item.title?.toString() ?: ""
+        val intentClass = item.intent?.component?.className ?: ""
+        val isAskAgent = intentClass.contains("AskAgent") ||
+          title == "询问智能体" || title == "Ask Agent" || title == "詢問智慧體" || title == "エージェントに質問" ||
+          title == "Preguntar al agente" || title.contains("Demander") || title == "Agent fragen" ||
+          title == "Спросить агента" || title == "Запитати агента"
+        val isCopy = item.itemId == android.R.id.copy || title == "Copy" || title == "复制" || title == "複製"
+        val isSelectAll = item.itemId == android.R.id.selectAll ||
+          title == "Select all" || title == "全选" || title == "全選"
+
+        if (isAskAgent) {
+          askAgentItem = item
+        } else if (isCopy) {
+          copyItem = item
+        } else if (isSelectAll) {
+          selectAllItem = item
+        } else {
+          otherItems.add(Triple(item.itemId, item.title, item.intent))
+        }
+      }
+
+      for ((id, title, intent) in otherItems) {
+        menu.removeItem(id)
+        if (title != null) {
+          val overflowItem = menu.add(android.view.Menu.NONE, id, 100, title)
+          overflowItem.intent = intent
+          overflowItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER)
+        }
+      }
+
+      if (askAgentItem != null) {
+        val title = askAgentItem.title
+        val intent = askAgentItem.intent
+        val icon = askAgentItem.icon
+        val itemId = askAgentItem.itemId
+        menu.removeItem(itemId)
+        val newAsk = menu.add(android.view.Menu.NONE, itemId, 0, title)
+        newAsk.intent = intent
+        newAsk.icon = icon
+        newAsk.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+      }
+
+      if (copyItem != null) {
+        val title = copyItem.title
+        val intent = copyItem.intent
+        val icon = copyItem.icon
+        val itemId = copyItem.itemId
+        menu.removeItem(itemId)
+        val newCopy = menu.add(android.view.Menu.NONE, itemId, 1, title)
+        newCopy.intent = intent
+        newCopy.icon = icon
+        newCopy.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+      }
+
+      if (shouldShowExpand) {
+        val expandItem = menu.add(
+          android.view.Menu.NONE,
+          RemoteProcessTextModule.EXPAND_SELECTION_MENU_ID,
+          2,
+          getString(R.string.expand_selection_action)
+        )
+        expandItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+      }
+
+      if (selectAllItem != null) {
+        val title = selectAllItem.title
+        val intent = selectAllItem.intent
+        val icon = selectAllItem.icon
+        val itemId = selectAllItem.itemId
+        menu.removeItem(itemId)
+        val newSelectAll = menu.add(android.view.Menu.NONE, itemId, 3, title)
+        newSelectAll.intent = intent
+        newSelectAll.icon = icon
+        newSelectAll.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+      }
+    } catch (_: Throwable) {}
+  }
+
+  override fun onActionModeStarted(mode: android.view.ActionMode?) {
+    super.onActionModeStarted(mode)
+    mode?.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get()) }
+  }
+
+  override fun onActionModeFinished(mode: android.view.ActionMode?) {
+    super.onActionModeFinished(mode)
+    actionModeOriginViewRef = null
+  }
+
+  override fun onWindowStartingActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode? {
+    if (callback != null && type == android.view.ActionMode.TYPE_FLOATING) {
+      val wrappedCallback = object : android.view.ActionMode.Callback2() {
+        override fun onCreateActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?): Boolean {
+          return callback.onCreateActionMode(mode, menu)
+        }
+        override fun onPrepareActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?): Boolean {
+          val result = callback.onPrepareActionMode(mode, menu)
+          if (menu != null) {
+            reorderActionModeMenu(menu, actionModeOriginViewRef?.get())
+          }
+          return result
+        }
+        override fun onActionItemClicked(mode: android.view.ActionMode?, item: android.view.MenuItem?): Boolean {
+          if (item?.itemId == RemoteProcessTextModule.EXPAND_SELECTION_MENU_ID) {
+            val tv = resolveActionModeTextView()
+            val rawText = tv?.text?.toString() ?: ""
+            val rawLen = rawText.length
+            val s = if (tv != null) minOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
+            val e = if (tv != null) maxOf(tv.selectionStart, tv.selectionEnd).coerceIn(0, rawLen) else 0
+            actionModeOriginViewRef = null
+            mode?.finish()
+            RemoteProcessTextModule.emitExpandSelection(rawText, s, e)
+            return true
+          }
+          return callback.onActionItemClicked(mode, item)
+        }
+        override fun onDestroyActionMode(mode: android.view.ActionMode?) {
+          actionModeOriginViewRef = null
+          callback.onDestroyActionMode(mode)
+        }
+        override fun onGetContentRect(mode: android.view.ActionMode?, view: android.view.View?, outRect: android.graphics.Rect?) {
+          if (view != null) {
+            actionModeOriginViewRef = java.lang.ref.WeakReference(view)
+          }
+          if (callback is android.view.ActionMode.Callback2) {
+            callback.onGetContentRect(mode, view, outRect)
+          }
+        }
+      }
+      return super.onWindowStartingActionMode(wrappedCallback, type)
+    }
+    return super.onWindowStartingActionMode(callback, type)
+  }
+`
+
+function applyMainActivityActionModePatch(contents) {
+  const markers = [
+    'private var actionModeOriginViewRef:',
+    'private fun findSelectedTextView(',
+    'private fun reorderActionModeMenu(',
+    'override fun onActionModeStarted(',
+    'override fun onWindowStartingActionMode(',
+  ]
+  const lastBrace = contents.lastIndexOf('}')
+  if (lastBrace <= 0) return contents
+  let startIdx = -1
+  for (const marker of markers) {
+    const idx = contents.indexOf(marker)
+    if (idx > 0 && (startIdx < 0 || idx < startIdx)) {
+      startIdx = idx
+    }
+  }
+  const base = startIdx > 0 && startIdx < lastBrace
+    ? contents.slice(0, startIdx).trimEnd() + '\n'
+    : contents.slice(0, lastBrace)
+  return `${base}${MAIN_ACTIVITY_ACTION_MODE_SNIPPET}\n}\n`
+}
+
 function withRemoteForegroundService(config) {
   config = withAndroidManifest(config, config => {
     const manifest = config.modResults.manifest
@@ -135,133 +337,7 @@ function withRemoteForegroundService(config) {
   })
 
   config = withMainActivity(config, config => {
-    const onActionModeSnippet = `
-  private fun reorderActionModeMenu(menu: android.view.Menu) {
-    try {
-      var askAgentItem: android.view.MenuItem? = null
-      var copyItem: android.view.MenuItem? = null
-      var selectAllItem: android.view.MenuItem? = null
-      val otherItems = mutableListOf<Triple<Int, CharSequence?, android.content.Intent?>>()
-
-      for (i in 0 until menu.size()) {
-        val item = menu.getItem(i)
-        val title = item.title?.toString() ?: ""
-        val intentClass = item.intent?.component?.className ?: ""
-        val isAskAgent = intentClass.contains("AskAgent") ||
-          title == "询问智能体" || title == "Ask Agent" || title == "詢問智慧體" || title == "エージェントに質問" ||
-          title == "Preguntar al agente" || title.contains("Demander") || title == "Agent fragen" ||
-          title == "Спросить агента" || title == "Запитати агента"
-        val isCopy = item.itemId == android.R.id.copy || title == "Copy" || title == "复制" || title == "複製"
-        val isSelectAll = item.itemId == android.R.id.selectAll ||
-          title == "Select all" || title == "全选" || title == "全選"
-
-        if (isAskAgent) {
-          askAgentItem = item
-        } else if (isCopy) {
-          copyItem = item
-        } else if (isSelectAll) {
-          selectAllItem = item
-        } else {
-          otherItems.add(Triple(item.itemId, item.title, item.intent))
-        }
-      }
-
-      for ((id, title, intent) in otherItems) {
-        menu.removeItem(id)
-        if (title != null) {
-          val overflowItem = menu.add(android.view.Menu.NONE, id, 100, title)
-          overflowItem.intent = intent
-          overflowItem.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_NEVER)
-        }
-      }
-
-      if (askAgentItem != null) {
-        val title = askAgentItem.title
-        val intent = askAgentItem.intent
-        val icon = askAgentItem.icon
-        val itemId = askAgentItem.itemId
-        menu.removeItem(itemId)
-        val newAsk = menu.add(android.view.Menu.NONE, itemId, 0, title)
-        newAsk.intent = intent
-        newAsk.icon = icon
-        newAsk.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-      }
-
-      if (copyItem != null) {
-        val title = copyItem.title
-        val intent = copyItem.intent
-        val icon = copyItem.icon
-        val itemId = copyItem.itemId
-        menu.removeItem(itemId)
-        val newCopy = menu.add(android.view.Menu.NONE, itemId, 1, title)
-        newCopy.intent = intent
-        newCopy.icon = icon
-        newCopy.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-      }
-
-      if (selectAllItem != null) {
-        val title = selectAllItem.title
-        val intent = selectAllItem.intent
-        val icon = selectAllItem.icon
-        val itemId = selectAllItem.itemId
-        menu.removeItem(itemId)
-        val newSelectAll = menu.add(android.view.Menu.NONE, itemId, 2, title)
-        newSelectAll.intent = intent
-        newSelectAll.icon = icon
-        newSelectAll.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
-      }
-    } catch (_: Throwable) {}
-  }
-
-  override fun onActionModeStarted(mode: android.view.ActionMode?) {
-    super.onActionModeStarted(mode)
-    mode?.menu?.let { reorderActionModeMenu(it) }
-  }
-
-  override fun onWindowStartingActionMode(callback: android.view.ActionMode.Callback?, type: Int): android.view.ActionMode? {
-    if (callback != null && type == android.view.ActionMode.TYPE_FLOATING) {
-      val wrappedCallback = object : android.view.ActionMode.Callback2() {
-        override fun onCreateActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?): Boolean {
-          return callback.onCreateActionMode(mode, menu)
-        }
-        override fun onPrepareActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?): Boolean {
-          val result = callback.onPrepareActionMode(mode, menu)
-          if (menu != null) {
-            reorderActionModeMenu(menu)
-          }
-          return result
-        }
-        override fun onActionItemClicked(mode: android.view.ActionMode?, item: android.view.MenuItem?): Boolean {
-          return callback.onActionItemClicked(mode, item)
-        }
-        override fun onDestroyActionMode(mode: android.view.ActionMode?) {
-          callback.onDestroyActionMode(mode)
-        }
-        override fun onGetContentRect(mode: android.view.ActionMode?, view: android.view.View?, outRect: android.graphics.Rect?) {
-          if (callback is android.view.ActionMode.Callback2) {
-            callback.onGetContentRect(mode, view, outRect)
-          }
-        }
-      }
-      return super.onWindowStartingActionMode(wrappedCallback, type)
-    }
-    return super.onWindowStartingActionMode(callback, type)
-  }
-`
-    if (!config.modResults.contents.includes('onWindowStartingActionMode')) {
-      if (config.modResults.contents.includes('override fun onActionModeStarted')) {
-        const startIdx = config.modResults.contents.indexOf('override fun onActionModeStarted')
-        const lastBrace = config.modResults.contents.lastIndexOf('}')
-        if (startIdx > 0 && lastBrace > startIdx) {
-          config.modResults.contents = config.modResults.contents.slice(0, startIdx) + onActionModeSnippet + '\n}\n'
-        }
-      } else {
-        const lastBrace = config.modResults.contents.lastIndexOf('}')
-        if (lastBrace > 0) {
-          config.modResults.contents = config.modResults.contents.slice(0, lastBrace) + onActionModeSnippet + '\n}\n'
-        }
-      }
-    }
+    config.modResults.contents = applyMainActivityActionModePatch(config.modResults.contents)
     return config
   })
 
@@ -298,5 +374,6 @@ function withRemoteForegroundService(config) {
 
 withRemoteForegroundService.stringLocales = stringLocales
 withRemoteForegroundService.writeStringResources = writeStringResources
+withRemoteForegroundService.applyMainActivityActionModePatch = applyMainActivityActionModePatch
 
 module.exports = withRemoteForegroundService

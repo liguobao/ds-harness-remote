@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { TextSelectionSheet } from '../ui/selectable-text'
+import { markdownPlainText } from '../ui/markdown'
 import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
 import { copyText } from '../ui/copy-text'
@@ -257,13 +258,21 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
       <Text style={[styles.timeText, { color: colors.muted, marginLeft: 0 }]}>{strings.messageActions.selectText}</Text>
     </Pressable>
   )
-  const selectionSheet = selection !== undefined && (
-    <TextSelectionSheet
-      text={selection}
-      onClosed={() => setSelection(undefined)}
-      onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
-    />
-  )
+  const selectionSheet = selection !== undefined && (() => {
+    const plain = markdownPlainText(selection)
+    const hasAlternate = plain !== selection
+    return (
+      <TextSelectionSheet
+        text={plain}
+        alternateText={hasAlternate ? selection : undefined}
+        modeLabels={hasAlternate
+          ? { primary: strings.tools.selectionModePlain, alternate: strings.tools.selectionModeSource }
+          : undefined}
+        onClosed={() => setSelection(undefined)}
+        onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
+      />
+    )
+  })()
 
   if (user) {
     return (

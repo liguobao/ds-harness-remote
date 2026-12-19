@@ -22,6 +22,7 @@ import { bindHaptics } from './src/ui/haptics'
 import { playNativeHaptic } from './src/ui/native-haptics'
 import { MermaidRendererHost } from './src/ui/mermaid/mermaid-renderer'
 import { useResponsiveLayout } from './src/ui/responsive'
+import { clearActiveAndroidSelectionScope } from './src/ui/selectable-text'
 import { spacing, type } from './src/ui/theme'
 import { ThemeProvider, useTheme, type ThemeColors } from './src/ui/theme-context'
 import { useThemedStyles } from './src/ui/use-themed-styles'
@@ -51,7 +52,17 @@ function AppShell() {
     <>
       <ThemedStatusBar />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right']}>
-        <AppNavigator />
+        <View
+          style={styles.safeArea}
+          onStartShouldSetResponderCapture={Platform.OS === 'android'
+            ? () => {
+              clearActiveAndroidSelectionScope()
+              return false
+            }
+            : undefined}
+        >
+          <AppNavigator />
+        </View>
       </SafeAreaView>
     </>
   )

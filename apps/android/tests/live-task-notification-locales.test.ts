@@ -58,6 +58,7 @@ const STRING_FORMAT_KEYS = ['remote_status_connected_named'] as const
 
 const NO_FORMAT_KEYS = [
   'ask_agent_process_text',
+  'expand_selection_action',
   'live_task_time_just_now',
   'remote_status_connected',
   'remote_status_reconnecting',
