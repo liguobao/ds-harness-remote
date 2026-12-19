@@ -438,6 +438,48 @@ export class HostServerApi {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
     const generation = await this.store.authorizationGeneration()
+    const result = await this.oauthQrAccount(qrId)
+    if (result.status !== 'complete') return { status: result.status }
+    const authorization = {
+      accountToken: result.accountToken,
+      account: result.account,
+      authorizationMethod: 'account' as const,
+    }
+    try {
+      await this.register(identity, authorization, epoch, generation)
+    } catch (error) {
+      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
+    }
+    return {
+      status: 'complete',
+      authorization: { method: 'account', account: result.account, isAdmin: result.isAdmin },
+    }
+  }
+
+  /** QR account sign-in that only renews the exact existing identity (no enrollment or key rotation). */
+  async reauthorizeWithOAuthQr(identity: HostIdentity, qrId: string): Promise<OAuthQrPollResult> {
+    this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
+    const result = await this.oauthQrAccount(qrId)
+    if (result.status !== 'complete') return { status: result.status }
+    const tokens = await this.reauthorizeRequest(identity, result.accountToken)
+    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
+      authorizationMethod: 'account',
+      account: result.account,
+    })
+    return {
+      status: 'complete',
+      authorization: { method: 'account', account: result.account, isAdmin: result.isAdmin },
+    }
+  }
+
+  private async oauthQrAccount(qrId: string): Promise<
+    | { status: 'pending' | 'expired' }
+    | { status: 'complete'; accountToken: string; account: string; isAdmin: boolean }
+  > {
     const value = requireRecord(await this.publicRequest<unknown>(
       `/api/v1/auth/oauth/qr/${encodeURIComponent(qrId)}`,
       { method: 'GET' },
@@ -454,22 +496,7 @@ export class HostServerApi {
     if (typeof account.account !== 'string' || account.account.length === 0 || typeof account.isAdmin !== 'boolean') {
       throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid account profile.', false)
     }
-    const authorization = {
-      accountToken: value.token,
-      account: account.account,
-      authorizationMethod: 'account' as const,
-    }
-    try {
-      await this.register(identity, authorization, epoch, generation)
-    } catch (error) {
-      if (!(error instanceof ServerApiError) || error.code !== 'DEVICE_REVOKED' || recoverIdentity === undefined) throw error
-      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation)
-      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation)
-    }
-    return {
-      status: 'complete',
-      authorization: { method: 'account', account: account.account, isAdmin: account.isAdmin },
-    }
+    return { status: 'complete', accountToken: value.token, account: account.account, isAdmin: account.isAdmin }
   }
 
   async authorizeHostWithCode(identity: HostIdentity, code: string, options?: { requireMissingCredentials?: boolean }): Promise<DeviceAuthorization> {

@@ -330,6 +330,59 @@ describe('HostServerApi', () => {
     } })))
   })
 
+  it('reauthorizes an existing Host identity through OAuth QR without registration or key rotation', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-qr-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const serverUrl = 'https://dsh.r2049.cn'
+    const qrId = 'github-qr-session-1234567890'
+    const fresh = tokens({ accessToken: 'qr-renewed-access-token', refreshToken: 'qr-renewed-refresh-token' })
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ status: 'complete', token: 'web-account-token-value' }))
+      .mockResolvedValueOnce(json({ account: 'host@example.com', isAdmin: false }))
+      .mockResolvedValueOnce(json(fresh))
+    const store = new ServerCredentialStore(directory)
+    const api = new HostServerApi(serverUrl, store, fetchMock)
+    await expect(api.reauthorizeWithOAuthQr(identity, qrId)).resolves.toMatchObject({
+      status: 'complete',
+      authorization: { method: 'account', account: 'host@example.com' },
+    })
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      serverUrl + `/api/v1/auth/oauth/qr/${qrId}`,
+      serverUrl + '/api/v1/auth/me',
+      serverUrl + '/api/v1/devices/reauthorize',
+    ])
+    expect(new Headers(fetchMock.mock.calls[1]?.[1]?.headers).get('Authorization')).toBe('Bearer web-account-token-value')
+    await expect(store.load(serverUrl, identity.deviceId)).resolves.toMatchObject({
+      accessToken: fresh.accessToken,
+      refreshToken: fresh.refreshToken,
+      authorizationMethod: 'account',
+      account: 'host@example.com',
+    })
+  })
+
+  it('keeps OAuth QR reauthorization fail-closed for revoked identities and older Servers', async () => {
+    await runScenarios([
+      { name: 'revoked identity', response: () => errorJson('DEVICE_REVOKED', 'revoked', 403), code: 'DEVICE_REVOKED', status: 403 },
+      { name: 'older server', response: () => errorJson('METHOD_NOT_FOUND', 'missing route', 404), code: 'REAUTHORIZE_UNSUPPORTED', status: 404 },
+    ].map(({ name, response, code, status }) => ({ name, run: async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-qr-errors-'))
+      directories.push(directory)
+      const identity = hostIdentity()
+      const serverUrl = 'https://dsh.r2049.cn'
+      const qrId = 'github-qr-session-1234567890'
+      const fetchMock = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(json({ status: 'complete', token: 'web-account-token-value' }))
+        .mockResolvedValueOnce(json({ account: 'host@example.com', isAdmin: false }))
+        .mockResolvedValueOnce(response())
+      const store = new ServerCredentialStore(directory)
+      const api = new HostServerApi(serverUrl, store, fetchMock)
+      await expect(api.reauthorizeWithOAuthQr(identity, qrId)).rejects.toMatchObject({ code, status })
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      await expect(store.load(serverUrl, identity.deviceId)).resolves.toBeUndefined()
+    } })))
+  })
+
   it('reports a directory refresh lock without making an authentication request', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-server-directory-lock-'))
     directories.push(directory)

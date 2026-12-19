@@ -76449,6 +76449,43 @@ var HostServerApi = class {
     this.bindIdentity(identity3);
     const epoch = this.credentialsEpoch;
     const generation = await this.store.authorizationGeneration();
+    const result = await this.oauthQrAccount(qrId);
+    if (result.status !== "complete") return { status: result.status };
+    const authorization = {
+      accountToken: result.accountToken,
+      account: result.account,
+      authorizationMethod: "account"
+    };
+    try {
+      await this.register(identity3, authorization, epoch, generation);
+    } catch (error62) {
+      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
+      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
+      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
+    }
+    return {
+      status: "complete",
+      authorization: { method: "account", account: result.account, isAdmin: result.isAdmin }
+    };
+  }
+  /** QR account sign-in that only renews the exact existing identity (no enrollment or key rotation). */
+  async reauthorizeWithOAuthQr(identity3, qrId) {
+    this.bindIdentity(identity3);
+    const epoch = this.credentialsEpoch;
+    const generation = await this.store.authorizationGeneration();
+    const result = await this.oauthQrAccount(qrId);
+    if (result.status !== "complete") return { status: result.status };
+    const tokens = await this.reauthorizeRequest(identity3, result.accountToken);
+    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
+      authorizationMethod: "account",
+      account: result.account
+    });
+    return {
+      status: "complete",
+      authorization: { method: "account", account: result.account, isAdmin: result.isAdmin }
+    };
+  }
+  async oauthQrAccount(qrId) {
     const value = requireRecord(await this.publicRequest(
       `/api/v1/auth/oauth/qr/${encodeURIComponent(qrId)}`,
       { method: "GET" }
@@ -76465,22 +76502,7 @@ var HostServerApi = class {
     if (typeof account.account !== "string" || account.account.length === 0 || typeof account.isAdmin !== "boolean") {
       throw new ServerApiError("INVALID_MESSAGE", "The Server returned an invalid account profile.", false);
     }
-    const authorization = {
-      accountToken: value.token,
-      account: account.account,
-      authorizationMethod: "account"
-    };
-    try {
-      await this.register(identity3, authorization, epoch, generation);
-    } catch (error62) {
-      if (!(error62 instanceof ServerApiError) || error62.code !== "DEVICE_REVOKED" || recoverIdentity === void 0) throw error62;
-      const replacement = await this.recoverRevokedIdentity(recoverIdentity, epoch, generation);
-      await this.register(replacement.identity, authorization, replacement.epoch, replacement.generation);
-    }
-    return {
-      status: "complete",
-      authorization: { method: "account", account: account.account, isAdmin: account.isAdmin }
-    };
+    return { status: "complete", accountToken: value.token, account: account.account, isAdmin: account.isAdmin };
   }
   async authorizeHostWithCode(identity3, code, options) {
     if (this.role !== "host") {
@@ -139547,23 +139569,37 @@ async function register(args, runtime) {
   write2(runtime.stdout, "Remote Host registration complete. Restart the Harness instance to bring the Remote Host online.\n");
   return 0;
 }
+var REAUTHORIZE_USAGE = "Usage: ds-harness-remote reauthorize [--email <account>] [--qr [provider]]";
 async function reauthorize(args, runtime) {
   let emailArg;
+  let qrMode = false;
+  let qrProvider;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
     if (arg === "--email") {
-      if (emailArg !== void 0 || args[index + 1] === void 0) {
-        throw new CliUsageError("Usage: ds-harness-remote reauthorize [--email <account>]");
-      }
+      if (emailArg !== void 0 || args[index + 1] === void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
       emailArg = args[index + 1];
       index += 1;
     } else if (arg.startsWith("--email=")) {
-      if (emailArg !== void 0) throw new CliUsageError("Usage: ds-harness-remote reauthorize [--email <account>]");
+      if (emailArg !== void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
       emailArg = arg.slice("--email=".length);
+    } else if (arg === "--qr") {
+      if (qrMode) throw new CliUsageError(REAUTHORIZE_USAGE);
+      qrMode = true;
+      const next = args[index + 1];
+      if (next !== void 0 && !next.startsWith("--")) {
+        qrProvider = next;
+        index += 1;
+      }
+    } else if (arg.startsWith("--qr=")) {
+      if (qrMode) throw new CliUsageError(REAUTHORIZE_USAGE);
+      qrMode = true;
+      qrProvider = arg.slice("--qr=".length);
     } else {
-      throw new CliUsageError("Usage: ds-harness-remote reauthorize [--email <account>]");
+      throw new CliUsageError(REAUTHORIZE_USAGE);
     }
   }
+  if (qrMode && emailArg !== void 0) throw new CliUsageError(REAUTHORIZE_USAGE);
   const serverUrl = selectedServer(runtime.env);
   const root2 = await prepareDefaultIdentityDirectory({ env: runtime.env });
   const directory = serverStorageDirectory(root2, serverUrl, "host");
@@ -139572,12 +139608,13 @@ async function reauthorize(args, runtime) {
   if (identity3 === void 0) {
     throw new Error('No existing Host identity was found for this Server. Reauthorize never creates a new identity; run "ds-harness-remote login" or "ds-harness-remote register" to enroll a new Host.');
   }
+  const api = runtime.createHostApi(serverUrl, new ServerCredentialStore(directory));
+  api.bindIdentity(identity3);
+  if (qrMode) return await reauthorizeWithQr(identity3, qrProvider, runtime, api);
   const email3 = (emailArg ?? await runtime.prompt("Account email: ")).trim();
   if (email3 === "") throw new CliUsageError("An account email is required.");
   const password = await runtime.prompt("Account password: ", { secret: true });
   if (password === "") throw new CliUsageError("An account password is required.");
-  const api = runtime.createHostApi(serverUrl, new ServerCredentialStore(directory));
-  api.bindIdentity(identity3);
   let authorization;
   try {
     authorization = await api.reauthorizeWithAccount(identity3, email3, password);
@@ -139591,12 +139628,7 @@ async function reauthorize(args, runtime) {
         serverUrl: error62.serverUrl
       });
     } else if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") {
-      throw new ServerApiError(
-        "REAUTHORIZE_UNSUPPORTED",
-        "This Server does not support reauthorizing an existing Host without new enrollment. No device was enrolled and the local identity was not changed. Upgrade the Server, or use login/register to enroll a new Host.",
-        false,
-        404
-      );
+      throw unsupportedReauthorizeError();
     } else {
       throw error62;
     }
@@ -139604,6 +139636,53 @@ async function reauthorize(args, runtime) {
   write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.
 `);
   return 0;
+}
+function unsupportedReauthorizeError() {
+  return new ServerApiError(
+    "REAUTHORIZE_UNSUPPORTED",
+    "This Server does not support reauthorizing an existing Host without new enrollment. No device was enrolled and the local identity was not changed. Upgrade the Server, or use login/register to enroll a new Host.",
+    false,
+    404
+  );
+}
+async function reauthorizeWithQr(identity3, requestedProvider, runtime, api) {
+  const providers = (await api.oauthProviders()).filter((item) => item.qrStartUrl != null);
+  const selected = requestedProvider === void 0 ? providers.find((item) => item.id === "zhihu") ?? providers[0] : providers.find((item) => item.id === requestedProvider);
+  if (selected === void 0) {
+    throw new CliUsageError('OAuth provider unavailable. Run "ds-harness-remote login list" to see available providers.');
+  }
+  const session2 = await api.startOAuthQrLogin(selected.id);
+  const qr = await runtime.renderQr(session2.scanUrl);
+  write2(runtime.stdout, `Using ${selected.displayName} QR reauthorization. The existing Host identity will be kept.
+`);
+  write2(runtime.stdout, "Scan this QR code to reauthorize this Host:\n\n");
+  write2(runtime.stdout, `${qr.trimEnd()}
+`);
+  write2(runtime.stdout, `Authorization URL: ${terminalLink(session2.scanUrl, runtime.stdout)}
+
+Waiting for authorization...
+`);
+  const deadline = runtime.now() + session2.expiresIn * 1e3;
+  while (runtime.now() < deadline) {
+    let result;
+    try {
+      result = await api.reauthorizeWithOAuthQr(identity3, session2.qrId);
+    } catch (error62) {
+      if (error62 instanceof ServerApiError && error62.code === "REAUTHORIZE_UNSUPPORTED") throw unsupportedReauthorizeError();
+      if (!(error62 instanceof ServerApiError) || !error62.retryable) throw error62;
+      await runtime.wait(Math.min(QR_POLL_INTERVAL_MS, Math.max(1, deadline - runtime.now())));
+      continue;
+    }
+    if (result.status === "complete") {
+      write2(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.
+`);
+      return 0;
+    }
+    if (result.status === "expired") break;
+    await runtime.wait(Math.min(QR_POLL_INTERVAL_MS, Math.max(1, deadline - runtime.now())));
+  }
+  write2(runtime.stderr, "The QR reauthorization expired. Run the reauthorize command again to generate a new code.\n");
+  return 1;
 }
 async function login(args, runtime) {
   if (args.length > 1) throw new CliUsageError("Usage: ds-harness-remote login [provider|list]");
@@ -139949,12 +140028,13 @@ function helpText() {
     "  ds-harness-remote login [provider|list]",
     "  ds-harness-remote register <server-token>",
     "  ds-harness-remote reauthorize [--email <account>]",
+    "  ds-harness-remote reauthorize --qr [provider]",
     "  ds-harness-remote status",
     "  ds-harness-remote logout",
     "  ds-harness-remote reset-identity [host|client|all]",
     "",
     "login uses an available QR provider (preferring Zhihu). Use login list to see available providers.",
-    "reauthorize renews credentials for the existing Host identity only; it never enrolls a new device.",
+    "reauthorize renews credentials for the existing Host identity only; --email uses password sign-in, --qr uses an OAuth QR provider.",
     `Set DSH_REMOTE_SERVER to select the Server (default ${DEFAULT_REMOTE_SERVER_URL}).`,
     "Host configuration is not exposed by this CLI yet. Restart the Harness instance after login or logout.",
     ""

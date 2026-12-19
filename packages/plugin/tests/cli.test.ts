@@ -144,6 +144,7 @@ describe('Remote CLI', () => {
         revokeCurrentDevice: vi.fn(),
         authorizeHostWithCode: vi.fn(),
         reauthorizeWithAccount: vi.fn(),
+        reauthorizeWithOAuthQr: vi.fn(),
       }),
     })).resolves.toBe(1)
 
@@ -182,6 +183,7 @@ describe('Remote CLI', () => {
         revokeCurrentDevice: revoke,
         authorizeHostWithCode: vi.fn(),
         reauthorizeWithAccount: vi.fn(),
+        reauthorizeWithOAuthQr: vi.fn(),
       }),
     })).resolves.toBe(0)
 
@@ -468,6 +470,56 @@ describe('Remote CLI', () => {
     await expect(credentialStore.load('https://dsh.r2049.cn', original.deviceId)).resolves.toMatchObject({
       accessToken: 'access-token-value',
       refreshToken: 'refresh-token-value',
+    })
+  })
+
+  it('reauthorizes the existing Host identity through an OAuth QR provider', async () => {
+    const dshHome = join(tmpdir(), `ds-harness-remote-cli-reauthorize-qr-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const root = new IdentityStore({ env }).directory
+    const directory = serverStorageDirectory(root, 'https://dsh.r2049.cn', 'host')
+    const original = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Headless Host')
+    const beforeDevice = await readFile(join(directory, 'device.json'), 'utf8')
+    const beforeKey = await readFile(join(directory, 'device.key'), 'utf8')
+    const fetchMock = vi.fn(async (input: string | URL | Request, _init?: RequestInit) => {
+      const url = String(input)
+      if (url.endsWith('/auth/oauth/providers')) return json({ items: [providerInfo('github')] })
+      if (url.endsWith('/auth/oauth/qr/start?provider=github')) return json({
+        qrId: 'github-qr-session-1234567890',
+        scanUrl: 'https://dsh.r2049.cn/api/v1/auth/q/github-qr-session-1234567890',
+        expiresIn: 600,
+        provider: 'github',
+      })
+      if (url.endsWith('/auth/oauth/qr/github-qr-session-1234567890')) return json({ status: 'complete', token: 'web-account-token-value' })
+      if (url.endsWith('/auth/me')) return json({ account: 'host@example.com', isAdmin: false })
+      if (url.endsWith('/devices/reauthorize')) return json(tokens())
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    const output = writer(true)
+    const errors = writer()
+    await expect(runCli(['reauthorize', '--qr', 'github'], {
+      env, stdout: output, stderr: errors,
+      renderQr: vi.fn(async () => '<terminal-qr>'),
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock as unknown as typeof fetch),
+    })).resolves.toBe(0)
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      'https://dsh.r2049.cn/api/v1/auth/oauth/providers',
+      'https://dsh.r2049.cn/api/v1/auth/oauth/providers',
+      'https://dsh.r2049.cn/api/v1/auth/oauth/qr/start?provider=github',
+      'https://dsh.r2049.cn/api/v1/auth/oauth/qr/github-qr-session-1234567890',
+      'https://dsh.r2049.cn/api/v1/auth/me',
+      'https://dsh.r2049.cn/api/v1/devices/reauthorize',
+    ])
+    expect(output.text).toContain('<terminal-qr>')
+    expect(output.text).toContain('existing Host identity was kept')
+    expect(errors.text).toBe('')
+    expect(await readFile(join(directory, 'device.json'), 'utf8')).toBe(beforeDevice)
+    expect(await readFile(join(directory, 'device.key'), 'utf8')).toBe(beforeKey)
+    await expect(new ServerCredentialStore(directory).load('https://dsh.r2049.cn', original.deviceId)).resolves.toMatchObject({
+      authorizationMethod: 'account',
+      account: 'host@example.com',
+      accessToken: 'access-token-value',
     })
   })
 })
