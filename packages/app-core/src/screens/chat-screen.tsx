@@ -24,6 +24,7 @@ import {
 } from 'react-native'
 import { Alert } from '../ui/alert'
 import { shouldConfirmSwipeRightOpen, shouldStartSwipeRightToOpen } from '../lib/gesture-swipe-rules'
+import { isAnySheetVisible } from '../ui/sheet'
 import { formatHandoffPayload, type PendingHandoffDraft } from '../lib/handoff-context'
 import { codexParentSession } from '../services/codex-subagents'
 import { isSubagentSession } from '../lib/session-kind'
@@ -189,16 +190,16 @@ function useEdgeSwipeOpen(
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current) return
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return
           if (shouldConfirmSwipeRightOpen({ dx: g.dx, dy: g.dy, x0: g.x0, vx: g.vx })) {
             openSessionsDrawer()
           }
@@ -216,7 +217,7 @@ function useEdgeSwipeOpen(
       onTouchEnd: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
         const start = swipeStartRef.current
         swipeStartRef.current = undefined
-        if (start === undefined || splitNav || drawerOpenRef.current) return
+        if (start === undefined || splitNav || drawerOpenRef.current || isAnySheetVisible()) return
         const dx = e.nativeEvent.pageX - start.x0
         const dy = e.nativeEvent.pageY - start.y0
         const dt = Math.max(16, Date.now() - start.t0)
@@ -1003,6 +1004,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
       if (trimmed.length === 0) return
       setTrajectory(false)
       setSearchOpen(false)
+      setToolsMode(undefined)
+      setFilesInitialPath(undefined)
+      setChangesInitialTurnId(undefined)
+      setPreviewFilePath(undefined)
       setQuotes(current => [...current, trimmed])
     }
     if (NativeModules.DshProcessText?.getInitialText) {
@@ -1406,6 +1411,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
     if (trimmed.length === 0) return
     setTrajectory(false)
     setSearchOpen(false)
+    setToolsMode(undefined)
+    setFilesInitialPath(undefined)
+    setChangesInitialTurnId(undefined)
+    setPreviewFilePath(undefined)
     setQuotes(current => [...current, trimmed])
   }, [setQuotes])
 
@@ -2845,45 +2854,47 @@ const ChatConversationPane = memo(function ChatConversationPane({
           />
         )}
       />
-      {toolsMode !== undefined && connected && (
-        <SessionToolsPanel
-          key={`${session.sessionId}:${filesInitialPath ?? ''}`}
-          mode={toolsMode}
+      <TextSelectionAskAgentContext.Provider value={acpReadOnly ? undefined : handleAskAgentSelection}>
+        {toolsMode !== undefined && connected && (
+          <SessionToolsPanel
+            key={`${session.sessionId}:${filesInitialPath ?? ''}`}
+            mode={toolsMode}
+            sessionId={session.sessionId}
+            initialPath={toolsMode === 'files' ? filesInitialPath : undefined}
+            initialTurnId={toolsMode === 'changes' ? changesInitialTurnId : undefined}
+            turnsSupported={hostWorkspaceGitTurns}
+            changesSupported={hostWorkspaceGit}
+            onClose={() => { setToolsMode(undefined); setFilesInitialPath(undefined); setChangesInitialTurnId(undefined) }}
+            onQuoteToComposer={quoteChangeToComposer}
+            onInsertToComposer={insertReviewPromptToComposer}
+            reviewComments={currentSessionReviewComments}
+            onAddReviewComment={addReviewComment}
+            onUpdateReviewComment={updateReviewComment}
+            onDeleteReviewComment={deleteReviewComment}
+            onClearReviewComments={clearReviewComments}
+            onSubmitReviewComments={submitReviewComments}
+          />
+        )}
+        <FileViewerModal
+          visible={previewFilePath !== undefined}
+          offline={!connected}
           sessionId={session.sessionId}
-          initialPath={toolsMode === 'files' ? filesInitialPath : undefined}
-          initialTurnId={toolsMode === 'changes' ? changesInitialTurnId : undefined}
-          turnsSupported={hostWorkspaceGitTurns}
-          changesSupported={hostWorkspaceGit}
-          onClose={() => { setToolsMode(undefined); setFilesInitialPath(undefined); setChangesInitialTurnId(undefined) }}
-          onQuoteToComposer={quoteChangeToComposer}
-          onInsertToComposer={insertReviewPromptToComposer}
-          reviewComments={currentSessionReviewComments}
-          onAddReviewComment={addReviewComment}
-          onUpdateReviewComment={updateReviewComment}
-          onDeleteReviewComment={deleteReviewComment}
-          onClearReviewComments={clearReviewComments}
-          onSubmitReviewComments={submitReviewComments}
+          file={previewFilePath ?? ''}
+          onClose={() => setPreviewFilePath(undefined)}
+          onDismiss={fileViewerActions.onDismiss}
+          onOpenDirectory={dir => {
+            const generation = sessionGenerationRef.current
+            fileViewerActions.run(
+              () => setPreviewFilePath(undefined),
+              () => {
+                if (sessionGenerationRef.current !== generation) return
+                setFilesInitialPath(dir)
+                setToolsMode('files')
+              },
+            )
+          }}
         />
-      )}
-      <FileViewerModal
-        visible={previewFilePath !== undefined}
-        offline={!connected}
-        sessionId={session.sessionId}
-        file={previewFilePath ?? ''}
-        onClose={() => setPreviewFilePath(undefined)}
-        onDismiss={fileViewerActions.onDismiss}
-        onOpenDirectory={dir => {
-          const generation = sessionGenerationRef.current
-          fileViewerActions.run(
-            () => setPreviewFilePath(undefined),
-            () => {
-              if (sessionGenerationRef.current !== generation) return
-              setFilesInitialPath(dir)
-              setToolsMode('files')
-            },
-          )
-        }}
-      />
+      </TextSelectionAskAgentContext.Provider>
       <LazySheetHost
         visible={permissionPickerVisible}
         render={() => (

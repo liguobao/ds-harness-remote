@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Folder, GitCompareArrows, Terminal } from 'lucide-react-native'
 import type { DiffReviewComment } from '../lib/unified-diff'
 import { strings as t } from '../locales/i18n'
 import { KeyboardInset } from '../ui/keyboard-inset'
+import { clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { radius, spacing, type } from '../ui/theme'
 import { useTheme } from '../ui/theme-context'
 import { TerminalPanel } from './terminal-panel'
@@ -114,7 +115,15 @@ export function SessionToolsPanel({
       animationType="slide"
       statusBarTranslucent
     >
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View
+        style={[styles.container, { backgroundColor: colors.background }]}
+        onStartShouldSetResponderCapture={Platform.OS === 'android'
+          ? () => {
+            clearActiveAndroidSelectionScope()
+            return false
+          }
+          : undefined}
+      >
         <KeyboardInset>
           {effectiveMode === 'files' ? (
             <WorkspaceFilesPanel
