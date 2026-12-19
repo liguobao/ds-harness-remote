@@ -7546,8 +7546,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }), [props.subscribeOpen, show]), React.useEffect(() => {
         let sidebarSeeded = !1;
         return props.statusFeed.subscribe((next) => {
-          setStatus(next), next.sidebarEntry !== void 0 ? (sidebarSeeded = !0, props.sidebarEntry.publish(next.sidebarEntry)) : sidebarSeeded || (sidebarSeeded = !0, props.control("settings.get").then((view) => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY)).catch(() => {
-          })), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
+          setStatus(next), next.controlUnavailable !== !0 && (next.sidebarEntry !== void 0 ? (sidebarSeeded = !0, props.sidebarEntry.publish(next.sidebarEntry)) : sidebarSeeded || (sidebarSeeded = !0, props.control("settings.get").then((view) => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY)).catch(() => {
+          }))), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
         });
       }, [props.statusFeed, props.control, props.sidebarEntry]);
       let chooseAnotherHost = () => {
@@ -9774,7 +9774,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               disposed || console.warn("remote workspace selection failed:", reason);
             });
           }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
-            if (disposed || statusHandled) return;
+            if (disposed || statusHandled || status.controlUnavailable === !0) return;
             statusHandled = !0;
             let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
             status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());

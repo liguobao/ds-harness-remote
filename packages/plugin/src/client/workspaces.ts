@@ -918,14 +918,16 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       let sidebarSeeded = false
       return props.statusFeed.subscribe(next => {
         setStatus(next)
-        if (next.sidebarEntry !== undefined) {
-          sidebarSeeded = true
-          props.sidebarEntry.publish(next.sidebarEntry)
-        } else if (!sidebarSeeded) {
-          sidebarSeeded = true
-          void props.control<PluginSettingsView>('settings.get')
-            .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY))
-            .catch(() => undefined)
+        if (next.controlUnavailable !== true) {
+          if (next.sidebarEntry !== undefined) {
+            sidebarSeeded = true
+            props.sidebarEntry.publish(next.sidebarEntry)
+          } else if (!sidebarSeeded) {
+            sidebarSeeded = true
+            void props.control<PluginSettingsView>('settings.get')
+              .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY))
+              .catch(() => undefined)
+          }
         }
         if (next.host?.pairingHostOnly) {
           setNeedsAuthorization(!next.host.authorized || next.host.accountRequired)

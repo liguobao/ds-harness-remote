@@ -530,7 +530,7 @@ window.__ModuleLoader__.load({
 
         let statusHandled = false
         const unsubscribeStatus = statusFeed.subscribe(status => {
-          if (disposed || statusHandled) return
+          if (disposed || statusHandled || status.controlUnavailable === true) return
           statusHandled = true
           const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
           if (status.mode !== 'remote' || pending === undefined
