@@ -159,12 +159,13 @@ export class Store {
     return d
   }
   list(): SavedDevice[] { return Object.values(this.state.devices).filter(d => !d.revoked) }
-  async register(descriptor: AccountDeviceDescriptor, options?: { allowExisting?: boolean; authorize?: () => void }): Promise<IssuedTokens> {
+  async register(descriptor: AccountDeviceDescriptor, options?: { allowExisting?: boolean; requireExisting?: boolean; authorize?: () => void }): Promise<IssuedTokens> {
     return this.enqueue(async () => {
       options?.authorize?.()
       const allowExisting = options?.allowExisting ?? true
       const old = Object.hasOwn(this.state.devices, descriptor.deviceId) ? this.state.devices[descriptor.deviceId] : undefined
       if (old?.revoked) throw new ApiError('DEVICE_REVOKED', 403)
+      if (!old && options?.requireExisting === true) throw new ApiError('DEVICE_NOT_FOUND', 404)
       if (old && !allowExisting) throw new ApiError('INVALID_MESSAGE', 409)
       if (old && (old.descriptor.identityKey !== descriptor.identityKey || old.descriptor.role !== descriptor.role)) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
       if (Object.values(this.state.devices).some(d => d.descriptor.deviceId !== descriptor.deviceId && d.descriptor.identityKey === descriptor.identityKey)) {

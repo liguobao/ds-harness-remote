@@ -18,6 +18,26 @@ If a refresh succeeds but its response is lost, retrying the previous refresh to
 
 Existing device state remains compatible. Tokens already consumed before this Server upgrade have no recovery metadata and cannot be recovered. Revoked or expired credentials still require sign-in. Updating the Plugin alone does not add this Server behavior. Recovery metadata contains no plaintext bearer tokens; see [the refresh protocol](../../docs/protocol.md#82-refresh).
 
+## Headless Host reauthorization
+
+After a Headless Host's refresh token expires, it can renew device credentials without enrolling a new device:
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <webAccountToken>
+```
+
+The body matches `/api/v1/devices/register`. The Server issues a new token pair only when that `deviceId` already exists, is not revoked, and its `role` and `identityKey` match exactly. The original identity is preserved so paired Clients keep trusting its public key. A missing record returns `404 DEVICE_NOT_FOUND`, a revoked one `403 DEVICE_REVOKED`, and a mismatch `409 PEER_IDENTITY_MISMATCH`; none of these enroll a new device. Older Servers return `404 METHOD_NOT_FOUND`, which the Plugin reports as unsupported instead of falling back to ordinary registration.
+
+Run this locally on the Host:
+
+```bash
+DSH_REMOTE_SERVER=https://remote.example.com \
+  ds-harness-remote reauthorize --email owner@example.com
+```
+
+The command reads only the existing Host identity and never creates a new one; a running Host resumes automatically after it succeeds, otherwise start or restart Harness. See [the Host plugin integration guide](../../docs/plugin-integration.md#55-已有设备的重新授权不新建登记) for details.
+
 ## Docker deployment
 
 Deploy the latest official image (`latest`):
