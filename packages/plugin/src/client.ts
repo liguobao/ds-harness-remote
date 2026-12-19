@@ -528,18 +528,22 @@ window.__ModuleLoader__.load({
           })
         }
 
-        void control<RemoteStatus>('status').then(status => {
+        let statusHandled = false
+        const unsubscribeStatus = statusFeed.subscribe(status => {
+          if (disposed || statusHandled) return
+          statusHandled = true
           const pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection())
-          if (disposed || status.mode !== 'remote' || pending === undefined
+          if (status.mode !== 'remote' || pending === undefined
             || status.target?.deviceId !== pending.targetDeviceId) return
           selection = pending
           unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile)
           unsubscribeSessions = ctx.sessions.list.subscribe(reconcile)
           reconcile()
-        }).catch(() => undefined)
+        })
 
         return () => {
           disposed = true
+          unsubscribeStatus()
           unsubscribeWorkspaces?.()
           unsubscribeSessions?.()
         }

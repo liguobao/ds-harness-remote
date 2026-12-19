@@ -146,6 +146,17 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
   })
 
+  it('includes sidebarEntry in status and reflects settings.appearance.set', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { sidebarEntry: 'compact' } })
+    expect(await handler('settings.appearance.set', { sidebarEntry: 'standard' }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { sidebar: { entry: 'standard' } } },
+    })
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { sidebarEntry: 'standard' } })
+  })
+
   it('shares one settings view across concurrent settings.get calls and refreshes after a settings write', async () => {
     const settings = settingsBinding({})
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))

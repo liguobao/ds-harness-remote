@@ -70,7 +70,7 @@ function createSource(
     candidates: async (_session, request) => {
       const enabled = deps.remoteTools.read()
       if (enabled === false || request.signal?.aborted) return []
-      if (!settingsSupport.unsupported) {
+      if (enabled === undefined && !settingsSupport.unsupported) {
         let settings: { config?: { remoteTools?: { enabled?: boolean } } } | undefined
         try {
           settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
@@ -274,21 +274,13 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
       ignoreInitialStatusReplay = false
       return
     }
-    if (ignoreInitialStatusReplay) {
-      ignoreInitialStatusReplay = false
-      return
-    }
     if (options.remoteTools.read() === undefined || recoveredFromUnavailable) {
       void probe(recoveredFromUnavailable)
     }
   })
   ignoreInitialStatusReplay = false
 
-  if (options.remoteTools.read() !== undefined) {
-    sync()
-  } else {
-    void probe(false)
-  }
+  if (options.remoteTools.read() !== undefined) sync()
 
   return () => {
     disposed = true

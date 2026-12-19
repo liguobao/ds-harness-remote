@@ -210,16 +210,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry.read())
 
     // The settings page publishes the saved style, so the entry moves without a
-    // reload; the first fetch below seeds it for a fresh page.
+    // reload; the pushed status seeds it for a fresh page.
     React.useEffect(
       () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
       [props.sidebarEntry],
     )
-    React.useEffect(() => {
-      void props.control<PluginSettingsView>('settings.get')
-        .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY))
-        .catch(() => undefined)
-    }, [props.control, props.sidebarEntry])
 
     React.useEffect(() => {
       if (!open) {
@@ -269,10 +264,6 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     React.useEffect(() => {
       if ((status?.host?.connectedClients?.length ?? 0) === 0) setDevicesOpen(false)
     }, [status?.host?.connectedClients?.length])
-
-    React.useEffect(() => {
-      void props.control<RemoteStatus>('status').then(setStatus).catch(() => undefined)
-    }, [])
 
     React.useEffect(() => {
       if (status?.serverUrl !== undefined) {
@@ -924,8 +915,18 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
       // and the open modal alike; the subscription replays the latest status
       // immediately, so the entry reflects the startup registry check without
       // waiting for the modal to be opened.
+      let sidebarSeeded = false
       return props.statusFeed.subscribe(next => {
         setStatus(next)
+        if (next.sidebarEntry !== undefined) {
+          sidebarSeeded = true
+          props.sidebarEntry.publish(next.sidebarEntry)
+        } else if (!sidebarSeeded) {
+          sidebarSeeded = true
+          void props.control<PluginSettingsView>('settings.get')
+            .then(view => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY))
+            .catch(() => undefined)
+        }
         if (next.host?.pairingHostOnly) {
           setNeedsAuthorization(!next.host.authorized || next.host.accountRequired)
           setDevices([])
@@ -936,7 +937,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
           setDiscoveryUnavailable(false)
         }
       })
-    }, [props.statusFeed])
+    }, [props.statusFeed, props.control, props.sidebarEntry])
 
     const chooseAnotherHost = (): void => {
       setSelectedHost(undefined)

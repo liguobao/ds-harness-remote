@@ -110515,10 +110515,29 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
     "codex"
   ])];
 }
+var WINDOWS_STORE_PROBE_CACHE_MS = 3e4;
 var windowsStoreCodexBinaryFlight;
+var windowsStoreCodexRootCache;
+async function windowsStoreCodexBinaryAt(root2) {
+  if (root2 === void 0) return void 0;
+  const binary = join10(root2, "app", "resources", "codex.exe");
+  try {
+    return (await stat6(binary)).isFile() ? binary : void 0;
+  } catch {
+    return void 0;
+  }
+}
 async function windowsStoreCodexBinary() {
   if (windowsStoreCodexBinaryFlight !== void 0) return windowsStoreCodexBinaryFlight;
-  const flight = probeWindowsStoreCodexBinary();
+  const key = `${process.env.SystemRoot ?? ""}\0${process.env.LOCALAPPDATA ?? ""}`;
+  const cached2 = windowsStoreCodexRootCache;
+  if (cached2 !== void 0 && cached2.key === key && cached2.expiresAt > Date.now()) {
+    return windowsStoreCodexBinaryAt(cached2.root);
+  }
+  const flight = probeWindowsStoreCodexRoot().then(async (root2) => {
+    windowsStoreCodexRootCache = { key, root: root2, expiresAt: Date.now() + WINDOWS_STORE_PROBE_CACHE_MS };
+    return windowsStoreCodexBinaryAt(root2);
+  });
   windowsStoreCodexBinaryFlight = flight;
   const settle2 = () => {
     if (windowsStoreCodexBinaryFlight === flight) windowsStoreCodexBinaryFlight = void 0;
@@ -110526,7 +110545,7 @@ async function windowsStoreCodexBinary() {
   void flight.then(settle2, settle2);
   return flight;
 }
-async function probeWindowsStoreCodexBinary() {
+async function probeWindowsStoreCodexRoot() {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute5(systemRoot)) return void 0;
   const powershell = join10(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -110538,9 +110557,7 @@ async function probeWindowsStoreCodexBinary() {
       "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"
     ], { windowsHide: true, timeout: 4e3, maxBuffer: 16384 });
     const root2 = stdout.trim();
-    if (!isAbsolute5(root2)) return void 0;
-    const binary = join10(root2, "app", "resources", "codex.exe");
-    return (await stat6(binary)).isFile() ? binary : void 0;
+    return isAbsolute5(root2) ? root2 : void 0;
   } catch {
     return void 0;
   }
@@ -128593,10 +128610,12 @@ var PluginControlRuntime = class {
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
     if (!merged.ok || !isRecord29(merged.value)) return merged;
+    const config2 = this.currentEditableConfig();
     const value = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false
+      remoteToolsEnabled: config2.remoteTools?.enabled !== false,
+      taskNotificationsEnabled: config2.notifications?.enabled !== false,
+      sidebarEntry: config2.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
     };
     if (value.mode === "local") {
       const attention = this.host?.localAttentionSnapshot?.();

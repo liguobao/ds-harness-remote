@@ -2,6 +2,7 @@ import { hostname } from 'node:os'
 import { existsSync } from 'node:fs'
 import type { ControlResult } from './control-result.js'
 import { resolveConfig, type Config, type ConfigInput, type ResolvedConfig } from './config.js'
+import { DEFAULT_SIDEBAR_ENTRY } from './sidebar-entry.js'
 import {
   ClientModeError,
   type ClientModeRuntime,
@@ -1261,10 +1262,12 @@ export class PluginControlRuntime {
   private statusResult(result: ControlResult<unknown>): ControlResult<unknown> {
     const merged = withUpdate(result, this.updates?.snapshot())
     if (!merged.ok || !isRecord(merged.value)) return merged
+    const config = this.currentEditableConfig()
     const value: Record<string, unknown> = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false,
+      remoteToolsEnabled: config.remoteTools?.enabled !== false,
+      taskNotificationsEnabled: config.notifications?.enabled !== false,
+      sidebarEntry: config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY,
     }
     if (value.mode === 'local') {
       const attention = this.host?.localAttentionSnapshot?.()

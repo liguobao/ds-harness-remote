@@ -46,10 +46,24 @@ async function resumeSelection(input: {
     visibilityState: 'hidden',
     hasFocus: () => false,
   })
+  const statusValue = {
+    mode: 'remote',
+    available: true,
+    connected: true,
+    hostAuthorizationAvailable: true,
+    target: { deviceId: 'host-a', name: 'Host A' },
+    ...(input.backend === undefined ? {} : { backend: input.backend }),
+    workspaceSelection: input.hostSelection,
+  }
   class FakeEventSource {
-    onmessage = null
+    onmessage: ((event: { data: string }) => void) | null = null
     onerror = null
     readyState = 1
+    constructor() {
+      queueMicrotask(() => {
+        this.onmessage?.({ data: JSON.stringify(statusValue) })
+      })
+    }
     close(): void {}
   }
   class FakeMutationObserver {
@@ -83,18 +97,7 @@ async function resumeSelection(input: {
       rpc: {
         call: vi.fn(async (_channel: string, endpoint: string) => {
           if (endpoint === 'status') {
-            return {
-              ok: true,
-              value: {
-                mode: 'remote',
-                available: true,
-                connected: true,
-                hostAuthorizationAvailable: true,
-                target: { deviceId: 'host-a', name: 'Host A' },
-                ...(input.backend === undefined ? {} : { backend: input.backend }),
-                workspaceSelection: input.hostSelection,
-              },
-            }
+            return { ok: true, value: statusValue }
           }
           if (endpoint === 'settings.get') {
             return { ok: true, value: { config: { remoteTools: { enabled: false } } } }
