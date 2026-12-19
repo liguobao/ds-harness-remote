@@ -261,6 +261,8 @@ struct Index {
   @State inSessionQuery: string = '';
   /** 被手工展开的长消息（item.id）。 */
   @State expandedMessages: string[] = [];
+  /** 被展开查看的思考过程（item.id）；默认折叠，像 Android/iOS 一样点开才看。 */
+  @State reasoningExpanded: string[] = [];
   @State workspacePathInput: string = '';
   @State workspaceNameDraft: string = '';
   @State promptDraftInput: string = '';
@@ -1651,6 +1653,28 @@ struct Index {
       return;
     }
     this.heartbeatExpanded = this.heartbeatExpanded.concat([item.id]);
+  }
+
+  private reasoningOpen(item: ChatItem): boolean {
+    return this.reasoningExpanded.includes(item.id);
+  }
+
+  private toggleReasoning(item: ChatItem): void {
+    if (this.reasoningOpen(item)) {
+      this.reasoningExpanded = this.reasoningExpanded.filter((id: string) => id !== item.id);
+      return;
+    }
+    this.reasoningExpanded = this.reasoningExpanded.concat([item.id]);
+  }
+
+  /** 还在等正文时，思考过程算“思考中”。 */
+  private reasoningActive(item: ChatItem): boolean {
+    return item.streaming && item.text.length === 0;
+  }
+
+  /** 折叠时的一行预览：压掉换行和多余空白。 */
+  private reasoningPreview(text: string): string {
+    return text.replace(/\s+/g, ' ').trim();
   }
 
   private messageImages(item: ChatItem): string[] {
@@ -7504,6 +7528,73 @@ struct Index {
     });
   }
 
+  /** 思考过程：默认折叠为一行卡片，点开才展开（对齐 Android/iOS 的 ReasoningDisclosure）。 */
+  @Builder
+  ReasoningCard(item: ChatItem) {
+    Column() {
+      Row({ space: 6 }) {
+        if (this.reasoningActive(item)) {
+          LoadingProgress()
+            .width(13)
+            .height(13)
+            .color(this.pal().primary)
+        } else {
+          Image($r('app.media.ic_zap'))
+            .width(13)
+            .height(13)
+            .fillColor(this.pal().text3)
+        }
+        Text(this.reasoningActive(item) ? this.tr('思考中') : this.tr('思考'))
+          .fontSize(this.fs(12))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.reasoningActive(item) ? this.pal().text : this.pal().text3)
+        if (!this.reasoningOpen(item)) {
+          Text('·')
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+          Text(this.reasoningPreview(item.reasoning))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        } else {
+          Blank()
+        }
+        Image(this.reasoningOpen(item)
+          ? $r('app.media.ic_chevron_down') : $r('app.media.ic_chevron_right'))
+          .width(13)
+          .height(13)
+          .fillColor(this.pal().text3)
+      }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityText(this.reasoningOpen(item) ? this.tr('收起思考过程') : this.tr('展开思考过程'))
+      .onClick(() => {
+        this.toggleReasoning(item);
+      })
+      if (this.reasoningOpen(item)) {
+        Column() {
+          this.MarkdownText(item.reasoning, false, item.id)
+        }
+        .width('100%')
+        .margin({ left: 17 })
+        .padding({ left: 12, right: 10, top: 4, bottom: 10 })
+        .border({ width: { left: 1 }, color: this.pal().border })
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%')
+    .backgroundColor(this.reasoningActive(item) || this.reasoningOpen(item)
+      ? this.pal().chip : Color.Transparent)
+    .borderRadius(12)
+    .border({
+      width: this.reasoningActive(item) || this.reasoningOpen(item) ? 1 : 0,
+      color: this.pal().border
+    })
+  }
+
   @Builder
   AssistantRow(item: ChatItem) {
     Row() {
@@ -7518,17 +7609,7 @@ struct Index {
               .padding({ bottom: 5 })
           }
           if (item.reasoning.length > 0) {
-            Text(item.reasoning)
-              .fontSize(this.fs(12))
-              .fontColor(this.pal().text2)
-              .maxLines(8)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .textAlign(TextAlign.Start)
-              .copyOption(CopyOptions.LocalDevice)
-              .editMenuOptions(this.textEditMenuOptions(item.reasoning))
-              .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-                this.handleTextSelectionChange(item.id, selectionStart, selectionEnd);
-              })
+            this.ReasoningCard(item)
           }
           if (item.text.length > 0 && this.heartbeatBody(item).length > 0) {
             // 巡检心跳：默认只显示可读正文，标签原文折叠起来
@@ -9890,7 +9971,12 @@ function splitMdImages(body: string): MdSegment[] {
     if (urlEnd < 0) {
       break;
     }
-    const src: string = body.substring(labelEnd + 2, urlEnd).trim();
+    let src: string = body.substring(labelEnd + 2, urlEnd).trim();
+    // CommonMark 允许用尖括号包住地址（如 `![alt](<C:\path with spaces.png>)`）；
+    // 去掉尖括号，否则后续会把 `<...>` 整串当成主机路径去读。
+    if (src.startsWith('<') && src.endsWith('>')) {
+      src = src.substring(1, src.length - 1).trim();
+    }
     if (src.length === 0) {
       cursor = urlEnd + 1;
       continue;
