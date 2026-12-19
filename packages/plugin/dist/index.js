@@ -139840,9 +139840,11 @@ async function status(args, runtime) {
   const lines = [
     "Remote Host status",
     `Server: ${serverUrl}`,
-    "Host control: enabled"
+    "Host control: not exposed by this CLI (configured in the Harness plugin settings)"
   ];
-  if (!await exists3(join24(directory, "device.json"))) {
+  const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: "host" });
+  const identity3 = await identities.loadExisting();
+  if (identity3 === void 0) {
     lines.push("Device: not initialized", "Authorization: logged out", "Credential: unavailable");
     write2(runtime.stdout, `${lines.join("\n")}
 
@@ -139850,9 +139852,6 @@ Run "ds-harness-remote login" to authorize this Host.
 `);
     return 0;
   }
-  const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: "host" });
-  const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname5();
-  const identity3 = await identities.loadOrCreate(deviceName);
   const store = new ServerCredentialStore(directory);
   const stored = await store.load(serverUrl, identity3.deviceId);
   lines.push(`Device: ${identity3.name} (${identity3.deviceId})`);
@@ -139866,21 +139865,22 @@ Run "ds-harness-remote login" to authorize this Host.
   }
   lines.push(`Authorization: logged in (${authorizationLabel(stored.authorizationMethod)})`);
   if (stored.account !== void 0) lines.push(`Account: ${stored.account}`);
-  const api = runtime.createHostApi(serverUrl, store);
-  api.bindIdentity(identity3);
-  try {
-    await api.authenticate(identity3);
-    lines.push("Credential: ready");
-    lines.push("Presence: published while the Harness process is running");
-    write2(runtime.stdout, `${lines.join("\n")}
-`);
-    return 0;
-  } catch (error62) {
-    lines.push(`Credential: unavailable (${statusErrorCode(error62)})`);
+  const now = runtime.now();
+  if (stored.refreshTokenExpiresAt <= now) {
+    lines.push(`Credential: unavailable (refresh token expired at ${formatInstant(stored.refreshTokenExpiresAt)})`);
     write2(runtime.stdout, `${lines.join("\n")}
 `);
     return 1;
   }
+  if (stored.accessTokenExpiresAt <= now) {
+    lines.push(`Credential: refresh due (access token expired at ${formatInstant(stored.accessTokenExpiresAt)}; refresh token valid until ${formatInstant(stored.refreshTokenExpiresAt)})`);
+  } else {
+    lines.push(`Credential: ready (access token valid until ${formatInstant(stored.accessTokenExpiresAt)})`);
+  }
+  lines.push("Presence: published while the Harness process is running");
+  write2(runtime.stdout, `${lines.join("\n")}
+`);
+  return 0;
 }
 async function logout(args, runtime) {
   if (args.length !== 0) throw new CliUsageError("Usage: ds-harness-remote logout");
@@ -140054,8 +140054,8 @@ function authorizationLabel(method) {
   if (method === "owned_device") return "owned device";
   return "account";
 }
-function statusErrorCode(error62) {
-  return error62 instanceof ServerApiError ? error62.code : "CONNECTION_FAILED";
+function formatInstant(value) {
+  return new Date(value).toISOString();
 }
 function cliErrorMessage(error62) {
   const message = error62 instanceof Error ? error62.message : "The Remote command failed.";
