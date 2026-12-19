@@ -110556,11 +110556,67 @@ async function windowsBundledCodexCandidatesAsync(userHome) {
   }
 }
 
+// packages/plugin/src/frame-size-guard.ts
+var MAX_ESTIMATE_DEPTH = 32;
+var MAX_ESTIMATE_NODES = 4096;
+function mayExceedJsonUtf8Limit(value, limitBytes) {
+  if (limitBytes <= 0) return true;
+  let total = 0;
+  let nodes = 0;
+  const visit2 = (node2, depth) => {
+    if (depth > MAX_ESTIMATE_DEPTH) return true;
+    nodes += 1;
+    if (nodes > MAX_ESTIMATE_NODES) return true;
+    if (node2 === null || node2 === void 0) {
+      total += 4;
+      return total > limitBytes;
+    }
+    const kind = typeof node2;
+    if (kind === "string") {
+      total += node2.length * 6 + 2;
+      return total > limitBytes;
+    }
+    if (kind === "number") {
+      total += 32;
+      return total > limitBytes;
+    }
+    if (kind === "boolean") {
+      total += 5;
+      return total > limitBytes;
+    }
+    if (kind !== "object") return true;
+    const obj = node2;
+    if (typeof obj.toJSON === "function") return true;
+    if (Array.isArray(obj)) {
+      total += 2;
+      if (total > limitBytes) return true;
+      for (let i = 0; i < obj.length; i += 1) {
+        if (i > 0) total += 1;
+        if (visit2(obj[i], depth + 1)) return true;
+      }
+      return false;
+    }
+    const keys = Object.keys(obj);
+    total += 2;
+    if (total > limitBytes) return true;
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i];
+      total += key.length * 6 + 4;
+      if (total > limitBytes) return true;
+      if (visit2(obj[key], depth + 1)) return true;
+    }
+    return false;
+  };
+  return visit2(value, 0);
+}
+
 // packages/plugin/src/codex/frame-buffer.ts
 var MAX_BUFFERED_CODEX_FRAMES = 200;
 var MAX_BUFFERED_CODEX_THREADS = 64;
 var CODEX_FRAME_BUFFER_TTL_MS = 5 * 6e4;
+var CODEX_GLOBAL_PRUNE_INTERVAL_MS = 3e4;
 var MAX_STREAM_ID_PROBE = "x".repeat(128);
+var CODEX_ENVELOPE_UPPER_BOUND_BYTES = 512;
 var THREAD_METADATA_METHODS = /* @__PURE__ */ new Set([
   "thread/name/updated",
   "dsh/goalStatus",
@@ -110594,7 +110650,9 @@ var CodexFrameBuffer = class {
     this.ttlMs = ttlMs;
   }
   recentFrames = /* @__PURE__ */ new Map();
+  unorderedThreads = /* @__PURE__ */ new Set();
   nextBufferSeq = 1;
+  lastGlobalPruneAt = 0;
   get entries() {
     return this.recentFrames;
   }
@@ -110603,9 +110661,12 @@ var CodexFrameBuffer = class {
   }
   deleteThread(threadId) {
     this.recentFrames.delete(threadId);
+    this.unorderedThreads.delete(threadId);
   }
   clear() {
     this.recentFrames.clear();
+    this.unorderedThreads.clear();
+    this.lastGlobalPruneAt = 0;
   }
   bufferFrame(threadId, frame, receivedAt = Date.now()) {
     if (!BUFFERABLE_CODEX_METHODS.has(frame.method)) return;
@@ -110616,17 +110677,23 @@ var CodexFrameBuffer = class {
       });
       return;
     }
-    this.pruneFrameBuffer(void 0, receivedAt);
+    this.pruneFrameBuffer(threadId, receivedAt);
+    const pruneInterval = Math.min(this.ttlMs, CODEX_GLOBAL_PRUNE_INTERVAL_MS);
+    if (receivedAt - this.lastGlobalPruneAt >= pruneInterval || receivedAt < this.lastGlobalPruneAt) {
+      this.pruneFrameBuffer(void 0, receivedAt);
+    }
     const entry2 = this.recentFrames.get(threadId) ?? { frames: [], truncated: false, truncatedAtSeq: 0 };
     this.recentFrames.delete(threadId);
+    const previous = entry2.frames.at(-1);
+    if (previous !== void 0 && receivedAt < previous.at) this.unorderedThreads.add(threadId);
     entry2.frames.push({ seq: this.nextBufferSeq++, method: frame.method, params: frame.params, at: receivedAt });
-    while (entry2.frames.length > this.maxFrames) {
-      entry2.frames.shift();
+    if (entry2.frames.length > this.maxFrames) {
+      entry2.frames = entry2.frames.slice(entry2.frames.length - this.maxFrames);
       entry2.truncated = true;
       entry2.truncatedAtSeq = this.nextBufferSeq;
     }
     this.recentFrames.set(threadId, entry2);
-    this.evictExcessBufferedThreads();
+    this.evictExcessBufferedThreads(receivedAt);
   }
   async replayBufferedFrames(threadId, publishReplayFrame) {
     this.pruneFrameBuffer(threadId);
@@ -110747,12 +110814,30 @@ var CodexFrameBuffer = class {
   pruneFrameBuffer(threadId, now = Date.now()) {
     const validAfter = now - this.ttlMs;
     const pruneEntry = (id7, entry2) => {
-      const next = entry2.frames.filter((frame) => frame.at >= validAfter);
-      if (next.length === 0) {
-        this.recentFrames.delete(id7);
+      const frames = entry2.frames;
+      if (frames.length === 0) {
+        this.deleteThread(id7);
         return;
       }
-      if (next.length < entry2.frames.length) {
+      if (!this.unorderedThreads.has(id7)) {
+        if (frames[0].at >= validAfter) return;
+        if (frames[frames.length - 1].at < validAfter) {
+          this.deleteThread(id7);
+          return;
+        }
+        let firstValid = 1;
+        while (firstValid < frames.length && frames[firstValid].at < validAfter) firstValid += 1;
+        entry2.frames = frames.slice(firstValid);
+        entry2.truncated = true;
+        entry2.truncatedAtSeq = this.nextBufferSeq;
+        return;
+      }
+      const next = frames.filter((frame) => frame.at >= validAfter);
+      if (next.length === 0) {
+        this.deleteThread(id7);
+        return;
+      }
+      if (next.length < frames.length) {
         entry2.truncated = true;
         entry2.truncatedAtSeq = this.nextBufferSeq;
       }
@@ -110763,19 +110848,24 @@ var CodexFrameBuffer = class {
       if (entry2 !== void 0) pruneEntry(threadId, entry2);
       return;
     }
+    this.lastGlobalPruneAt = now;
     for (const [id7, entry2] of this.recentFrames) {
       pruneEntry(id7, entry2);
     }
   }
-  evictExcessBufferedThreads() {
+  evictExcessBufferedThreads(now = Date.now()) {
+    if (this.recentFrames.size <= this.maxThreads) return;
+    this.pruneFrameBuffer(void 0, now);
     while (this.recentFrames.size > this.maxThreads) {
       const oldest = this.recentFrames.keys().next().value;
       if (oldest === void 0) break;
-      this.recentFrames.delete(oldest);
+      this.deleteThread(oldest);
     }
   }
 };
 function isOversizedCodexFrame(frame) {
+  const envelopeBudget = CODEX_ENVELOPE_UPPER_BOUND_BYTES + frame.method.length * 6;
+  if (!mayExceedJsonUtf8Limit(frame.params, MAX_SECURE_MESSAGE_BYTES - envelopeBudget)) return false;
   return encodeMessage(createEvent("codex.app.frame", { streamId: MAX_STREAM_ID_PROBE, frame })).byteLength > MAX_SECURE_MESSAGE_BYTES;
 }
 
@@ -124604,7 +124694,11 @@ var DEFAULT_RESTART_DELAYS_MS2 = [1e3, 2e3, 4e3, 8e3, 15e3];
 var STRICT_CATALOG_BACKENDS2 = /* @__PURE__ */ new Set(["pi", "claude", "opencode", "hermes", "kimi", "copilot"]);
 var ACP_DIRECTORY_ENTRY_LIMIT = 500;
 var MAX_BUFFERED_ACP_FRAMES = 200;
+var MAX_BUFFERED_ACP_SESSIONS = 64;
 var ACP_FRAME_BUFFER_TTL_MS = 5 * 6e4;
+var ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS = 3e4;
+var ACP_BUFFER_WARN_INTERVAL_MS = 1e4;
+var ACP_ENVELOPE_UPPER_BOUND_BYTES = 512;
 var MAX_TURN_CATCH_UP_FRAMES = 120;
 var CATCH_UP_SESSION_UPDATES = /* @__PURE__ */ new Set([
   "agent_thought_chunk",
@@ -124682,6 +124776,8 @@ var AcpRemoteGateway = class {
   inboundChain = Promise.resolve();
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   recentFrames = /* @__PURE__ */ new Map();
+  bufferWarnState = /* @__PURE__ */ new Map();
+  lastBufferGlobalPruneAt = 0;
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
   promptsInProgress = /* @__PURE__ */ new Map();
   cancelledSessions = /* @__PURE__ */ new Set();
@@ -126181,7 +126277,10 @@ var AcpRemoteGateway = class {
       const index = pending?.indexOf(frame) ?? -1;
       if (pending === void 0 || index === -1) continue;
       pending.splice(index, 1);
-      if (pending.length === 0) this.recentFrames.delete(sessionId);
+      if (pending.length === 0) {
+        this.recentFrames.delete(sessionId);
+        this.bufferWarnState.delete(sessionId);
+      }
       const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame);
       if (isOversizedAcpFrame(sessionId, resolved, maxBytes2)) {
         this.logger.warn("Skipped oversized buffered ACP frame during replay", {
@@ -126249,6 +126348,7 @@ var AcpRemoteGateway = class {
       this.preparingPrompts.delete(id7);
       this.sessionBackends.delete(id7);
       this.recentFrames.delete(id7);
+      this.bufferWarnState.delete(id7);
       this.turnCatchUp.delete(id7);
       this.sessionTitles.delete(id7);
       this.sessionTitleOverrides.delete(id7);
@@ -126323,6 +126423,8 @@ var AcpRemoteGateway = class {
     this.sessionOwners.clear();
     this.sessionBackends.clear();
     this.recentFrames.clear();
+    this.bufferWarnState.clear();
+    this.lastBufferGlobalPruneAt = 0;
     this.turnCatchUp.clear();
     this.promptsInProgress.clear();
     for (const preparation of this.preparingPrompts.values()) preparation.cancelled = true;
@@ -126664,7 +126766,7 @@ var AcpRemoteGateway = class {
         });
         return;
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin);
+      this.bufferFrame(sessionId, frame, originFrame?.origin, true);
       return;
     }
     const outbound = originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
@@ -126680,7 +126782,7 @@ var AcpRemoteGateway = class {
         });
         return;
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin);
+      this.bufferFrame(sessionId, frame, originFrame?.origin, true);
     }
   }
   sessionMaxSecureMessageBytes(sessionId, peer) {
@@ -126732,32 +126834,86 @@ var AcpRemoteGateway = class {
     list2.push({ method: frame.method, params: frame.params });
     while (list2.length > MAX_TURN_CATCH_UP_FRAMES) list2.shift();
   }
-  bufferFrame(sessionId, frame, origin) {
-    if (isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
+  bufferFrame(sessionId, frame, origin, sizeChecked = false) {
+    if (!sizeChecked && isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
       this.logger.warn("Dropped oversized ACP frame without buffering", {
         sessionId: shortSessionId(sessionId),
         method: frame.method
       });
       return;
     }
-    this.pruneFrameBuffer(sessionId);
+    const now = Date.now();
+    this.pruneFrameBuffer(sessionId, now);
+    if (now - this.lastBufferGlobalPruneAt >= ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS || now < this.lastBufferGlobalPruneAt) {
+      this.pruneAllFrameBuffers(now);
+    }
     const list2 = this.recentFrames.get(sessionId) ?? [];
-    list2.push({ method: frame.method, params: frame.params, at: Date.now(), ...origin ? { origin } : {} });
-    while (list2.length > MAX_BUFFERED_ACP_FRAMES) list2.shift();
-    this.recentFrames.set(sessionId, list2);
-    this.logger.warn("Buffered ACP frame for later replay", {
-      sessionId: shortSessionId(sessionId),
-      method: frame.method,
-      buffered: list2.length
-    });
+    this.recentFrames.delete(sessionId);
+    list2.push({ method: frame.method, params: frame.params, at: now, ...origin ? { origin } : {} });
+    const bounded = list2.length > MAX_BUFFERED_ACP_FRAMES ? list2.slice(list2.length - MAX_BUFFERED_ACP_FRAMES) : list2;
+    this.recentFrames.set(sessionId, bounded);
+    this.evictExcessBufferedSessions(now);
+    const warnState = this.bufferWarnState.get(sessionId);
+    if (warnState === void 0 || now - warnState.at >= ACP_BUFFER_WARN_INTERVAL_MS || now < warnState.at) {
+      const suppressed = warnState?.suppressed ?? 0;
+      this.bufferWarnState.set(sessionId, { at: now, suppressed: 0 });
+      this.logger.warn("Buffered ACP frame for later replay", {
+        sessionId: shortSessionId(sessionId),
+        method: frame.method,
+        buffered: bounded.length,
+        ...suppressed > 0 ? { suppressed } : {}
+      });
+    } else {
+      warnState.suppressed += 1;
+    }
   }
-  pruneFrameBuffer(sessionId) {
+  pruneFrameBuffer(sessionId, now = Date.now()) {
     const list2 = this.recentFrames.get(sessionId);
     if (list2 === void 0) return;
-    const validAfter = Date.now() - ACP_FRAME_BUFFER_TTL_MS;
+    if (list2.length === 0) {
+      this.recentFrames.delete(sessionId);
+      this.bufferWarnState.delete(sessionId);
+      return;
+    }
+    const validAfter = now - ACP_FRAME_BUFFER_TTL_MS;
+    if (list2[0].at >= validAfter && list2[list2.length - 1].at >= validAfter) return;
+    if (list2[list2.length - 1].at < validAfter && list2[0].at < validAfter) {
+      let anyValid = false;
+      for (let i = 1; i < list2.length - 1; i += 1) {
+        if (list2[i].at >= validAfter) {
+          anyValid = true;
+          break;
+        }
+      }
+      if (!anyValid) {
+        this.recentFrames.delete(sessionId);
+        this.bufferWarnState.delete(sessionId);
+        return;
+      }
+    }
     const next = list2.filter((frame) => frame.at >= validAfter);
-    if (next.length === 0) this.recentFrames.delete(sessionId);
-    else this.recentFrames.set(sessionId, next);
+    if (next.length === 0) {
+      this.recentFrames.delete(sessionId);
+      this.bufferWarnState.delete(sessionId);
+    } else {
+      this.recentFrames.set(sessionId, next);
+    }
+  }
+  pruneAllFrameBuffers(now) {
+    this.lastBufferGlobalPruneAt = now;
+    for (const sessionId of [...this.recentFrames.keys()]) {
+      this.pruneFrameBuffer(sessionId, now);
+    }
+  }
+  evictExcessBufferedSessions(now) {
+    if (this.recentFrames.size <= MAX_BUFFERED_ACP_SESSIONS) return;
+    this.pruneAllFrameBuffers(now);
+    while (this.recentFrames.size > MAX_BUFFERED_ACP_SESSIONS) {
+      const oldest = this.recentFrames.keys().next().value;
+      if (oldest === void 0) break;
+      this.recentFrames.delete(oldest);
+      this.bufferWarnState.delete(oldest);
+    }
   }
   async handleUnavailable(backend, code) {
     if (this.closed) return;
@@ -127443,6 +127599,8 @@ function errorCode3(error62) {
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
 function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
+  const envelopeBudget = ACP_ENVELOPE_UPPER_BOUND_BYTES + (sessionId.length + frame.method.length) * 6;
+  if (!mayExceedJsonUtf8Limit(frame.params, maxBytes2 - envelopeBudget)) return false;
   return encodeMessage(createEvent("agent.acp.frame", {
     streamId: `session:${sessionId}`,
     // Budget for the largest delivery envelope, including offline replay.
