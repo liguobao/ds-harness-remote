@@ -127,6 +127,7 @@ interface ActiveStream {
   /** The model this stream is consuming, so a policy change can re-check it. */
   route: { provider: string; model: string }
   chunks: StreamChunk[]
+  chunkBytes: number[]
   bufferedBytes: number
   finished?: { reason: string; failure?: ModelShareFailure }
   abort: AbortController
@@ -141,7 +142,9 @@ interface ActiveStream {
 }
 
 const MAX_BUFFERED_BYTES = 512 * 1024
-const MAX_BUFFERED_CHUNKS = 512
+const MAX_BUFFERED_CHUNKS = 4096
+/** Cap per-drain batches to stay within chunkBatchSchema's 513-chunk wire bound. */
+const MAX_DRAIN_CHUNKS = 512
 const MAX_RETAINED_STREAMS = 32
 const MAX_HOST_STAGED_IMAGE_BYTES = 64 * 1024 * 1024
 const STREAM_IDLE_MS = 60_000
@@ -519,6 +522,7 @@ export class ModelShareHost {
         deviceId,
         route: { provider: route.provider, model: route.model },
         chunks: [],
+        chunkBytes: [],
         bufferedBytes: 0,
         abort,
         notify: [],
@@ -655,11 +659,13 @@ export class ModelShareHost {
           const failure = { code: MODEL_SHARE_FAILURE_CODES.BUFFER_LIMIT, message: 'The model response exceeded the buffering limit.' }
           active.abort.abort()
           active.chunks.push({ type: 'finish', reason: { kind: 'error', failure } })
+          active.chunkBytes.push(0)
           active.finished = { reason: 'error', failure }
           this.wake(active)
           break
         }
         active.chunks.push(forwarded)
+        active.chunkBytes.push(bytes)
         active.bufferedBytes += bytes
         this.wake(active)
         if (forwarded.type === 'finish') {
@@ -716,10 +722,13 @@ export class ModelShareHost {
       await this.waitForChunks(active, request.waitMs ?? 0)
     }
 
-    const chunks = active.chunks.splice(0, active.chunks.length)
-    active.bufferedBytes = 0
-    const finished = active.finished
-    if (finished !== undefined && active.chunks.length === 0) {
+    const chunks = active.chunks.splice(0, MAX_DRAIN_CHUNKS)
+    const drainedBytes = active.chunkBytes.splice(0, chunks.length)
+    let subtracted = 0
+    for (const size of drainedBytes) subtracted += size
+    active.bufferedBytes = active.chunks.length === 0 ? 0 : Math.max(0, active.bufferedBytes - subtracted)
+    const finished = active.chunks.length === 0 ? active.finished : undefined
+    if (finished !== undefined) {
       this.release(active.streamId, finished.reason)
     }
     return {
