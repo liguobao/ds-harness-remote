@@ -303,8 +303,7 @@ export class HostServerApi {
     const epoch = this.credentialsEpoch
     const generation = await this.store.authorizationGeneration()
     const login = await this.accountLogin(email, password, verification)
-    const tokens = await this.reauthorizeRequest(identity, login.token)
-    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
+    await this.reauthorizeAndSave(identity, epoch, generation, login.token, {
       authorizationMethod: 'account',
       account: login.account,
     })
@@ -341,6 +340,27 @@ export class HostServerApi {
       throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
     }
     return validateWebLogin(response)
+  }
+
+  private async reauthorizeAndSave(
+    identity: HostIdentity,
+    epoch: number,
+    generation: string | undefined,
+    accountToken: string,
+    authorization: Pick<ServerCredentials, 'authorizationMethod' | 'account'>,
+  ): Promise<void> {
+    await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch)
+      await this.store.requireIdentity(identity.deviceId)
+      await this.store.requireGeneration(generation)
+      const tokens = await this.reauthorizeRequest(identity, accountToken)
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity.deviceId,
+        ...authorization,
+        ...validateTokens(tokens),
+      })
+    })
   }
 
   private async reauthorizeRequest(identity: HostIdentity, accountToken: string): Promise<TokenPair> {
@@ -470,8 +490,7 @@ export class HostServerApi {
     const generation = await this.store.authorizationGeneration()
     const result = await this.oauthQrAccount(qrId)
     if (result.status !== 'complete') return { status: result.status }
-    const tokens = await this.reauthorizeRequest(identity, result.accountToken)
-    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
+    await this.reauthorizeAndSave(identity, epoch, generation, result.accountToken, {
       authorizationMethod: 'account',
       account: result.account,
     })

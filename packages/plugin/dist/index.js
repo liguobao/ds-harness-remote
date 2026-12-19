@@ -76337,8 +76337,7 @@ var HostServerApi = class {
     const epoch = this.credentialsEpoch;
     const generation = await this.store.authorizationGeneration();
     const login2 = await this.accountLogin(email3, password, verification);
-    const tokens = await this.reauthorizeRequest(identity3, login2.token);
-    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
+    await this.reauthorizeAndSave(identity3, epoch, generation, login2.token, {
       authorizationMethod: "account",
       account: login2.account
     });
@@ -76368,6 +76367,20 @@ var HostServerApi = class {
       throw new AccountTwoFactorRequired(response.challenge, this.baseUrl);
     }
     return validateWebLogin(response);
+  }
+  async reauthorizeAndSave(identity3, epoch, generation, accountToken, authorization) {
+    await this.withRefreshLock(async () => {
+      this.assertCredentialsEpoch(epoch);
+      await this.store.requireIdentity(identity3.deviceId);
+      await this.store.requireGeneration(generation);
+      const tokens = await this.reauthorizeRequest(identity3, accountToken);
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity3.deviceId,
+        ...authorization,
+        ...validateTokens(tokens)
+      });
+    });
   }
   async reauthorizeRequest(identity3, accountToken) {
     try {
@@ -76479,8 +76492,7 @@ var HostServerApi = class {
     const generation = await this.store.authorizationGeneration();
     const result = await this.oauthQrAccount(qrId);
     if (result.status !== "complete") return { status: result.status };
-    const tokens = await this.reauthorizeRequest(identity3, result.accountToken);
-    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
+    await this.reauthorizeAndSave(identity3, epoch, generation, result.accountToken, {
       authorizationMethod: "account",
       account: result.account
     });

@@ -259,6 +259,44 @@ describe('HostServerApi', () => {
     })
   })
 
+  it('fails before submitting reauthorization when credentials change during account login', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-race-'))
+    directories.push(directory)
+    const identity = hostIdentity()
+    const serverUrl = 'https://dsh.r2049.cn'
+    const store = new ServerCredentialStore(directory)
+    await store.save({
+      serverUrl,
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      ...tokens({ accessToken: 'old-access-token-value', refreshToken: 'old-refresh-token-value' }),
+    })
+    const refreshed = {
+      serverUrl,
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account' as const,
+      ...tokens({ accessToken: 'host-refreshed-access', refreshToken: 'host-refreshed-refresh' }),
+    }
+    const fetchMock = vi.fn<typeof fetch>(async input => {
+      const url = String(input)
+      if (url.endsWith('/auth/login')) {
+        await store.save(refreshed)
+        return json({ token: 'web-account-token-value', expiresAt: 123456, account: 'host@example.com', isAdmin: false })
+      }
+      throw new Error(`unexpected fetch: ${url}`)
+    })
+    const api = new HostServerApi(serverUrl, store, fetchMock)
+    await expect(api.reauthorizeWithAccount(identity, 'host@example.com', 'password'))
+      .rejects.toMatchObject({ code: 'CONNECTION_CLOSED' })
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      serverUrl + '/api/v1/auth/login',
+    ])
+    await expect(store.load(serverUrl, identity.deviceId)).resolves.toMatchObject({
+      accessToken: refreshed.accessToken,
+      refreshToken: refreshed.refreshToken,
+    })
+  })
+
   it('supports two-factor verification during reauthorization', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-server-reauthorize-2fa-'))
     directories.push(directory)
