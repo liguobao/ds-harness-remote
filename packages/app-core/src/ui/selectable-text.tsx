@@ -208,8 +208,14 @@ export function TextSelectionSheet({
       rafRef.current = undefined
       const input = inputRef.current
       if (!input) return
-      input.focus()
       if (Platform.OS === 'android') {
+        // Do not call focus() on Android: the preselection is applied
+        // through the native spans below, and programmatically focusing an
+        // EditText inside a still-settling Dialog window can leave that
+        // window without touch focus on some builds (taps and handle
+        // drags inside the sheet then do nothing, and edge swipes fall
+        // through as system back). A user tap focuses the input when they
+        // actually start dragging handles.
         const tag = findNodeHandle(input)
         if (tag !== null && NativeModules.DshProcessText?.revealSelection) {
           NativeModules.DshProcessText.revealSelection(tag, range.start, range.end)
@@ -218,6 +224,7 @@ export function TextSelectionSheet({
         input.setSelection?.(range.start, range.end)
         return
       }
+      input.focus()
       if (range.start > 0 && range.end - range.start > 120) {
         // Scroll to the start of a long anchored block before expanding the selection range on iOS.
         input.setSelection?.(range.start, range.start)

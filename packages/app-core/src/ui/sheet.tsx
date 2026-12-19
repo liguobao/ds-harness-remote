@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Animated,
+  BackHandler,
   Easing,
   KeyboardAvoidingView,
   Modal,
@@ -130,6 +131,8 @@ export function SheetModal({
   visibleRef.current = visible
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  const onRequestCloseRef = useRef(onRequestClose)
+  onRequestCloseRef.current = onRequestClose
   const reduceMotionRef = useRef(reduceMotion)
   reduceMotionRef.current = reduceMotion
   const onDismissRef = useRef(onDismiss)
@@ -286,6 +289,22 @@ export function SheetModal({
       dismissTimerRef.current = undefined
     }
   }, [])
+
+  // A visible sheet must consume Android back (button or predictive-back
+  // swipe) itself instead of letting it fall through to the route below,
+  // which would pop the underlying screen while the sheet is still open.
+  // Handlers run LIFO, so the topmost visible sheet wins; when several
+  // sheets are mounted, only the most recently opened one has
+  // visibleRef.current true at a time (opening one supersedes the others).
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!visibleRef.current) return false
+      ;(onRequestCloseRef.current ?? onCloseRef.current)()
+      return true
+    })
+    return () => subscription.remove()
+  }, [visible])
 
   if (phase === 'unmounted') return null
 
