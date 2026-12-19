@@ -41,7 +41,11 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     return null
   }
 
-  private fun reorderActionModeMenu(menu: android.view.Menu, origin: android.view.View? = null) {
+  private fun reorderActionModeMenu(
+    menu: android.view.Menu,
+    origin: android.view.View? = null,
+    allowExpand: Boolean = false
+  ) {
     try {
       // Remove any previous injected item so repeated prepare/start calls stay idempotent.
       menu.removeItem(RemoteProcessTextModule.EXPAND_SELECTION_MENU_ID)
@@ -50,7 +54,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
       val isEditable = menu.findItem(android.R.id.cut) != null ||
         menu.findItem(android.R.id.paste) != null ||
         (targetTextView is android.widget.EditText && targetTextView.isEnabled && targetTextView.keyListener != null)
-      val shouldShowExpand = !isEditable && RemoteProcessTextModule.canExpandSelection
+      val shouldShowExpand = allowExpand && !isEditable && RemoteProcessTextModule.canExpandSelection
 
       var askAgentItem: android.view.MenuItem? = null
       var copyItem: android.view.MenuItem? = null
@@ -139,7 +143,10 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
 
   override fun onActionModeStarted(mode: android.view.ActionMode?) {
     super.onActionModeStarted(mode)
-    mode?.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get()) }
+    val currentMode = mode ?: return
+    // Only floating ActionModes use the wrapped callback that handles the expand item.
+    val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING
+    currentMode.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand) }
   }
 
   override fun onActionModeFinished(mode: android.view.ActionMode?) {
@@ -156,7 +163,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
         override fun onPrepareActionMode(mode: android.view.ActionMode?, menu: android.view.Menu?): Boolean {
           val result = callback.onPrepareActionMode(mode, menu)
           if (menu != null) {
-            reorderActionModeMenu(menu, actionModeOriginViewRef?.get())
+            reorderActionModeMenu(menu, actionModeOriginViewRef?.get(), true)
           }
           return result
         }
