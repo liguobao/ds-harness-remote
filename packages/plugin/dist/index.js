@@ -81538,9 +81538,6 @@ var AgentAcpClient = class {
   supportsHistoryPagination() {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY);
   }
-  supportsMessageFork() {
-    return this.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY);
-  }
   onSessionArchived(handler) {
     return this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.catalog.changed" && isRecord4(event2.data) && event2.data.backend === "opencode" && event2.data.archived === true && typeof event2.data.sessionId === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(event2.data.sessionId))
@@ -81612,35 +81609,12 @@ var AgentAcpClient = class {
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []);
   }
-  async forkSession(sessionId, backend, signal, options) {
-    let messageId;
-    if (options?.messageId !== void 0) {
-      const trimmed = options.messageId.trim();
-      if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) {
-        throw new RemoteGatewayError("INVALID_MESSAGE", "ACP session/fork messageId must be a non-empty single-line identifier.");
-      }
-      messageId = trimmed;
-    }
-    const result = await this.call("session/fork", {
-      sessionId,
-      backend,
-      ...messageId !== void 0 ? { messageId } : {}
-    }, signal);
+  async forkSession(sessionId, backend, signal) {
+    const result = await this.call("session/fork", { sessionId, backend }, signal);
     const forkedId = readString(result, "sessionId");
     if (forkedId === void 0)
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session/fork did not return sessionId.");
     return { sessionId: forkedId };
-  }
-  async renameSession(sessionId, backend, title, signal) {
-    const trimmed = title.trim();
-    if (!trimmed)
-      throw new RemoteGatewayError("INVALID_MESSAGE", "The session title must not be empty.");
-    const result = await this.call("dsh/sessionRename", { backend, sessionId, title: trimmed }, signal);
-    const confirmedTitle = readString(result, "title");
-    if (confirmedTitle === void 0 || confirmedTitle.trim().length === 0) {
-      throw new RemoteGatewayError("INVALID_RESPONSE", "ACP did not confirm the renamed session title.");
-    }
-    return { sessionId: readString(result, "sessionId") ?? sessionId, title: confirmedTitle };
   }
   async createWorkspace(path, backend, title, signal) {
     const result = await this.call("dsh/workspaceCreate", { backend, path, ...title ? { title } : {} }, signal);
@@ -81753,14 +81727,12 @@ var AgentAcpClient = class {
       ...typeof item.description === "string" ? { description: item.description } : {},
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []) : void 0;
-    const contextUsage = isRecord4(result.contextUsage) && typeof result.contextUsage.used === "number" && Number.isFinite(result.contextUsage.used) && result.contextUsage.used >= 0 && typeof result.contextUsage.size === "number" && Number.isFinite(result.contextUsage.size) && result.contextUsage.size > 0 ? { used: result.contextUsage.used, size: result.contextUsage.size } : void 0;
     return {
       events,
       ...permissionPreset2 ? { permissionPreset: permissionPreset2 } : {},
       ...models ? { models } : {},
       ...modes ? { modes } : {},
       ...commands ? { commands } : {},
-      ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
@@ -111116,7 +111088,7 @@ function imageLengthInFrame(method, params) {
   }
   return total;
 }
-function imageFrameParts(event2, data2, limit) {
+function encodeImageFrameParts(event2, data2, limit) {
   const { method, params } = data2.frame;
   const id7 = randomUUID16();
   const meta3 = imageFragmentSchema.safeParse({ method, id: id7, index: 0, count: 2 }).data;
@@ -111138,10 +111110,15 @@ function imageFrameParts(event2, data2, limit) {
       imageFragment: { ...meta3, index, count },
       frame: { method: "dsh/imageFragment", params: json2.slice(index * size2, (index + 1) * size2) }
     };
-    if (encodeMessage(createEvent(event2, part)).length > limit) return;
-    parts.push(part);
+    const message = createEvent(event2, part);
+    const bytes = encodeMessage(message);
+    if (bytes.byteLength > limit) return;
+    parts.push({ data: part, encoded: { message, bytes } });
   }
   return parts;
+}
+function imageFrameParts(event2, data2, limit) {
+  return encodeImageFrameParts(event2, data2, limit)?.map((part) => part.data);
 }
 
 // packages/plugin/src/compact-bot-round.ts
@@ -111707,6 +111684,17 @@ var PeerTransferStore = class {
   }
 };
 
+// packages/plugin/src/encoded-message.ts
+var encodedPublishHandlers = /* @__PURE__ */ new WeakMap();
+function attachEncodedPublish(publish, publishEncoded) {
+  encodedPublishHandlers.set(publish, publishEncoded);
+  return publish;
+}
+function publishWithEncoded(publish, event2, data2, encoded) {
+  const fast = encodedPublishHandlers.get(publish);
+  return fast !== void 0 ? fast(event2, data2, encoded) : publish(event2, data2);
+}
+
 // packages/plugin/src/codex/peer-bridge.ts
 var streamOpenSchema = external_exports.object({
   streamId: external_exports.string().min(1).max(128),
@@ -111927,11 +111915,18 @@ var CodexPeerBridge = class {
   }
   async publishFrame(data2) {
     const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES;
-    const parts = encodeMessage(createEvent("codex.app.frame", data2)).byteLength <= limit ? [data2] : imageFrameParts("codex.app.frame", data2, limit);
+    const eventMessage = createEvent("codex.app.frame", data2);
+    const encodedEvent = encodeMessage(eventMessage);
+    if (encodedEvent.byteLength <= limit) {
+      this.requireOpen();
+      await publishWithEncoded(this.publish, "codex.app.frame", data2, { message: eventMessage, bytes: encodedEvent });
+      return true;
+    }
+    const parts = encodeImageFrameParts("codex.app.frame", data2, limit);
     if (!parts) return false;
     for (const part of parts) {
       this.requireOpen();
-      await this.publish("codex.app.frame", part);
+      await publishWithEncoded(this.publish, "codex.app.frame", part.data, part.encoded);
     }
     return true;
   }
@@ -124170,8 +124165,10 @@ var AcpPeerBridge = class {
       for await (const value of source) {
         if (controller.signal.aborted || this.closed || this.streams.get(streamId)?.token !== token) break;
         const data2 = { streamId, frame: { method: "dsh/workspaceTool", params: { value } } };
-        if (encodeMessage(createEvent("agent.acp.frame", data2)).byteLength > this.maxSecureMessageBytes()) throw new Error("Oversized workspace tool frame");
-        await this.publish("agent.acp.frame", data2);
+        const eventMessage = createEvent("agent.acp.frame", data2);
+        const encodedEvent = encodeMessage(eventMessage);
+        if (encodedEvent.byteLength > this.maxSecureMessageBytes()) throw new Error("Oversized workspace tool frame");
+        await publishWithEncoded(this.publish, "agent.acp.frame", data2, { message: eventMessage, bytes: encodedEvent });
       }
     } catch {
       reason = "failed";
@@ -124266,7 +124263,17 @@ var AcpPeerBridge = class {
     const closed = this.transfers.close(params.transferId) || controller !== void 0;
     return { closed, transferId: params.transferId };
   }
-  async publishInbound(sessionId, frame, replayed = false) {
+  prepareInbound(sessionId, frame, replayed = false) {
+    const data2 = {
+      streamId: `session:${sessionId}`,
+      frame,
+      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
+      ...replayed ? { replayed: true } : {}
+    };
+    const message = createEvent("agent.acp.frame", data2);
+    return { data: data2, encoded: { message, bytes: encodeMessage(message) } };
+  }
+  async publishInbound(sessionId, frame, replayed = false, prepared) {
     if (this.closed) throw new RpcError("ACP_CONNECTION_CLOSED", "The ACP connection is closed.");
     const streamIds = [...this.streams.entries()].filter(([id7, entry2]) => !this.toolControllers.has(id7) && entry2.sessionId === sessionId).map(([streamId]) => streamId);
     if (streamIds.length === 0) {
@@ -124274,14 +124281,9 @@ var AcpPeerBridge = class {
         method: frame.method
       });
     }
-    const data2 = {
-      streamId: `session:${sessionId}`,
-      frame,
-      hostTurnActive: this.domain.hasTurnInFlight(sessionId),
-      ...replayed ? { replayed: true } : {}
-    };
+    const inbound = prepared ?? this.prepareInbound(sessionId, frame, replayed);
     const limit = this.maxSecureMessageBytes();
-    const parts = encodeMessage(createEvent("agent.acp.frame", data2)).byteLength <= limit ? [data2] : imageFrameParts("agent.acp.frame", data2, limit);
+    const parts = inbound.encoded.bytes.byteLength <= limit ? [inbound] : encodeImageFrameParts("agent.acp.frame", inbound.data, limit);
     if (!parts) {
       for (const streamId of streamIds) {
         this.streams.delete(streamId);
@@ -124293,7 +124295,7 @@ var AcpPeerBridge = class {
     try {
       for (const part of parts) {
         if (this.closed) return;
-        await this.publish("agent.acp.frame", part);
+        await publishWithEncoded(this.publish, "agent.acp.frame", part.data, part.encoded);
       }
     } catch (error62) {
       this.logger?.warn("ACP frame publish failed", {
@@ -126654,7 +126656,10 @@ var AcpRemoteGateway = class {
   async publishToSession(sessionId, frame, originFrame) {
     const ownerId = this.sessionOwners.get(sessionId);
     const owner = ownerId === void 0 ? void 0 : this.peers.get(ownerId);
-    const oversized = isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId, owner));
+    const maxBytes2 = this.sessionMaxSecureMessageBytes(sessionId, owner);
+    const outbound = owner !== void 0 && originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
+    const prepared = owner !== void 0 && outbound === frame && typeof owner.prepareInbound === "function" ? owner.prepareInbound(sessionId, frame) : void 0;
+    const oversized = prepared !== void 0 ? prepared.encoded.bytes.byteLength > maxBytes2 || prepared.encoded.bytes.byteLength + MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES > maxBytes2 && isOversizedAcpFrame(sessionId, frame, maxBytes2) : isOversizedAcpFrame(sessionId, frame, maxBytes2);
     if (!oversized) this.recordTurnCatchUp(sessionId, frame);
     if (owner === void 0) {
       if (oversized) {
@@ -126667,9 +126672,8 @@ var AcpRemoteGateway = class {
       this.bufferFrame(sessionId, frame, originFrame?.origin);
       return;
     }
-    const outbound = originFrame !== void 0 && ownerId === originFrame.origin.connectionId && (originFrame.origin.peer === void 0 || owner === originFrame.origin.peer) ? originFrame.build() : frame;
     try {
-      await owner.publishInbound(sessionId, outbound);
+      await owner.publishInbound(sessionId, outbound, false, prepared);
     } catch (error62) {
       if (oversized || isResponseTooLarge(error62)) {
         const list2 = this.turnCatchUp.get(sessionId);
@@ -127442,6 +127446,7 @@ function errorCode3(error62) {
   return "CURSOR_UNAVAILABLE";
 }
 var OVERSIZED_FRAME_ERROR_CODES = /* @__PURE__ */ new Set(["RESPONSE_TOO_LARGE", "FRAME_TOO_LARGE", "PAYLOAD_TOO_LARGE"]);
+var MAX_ACP_REPLAY_ENVELOPE_DELTA_BYTES = 24;
 function isOversizedAcpFrame(sessionId, frame, maxBytes2 = MAX_SECURE_MESSAGE_BYTES) {
   return encodeMessage(createEvent("agent.acp.frame", {
     streamId: `session:${sessionId}`,
@@ -130381,7 +130386,7 @@ var ConnectionController = class {
     }
     const router = this.createRouter(
       { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
-      (message) => this.sendTo(connectionId, channel, message)
+      (message, encoded) => this.sendTo(connectionId, channel, message, encoded)
     );
     const connection = {
       channel,
@@ -130435,7 +130440,9 @@ var ConnectionController = class {
     return connection?.channel.mode ?? (connection === void 0 ? "Disconnected" : "Relay");
   }
   async send(message) {
-    await Promise.all([...this.active.values()].map((connection) => this.sendConnection(connection, message)));
+    if (this.active.size === 0) return;
+    const encoded = encodeMessage(message);
+    await Promise.all([...this.active.values()].map((connection) => this.sendConnection(connection, message, encoded)));
   }
   revoke(deviceId) {
     const operation = this.acceptQueue.then(async () => {
@@ -130464,27 +130471,26 @@ var ConnectionController = class {
     try {
       const response = await connection.router.handle(message);
       if (!this.isActive(connection)) return;
-      const responseBytes = encodeMessage(response).byteLength;
-      let outbound;
+      const encodedResponse = encodeMessage(response);
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES;
-      if (responseBytes <= limit) {
-        outbound = response;
+      if (encodedResponse.byteLength <= limit) {
+        await this.deliverToChannel(connection.channel, response, encodedResponse);
       } else {
         const endpoint = extractEndpoint(message);
         this.logger?.warn("host response exceeds secure channel", {
           endpoint,
-          bytes: responseBytes,
+          bytes: encodedResponse.byteLength,
           limit
         });
-        outbound = createRpcError(
+        const outbound = createRpcError(
           message.id,
           "RESPONSE_TOO_LARGE",
           "The Host response is too large for the secure Remote channel. Request a smaller page.",
           { maxBytes: limit },
           true
         );
+        await connection.channel.send(outbound);
       }
-      await connection.channel.send(outbound);
     } catch (error62) {
       this.logger?.warn("peer message handling failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
@@ -130493,19 +130499,26 @@ var ConnectionController = class {
       await this.disconnect(connection);
     }
   }
-  async sendTo(connectionId, channel, message) {
+  async sendTo(connectionId, channel, message, encoded) {
     const connection = this.active.get(connectionId);
     if (connection === void 0 || connection.channel !== channel) {
       throw new Error("peer channel is not active");
     }
-    await this.sendConnection(connection, message);
+    await this.sendConnection(connection, message, encoded);
   }
-  async sendConnection(connection, message) {
+  async deliverToChannel(channel, message, encoded) {
+    if (encoded !== void 0 && channel.sendEncoded !== void 0) {
+      await channel.sendEncoded(message, encoded);
+    } else {
+      await channel.send(message);
+    }
+  }
+  async sendConnection(connection, message, encoded) {
     if (!this.isActive(connection)) {
       throw new Error("peer channel is not active");
     }
     try {
-      await connection.channel.send(message);
+      await this.deliverToChannel(connection.channel, message, encoded);
     } catch (error62) {
       this.logger?.warn("peer send failed; disconnecting", {
         peerDeviceId: shortId2(connection.channel.peerDeviceId),
@@ -132871,9 +132884,12 @@ var ServerNoiseChannel = class {
     this.incoming.enableLargeMessages();
     this.outgoing.enableLargeMessages();
   }
-  async send(message) {
+  send(message) {
+    if (this.closed) return Promise.reject(new Error("secure channel is closed"));
+    return this.sendEncoded(message, encodeMessage(message));
+  }
+  async sendEncoded(message, encoded) {
     if (this.closed) throw new Error("secure channel is closed");
-    const encoded = encodeMessage(message);
     const priority = this.mode === "Relay" && (message.type !== "rpc.response" || encoded.byteLength <= LARGE_RPC_RESPONSE_PRIORITY_THRESHOLD_BYTES) ? "high" : "normal";
     await this.sends.run(encoded.byteLength, async () => {
       try {
@@ -134881,11 +134897,13 @@ var HarnessRemoteBridge = class {
           hasValue: true,
           ...value === void 0 ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value) : value }
         };
-        if (encodeMessage(createEvent("harness.remote.frame", frame)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+        const eventMessage = createEvent("harness.remote.frame", frame);
+        const encodedEvent = encodeMessage(eventMessage);
+        if (encodedEvent.byteLength > MAX_SECURE_MESSAGE_BYTES) {
           if (!transferFrames) throw new Error("Oversized Harness Remote frame");
           await this.transferStreamFrame(frame, signal);
         } else {
-          await this.publish("harness.remote.frame", frame);
+          await publishWithEncoded(this.publish, "harness.remote.frame", frame, { message: eventMessage, bytes: encodedEvent });
         }
       }
       if (signal.aborted) reason = "cancelled";
@@ -137969,19 +137987,33 @@ var HostPluginRuntime = class {
     const sessionTransfer = transferServices && new SessionTransferHost(transferServices, () => this.sessionListCache?.invalidate());
     this.connections = new ConnectionController(this.identities, (context, send) => {
       let hive;
-      const codex = this.codex.createPeer(context, async (event2, data2) => {
-        if (!hive?.consume(data2)) await send(createEvent(event2, data2));
-      });
-      const cursor3 = this.acp.createPeer(context, async (event2, data2) => {
-        if ("streamId" in data2 && hive?.consumeAcp(data2)) return;
-        await send(createEvent(event2, data2));
-      });
+      const codex = this.codex.createPeer(context, attachEncodedPublish(
+        async (event2, data2) => {
+          if (!hive?.consume(data2)) await send(createEvent(event2, data2));
+        },
+        async (_event, data2, preEncoded) => {
+          if (!hive?.consume(data2)) await send(preEncoded.message, preEncoded.bytes);
+        }
+      ));
+      const cursor3 = this.acp.createPeer(context, attachEncodedPublish(
+        async (event2, data2) => {
+          if ("streamId" in data2 && hive?.consumeAcp(data2)) return;
+          await send(createEvent(event2, data2));
+        },
+        async (_event, data2, preEncoded) => {
+          if ("streamId" in data2 && hive?.consumeAcp(data2)) return;
+          await send(preEncoded.message, preEncoded.bytes);
+        }
+      ));
       const peerGateway = this.localGateway?.createPeer?.() ?? this.localGateway;
       const uploadDispatcher = this.pluginRoutes?.(peerGateway?.peer);
       const uploadBridge = uploadDispatcher === void 0 ? void 0 : new PluginRouteBridge(uploadDispatcher, this.logger);
       const harnessRemote = peerGateway?.supportsCarrier === true ? new HarnessRemoteBridge(
         peerGateway,
-        (event2, data2) => send(createEvent(event2, data2)),
+        attachEncodedPublish(
+          (event2, data2) => send(createEvent(event2, data2)),
+          (_event, _data, preEncoded) => send(preEncoded.message, preEncoded.bytes)
+        ),
         this.logger,
         this.harnessVersion,
         new TerminalPolicy(() => this.terminalEnabled, context.peerDeviceId, this.terminalOwners),
