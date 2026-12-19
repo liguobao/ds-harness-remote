@@ -209,13 +209,13 @@ export function TextSelectionSheet({
       const input = inputRef.current
       if (!input) return
       if (Platform.OS === 'android') {
-        // Do not call focus() on Android: the preselection is applied
-        // through the native spans below, and programmatically focusing an
-        // EditText inside a still-settling Dialog window can leave that
-        // window without touch focus on some builds (taps and handle
-        // drags inside the sheet then do nothing, and edge swipes fall
-        // through as system back). A user tap focuses the input when they
-        // actually start dragging handles.
+        // Focus is required on Android for selection handles to appear (the
+        // input stays enabled but keyboard-less, see editable below). The
+        // earlier focus removal assumed a still-settling Dialog would lose
+        // touch focus; on ColorOS/Android 16 the opposite happened: without
+        // focus the handles never render and the preselection cannot be
+        // adjusted. showSoftInputOnFocus={false} keeps the keyboard away.
+        input.focus()
         const tag = findNodeHandle(input)
         if (tag !== null && NativeModules.DshProcessText?.revealSelection) {
           NativeModules.DshProcessText.revealSelection(tag, range.start, range.end)
@@ -377,7 +377,14 @@ export function TextSelectionSheet({
             accessibilityLabel={strings.messageActions.selectText}
             value={activeText}
             multiline
-            editable={false}
+            // Android: editable={false} maps to View.isEnabled=false in RN,
+            // which kills focus and therefore the selection handles — the
+            // sheet exists precisely to re-select text. Keep the input
+            // enabled (handles work, keyboard suppressed via
+            // showSoftInputOnFocus) and reject every edit by resetting to
+            // the snapshot in onChangeText. iOS keeps editable={false},
+            // where selection handles do not need focus.
+            editable={Platform.OS === 'android'}
             showSoftInputOnFocus={false}
             contextMenuHidden={false}
             scrollEnabled
