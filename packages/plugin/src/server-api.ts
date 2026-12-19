@@ -258,26 +258,7 @@ export class HostServerApi {
     this.bindIdentity(identity)
     const epoch = this.credentialsEpoch
     const generation = await this.store.authorizationGeneration()
-    const account = email.trim()
-    if (verification === undefined && (account.length === 0 || password.length === 0)) {
-      throw new ServerApiError('INVALID_MESSAGE', 'Email and password are required.', false)
-    }
-    if (verification !== undefined && verification.serverUrl !== this.baseUrl) {
-      throw new ServerApiError('TWO_FACTOR_EXPIRED', 'The Server changed. Sign in again.', false)
-    }
-    const response = await this.publicRequest<unknown>(verification === undefined ? '/api/v1/auth/login' : '/api/v1/auth/2fa/verify', {
-      method: 'POST',
-      body: JSON.stringify(verification === undefined
-        ? { email: account, password }
-        : { challenge: verification.challenge, code: verification.code }),
-    })
-    if (verification === undefined && isAccountRecord(response) && response.twoFactorRequired === true) {
-      if (typeof response.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.challenge)) {
-        throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid two-factor challenge.', false)
-      }
-      throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
-    }
-    const login = validateWebLogin(response)
+    const login = await this.accountLogin(email, password, verification)
     const authorization = {
       accountToken: login.token,
       account: login.account,
@@ -299,6 +280,86 @@ export class HostServerApi {
       account: login.account,
       expiresAt: login.expiresAt,
       isAdmin: login.isAdmin,
+    }
+  }
+
+  /**
+   * Renew device credentials for the exact existing identity without enrolling
+   * a new device or rotating local keys. Unsupported Servers fail closed with
+   * REAUTHORIZE_UNSUPPORTED instead of falling back to registration.
+   */
+  async reauthorizeWithAccount(
+    identity: HostIdentity,
+    email: string,
+    password: string,
+    verification?: AccountVerification,
+  ): Promise<DeviceAuthorization> {
+    this.bindIdentity(identity)
+    const epoch = this.credentialsEpoch
+    const generation = await this.store.authorizationGeneration()
+    const login = await this.accountLogin(email, password, verification)
+    const tokens = await this.reauthorizeRequest(identity, login.token)
+    await this.saveTokens(identity, epoch, generation, validateTokens(tokens), {
+      authorizationMethod: 'account',
+      account: login.account,
+    })
+    return {
+      method: 'account',
+      account: login.account,
+      expiresAt: login.expiresAt,
+      isAdmin: login.isAdmin,
+    }
+  }
+
+  private async accountLogin(
+    email: string,
+    password: string,
+    verification?: AccountVerification,
+  ): Promise<WebLoginResponse> {
+    const account = email.trim()
+    if (verification === undefined && (account.length === 0 || password.length === 0)) {
+      throw new ServerApiError('INVALID_MESSAGE', 'Email and password are required.', false)
+    }
+    if (verification !== undefined && verification.serverUrl !== this.baseUrl) {
+      throw new ServerApiError('TWO_FACTOR_EXPIRED', 'The Server changed. Sign in again.', false)
+    }
+    const response = await this.publicRequest<unknown>(verification === undefined ? '/api/v1/auth/login' : '/api/v1/auth/2fa/verify', {
+      method: 'POST',
+      body: JSON.stringify(verification === undefined
+        ? { email: account, password }
+        : { challenge: verification.challenge, code: verification.code }),
+    })
+    if (verification === undefined && isAccountRecord(response) && response.twoFactorRequired === true) {
+      if (typeof response.challenge !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(response.challenge)) {
+        throw new ServerApiError('INVALID_MESSAGE', 'The Server returned an invalid two-factor challenge.', false)
+      }
+      throw new AccountTwoFactorRequired(response.challenge, this.baseUrl)
+    }
+    return validateWebLogin(response)
+  }
+
+  private async reauthorizeRequest(identity: HostIdentity, accountToken: string): Promise<TokenPair> {
+    try {
+      return await this.publicRequest<TokenPair>('/api/v1/devices/reauthorize', {
+        method: 'POST',
+        body: JSON.stringify({
+          v: 1,
+          device: this.deviceDescriptor(identity),
+        }),
+      }, accountToken)
+    } catch (error) {
+      if (error instanceof ServerApiError && error.status === 404
+        && (error.code !== 'DEVICE_NOT_FOUND' || error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) {
+        throw new ServerApiError(
+          'REAUTHORIZE_UNSUPPORTED',
+          'This Server does not support reauthorizing an existing device. No new device was enrolled.',
+          false,
+          404,
+          undefined,
+          error.reason,
+        )
+      }
+      throw error
     }
   }
 

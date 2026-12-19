@@ -18,6 +18,31 @@
 
 已有设备数据保持兼容。升级前已经消耗的 token 没有恢复元数据，无法恢复；已撤销或过期的凭据仍需重新登录。仅更新 Plugin 不会增加此 Server 行为。恢复元数据不保存明文 bearer token，详见 [刷新协议](../../docs/protocol.md#82-refresh)。
 
+## 无头 Host 重新授权
+
+Headless Host 的 refresh token 过期后，可用已有身份重新取得设备凭据而不登记新设备：
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <webAccountToken>
+```
+
+请求 body 与 `/api/v1/devices/register` 相同；Server 仅在该 `deviceId` 已存在、未撤销且 `role` /
+`identityKey` 完全匹配时签发新 token pair，并保留原身份，使已配对客户端继续信任原公钥。
+记录缺失返回 `404 DEVICE_NOT_FOUND`，已撤销返回 `403 DEVICE_REVOKED`，身份不匹配返回
+`409 PEER_IDENTITY_MISMATCH`，均不会创建新设备。旧版 Server 返回 `404 METHOD_NOT_FOUND`，
+插件会 fail-closed 报告不支持而不会回退普通注册。
+
+本机可直接运行：
+
+```bash
+DSH_REMOTE_SERVER=https://remote.example.com \
+  ds-harness-remote reauthorize --email owner@example.com
+```
+
+命令只读取已有 Host 身份，不会创建新身份；成功后重启 Harness 实例即可上线。详见
+[Host 插件接入指南](../../docs/plugin-integration.md#55-已有设备的重新授权不新建登记)。
+
 ## Docker 部署
 
 使用官方最新版镜像（`latest`）：

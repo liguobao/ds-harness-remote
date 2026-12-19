@@ -281,6 +281,29 @@ Authorization: Bearer <currentDeviceAccessToken>
 deviceId 或相同 role，并为新角色签发独立 token pair、同步同账号 membership。
 角色切换只复用账号归属，不得复用 Host/Client 私钥或 device token。
 
+### 8.1.3 重新授权已有设备
+
+长期离线的设备可能因 refresh token 过期而需要重新取得设备凭据，但已有配对客户端仍固定其
+`identityKey`。此类恢复不得通过普通注册接口隐式创建新记录，而使用显式重新授权：
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <webAccountToken>
+```
+
+请求 body 与响应 schema 同 §8.1。Server 必须要求账号会话鉴权，并且仅当该 `deviceId`
+已存在、未撤销且 `role` 与 `identityKey` 完全匹配时签发新的 token pair；成功时保留原设备身份
+（客户端固定的公钥继续有效），清除该设备旧 token 并关闭其现有控制连接。
+
+- 记录不存在：`404 DEVICE_NOT_FOUND`，不得创建新设备；
+- 记录已撤销：`403 DEVICE_REVOKED`，不得清除撤销墓碑或更换密钥；
+- `role` 或 `identityKey` 不匹配：`409 PEER_IDENTITY_MISMATCH`；
+- 未使用账号会话：`401 ACCOUNT_AUTH_REQUIRED`。
+
+该操作不得作为普通注册的替代：普通注册仍可按 §8.1 首次登记，重新授权仅面向已存在身份。
+旧版 Server 不认识该路由时返回 `404 METHOD_NOT_FOUND`；Client 必须 fail-closed 并报告不支持，
+不得回退到 `/api/v1/devices/register`，也不得在本地轮换 `deviceId` 或密钥。
+
 ### 8.2 Refresh
 
 `POST /api/v1/auth/refresh`

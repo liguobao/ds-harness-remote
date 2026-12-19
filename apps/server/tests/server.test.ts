@@ -280,6 +280,82 @@ describe('account and device authorization', () => {
     expect(twice.status).toBe(403)
     expect(twice.data.error.code).toBe('DEVICE_REVOKED')
   })
+  it('reauthorizes an existing device without enrolling missing, mismatched or revoked identities', async () => {
+    const host = await device('host')
+    const descriptor = {
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      name: 'renamed-headless-host',
+      role: 'host' as const,
+      platform: host.platform,
+      clientVersion: host.clientVersion,
+    }
+    const anonymous = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor })
+    expect(anonymous.status).toBe(401)
+    expect(anonymous.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+    const deviceToken = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, host.accessToken)
+    expect(deviceToken.status).toBe(401)
+    expect(deviceToken.data.error.code).toBe('ACCOUNT_AUTH_REQUIRED')
+
+    const renewed = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, accountToken)
+    expect(renewed.status).toBe(200)
+    expect(renewed.data).toMatchObject({
+      accessToken: expect.any(String),
+      accessTokenExpiresAt: expect.any(Number),
+      refreshToken: expect.any(String),
+      refreshTokenExpiresAt: expect.any(Number),
+    })
+    expect((await request('/me', 'GET', undefined, renewed.data.accessToken)).data).toMatchObject({
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      role: 'host',
+      name: 'renamed-headless-host',
+    })
+    const stale = await request('/me', 'GET', undefined, host.accessToken)
+    expect(stale.status).toBe(401)
+    expect(stale.data.error.code).toBe('AUTH_INVALID')
+    const devices = await request('/account/devices', 'GET', undefined, accountToken)
+    expect(devices.data.items).toHaveLength(1)
+    expect(devices.data.items[0]).toMatchObject({ deviceId: host.deviceId, identityKey: host.identityKey })
+
+    const missingDescriptor = {
+      ...descriptor,
+      deviceId: randomUUID(),
+      identityKey: generateKeyPair().publicKey,
+    }
+    const missing = await request('/devices/reauthorize', 'POST', { v: 1, device: missingDescriptor }, accountToken)
+    expect(missing.status).toBe(404)
+    expect(missing.data.error.code).toBe('DEVICE_NOT_FOUND')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items).toHaveLength(1)
+
+    const changedKey = await request('/devices/reauthorize', 'POST', {
+      v: 1,
+      device: { ...descriptor, identityKey: generateKeyPair().publicKey },
+    }, accountToken)
+    expect(changedKey.status).toBe(409)
+    expect(changedKey.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+    const changedRole = await request('/devices/reauthorize', 'POST', {
+      v: 1,
+      device: { ...descriptor, role: 'client' },
+    }, accountToken)
+    expect(changedRole.status).toBe(409)
+    expect(changedRole.data.error.code).toBe('PEER_IDENTITY_MISMATCH')
+    expect((await request('/account/devices', 'GET', undefined, accountToken)).data.items[0]).toMatchObject({
+      deviceId: host.deviceId,
+      identityKey: host.identityKey,
+      name: 'renamed-headless-host',
+    })
+
+    expect((await request(`/account/devices/${host.deviceId}`, 'DELETE', undefined, accountToken)).status).toBe(200)
+    const revoked = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor }, accountToken)
+    expect(revoked.status).toBe(403)
+    expect(revoked.data.error.code).toBe('DEVICE_REVOKED')
+
+    const extra = await request('/devices/reauthorize', 'POST', { v: 1, device: descriptor, extra: true }, accountToken)
+    expect(extra.status).toBe(400)
+    expect(extra.data.error.code).toBe('INVALID_MESSAGE')
+  })
+
   it('closes an online device socket and rejects its refresh token after revocation', async () => {
     const target = await device('host')
     const wire = await socket(target)
