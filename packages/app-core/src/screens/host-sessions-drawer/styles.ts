@@ -241,6 +241,10 @@ export const createStyles = (colors: ThemeColors) =>
       borderColor: colors.outline,
     },
     workspaceRowCardSingle: {
+      // Keep borderBottomWidth numeric across expand/collapse transitions:
+      // removing it passes Float.NaN into RN Android BorderInsets and blanks
+      // overflow: 'hidden' views during clipToPaddingBox.
+      borderBottomWidth: colors.outlineWidth,
       ...continuousRadius(radius.xl),
     },
     workspaceRowCardTop: {
@@ -279,8 +283,12 @@ export const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       marginHorizontal: spacing.md,
       backgroundColor: colors.card,
+      borderColor: colors.outline,
       borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderRightWidth: 0,
+      borderBottomWidth: 0,
+      borderLeftWidth: 0,
       overflow: 'hidden',
     },
     groupedSessionRow: {
@@ -303,12 +311,26 @@ export const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    sessionRowSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
+    sessionRowSelected: {
+      backgroundColor: colors.primarySoft,
+      ...(colors.outlineWidth > 0
+        ? {
+            borderRightWidth: colors.outlineWidth,
+            borderBottomWidth: colors.outlineWidth,
+            borderLeftWidth: colors.outlineWidth,
+            borderColor: colors.outline,
+          }
+        : {}),
+    },
     sessionRowDragging: {
       backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,
-      borderWidth: 1,
+      borderTopWidth: 1,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      borderLeftWidth: 1,
       borderColor: colors.primary,
+      borderTopColor: colors.primary,
       opacity: 0.9,
     },
     dropTargetAbove: {
