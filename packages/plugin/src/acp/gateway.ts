@@ -999,6 +999,7 @@ export class AcpRemoteGateway {
           ...(cachedMeta?.models !== undefined ? { models: cachedMeta.models } : {}),
           ...(nonEmptyModes ? { modes: nonEmptyModes } : {}),
           ...(cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}),
+          ...(cachedMeta?.contextUsage !== undefined ? { contextUsage: cachedMeta.contextUsage } : {}),
         }
       }
       if (backend !== 'antigravity') {
@@ -1257,6 +1258,10 @@ export class AcpRemoteGateway {
       if (!caps?.sessionCapabilities?.fork) {
         throw new RpcError('METHOD_NOT_ALLOWED', `The ${backend} ACP backend does not support session fork.`)
       }
+      const messageId = typeof call.params.messageId === 'string' ? call.params.messageId.trim() : undefined
+      if (messageId !== undefined && (backend !== 'antigravity' || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== undefined))) {
+        throw new RpcError('METHOD_NOT_ALLOWED', 'Per-message session fork is not supported by this ACP backend.')
+      }
       if (!this.sessionCwds.has(sessionId!)) {
         if (this.requiresCatalogCwd(backend)) {
           await this.catalogSessionCwd(backend, sessionId!)
@@ -1271,7 +1276,11 @@ export class AcpRemoteGateway {
         await acp.call('session/load', { sessionId, cwd: session.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS)
         assertCurrent()
       }
-      const result = await acp.call('session/fork', { sessionId, ...(session ? { cwd: session.cwd } : {}) })
+      const result = await acp.call('session/fork', {
+        sessionId,
+        ...(session ? { cwd: session.cwd } : {}),
+        ...(messageId !== undefined ? { _meta: { jetbrains: { air: { fork: { messageId } } } } } : {}),
+      })
       assertCurrent()
       const forkedId = readSessionId(result)
       if (forkedId !== undefined) {
@@ -1481,7 +1490,13 @@ export class AcpRemoteGateway {
       const stopReason = isRecord(result) && typeof result.stopReason === 'string'
         ? result.stopReason
         : 'end_turn'
-      const usage = isRecord(result) ? sanitizeUsage(result.usage) : undefined
+      const primaryUsage = isRecord(result) ? sanitizeUsage(result.usage) : undefined
+      const turnUsage = isRecord(result) && isRecord(result._meta) && isRecord(result._meta.antigravity)
+        ? sanitizeUsage(result._meta.antigravity.turnUsage)
+        : undefined
+      const usage = primaryUsage !== undefined || turnUsage !== undefined
+        ? { ...turnUsage, ...primaryUsage }
+        : undefined
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId)
       this.logger.info('ACP prompt finished', {
         sessionId: shortSessionId(sessionId),
@@ -3241,15 +3256,31 @@ function sanitizeSessionResult(value: unknown): unknown {
 
 function sanitizeUsage(value: unknown): Record<string, number> | undefined {
   if (!isRecord(value)) return undefined
-  const fields = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cachedReadTokens', 'cachedWriteTokens', 'reasoningTokens', 'thoughtTokens', 'totalTokens'] as const
+  const aliases: ReadonlyArray<readonly [string, string]> = [
+    ['inputTokens', 'inputTokens'],
+    ['input_tokens', 'inputTokens'],
+    ['outputTokens', 'outputTokens'],
+    ['output_tokens', 'outputTokens'],
+    ['cacheReadTokens', 'cacheReadTokens'],
+    ['cache_read_tokens', 'cacheReadTokens'],
+    ['cachedReadTokens', 'cacheReadTokens'],
+    ['cached_read_tokens', 'cacheReadTokens'],
+    ['cacheWriteTokens', 'cacheWriteTokens'],
+    ['cache_write_tokens', 'cacheWriteTokens'],
+    ['cachedWriteTokens', 'cacheWriteTokens'],
+    ['cached_write_tokens', 'cacheWriteTokens'],
+    ['reasoningTokens', 'reasoningTokens'],
+    ['reasoning_tokens', 'reasoningTokens'],
+    ['thoughtTokens', 'reasoningTokens'],
+    ['thought_tokens', 'reasoningTokens'],
+    ['totalTokens', 'totalTokens'],
+    ['total_tokens', 'totalTokens'],
+  ]
   const normalized: Record<string, number> = {}
-  for (const field of fields) {
-    const num = value[field]
-    if (typeof num === 'number' && Number.isFinite(num) && num >= 0) {
-      if (field === 'cachedReadTokens' && normalized.cacheReadTokens === undefined) normalized.cacheReadTokens = num
-      else if (field === 'cachedWriteTokens' && normalized.cacheWriteTokens === undefined) normalized.cacheWriteTokens = num
-      else if (field === 'thoughtTokens' && normalized.reasoningTokens === undefined) normalized.reasoningTokens = num
-      else normalized[field] = num
+  for (const [source, target] of aliases) {
+    const num = value[source]
+    if (typeof num === 'number' && Number.isFinite(num) && num >= 0 && normalized[target] === undefined) {
+      normalized[target] = num
     }
   }
   return Object.keys(normalized).length > 0 ? normalized : undefined

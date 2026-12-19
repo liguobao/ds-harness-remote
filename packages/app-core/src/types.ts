@@ -217,6 +217,7 @@ export interface RemoteSession {
   running: boolean
   blank: boolean
   title?: string
+  titleOverridden?: boolean
   parentSessionId?: string
   codexSubagent?: { agentPath: string; kind?: CodexSubagentActivity['kind'] }
   origin?: HarnessRemoteSession['origin']
@@ -283,6 +284,7 @@ export interface ChatItemBase {
 
 export interface ChatMessage extends ChatItemBase {
   codexTurnId?: string
+  acpMessageId?: string
   kind: 'message'
   role: 'user' | 'assistant' | 'system'
   text: string

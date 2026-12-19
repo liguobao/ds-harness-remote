@@ -602,6 +602,15 @@ describe('AgentAcpClient.openStream', () => {
             code: 'INVALID_RESPONSE',
             message: 'Invalid ACP transfer chunk.',
           })
+
+          const forkRpc = vi.fn(async () => ({ sessionId: 'ses-forked' }))
+          const forkClient = new AgentAcpClient({ rpc: forkRpc } as never, ['agent.acp.fork.message.v1'])
+          for (const badId of ['', '   ', 'step\n1']) {
+            await expect(forkClient.forkSession('ses-1', 'antigravity', undefined, { messageId: badId })).rejects.toMatchObject({
+              code: 'INVALID_MESSAGE',
+            })
+          }
+          expect(forkRpc).not.toHaveBeenCalled()
         },
       },
     ])

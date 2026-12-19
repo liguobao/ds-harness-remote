@@ -15,6 +15,11 @@ export interface AcpInitializeMetadata {
       additionalDirectories?: boolean
     }
     steering?: boolean
+    antigravity?: {
+      autoReview?: boolean
+      turnUsage?: boolean
+      tier?: boolean
+    }
   }
   authMethods: AcpAuthMethod[]
 }
@@ -39,6 +44,15 @@ export function parseInitializeMetadata(result: unknown): AcpInitializeMetadata 
   const sessionCaps = isRecord(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord(caps.session_capabilities) ? caps.session_capabilities : undefined
   const rawMeta = isRecord(result._meta) ? result._meta : isRecord(caps._meta) ? caps._meta : undefined
   const steering = isRecord(rawMeta?.steering) && rawMeta.steering.supported === true
+  const rawCapsMeta = isRecord(caps._meta) ? caps._meta : undefined
+  const rawAntigravityMeta = isRecord(rawCapsMeta?.antigravity) ? rawCapsMeta.antigravity : undefined
+  const antigravityMeta = rawAntigravityMeta
+    ? {
+        ...(typeof rawAntigravityMeta.autoReview === 'boolean' ? { autoReview: rawAntigravityMeta.autoReview } : {}),
+        ...(typeof rawAntigravityMeta.turnUsage === 'boolean' ? { turnUsage: rawAntigravityMeta.turnUsage } : {}),
+        ...(typeof rawAntigravityMeta.tier === 'boolean' ? { tier: rawAntigravityMeta.tier } : {}),
+      }
+    : undefined
   const rawInfo = isRecord(result.agentInfo) ? result.agentInfo : undefined
   const authMethods: AcpAuthMethod[] = Array.isArray(result.authMethods)
     ? result.authMethods.flatMap<AcpAuthMethod>(item => {
@@ -95,6 +109,7 @@ export function parseInitializeMetadata(result: unknown): AcpInitializeMetadata 
         },
       } : {}),
       ...(steering ? { steering: true } : {}),
+      ...(antigravityMeta && Object.keys(antigravityMeta).length > 0 ? { antigravity: antigravityMeta } : {}),
     },
     authMethods,
   }

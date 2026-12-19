@@ -1523,7 +1523,13 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
 归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
-`dsh/sessionModels` 响应一致。
+`dsh/sessionModels` 响应一致；若上游回放提供 `usage_update`，响应可附带 `contextUsage: { used, size }`。
+主交互进程在后端宣告 `sessionCapabilities.resume` 时可内部改用 `session/resume` 恢复会话（不重放历史），
+独立历史 reader 仍始终调用 `session/load`；`AntigravityNativeAcpClient` 采用延迟鉴权确认（`deferAuthConfirmation`），
+在真实会话调用成功或返回鉴权错误前保持 `authStatus: "unknown"`。
+Host 声明 `agent.acp.fork.message.v1` 时，`session/fork` 支持可选参数 `messageId`（1–256 字符非空且不含 `\r\n\0`）：
+`antigravity` 后端将其映射为上游 `_meta.jetbrains.air.fork.messageId` 精确按轮次分叉；不支持的后端收到 `messageId`
+时必须 fail-closed 返回 `METHOD_NOT_ALLOWED`，不得静默退回整会话分叉。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。

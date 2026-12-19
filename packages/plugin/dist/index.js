@@ -65483,6 +65483,7 @@ var MIN_REPLAY_WINDOW_MS = 15 * 6e4;
 var MAX_ALPHA_STREAMS_PER_CONNECTION = 16;
 var ACP_SESSION_TOOLS_CAPABILITY = "agent.acp.session.tools.v1";
 var ACP_HISTORY_PAGE_CAPABILITY = "agent.acp.history.page.v1";
+var ACP_FORK_MESSAGE_CAPABILITY = "agent.acp.fork.message.v1";
 var ACP_TOOL_CALL_ENDPOINTS = [
   "workspaceFiles/list",
   "workspaceFiles/stat",
@@ -81537,6 +81538,9 @@ var AgentAcpClient = class {
   supportsHistoryPagination() {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY);
   }
+  supportsMessageFork() {
+    return this.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY);
+  }
   onSessionArchived(handler) {
     return this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.catalog.changed" && isRecord4(event2.data) && event2.data.backend === "opencode" && event2.data.archived === true && typeof event2.data.sessionId === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(event2.data.sessionId))
@@ -81608,12 +81612,35 @@ var AgentAcpClient = class {
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []);
   }
-  async forkSession(sessionId, backend, signal) {
-    const result = await this.call("session/fork", { sessionId, backend }, signal);
+  async forkSession(sessionId, backend, signal, options) {
+    let messageId;
+    if (options?.messageId !== void 0) {
+      const trimmed = options.messageId.trim();
+      if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) {
+        throw new RemoteGatewayError("INVALID_MESSAGE", "ACP session/fork messageId must be a non-empty single-line identifier.");
+      }
+      messageId = trimmed;
+    }
+    const result = await this.call("session/fork", {
+      sessionId,
+      backend,
+      ...messageId !== void 0 ? { messageId } : {}
+    }, signal);
     const forkedId = readString(result, "sessionId");
     if (forkedId === void 0)
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session/fork did not return sessionId.");
     return { sessionId: forkedId };
+  }
+  async renameSession(sessionId, backend, title, signal) {
+    const trimmed = title.trim();
+    if (!trimmed)
+      throw new RemoteGatewayError("INVALID_MESSAGE", "The session title must not be empty.");
+    const result = await this.call("dsh/sessionRename", { backend, sessionId, title: trimmed }, signal);
+    const confirmedTitle = readString(result, "title");
+    if (confirmedTitle === void 0 || confirmedTitle.trim().length === 0) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "ACP did not confirm the renamed session title.");
+    }
+    return { sessionId: readString(result, "sessionId") ?? sessionId, title: confirmedTitle };
   }
   async createWorkspace(path, backend, title, signal) {
     const result = await this.call("dsh/workspaceCreate", { backend, path, ...title ? { title } : {} }, signal);
@@ -81726,12 +81753,14 @@ var AgentAcpClient = class {
       ...typeof item.description === "string" ? { description: item.description } : {},
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []) : void 0;
+    const contextUsage = isRecord4(result.contextUsage) && typeof result.contextUsage.used === "number" && Number.isFinite(result.contextUsage.used) && result.contextUsage.used >= 0 && typeof result.contextUsage.size === "number" && Number.isFinite(result.contextUsage.size) && result.contextUsage.size > 0 ? { used: result.contextUsage.used, size: result.contextUsage.size } : void 0;
     return {
       events,
       ...permissionPreset2 ? { permissionPreset: permissionPreset2 } : {},
       ...models ? { models } : {},
       ...modes ? { modes } : {},
       ...commands ? { commands } : {},
+      ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
@@ -84866,10 +84895,11 @@ var AcpHistoryAccumulator = class {
     if (kind === "user_message_chunk" || kind === "agent_message_chunk" || kind === "agent_message" || thought) {
       const role2 = kind === "user_message_chunk" ? "user" : "assistant";
       const raw = update.content ?? update.text;
+      const messageId = role2 === "assistant" ? sanitizeAcpMessageId(update.messageId) : void 0;
       const blocks = typeof raw === "string" ? [{ type: "text", text: raw }] : acpContentBlocks(raw);
       if (kind === "agent_message" && !blocks.some((block) => block.type === "image")) return true;
       for (const block of blocks) {
-        if (!this.appendMessageBlock(role2, block, thought)) return false;
+        if (!this.appendMessageBlock(role2, block, thought, messageId)) return false;
       }
       return true;
     }
@@ -84943,7 +84973,7 @@ var AcpHistoryAccumulator = class {
     }
     return true;
   }
-  appendMessageBlock(role2, content, thought) {
+  appendMessageBlock(role2, content, thought, messageId) {
     const text = content.type === "text" && typeof content.text === "string" ? content.text : void 0;
     let image;
     if (text === void 0) {
@@ -84969,6 +84999,9 @@ var AcpHistoryAccumulator = class {
       this.afterTools = false;
     }
     this.pending ??= { role: role2, content: [], bytes: MESSAGE_ENVELOPE_OVERHEAD_BYTES };
+    if (role2 === "assistant" && messageId !== void 0) {
+      this.pending.messageId = messageId;
+    }
     if (text === void 0) {
       const ext = image?.mimeType === "image/jpeg" ? "jpg" : image?.mimeType.slice(6);
       const attachmentId = `agy-image:history-${this.sessionId}-${this.emittedCount}-${this.pending.content.length}.${ext}`;
@@ -85030,7 +85063,13 @@ var AcpHistoryAccumulator = class {
     if (!this.pending) return;
     const message = { id: this.nextId(), role: this.pending.role, content: this.pending.content };
     if (this.pending.role === "user") this.pushEvent("user/message", { ...message, source: { kind: "user" } }, true);
-    else this.pushEvent("assistant/message", { turn: this.turn, step: this.step, message: { ...message, source: { kind: "model", provider: this.provider, model: "" } }, stream: [] }, true);
+    else this.pushEvent("assistant/message", {
+      turn: this.turn,
+      step: this.step,
+      ...this.pending.messageId !== void 0 ? { acpMessageId: this.pending.messageId } : {},
+      message: { ...message, source: { kind: "model", provider: this.provider, model: "" } },
+      stream: []
+    }, true);
     this.pending = void 0;
   }
   emitToolResult(tool) {
@@ -85122,6 +85161,12 @@ function formatToolArguments(input4) {
   } catch {
     return "";
   }
+}
+function sanitizeAcpMessageId(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/.test(trimmed)) return void 0;
+  return trimmed;
 }
 function isRecord7(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -86006,6 +86051,7 @@ var AcpVirtualHistory = class {
     }
     const commands = details2.availableCommands ?? details2.commands;
     if (commands !== void 0) session2.availableCommands = commands;
+    if (details2.contextUsage !== void 0) session2.contextUsage = details2.contextUsage;
     if (details2.permissionPreset !== void 0 && isAcpPermissionPreset(details2.permissionPreset) && !this.ctx.selectedPermissions.has(session2.sessionId)) {
       this.ctx.selectedPermissions.set(session2.sessionId, details2.permissionPreset);
     }
@@ -87491,7 +87537,7 @@ async function probeRemoteHostFeatures(client, clientVersion) {
   }
   const sessionFormat = remoteV3 ? 3 : void 0;
   const remoteGateway = remoteV3 || remoteV1;
-  const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_SESSION_TOOLS_CAPABILITY);
+  const anyCustomAcp = workspaceTypes?.some((type) => type.available && type.id !== "codex" && type.id !== "harness") || value.capabilities.some((cap) => cap.startsWith("agent.acp.") && cap.endsWith(".v1") && cap !== "agent.acp.v1" && cap !== "agent.acp.transfer.v1" && cap !== "agent.acp.workspace-files.v1" && cap !== "agent.acp.terminal.v1" && cap !== "agent.acp.history.page.v1" && cap !== ACP_FORK_MESSAGE_CAPABILITY && cap !== ACP_SESSION_TOOLS_CAPABILITY);
   if (!remoteGateway && !codex && !cursor3 && !antigravity && !pi && !opencode && !claude && !hermes && !kimi && !copilot && !anyCustomAcp && !capabilities.has(MODEL_SHARE_CAPABILITY)) {
     throw new ClientModeError("FEATURE_NOT_SUPPORTED", "The remote Host exposes no supported Harness transport.");
   }
@@ -88349,7 +88395,8 @@ var schemas = {
   }).strict(),
   "session/fork": external_exports.object({
     sessionId: id2,
-    backend: backendId.optional()
+    backend: backendId.optional(),
+    messageId: id2.refine((value) => value.trim().length > 0 && !/[\r\n\0]/.test(value)).optional()
   }).strict(),
   "session/set_mode": external_exports.object({
     sessionId: id2,
@@ -117309,6 +117356,13 @@ function parseInitializeMetadata(result) {
   const sessionCaps = isRecord18(caps.sessionCapabilities) ? caps.sessionCapabilities : isRecord18(caps.session_capabilities) ? caps.session_capabilities : void 0;
   const rawMeta = isRecord18(result._meta) ? result._meta : isRecord18(caps._meta) ? caps._meta : void 0;
   const steering = isRecord18(rawMeta?.steering) && rawMeta.steering.supported === true;
+  const rawCapsMeta = isRecord18(caps._meta) ? caps._meta : void 0;
+  const rawAntigravityMeta = isRecord18(rawCapsMeta?.antigravity) ? rawCapsMeta.antigravity : void 0;
+  const antigravityMeta = rawAntigravityMeta ? {
+    ...typeof rawAntigravityMeta.autoReview === "boolean" ? { autoReview: rawAntigravityMeta.autoReview } : {},
+    ...typeof rawAntigravityMeta.turnUsage === "boolean" ? { turnUsage: rawAntigravityMeta.turnUsage } : {},
+    ...typeof rawAntigravityMeta.tier === "boolean" ? { tier: rawAntigravityMeta.tier } : {}
+  } : void 0;
   const rawInfo = isRecord18(result.agentInfo) ? result.agentInfo : void 0;
   const authMethods = Array.isArray(result.authMethods) ? result.authMethods.flatMap((item) => {
     if (!isRecord18(item) || typeof item.id !== "string" || typeof item.name !== "string") return [];
@@ -117350,7 +117404,8 @@ function parseInitializeMetadata(result) {
           ...isRecord18(sessionCaps.additionalDirectories) || sessionCaps.additionalDirectories === true ? { additionalDirectories: true } : {}
         }
       } : {},
-      ...steering ? { steering: true } : {}
+      ...steering ? { steering: true } : {},
+      ...antigravityMeta && Object.keys(antigravityMeta).length > 0 ? { antigravity: antigravityMeta } : {}
     },
     authMethods
   };
@@ -117675,18 +117730,41 @@ var CursorAcpClient = class {
   evictSessionState(sessionId) {
     this.modelStates.delete(sessionId);
     this.sessionCommands.delete(sessionId);
+    this.sessionContextUsage.delete(sessionId);
     this.loadingSessions.delete(sessionId);
     this.reconcilingSessions.delete(sessionId);
   }
   sessionMetadata(sessionId) {
     const state2 = this.modelStates.get(sessionId);
+    const contextUsage = this.lastContextUsage(sessionId);
     return {
       models: state2?.catalog(),
       modes: state2?.modesCatalog(),
-      commands: this.sessionCommands.get(sessionId)
+      commands: this.sessionCommands.get(sessionId),
+      ...contextUsage !== void 0 ? { contextUsage } : {}
     };
   }
+  seedSessionMetadata(sessionId, metadata) {
+    if (metadata?.commands && metadata.commands.length > 0 && !this.sessionCommands.has(sessionId)) {
+      this.sessionCommands.set(sessionId, [...metadata.commands]);
+      if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionCommands.keys().next().value;
+        if (oldest !== void 0) this.sessionCommands.delete(oldest);
+      }
+    }
+    if (metadata?.contextUsage !== void 0 && !this.sessionContextUsage.has(sessionId)) {
+      this.sessionContextUsage.set(sessionId, { ...metadata.contextUsage });
+      if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionContextUsage.keys().next().value;
+        if (oldest !== void 0) this.sessionContextUsage.delete(oldest);
+      }
+    }
+  }
+  lastContextUsage(sessionId) {
+    return this.sessionContextUsage.get(sessionId);
+  }
   sessionCommands = /* @__PURE__ */ new Map();
+  sessionContextUsage = /* @__PURE__ */ new Map();
   initMetadata;
   lastAuthDiagnostic;
   authConfirmed = false;
@@ -117835,9 +117913,10 @@ var CursorAcpClient = class {
       this.write({ jsonrpc: "2.0", method, params });
       return {};
     }
-    const budget = timeoutMs ?? (method === "session/prompt" ? ACP_PROMPT_TIMEOUT_MS : method === "session/load" ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS);
-    const provisionalLoad = Boolean(backend && method === "session/load" && id7 && !this.modelStates.has(id7));
-    const trackingLoad = Boolean(backend && method === "session/load" && id7);
+    const isAttachMethod = method === "session/load" || method === "session/resume";
+    const budget = timeoutMs ?? (method === "session/prompt" ? ACP_PROMPT_TIMEOUT_MS : isAttachMethod ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS);
+    const provisionalLoad = Boolean(backend && isAttachMethod && id7 && !this.modelStates.has(id7));
+    const trackingLoad = Boolean(backend && isAttachMethod && id7);
     if (provisionalLoad && backend && id7) {
       this.modelStates.set(id7, new AcpSessionModelState(backend));
     }
@@ -117846,19 +117925,25 @@ var CursorAcpClient = class {
     try {
       result = await this.request(method, params, budget);
     } catch (error62) {
-      if (provisionalLoad && id7) this.modelStates.delete(id7);
+      if (provisionalLoad && id7) {
+        this.modelStates.delete(id7);
+        this.sessionContextUsage.delete(id7);
+      }
       throw error62;
     } finally {
       if (trackingLoad && id7) this.loadingSessions.delete(id7);
     }
-    if (backend && (method === "session/new" || method === "session/load" || method === "session/fork")) {
+    if (backend && (method === "session/new" || isAttachMethod || method === "session/fork")) {
       const returnedId = isRecord20(result) && typeof result.sessionId === "string" ? result.sessionId : void 0;
-      const sessionId = method === "session/load" ? id7 : returnedId;
+      const sessionId = isAttachMethod ? id7 : returnedId;
       if (!this.ready || !sessionId || returnedId && returnedId !== sessionId) {
-        if (provisionalLoad && id7) this.modelStates.delete(id7);
+        if (provisionalLoad && id7) {
+          this.modelStates.delete(id7);
+          this.sessionContextUsage.delete(id7);
+        }
         throw new CursorAcpError("ACP_INVALID_SESSION", "ACP returned an invalid session.");
       }
-      const state2 = (method === "session/load" ? this.modelStates.get(sessionId) : void 0) ?? new AcpSessionModelState(backend);
+      const state2 = (isAttachMethod ? this.modelStates.get(sessionId) : void 0) ?? new AcpSessionModelState(backend);
       state2.update(result);
       this.modelStates.set(sessionId, state2);
       if (this.options.enforceSafeSessionDefaults && state2.hasUnsafeState()) {
@@ -117867,6 +117952,7 @@ var CursorAcpClient = class {
         } catch (err5) {
           this.modelStates.delete(sessionId);
           this.sessionCommands.delete(sessionId);
+          this.sessionContextUsage.delete(sessionId);
           this.markAuthConfirmed();
           throw new CursorAcpError("COPILOT_UNSAFE_SESSION_STATE", err5 instanceof Error ? err5.message : String(err5), { cause: err5 });
         }
@@ -117902,6 +117988,7 @@ var CursorAcpClient = class {
     this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
+    this.sessionContextUsage.clear();
     this.loadingSessions.clear();
     this.reconcilingSessions.clear();
     this.rpc.failPending(new CursorAcpError(this.code("CLOSED"), `${this.adapterLabel} ACP was closed.`));
@@ -117979,6 +118066,7 @@ var CursorAcpClient = class {
       this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
+      this.sessionContextUsage.clear();
       this.loadingSessions.clear();
       this.reconcilingSessions.clear();
       this.rpc.failPending(new CursorAcpError(this.code("ACP_EXITED"), `${this.adapterLabel} ACP exited unexpectedly.`));
@@ -118019,6 +118107,7 @@ var CursorAcpClient = class {
       this.authConfirmed = false;
       this.modelStates.clear();
       this.sessionCommands.clear();
+      this.sessionContextUsage.clear();
       this.loadingSessions.clear();
       this.reconcilingSessions.clear();
       if (this.process === child) this.process = void 0;
@@ -118071,6 +118160,17 @@ var CursorAcpClient = class {
             }
           }
         };
+      } else if (isRecord20(params.update) && params.update.sessionUpdate === "usage_update") {
+        const used = params.update.used;
+        const size2 = params.update.size;
+        if (typeof used === "number" && Number.isFinite(used) && used >= 0 && typeof size2 === "number" && Number.isFinite(size2) && size2 > 0) {
+          this.sessionContextUsage.delete(params.sessionId);
+          this.sessionContextUsage.set(params.sessionId, { used, size: size2 });
+          if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+            const oldest = this.sessionContextUsage.keys().next().value;
+            if (oldest !== void 0) this.sessionContextUsage.delete(oldest);
+          }
+        }
       } else if (isRecord20(params.update) && params.update.sessionUpdate === "available_commands_update") {
         this.sessionCommands.delete(params.sessionId);
         this.sessionCommands.set(params.sessionId, parseAvailableCommands(params.update, backend));
@@ -118131,6 +118231,7 @@ var CursorAcpClient = class {
     this.authConfirmed = false;
     this.modelStates.clear();
     this.sessionCommands.clear();
+    this.sessionContextUsage.clear();
     this.loadingSessions.clear();
     this.reconcilingSessions.clear();
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }));
@@ -120398,14 +120499,18 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       const budget = timeoutMs ?? ACP_HISTORY_LOAD_TIMEOUT_MS;
       const gen = this.beginLoadSuppression(id7);
       let responded = false;
+      const attachMethod = this.capabilities().sessionCapabilities?.resume === true ? "session/resume" : method;
+      const attachParams = attachMethod === "session/resume" ? sanitizeResumeParams(params, id7) : params;
       const load = Promise.all([closing, eviction]).then(() => {
         if (this.shuttingDown) throw new CursorAcpError("ACP_CLOSED", `${this.label} ACP is closed.`);
-        return super.call(method, params, budget);
+        return super.call(attachMethod, attachParams, budget);
       }).then((result) => {
         responded = true;
         this.assertLoaded(result, id7);
         this.loads.delete(id7);
+        const cachedHistory = this.historyMetadata.get(id7);
         this.rememberLive(id7, result);
+        this.seedSessionMetadata(id7, cachedHistory);
         this.historyMetadata.delete(id7);
         this.clearLoadSuppression(id7, gen);
         return result;
@@ -120617,7 +120722,12 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
       const folded = accumulator.finish();
       if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => super.call(method, params), signal);
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => super.call(method, params),
+        signal,
+        () => this.lastContextUsage(sessionId)
+      );
       if (folded.truncated) {
         this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
           retainedEvents: folded.events.length
@@ -120639,7 +120749,7 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       this.historyReading = false;
     }
   }
-  async populateHistoryMetadata(sessionId, callMetadata, signal) {
+  async populateHistoryMetadata(sessionId, callMetadata, signal, readContextUsage) {
     const [modelsRaw, modesRaw, commandsRaw] = await Promise.all([
       callMetadata("dsh/sessionModels", { sessionId }).catch(() => void 0),
       callMetadata("dsh/sessionModes", { sessionId }).catch(() => void 0),
@@ -120649,10 +120759,11 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     const models = isRecord22(modelsRaw) ? modelsRaw : void 0;
     const modes = isRecord22(modesRaw) && Array.isArray(modesRaw.availableModes) ? modesRaw : void 0;
     const commands = isRecord22(commandsRaw) && Array.isArray(commandsRaw.commands) && commandsRaw.commands.length > 0 ? commandsRaw.commands : void 0;
-    this.rememberHistoryMetadata(sessionId, { models, modes, commands });
+    const contextUsage = readContextUsage?.();
+    this.rememberHistoryMetadata(sessionId, { models, modes, commands, contextUsage });
   }
   rememberHistoryMetadata(id7, metadata) {
-    if (metadata.models === void 0 && metadata.modes === void 0 && metadata.commands === void 0) return;
+    if (metadata.models === void 0 && metadata.modes === void 0 && metadata.commands === void 0 && metadata.contextUsage === void 0) return;
     this.historyMetadata.delete(id7);
     this.historyMetadata.set(id7, metadata);
     if (this.historyMetadata.size > MAX_HISTORY_METADATA) {
@@ -120779,7 +120890,12 @@ var ClaudeAcpClient = class extends CursorAcpClient {
       if (overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
       const folded = accumulator.finish();
       if (folded.overflow) throw new CursorAcpError("ACP_HISTORY_TOO_LARGE", `${this.label} history exceeds the transfer limit.`);
-      await this.populateHistoryMetadata(sessionId, (method, params) => reader.call(method, params), signal);
+      await this.populateHistoryMetadata(
+        sessionId,
+        (method, params) => reader.call(method, params),
+        signal,
+        () => reader.lastContextUsage(sessionId)
+      );
       if (folded.truncated) {
         this.historyLogger?.info(`${this.label} history truncated to recent turns within transfer budget`, {
           retainedEvents: folded.events.length
@@ -120821,6 +120937,14 @@ var ClaudeAcpClient = class extends CursorAcpClient {
     this.live.clear();
   }
 };
+function sanitizeResumeParams(params, sessionId) {
+  const record15 = isRecord22(params) ? params : {};
+  return {
+    sessionId,
+    ...typeof record15.cwd === "string" ? { cwd: record15.cwd } : {},
+    mcpServers: Array.isArray(record15.mcpServers) ? record15.mcpServers : []
+  };
+}
 function isRecord22(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -121128,10 +121252,10 @@ function parseAgyModels(output2) {
     const match = line.match(/^([A-Za-z0-9_.-]{1,128})\t([^\t]{1,256})$/);
     if (!match) continue;
     const wireId = match[1];
-    const suffix = wireId.match(/-(low|medium|high|xhigh|max|thinking)$/)?.[1];
+    const suffix = wireId.match(/-(none|low|medium|high|xhigh|max|thinking)$/)?.[1];
     const effort = suffix ?? (/\(Thinking\)$/i.test(match[2]) ? "thinking" : void 0);
     const id7 = suffix ? wireId.slice(0, -(suffix.length + 1)) : wireId;
-    const model = models.get(id7) ?? { id: id7, name: match[2].replace(/\s+\((Low|Medium|High|Xhigh|Max|Thinking)\)$/i, "") };
+    const model = models.get(id7) ?? { id: id7, name: match[2].replace(/\s+\((None|Low|Medium|High|Xhigh|Max|Thinking)\)$/i, "") };
     if (effort) {
       model.reasoning ??= { efforts: [], defaultEffort: effort };
       if (!model.reasoning.efforts.some((item) => item.id === effort)) model.reasoning.efforts.push({ id: effort, name: effort[0].toUpperCase() + effort.slice(1) });
@@ -122359,6 +122483,7 @@ var AntigravityNativeAcpClient = class extends ClaudeAcpClient {
   constructor(binary = "agy", logger2, spawnAcp, options = {}) {
     super(binary, logger2, spawnAcp, {
       ...options,
+      deferAuthConfirmation: true,
       args: options.args && options.args.length > 0 && !isLegacyAntigravityStreamJsonArgs(options.args) ? options.args : ["acp"]
     }, "antigravity");
   }
@@ -125203,7 +125328,8 @@ var AcpRemoteGateway = class {
           ...persistedPreset ? { permissionPreset: persistedPreset } : {},
           ...cachedMeta?.models !== void 0 ? { models: cachedMeta.models } : {},
           ...nonEmptyModes ? { modes: nonEmptyModes } : {},
-          ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {}
+          ...cachedMeta?.commands && cachedMeta.commands.length > 0 ? { commands: cachedMeta.commands } : {},
+          ...cachedMeta?.contextUsage !== void 0 ? { contextUsage: cachedMeta.contextUsage } : {}
         };
       }
       if (backend !== "antigravity") {
@@ -125438,6 +125564,10 @@ var AcpRemoteGateway = class {
       if (!caps?.sessionCapabilities?.fork) {
         throw new RpcError("METHOD_NOT_ALLOWED", `The ${backend} ACP backend does not support session fork.`);
       }
+      const messageId = typeof call2.params.messageId === "string" ? call2.params.messageId.trim() : void 0;
+      if (messageId !== void 0 && (backend !== "antigravity" || !(caps.sessionCapabilities?.resume === true || caps.antigravity !== void 0))) {
+        throw new RpcError("METHOD_NOT_ALLOWED", "Per-message session fork is not supported by this ACP backend.");
+      }
       if (!this.sessionCwds.has(sessionId)) {
         if (this.requiresCatalogCwd(backend)) {
           await this.catalogSessionCwd(backend, sessionId);
@@ -125452,7 +125582,11 @@ var AcpRemoteGateway = class {
         await acp.call("session/load", { sessionId, cwd: session2.cwd, mcpServers: [] }, ACP_HISTORY_LOAD_TIMEOUT_MS);
         assertCurrent();
       }
-      const result = await acp.call("session/fork", { sessionId, ...session2 ? { cwd: session2.cwd } : {} });
+      const result = await acp.call("session/fork", {
+        sessionId,
+        ...session2 ? { cwd: session2.cwd } : {},
+        ...messageId !== void 0 ? { _meta: { jetbrains: { air: { fork: { messageId } } } } } : {}
+      });
       assertCurrent();
       const forkedId = readSessionId(result);
       if (forkedId !== void 0) {
@@ -125636,7 +125770,9 @@ var AcpRemoteGateway = class {
         return;
       }
       const stopReason = isRecord28(result) && typeof result.stopReason === "string" ? result.stopReason : "end_turn";
-      const usage = isRecord28(result) ? sanitizeUsage(result.usage) : void 0;
+      const primaryUsage = isRecord28(result) ? sanitizeUsage(result.usage) : void 0;
+      const turnUsage = isRecord28(result) && isRecord28(result._meta) && isRecord28(result._meta.antigravity) ? sanitizeUsage(result._meta.antigravity.turnUsage) : void 0;
+      const usage = primaryUsage !== void 0 || turnUsage !== void 0 ? { ...turnUsage, ...primaryUsage } : void 0;
       const catchUp = takeTurnCatchUp(this.turnCatchUp, sessionId);
       this.logger.info("ACP prompt finished", {
         sessionId: shortSessionId(sessionId),
@@ -127144,15 +127280,31 @@ function sanitizeSessionResult(value) {
 }
 function sanitizeUsage(value) {
   if (!isRecord28(value)) return void 0;
-  const fields = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "cachedReadTokens", "cachedWriteTokens", "reasoningTokens", "thoughtTokens", "totalTokens"];
+  const aliases = [
+    ["inputTokens", "inputTokens"],
+    ["input_tokens", "inputTokens"],
+    ["outputTokens", "outputTokens"],
+    ["output_tokens", "outputTokens"],
+    ["cacheReadTokens", "cacheReadTokens"],
+    ["cache_read_tokens", "cacheReadTokens"],
+    ["cachedReadTokens", "cacheReadTokens"],
+    ["cached_read_tokens", "cacheReadTokens"],
+    ["cacheWriteTokens", "cacheWriteTokens"],
+    ["cache_write_tokens", "cacheWriteTokens"],
+    ["cachedWriteTokens", "cacheWriteTokens"],
+    ["cached_write_tokens", "cacheWriteTokens"],
+    ["reasoningTokens", "reasoningTokens"],
+    ["reasoning_tokens", "reasoningTokens"],
+    ["thoughtTokens", "reasoningTokens"],
+    ["thought_tokens", "reasoningTokens"],
+    ["totalTokens", "totalTokens"],
+    ["total_tokens", "totalTokens"]
+  ];
   const normalized = {};
-  for (const field of fields) {
-    const num = value[field];
-    if (typeof num === "number" && Number.isFinite(num) && num >= 0) {
-      if (field === "cachedReadTokens" && normalized.cacheReadTokens === void 0) normalized.cacheReadTokens = num;
-      else if (field === "cachedWriteTokens" && normalized.cacheWriteTokens === void 0) normalized.cacheWriteTokens = num;
-      else if (field === "thoughtTokens" && normalized.reasoningTokens === void 0) normalized.reasoningTokens = num;
-      else normalized[field] = num;
+  for (const [source, target3] of aliases) {
+    const num = value[source];
+    if (typeof num === "number" && Number.isFinite(num) && num >= 0 && normalized[target3] === void 0) {
+      normalized[target3] = num;
     }
   }
   return Object.keys(normalized).length > 0 ? normalized : void 0;
@@ -138396,7 +138548,7 @@ var HostPluginRuntime = class {
       capabilities.push("agent.acp.v1", "agent.acp.transfer.v1", "agent.acp.workspace-files.v1", "agent.acp.history.page.v1", ACP_SESSION_TOOLS_CAPABILITY);
       if (this.acp.enabledBackends().includes("opencode")) capabilities.push("agent.acp.opencode.archive.v1");
       if (this.terminalEnabled) capabilities.push("agent.acp.terminal.v1");
-      if (this.acp.enabledBackends().includes("antigravity")) capabilities.push("agent.acp.antigravity.models.v1", "agent.acp.antigravity.model-load.v1");
+      if (this.acp.enabledBackends().includes("antigravity")) capabilities.push("agent.acp.antigravity.models.v1", "agent.acp.antigravity.model-load.v1", ACP_FORK_MESSAGE_CAPABILITY);
       for (const backend of this.acp.enabledBackends()) {
         capabilities.push(`agent.acp.${backend}.v1`);
       }

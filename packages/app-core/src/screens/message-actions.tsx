@@ -65,16 +65,20 @@ export function TurnUsageModal({
   const outputTokens = u.outputTokens ?? 0
   const reasoningTokens = u.reasoningTokens ?? 0
   const uncachedInput = resolveUncachedInputTokens(u)
-  const sessionModels = useAppStore.getState().sessionModels
-  const currentModelStr = sessionModels?.current
+  const storeState = useAppStore.getState()
+  const sessionModels = storeState.selectedSession?.sessionId === item.sessionId
+    ? storeState.sessionModels
+    : undefined
+  const modelMatchesSession = sessionModels?.current !== undefined
+    && (session?.backend === undefined || session.backend === 'harness' || sessionModels.current.provider === session.backend)
+  const currentModelStr = modelMatchesSession && sessionModels?.current
     ? `${sessionModels.current.provider ? `${sessionModels.current.provider}/` : ''}${sessionModels.current.model}`
     : undefined
   const modelName = (item as unknown as { model?: string }).model
     ?? (u as unknown as { model?: string }).model
     ?? (session as unknown as { model?: string })?.model
-    ?? (session?.backend ? `dsh/${session.backend}` : undefined)
     ?? currentModelStr
-    ?? 'deepseek-v4.1-flash'
+    ?? (session?.backend && session.backend !== 'harness' ? session.backend : undefined)
 
   return (
     <Modal
@@ -169,6 +173,11 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
       ? state.selectedSession
       : state.sessions.find(candidate => candidate.sessionId === item.sessionId)
     if (row?.backend === 'codex') return !isSubagentSession(row) && typeof item.turn === 'string' && item.turn.length > 0
+    if (row?.backend === 'antigravity') {
+      return state.acpMessageForkSupported === true
+        && typeof item.acpMessageId === 'string'
+        && item.acpMessageId.trim().length > 0
+    }
     return row !== undefined && (row.backend === undefined || row.backend === 'harness')
       && item.nativeSeq !== undefined && Number.isSafeInteger(item.nativeSeq) && item.nativeSeq >= 0
   })

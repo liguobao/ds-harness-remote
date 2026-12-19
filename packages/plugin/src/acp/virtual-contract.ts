@@ -191,6 +191,7 @@ export interface AcpClientLike {
     modes?: AcpSessionModes
     availableCommands?: AcpAvailableCommand[]
     commands?: AcpAvailableCommand[]
+    contextUsage?: AcpContextUsage
     permissionPreset?: string
     running?: boolean
     hasMore?: boolean

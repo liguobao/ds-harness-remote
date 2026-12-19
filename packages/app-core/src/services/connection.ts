@@ -1,5 +1,6 @@
 import { MEMBER_RELAY_UPLOAD_CAPABILITY, workspaceUploadMaxBytes } from '@ds-harness-remote/protocol'
 import {
+  ACP_FORK_MESSAGE_CAPABILITY,
   WORKSPACE_GIT_CAPABILITY,
   WORKSPACE_GIT_TURN_CAPABILITY,
   ATTENTION_INBOX_CAPABILITY,
@@ -108,6 +109,7 @@ export class AndroidRemoteConnection {
   private sessionEventsSupported = false
   private workspaceGitSupported = false
   private workspaceGitTurnsSupported = false
+  private acpMessageForkSupported = false
   private pluginRouteSupported = false
   private attentionInboxSupported = false
   private pushWakeSupported = false
@@ -270,6 +272,7 @@ export class AndroidRemoteConnection {
         this.sessionEventsSupported = false
         this.workspaceGitSupported = false
         this.workspaceGitTurnsSupported = false
+        this.acpMessageForkSupported = false
         this.attentionInboxSupported = false
         this.pushWakeSupported = false
         this.attentionClient = undefined
@@ -409,6 +412,7 @@ export class AndroidRemoteConnection {
     this.sessionEventsSupported = features.sessionEvents
     this.workspaceGitSupported = features.capabilities.includes(WORKSPACE_GIT_CAPABILITY)
     this.workspaceGitTurnsSupported = features.capabilities.includes(WORKSPACE_GIT_TURN_CAPABILITY)
+    this.acpMessageForkSupported = features.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY)
     this.pluginRouteSupported = features.pluginRoute
     if (!this.pluginRouteSupported) this.botClient = undefined
     this.lanWeb = features.capabilities.includes(DSH_WEB_LAN_CAPABILITY)
@@ -645,6 +649,10 @@ export class AndroidRemoteConnection {
     return this.workspaceGitTurnsSupported
   }
 
+  hasAcpMessageFork(): boolean {
+    return this.acpMessageForkSupported
+  }
+
   hasCodex(): boolean {
     return this.codex !== undefined && this.codexAvailable
   }
@@ -865,6 +873,7 @@ export class AndroidRemoteConnection {
     this.codexAvailable = false
     this.workspaceGitSupported = false
     this.workspaceGitTurnsSupported = false
+    this.acpMessageForkSupported = false
     this.attentionInboxSupported = false
     this.pushWakeSupported = false
     this.attentionClient = undefined
