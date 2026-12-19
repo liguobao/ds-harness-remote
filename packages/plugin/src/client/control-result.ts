@@ -24,3 +24,20 @@ export function isNonRetryableControlError(reason: unknown): boolean {
   const details = (reason as { details?: unknown }).details
   return typeof details === 'object' && details !== null && (details as { retryable?: unknown }).retryable === false
 }
+
+/** Share one in-flight promise per key and forget it once settled. */
+export function coalesceControlReads(): <T>(key: string | undefined, run: () => Promise<T>) => Promise<T> {
+  const inFlight = new Map<string, Promise<unknown>>()
+  return <T>(key: string | undefined, run: () => Promise<T>): Promise<T> => {
+    if (key === undefined) return run()
+    const existing = inFlight.get(key)
+    if (existing !== undefined) return existing as Promise<T>
+    const request = run()
+    inFlight.set(key, request)
+    const clear = (): void => {
+      if (inFlight.get(key) === request) inFlight.delete(key)
+    }
+    void request.then(clear, clear)
+    return request
+  }
+}

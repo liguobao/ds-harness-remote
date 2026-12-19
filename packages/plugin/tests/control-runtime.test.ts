@@ -146,6 +146,97 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
   })
 
+  it('includes sidebarEntry in status and reflects settings.appearance.set', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { sidebarEntry: 'compact' } })
+    expect(await handler('settings.appearance.set', { sidebarEntry: 'standard' }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { sidebar: { entry: 'standard' } } },
+    })
+    expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { sidebarEntry: 'standard' } })
+  })
+
+  it('shares one settings view across concurrent settings.get calls and refreshes after a settings write', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    const [first, second] = await Promise.all([
+      handler('settings.get', {}, signal()),
+      handler('settings.get', {}, signal()),
+    ])
+    expect(first).toMatchObject({ ok: true })
+    expect(second).toMatchObject({ ok: true })
+    if (!first.ok || !second.ok) throw new Error('settings.get failed')
+    expect(second.value).toBe(first.value)
+    expect(await handler('settings.development.set', { remoteToolsEnabled: false }, signal())).toMatchObject({ ok: true })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteTools: { enabled: false } } },
+    })
+  })
+
+  it('returns the new settings view after a pending write even when settings.get overlaps it', async () => {
+    let value: Config = {
+      remoteTools: { enabled: true },
+      acp: {
+        enabled: true,
+        backends: [{ id: 'probe-delay', command: 'definitely-missing-backend-binary', enabled: true, args: [] }],
+      },
+    }
+    let started!: () => void
+    let release!: () => void
+    const replacing = new Promise<void>(resolve => { started = resolve })
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const settings: PluginSettingsBinding = {
+      get: () => structuredClone(value),
+      replace: async section => {
+        started()
+        await gate
+        value = structuredClone(section)
+      },
+    }
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    const write = handler('settings.development.set', { remoteToolsEnabled: false }, signal())
+    await replacing
+    const concurrent = handler('settings.get', {}, signal())
+    release()
+    expect(await write).toMatchObject({ ok: true, value: { config: { remoteTools: { enabled: false } } } })
+    expect(await concurrent).toMatchObject({ ok: true })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { remoteTools: { enabled: false } } },
+    })
+  })
+
+  it('manual ACP check bypasses the availability cache after a backend recovers', async () => {
+    const directory = await temporaryDirectory()
+    const binary = join(directory, process.platform === 'win32' ? 'recovered-acp.exe' : 'recovered-acp')
+    const settings = settingsBinding({
+      acp: {
+        enabled: true,
+        backends: [{ id: 'recovered', command: binary, enabled: true, args: [] }],
+      },
+    })
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, undefined))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: false } },
+    })
+    await writeFile(binary, process.platform === 'win32' ? '' : '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: false } },
+    })
+    expect(await handler('settings.acp.check', { backend: 'recovered' }, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: true } },
+    })
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { acpAvailability: { recovered: true } },
+    })
+  })
+
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
     const directory = await temporaryDirectory()
     const settings = settingsBinding({ serverUrl: 'https://dsh.r2049.cn' })

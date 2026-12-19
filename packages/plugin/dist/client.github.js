@@ -4216,6 +4216,20 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     let details = reason.details;
     return typeof details == "object" && details !== null && details.retryable === !1;
   }
+  function coalesceControlReads() {
+    let inFlight = /* @__PURE__ */ new Map();
+    return (key, run) => {
+      if (key === void 0) return run();
+      let existing = inFlight.get(key);
+      if (existing !== void 0) return existing;
+      let request = run();
+      inFlight.set(key, request);
+      let clear = () => {
+        inFlight.get(key) === request && inFlight.delete(key);
+      };
+      return request.then(clear, clear), request;
+    };
+  }
 
   // packages/plugin/src/client/navigation.ts
   init_page_globals();
@@ -4268,8 +4282,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       order: -20,
       showGroupTitle: !1,
       candidates: async (_session, request) => {
-        if (deps.remoteTools.read() === !1 || request.signal?.aborted) return [];
-        if (!settingsSupport.unsupported) {
+        let enabled = deps.remoteTools.read();
+        if (enabled === !1 || request.signal?.aborted) return [];
+        if (enabled === void 0 && !settingsSupport.unsupported) {
           let settings;
           try {
             settings = await deps.control("settings.get");
@@ -4375,13 +4390,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         lastStatusRemoteToolsEnabled = status.remoteToolsEnabled, clearRetryTimer(), (options.remoteTools.read() === void 0 || previousStatusValue !== void 0 && previousStatusValue !== status.remoteToolsEnabled || previousStatusValue === void 0 && !ignoreInitialStatusReplay && options.remoteTools.read() !== status.remoteToolsEnabled) && options.remoteTools.publish(status.remoteToolsEnabled), ignoreInitialStatusReplay = !1;
         return;
       }
-      if (ignoreInitialStatusReplay) {
-        ignoreInitialStatusReplay = !1;
-        return;
-      }
       (options.remoteTools.read() === void 0 || recoveredFromUnavailable) && probe(recoveredFromUnavailable);
     });
-    return ignoreInitialStatusReplay = !1, options.remoteTools.read() !== void 0 ? sync() : probe(!1), () => {
+    return ignoreInitialStatusReplay = !1, options.remoteTools.read() !== void 0 && sync(), () => {
       disposed = !0, clearRetryTimer(), unsubscribeStatus(), unsubscribePreference(), unmount();
     };
   }
@@ -5420,7 +5431,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           timers.set(backend, setTimeout(resolve, ACP_CHECK_MIN_VISIBLE_MS));
         }), outcome;
         try {
-          let view = await props.control("settings.get");
+          let view = await props.control("settings.acp.check", { backend });
           applyView(view);
           let available = view.acpAvailability?.[backend] === !0;
           !available && view.writable && view.config.acp?.backends?.some((item) => item.id === backend && item.enabled !== !1) && applyView(await props.control("settings.acp.set", { backend, enabled: !1 })), outcome = { available };
@@ -7275,9 +7286,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
         [props.sidebarEntry]
       ), React.useEffect(() => {
-        props.control("settings.get").then((view) => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY)).catch(() => {
-        });
-      }, [props.control, props.sidebarEntry]), React.useEffect(() => {
         open || (setDevicesOpen(!1), qrFlowRun.current += 1, setQrSession(void 0), setQrImage(void 0), setQrExpired(!1), setQrFailed(!1), setBusy(!1));
       }, [open]), React.useEffect(() => {
         if (!open) return;
@@ -7305,9 +7313,6 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       }, [devicesOpen]), React.useEffect(() => {
         (status?.host?.connectedClients?.length ?? 0) === 0 && setDevicesOpen(!1);
       }, [status?.host?.connectedClients?.length]), React.useEffect(() => {
-        props.control("status").then(setStatus).catch(() => {
-        });
-      }, []), React.useEffect(() => {
         status?.serverUrl !== void 0 && setLoginServerUrl(status.serverUrl), setPairingServerUrl(void 0), setLoginMethod((current) => current === "device_pairing" ? "password" : current);
       }, [status?.serverUrl]), React.useEffect(() => {
         let remoteActive2 = status?.mode === "remote";
@@ -7551,9 +7556,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       };
       React.useEffect(() => props.subscribeOpen(() => {
         show();
-      }), [props.subscribeOpen, show]), React.useEffect(() => props.statusFeed.subscribe((next) => {
-        setStatus(next), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
-      }), [props.statusFeed]);
+      }), [props.subscribeOpen, show]), React.useEffect(() => {
+        let sidebarSeeded = !1;
+        return props.statusFeed.subscribe((next) => {
+          setStatus(next), next.controlUnavailable !== !0 && (next.sidebarEntry !== void 0 ? (sidebarSeeded = !0, props.sidebarEntry.publish(next.sidebarEntry)) : sidebarSeeded || (sidebarSeeded = !0, props.control("settings.get").then((view) => props.sidebarEntry.publish(view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY)).catch(() => {
+          }))), next.host?.pairingHostOnly && (setNeedsAuthorization(!next.host.authorized || next.host.accountRequired), setDevices([]), setSelectedHost(void 0), setConnectingHost(void 0)), next.host?.online && setDiscoveryUnavailable(!1);
+        });
+      }, [props.statusFeed, props.control, props.sidebarEntry]);
       let chooseAnotherHost = () => {
         setSelectedHost(void 0), setWorkspaces([]), setCodexWorkspaces([]), setCursorWorkspaces([]), setAntigravityWorkspaces([]), setPiWorkspaces([]), setOpencodeWorkspaces([]), setClaudeWorkspaces([]), setHermesWorkspaces([]), setKimiWorkspaces([]), setCopilotWorkspaces([]), setShowAllWorkspaces(!1), setShowAllCodexWorkspaces(!1), setShowAllCursorWorkspaces(!1), setShowAllAntigravityWorkspaces(!1), setShowAllPiWorkspaces(!1), setShowAllOpencodeWorkspaces(!1), setShowAllClaudeWorkspaces(!1), setShowAllHermesWorkspaces(!1), setShowAllKimiWorkspaces(!1), setShowAllCopilotWorkspaces(!1), setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setDirectory(void 0), setPath(""), setAddingWorkspace(!1), setError(void 0);
       }, resetLoginFlow = () => {
@@ -9714,7 +9723,13 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
               for (let listener of [...remoteToolsListeners]) listener();
             }
           }
-        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, control = async (endpoint, payload = {}) => {
+        }, controlRouteRetryAfter = 0, controlRouteBackoffIndex = 0, shareControlRead = coalesceControlReads(), sharedControlReadKey = (endpoint, payload) => {
+          if (!(endpoint !== "status" && endpoint !== "settings.get")) {
+            if (payload === void 0) return endpoint;
+            if (!(typeof payload != "object" || payload === null || Array.isArray(payload)))
+              return Object.keys(payload).length === 0 ? endpoint : void 0;
+          }
+        }, control = (endpoint, payload = {}) => shareControlRead(sharedControlReadKey(endpoint, payload), async () => {
           if (endpoint === "status" && (isHostcTunnel || Date.now() < controlRouteRetryAfter))
             return controlRouteUnavailableStatus();
           let result;
@@ -9727,7 +9742,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             throw new ControlRouteUnavailableError(t("remoteControlUnavailable"));
           }
           return unwrapControlResult(result, t("remoteRequestFailed"));
-        }, statusFeed = isHostcTunnel ? { getSnapshot: () => {
+        }), statusFeed = isHostcTunnel ? { getSnapshot: () => {
         }, subscribe: () => () => {
         }, close: () => {
         } } : createStatusFeed({
@@ -9774,13 +9789,14 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             }).catch((reason) => {
               disposed || console.warn("remote workspace selection failed:", reason);
             });
-          };
-          return control("status").then((status) => {
+          }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
+            if (disposed || statusHandled || status.controlUnavailable === !0) return;
+            statusHandled = !0;
             let pending = mergePendingWorkspaceSelection(status.workspaceSelection, storedWorkspaceSelection());
-            disposed || status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
-          }).catch(() => {
-          }), () => {
-            disposed = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.();
+            status.mode !== "remote" || pending === void 0 || status.target?.deviceId !== pending.targetDeviceId || (selection = pending, unsubscribeWorkspaces = ctx.workspaces.list.subscribe(reconcile), unsubscribeSessions = ctx.sessions.list.subscribe(reconcile), reconcile());
+          });
+          return () => {
+            disposed = !0, unsubscribeStatus(), unsubscribeWorkspaces?.(), unsubscribeSessions?.();
           };
         }, "ds-harness-remote: resume selected workspace");
         let RemoteMentionIcon = (props) => React.createElement(

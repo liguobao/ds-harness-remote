@@ -10,6 +10,7 @@ async function resumeSelection(input: {
   hostSelection: Record<string, unknown>
   storedSelection: Record<string, unknown>
   backend?: string
+  unavailableFirst?: boolean
 }): Promise<{ opened: string[]; connected: string[] }> {
   let loaded: { factory: (require: (id: string) => unknown) => { apply: (ctx: unknown) => void } } | undefined
   const store = new Map<string, string>([
@@ -46,10 +47,36 @@ async function resumeSelection(input: {
     visibilityState: 'hidden',
     hasFocus: () => false,
   })
+  const statusValue = {
+    mode: 'remote',
+    available: true,
+    connected: true,
+    hostAuthorizationAvailable: true,
+    target: { deviceId: 'host-a', name: 'Host A' },
+    ...(input.backend === undefined ? {} : { backend: input.backend }),
+    workspaceSelection: input.hostSelection,
+  }
   class FakeEventSource {
-    onmessage = null
+    onmessage: ((event: { data: string }) => void) | null = null
     onerror = null
     readyState = 1
+    constructor() {
+      queueMicrotask(() => {
+        if (input.unavailableFirst) {
+          this.onmessage?.({
+            data: JSON.stringify({
+              mode: 'local',
+              available: false,
+              controlUnavailable: true,
+              connected: false,
+              transport: 'Disconnected',
+              hostAuthorizationAvailable: false,
+            }),
+          })
+        }
+        this.onmessage?.({ data: JSON.stringify(statusValue) })
+      })
+    }
     close(): void {}
   }
   class FakeMutationObserver {
@@ -83,18 +110,7 @@ async function resumeSelection(input: {
       rpc: {
         call: vi.fn(async (_channel: string, endpoint: string) => {
           if (endpoint === 'status') {
-            return {
-              ok: true,
-              value: {
-                mode: 'remote',
-                available: true,
-                connected: true,
-                hostAuthorizationAvailable: true,
-                target: { deviceId: 'host-a', name: 'Host A' },
-                ...(input.backend === undefined ? {} : { backend: input.backend }),
-                workspaceSelection: input.hostSelection,
-              },
-            }
+            return { ok: true, value: statusValue }
           }
           if (endpoint === 'settings.get') {
             return { ok: true, value: { config: { remoteTools: { enabled: false } } } }
@@ -160,6 +176,18 @@ describe('workspace selection resume', () => {
           const result = await resumeSelection({
             hostSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2' },
             storedSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2', sessionId: 'sess-target' },
+          })
+          expect(result.opened).toEqual(['sess-target'])
+          expect(result.connected).toEqual([])
+        },
+      },
+      {
+        name: 'skips the controlUnavailable placeholder frame before resuming selection',
+        run: async () => {
+          const result = await resumeSelection({
+            hostSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2' },
+            storedSelection: { targetDeviceId: 'host-a', workspaceId: 'ws-2', sessionId: 'sess-target' },
+            unavailableFirst: true,
           })
           expect(result.opened).toEqual(['sess-target'])
           expect(result.connected).toEqual([])

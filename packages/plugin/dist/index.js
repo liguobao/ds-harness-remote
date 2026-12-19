@@ -110555,7 +110555,37 @@ async function macOSCodexBinaryCandidatesAsync(userHome) {
     "codex"
   ])];
 }
+var WINDOWS_STORE_PROBE_CACHE_MS = 3e4;
+var windowsStoreCodexBinaryFlight;
+var windowsStoreCodexRootCache;
+async function windowsStoreCodexBinaryAt(root2) {
+  if (root2 === void 0) return void 0;
+  const binary = join10(root2, "app", "resources", "codex.exe");
+  try {
+    return (await stat6(binary)).isFile() ? binary : void 0;
+  } catch {
+    return void 0;
+  }
+}
 async function windowsStoreCodexBinary() {
+  if (windowsStoreCodexBinaryFlight !== void 0) return windowsStoreCodexBinaryFlight;
+  const key = `${process.env.SystemRoot ?? ""}\0${process.env.LOCALAPPDATA ?? ""}`;
+  const cached2 = windowsStoreCodexRootCache;
+  if (cached2 !== void 0 && cached2.key === key && cached2.expiresAt > Date.now()) {
+    return windowsStoreCodexBinaryAt(cached2.root);
+  }
+  const flight = probeWindowsStoreCodexRoot().then(async (root2) => {
+    windowsStoreCodexRootCache = { key, root: root2, expiresAt: Date.now() + WINDOWS_STORE_PROBE_CACHE_MS };
+    return windowsStoreCodexBinaryAt(root2);
+  });
+  windowsStoreCodexBinaryFlight = flight;
+  const settle2 = () => {
+    if (windowsStoreCodexBinaryFlight === flight) windowsStoreCodexBinaryFlight = void 0;
+  };
+  void flight.then(settle2, settle2);
+  return flight;
+}
+async function probeWindowsStoreCodexRoot() {
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute5(systemRoot)) return void 0;
   const powershell = join10(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -110567,9 +110597,7 @@ async function windowsStoreCodexBinary() {
       "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation"
     ], { windowsHide: true, timeout: 4e3, maxBuffer: 16384 });
     const root2 = stdout.trim();
-    if (!isAbsolute5(root2)) return void 0;
-    const binary = join10(root2, "app", "resources", "codex.exe");
-    return (await stat6(binary)).isFile() ? binary : void 0;
+    return isAbsolute5(root2) ? root2 : void 0;
   } catch {
     return void 0;
   }
@@ -127827,6 +127855,7 @@ var CandidateStartupLogger = class {
 };
 
 // packages/plugin/src/control-runtime.ts
+var BACKEND_AVAILABILITY_TTL_MS = 3e4;
 var PluginControlRuntime = class {
   constructor(config2, identityDirectory, settings, client, host, switchServer, updates, useDefaultStorage = false, logStore, modelShare) {
     this.config = config2;
@@ -127842,6 +127871,11 @@ var PluginControlRuntime = class {
   }
   logoutFlight;
   serverSwitchFlight;
+  settingsViewFlight;
+  availabilityCache = /* @__PURE__ */ new Map();
+  availabilityFlights = /* @__PURE__ */ new Map();
+  availabilityFlightTickets = /* @__PURE__ */ new Map();
+  availabilityGeneration = 0;
   startupFailure;
   storageAvailable = true;
   setStartupFailure(error62, options) {
@@ -127898,6 +127932,7 @@ var PluginControlRuntime = class {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true });
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl("mode.set", { mode: "local" }, signal);
         }
+        if (action !== "status") this.invalidateSettingsView();
         return ok3(view);
       }
       if (endpoint === "settings.development.set") return ok3(await this.setDevelopment(payload));
@@ -127912,6 +127947,7 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.codex.set") return ok3(await this.setCodex(payload));
       if (endpoint === "settings.cursor.set") return ok3(await this.setCursor(payload));
       if (endpoint === "settings.acp.set") return ok3(await this.setAcp(payload));
+      if (endpoint === "settings.acp.check") return ok3(await this.checkAcp(payload));
       if (endpoint === "settings.acp.add") return ok3(await this.addAcp(payload));
       if (endpoint === "settings.acp.remove") return ok3(await this.removeAcp(payload));
       if (endpoint === "settings.acp.installOrConfigure") return ok3(await this.installOrConfigureAcp(payload));
@@ -127973,7 +128009,10 @@ var PluginControlRuntime = class {
       if (endpoint === "host.account.login") {
         if (this.client !== void 0) {
           const result = await this.client.handleControl(endpoint, payload, signal);
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+            this.invalidateSettingsView();
+          }
           return result;
         }
         if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
@@ -127983,12 +128022,16 @@ var PluginControlRuntime = class {
         }
         const authorization = await this.host.authorizeHostWithAccount(value.email, value.password, readAccountVerification(value.verification));
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+        this.invalidateSettingsView();
         return ok3(authorization);
       }
       if (endpoint === "host.registration-code.submit") {
         if (this.client !== void 0) {
           const result = await this.client.handleControl(endpoint, payload, signal);
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+            this.invalidateSettingsView();
+          }
           return result;
         }
         if (this.host === void 0) throw new ClientModeError("METHOD_NOT_ALLOWED", "This plugin is not running as a Host.");
@@ -127998,6 +128041,7 @@ var PluginControlRuntime = class {
         }
         const authorization = await this.host.authorizeHostWithCode(value.code);
         await this.persistHostControlEnabled(true, { onlyIfChanged: true });
+        this.invalidateSettingsView();
         return ok3(authorization);
       }
       if (endpoint === "attention.ackUnread" && this.localAttentionMode()) {
@@ -128071,7 +128115,7 @@ var PluginControlRuntime = class {
       status: "authorized",
       role: value.role,
       ...authorization.account === void 0 ? {} : { account: authorization.account },
-      settings: await this.settingsView()
+      settings: await this.refreshSettingsView()
     };
   }
   async setServer(payload) {
@@ -128108,7 +128152,7 @@ var PluginControlRuntime = class {
         this.setStartupFailure(error62);
         throw error62;
       }
-      return this.settingsView();
+      return this.refreshSettingsView();
     })();
     this.serverSwitchFlight = flight;
     try {
@@ -128144,7 +128188,7 @@ var PluginControlRuntime = class {
         this.setStartupFailure(error62, isStorageUnavailableFailure(error62) ? { storageAvailable: false } : void 0);
         throw error62;
       }
-      return this.settingsView();
+      return this.refreshSettingsView();
     })();
     this.serverSwitchFlight = flight;
     try {
@@ -128178,9 +128222,9 @@ var PluginControlRuntime = class {
         }
       }
       this.config = next;
-      return { ...await this.settingsView(), applies: "live" };
+      return { ...await this.refreshSettingsView(), applies: "live" };
     }
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   async resetIdentity(payload) {
     if (this.serverSwitchFlight !== void 0) {
@@ -128224,9 +128268,9 @@ var PluginControlRuntime = class {
         this.setStartupFailure(error62);
         throw error62;
       }
-      return { ...await this.settingsView(), applies: "live" };
+      return { ...await this.refreshSettingsView(), applies: "live" };
     }
-    return { ...await this.settingsView(), applies: this.startupFailure === void 0 ? "live" : "restart" };
+    return { ...await this.refreshSettingsView(), applies: this.startupFailure === void 0 ? "live" : "restart" };
   }
   async setRole(payload) {
     if (this.settings === void 0) {
@@ -128243,7 +128287,7 @@ var PluginControlRuntime = class {
       await this.authorizeOwnedRole(current.serverUrl, currentRole, role2);
     }
     await this.settings.replace({ ...current, role: role2 });
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   currentLogLevel() {
     if (this.settings === void 0) return this.config.logLevel;
@@ -128304,7 +128348,7 @@ var PluginControlRuntime = class {
     if (value.hiveEnabled !== void 0) this.host?.setHiveEnabled?.(value.hiveEnabled);
     if (value.terminalEnabled !== void 0) this.host?.setTerminalEnabled?.(value.terminalEnabled);
     if (value.ports !== void 0) this.host?.setLoopbackPorts?.(value.ports);
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   async setAppearance(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128312,7 +128356,7 @@ var PluginControlRuntime = class {
     if (entry2 !== "standard" && entry2 !== "compact") throw new ClientModeError("INVALID_MESSAGE", "The sidebar entry style must be Standard or Compact.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry: entry2 } })));
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   async setNotifications(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128320,7 +128364,7 @@ var PluginControlRuntime = class {
     if (typeof enabled !== "boolean") throw new ClientModeError("INVALID_MESSAGE", "The task notification switch must be a boolean.");
     const current = editableConfig(resolveConfig(this.settings.get()));
     await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })));
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   async setCodex(payload) {
     if (this.settings === void 0) {
@@ -128351,7 +128395,7 @@ var PluginControlRuntime = class {
     });
     await this.settings.replace(editableConfig(next));
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
-    return { ...await this.settingsView(), applies: "live" };
+    return { ...await this.refreshSettingsView(), applies: "live" };
   }
   async setAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128369,7 +128413,7 @@ var PluginControlRuntime = class {
       acp: { enabled: enabled || current.acp.enabled, backends }
     });
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
-    return { ...await this.settingsView(), applies: "live" };
+    return { ...await this.refreshSettingsView(), applies: "live" };
   }
   async addAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128390,7 +128434,7 @@ var PluginControlRuntime = class {
     const next = resolveConfig({ ...editableConfig(current), acp: { enabled: enabled || (current.acp?.enabled ?? true), backends } });
     await this.settings.replace(editableConfig(next));
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
-    return { ...await this.settingsView(), applies: "live" };
+    return { ...await this.refreshSettingsView(), applies: "live" };
   }
   async removeAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128400,7 +128444,7 @@ var PluginControlRuntime = class {
     const backends = (current.acp?.backends ?? []).filter((item) => item.id !== id7);
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }));
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
-    return { ...await this.settingsView(), applies: "live" };
+    return { ...await this.refreshSettingsView(), applies: "live" };
   }
   async installOrConfigureAcp(payload) {
     if (this.settings === void 0) throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
@@ -128447,7 +128491,7 @@ var PluginControlRuntime = class {
       acp: { enabled: true, backends }
     });
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()));
-    const view = await this.settingsView();
+    const view = await this.refreshSettingsView();
     return {
       ...view,
       applies: "live",
@@ -128518,7 +128562,7 @@ var PluginControlRuntime = class {
     if (this.client !== void 0 && !this.host?.hostStatus?.()?.pairingHostOnly) {
       await this.client.syncIdentityIfStarted?.();
     }
-    return this.settingsView();
+    return this.refreshSettingsView();
   }
   async persistHostControlEnabled(enabled, options) {
     this.config.hostControl = { enabled };
@@ -128531,6 +128575,7 @@ var PluginControlRuntime = class {
     const current = resolveConfig(this.settings.get());
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return;
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }));
+    this.invalidateSettingsView();
   }
   modelShareBinding() {
     const binding = this.modelShare?.();
@@ -128689,7 +128734,68 @@ var PluginControlRuntime = class {
       return editableConfig(this.config);
     }
   }
-  async settingsView() {
+  invalidateSettingsView() {
+    this.settingsViewFlight = void 0;
+    this.invalidateBackendAvailability();
+  }
+  refreshSettingsView() {
+    this.invalidateSettingsView();
+    return this.settingsView();
+  }
+  settingsView(refreshBackend) {
+    if (refreshBackend === void 0 && this.settingsViewFlight !== void 0) return this.settingsViewFlight;
+    const flight = this.buildSettingsView(refreshBackend);
+    this.settingsViewFlight = flight;
+    const settle2 = () => {
+      if (this.settingsViewFlight === flight) this.settingsViewFlight = void 0;
+    };
+    void flight.then(settle2, settle2);
+    return flight;
+  }
+  async checkAcp(payload) {
+    const backend = record12(payload).backend;
+    if (typeof backend !== "string" || backend.trim() === "") {
+      throw new ClientModeError("INVALID_MESSAGE", "A backend id is required.");
+    }
+    if (!(this.currentEditableConfig().acp?.backends ?? []).some((item) => item.id === backend)) {
+      throw new ClientModeError("INVALID_MESSAGE", "The requested backend is not configured.");
+    }
+    return this.settingsView(backend);
+  }
+  backendAvailability(backend, command, refresh = false) {
+    const key = `${backend}\0${command}`;
+    if (!refresh) {
+      const cached2 = this.availabilityCache.get(key);
+      if (cached2 !== void 0 && cached2.expiresAt > Date.now()) return Promise.resolve(cached2.available);
+      const inFlight = this.availabilityFlights.get(key);
+      if (inFlight !== void 0) return inFlight;
+    }
+    const generation = this.availabilityGeneration;
+    const ticket = {};
+    this.availabilityFlightTickets.set(key, ticket);
+    const probe = backendCommandAvailableAsync(backend, command).then((available) => {
+      if (generation === this.availabilityGeneration && this.availabilityFlightTickets.get(key) === ticket) {
+        this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS });
+      }
+      return available;
+    });
+    this.availabilityFlights.set(key, probe);
+    const settle2 = () => {
+      if (this.availabilityFlights.get(key) === probe) {
+        this.availabilityFlights.delete(key);
+        this.availabilityFlightTickets.delete(key);
+      }
+    };
+    void probe.then(settle2, settle2);
+    return probe;
+  }
+  invalidateBackendAvailability() {
+    this.availabilityGeneration += 1;
+    this.availabilityCache.clear();
+    this.availabilityFlights.clear();
+    this.availabilityFlightTickets.clear();
+  }
+  async buildSettingsView(refreshBackend) {
     const config2 = this.currentEditableConfig();
     const associations = await this.associations(config2);
     const role2 = config2.role === "client" ? "client" : "host";
@@ -128698,7 +128804,7 @@ var PluginControlRuntime = class {
     const acpAvailabilityEntries = await Promise.all(
       (config2.acp?.backends ?? []).map(async (item) => [
         item.id,
-        await backendCommandAvailableAsync(item.id, item.command ?? "")
+        await this.backendAvailability(item.id, item.command ?? "", refreshBackend === item.id)
       ])
     );
     return {
@@ -128769,10 +128875,12 @@ var PluginControlRuntime = class {
   statusResult(result) {
     const merged = withUpdate(result, this.updates?.snapshot());
     if (!merged.ok || !isRecord29(merged.value)) return merged;
+    const config2 = this.currentEditableConfig();
     const value = {
       ...merged.value,
-      remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false
+      remoteToolsEnabled: config2.remoteTools?.enabled !== false,
+      taskNotificationsEnabled: config2.notifications?.enabled !== false,
+      sidebarEntry: config2.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
     };
     if (value.mode === "local") {
       const attention = this.host?.localAttentionSnapshot?.();
