@@ -265,7 +265,7 @@ export class HostServerConnection {
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
-          if (code === 'ACCOUNT_AUTH_REQUIRED' && await this.waitForCredentialRenewal()) continue
+          if ((code === 'ACCOUNT_AUTH_REQUIRED' || code === 'AUTH_INVALID') && await this.waitForCredentialRenewal()) continue
           if (!this.stopped && this.reconnectRequested) {
             this.reconnectRequested = false
             continue
@@ -1653,6 +1653,17 @@ export class HostServerConnection {
    */
   private async waitForCredentialRenewal(): Promise<boolean> {
     if (typeof this.api.hasUsableStoredAuthorization !== 'function') return false
+    const revisionProbe = typeof this.api.storedAuthorizationRevision === 'function'
+      ? this.api.storedAuthorizationRevision.bind(this.api)
+      : undefined
+    let initialRevision: string | undefined
+    if (revisionProbe !== undefined) {
+      try {
+        initialRevision = await revisionProbe()
+      } catch {
+        initialRevision = undefined
+      }
+    }
     this.awaitingCredentialRenewal = true
     try {
       return await new Promise<boolean>(resolve => {
@@ -1680,8 +1691,19 @@ export class HostServerConnection {
           } catch {
             usable = false
           }
+          if (usable && revisionProbe !== undefined) {
+            try {
+              const currentRevision = await revisionProbe()
+              usable = initialRevision === undefined
+                ? currentRevision !== undefined
+                : currentRevision !== initialRevision
+            } catch {
+              usable = false
+            }
+          }
           if (settled) return
           if (usable) {
+            this.api.resetCachedCredentials?.()
             this.terminalError = undefined
             finish(true)
             return

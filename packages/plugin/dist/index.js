@@ -76259,6 +76259,10 @@ var HostServerApi = class {
     const stored = await this.store.load(this.baseUrl, this.requireIdentity().deviceId);
     return stored !== void 0 && stored.refreshTokenExpiresAt > Date.now();
   }
+  /** Revision of the local credential slot; changes when another process saves credentials. */
+  async storedAuthorizationRevision() {
+    return await this.store.authorizationGeneration();
+  }
   async requireCurrentAuthorization(expected) {
     const current = await this.store.load(this.baseUrl, expected.deviceId);
     if (this.identity?.deviceId !== expected.deviceId || !sameCredentialSnapshot(current, expected)) {
@@ -131575,7 +131579,7 @@ var HostServerConnection = class {
         }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === "UNSUPPORTED_VERSION" || code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" || code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") {
           await this.dropTunnels();
-          if (code === "ACCOUNT_AUTH_REQUIRED" && await this.waitForCredentialRenewal()) continue;
+          if ((code === "ACCOUNT_AUTH_REQUIRED" || code === "AUTH_INVALID") && await this.waitForCredentialRenewal()) continue;
           if (!this.stopped && this.reconnectRequested) {
             this.reconnectRequested = false;
             continue;
@@ -132801,6 +132805,15 @@ var HostServerConnection = class {
    */
   async waitForCredentialRenewal() {
     if (typeof this.api.hasUsableStoredAuthorization !== "function") return false;
+    const revisionProbe = typeof this.api.storedAuthorizationRevision === "function" ? this.api.storedAuthorizationRevision.bind(this.api) : void 0;
+    let initialRevision;
+    if (revisionProbe !== void 0) {
+      try {
+        initialRevision = await revisionProbe();
+      } catch {
+        initialRevision = void 0;
+      }
+    }
     this.awaitingCredentialRenewal = true;
     try {
       return await new Promise((resolve13) => {
@@ -132828,8 +132841,17 @@ var HostServerConnection = class {
           } catch {
             usable = false;
           }
+          if (usable && revisionProbe !== void 0) {
+            try {
+              const currentRevision = await revisionProbe();
+              usable = initialRevision === void 0 ? currentRevision !== void 0 : currentRevision !== initialRevision;
+            } catch {
+              usable = false;
+            }
+          }
           if (settled) return;
           if (usable) {
+            this.api.resetCachedCredentials?.();
             this.terminalError = void 0;
             finish(true);
             return;

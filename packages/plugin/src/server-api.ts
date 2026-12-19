@@ -203,6 +203,11 @@ export class HostServerApi {
     return stored !== undefined && stored.refreshTokenExpiresAt > Date.now()
   }
 
+  /** Revision of the local credential slot; changes when another process saves credentials. */
+  async storedAuthorizationRevision(): Promise<string | undefined> {
+    return await this.store.authorizationGeneration()
+  }
+
   async requireCurrentAuthorization(expected: ServerCredentials): Promise<void> {
     const current = await this.store.load(this.baseUrl, expected.deviceId)
     if (this.identity?.deviceId !== expected.deviceId || !sameCredentialSnapshot(current, expected)) {
