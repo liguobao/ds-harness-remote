@@ -190,7 +190,7 @@ async function reauthorize(args: readonly string[], runtime: CliRuntime): Promis
       throw error
     }
   }
-  write(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.\n`)
+  write(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.\n`)
   return 0
 }
 
@@ -235,7 +235,7 @@ async function reauthorizeWithQr(
       continue
     }
     if (result.status === 'complete') {
-      write(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.\n`)
+      write(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.\n`)
       return 0
     }
     if (result.status === 'expired') break

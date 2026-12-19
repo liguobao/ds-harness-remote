@@ -330,7 +330,9 @@ DSH_REMOTE_SERVER=https://dsh.r2049.cn \
 ```
 
 CLI 只读取已有身份（`IdentityStore.loadExisting()`）；身份文件不存在或损坏时直接失败，不会
-创建新身份。成功后凭据经 `ServerCredentialStore` 加锁写入，重启 Harness 实例即可恢复上线。
+创建新身份。成功后凭据经 `ServerCredentialStore` 加锁写入。正在运行的 Host 若因
+`ACCOUNT_AUTH_REQUIRED` 暂停重连，会轮询检测到新的可用凭据并自动恢复上线，无需重启；
+若 Host 尚未启动，则启动或重启 Harness 实例即可。
 
 ## 6. 凭证保存和刷新
 

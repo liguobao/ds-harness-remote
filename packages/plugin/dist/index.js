@@ -131433,7 +131433,7 @@ function resolveWebRtcNegotiateTimeoutMs(hint) {
   return Math.min(MAX_WEBRTC_NEGOTIATE_TIMEOUT_MS, Math.max(MIN_WEBRTC_NEGOTIATE_TIMEOUT_MS, hint));
 }
 var HostServerConnection = class {
-  constructor(config2, identity3, identities, api, connections, logger2, createWebSocket = (url2) => createNodeWebSocket(url2), rtcFactoryProvider, hostCapabilities = () => [], harnessVersion, onOnline) {
+  constructor(config2, identity3, identities, api, connections, logger2, createWebSocket = (url2) => createNodeWebSocket(url2), rtcFactoryProvider, hostCapabilities = () => [], harnessVersion, onOnline, credentialRenewalPollMs = CREDENTIAL_RENEWAL_POLL_MS) {
     this.config = config2;
     this.identity = identity3;
     this.identities = identities;
@@ -131445,6 +131445,7 @@ var HostServerConnection = class {
     this.hostCapabilities = hostCapabilities;
     this.harnessVersion = harnessVersion;
     this.onOnline = onOnline;
+    this.credentialRenewalPollMs = credentialRenewalPollMs;
   }
   socket;
   forceCloseSocket;
@@ -131457,6 +131458,7 @@ var HostServerConnection = class {
   lastActiveAt;
   reconnectRequested = false;
   resumeQueued = false;
+  awaitingCredentialRenewal = false;
   authRecoveryAttempted = false;
   rtcFactory;
   negotiatedCapabilities = ["transport.relay"];
@@ -131528,7 +131530,7 @@ var HostServerConnection = class {
     return this.lastActiveAt;
   }
   isReconnecting() {
-    return !this.online && !this.stopped && this.running !== void 0;
+    return !this.online && !this.stopped && this.running !== void 0 && !this.awaitingCredentialRenewal;
   }
   reconnect() {
     this.online = false;
@@ -131573,6 +131575,11 @@ var HostServerConnection = class {
         }
         if (TERMINAL_AUTH_ERRORS.has(code) || code === "UNSUPPORTED_VERSION" || code === "SERVER_CREDENTIALS_LOCK_DIRECTORY" || code === "SERVER_CREDENTIALS_LOCK_UNSUPPORTED") {
           await this.dropTunnels();
+          if (code === "ACCOUNT_AUTH_REQUIRED" && await this.waitForCredentialRenewal()) continue;
+          if (!this.stopped && this.reconnectRequested) {
+            this.reconnectRequested = false;
+            continue;
+          }
           return;
         }
         if (!this.config.reconnect.enabled) return;
@@ -132787,6 +132794,71 @@ var HostServerConnection = class {
       tunnel.noise.destroy();
     }
   }
+  /**
+   * Wait until external reauthorization (for example `ds-harness-remote
+   * reauthorize`) writes usable credentials for this Host identity, then let
+   * the normal connect loop resume without restarting Harness.
+   */
+  async waitForCredentialRenewal() {
+    if (typeof this.api.hasUsableStoredAuthorization !== "function") return false;
+    this.awaitingCredentialRenewal = true;
+    try {
+      return await new Promise((resolve13) => {
+        let settled = false;
+        let timer2;
+        const finish = (renewed) => {
+          if (settled) return;
+          settled = true;
+          if (timer2 !== void 0) {
+            clearTimeout(timer2);
+            timer2 = void 0;
+          }
+          if (this.retryWake === wake) this.retryWake = void 0;
+          resolve13(renewed);
+        };
+        const check2 = async () => {
+          if (settled) return;
+          if (this.stopped || this.reconnectRequested) {
+            finish(false);
+            return;
+          }
+          let usable = false;
+          try {
+            usable = await this.api.hasUsableStoredAuthorization();
+          } catch {
+            usable = false;
+          }
+          if (settled) return;
+          if (usable) {
+            this.terminalError = void 0;
+            finish(true);
+            return;
+          }
+          if (this.stopped || this.reconnectRequested) {
+            finish(false);
+            return;
+          }
+          timer2 = setTimeout(() => {
+            timer2 = void 0;
+            void check2();
+          }, this.credentialRenewalPollMs);
+          timer2.unref?.();
+        };
+        const wake = () => {
+          if (timer2 !== void 0) {
+            clearTimeout(timer2);
+            timer2 = void 0;
+          }
+          if (this.stopped || this.reconnectRequested) finish(false);
+          else void check2();
+        };
+        this.retryWake = wake;
+        void check2();
+      });
+    } finally {
+      this.awaitingCredentialRenewal = false;
+    }
+  }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
     return new Promise((resolve13) => {
@@ -132801,6 +132873,7 @@ var HostServerConnection = class {
     });
   }
 };
+var CREDENTIAL_RENEWAL_POLL_MS = 5e3;
 var TERMINAL_AUTH_ERRORS = /* @__PURE__ */ new Set([
   "CONNECTION_REPLACED",
   "ACCOUNT_AUTH_REQUIRED",
@@ -139633,7 +139706,7 @@ async function reauthorize(args, runtime) {
       throw error62;
     }
   }
-  write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.
+  write2(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.
 `);
   return 0;
 }
@@ -139674,7 +139747,7 @@ Waiting for authorization...
       continue;
     }
     if (result.status === "complete") {
-      write2(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. Restart the Harness instance to bring the Remote Host online.
+      write2(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. A running Host resumes automatically; otherwise restart the Harness instance to bring the Remote Host online.
 `);
       return 0;
     }

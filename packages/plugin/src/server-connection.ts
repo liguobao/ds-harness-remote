@@ -128,6 +128,7 @@ export class HostServerConnection {
   private lastActiveAt?: number
   private reconnectRequested = false
   private resumeQueued = false
+  private awaitingCredentialRenewal = false
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
@@ -148,6 +149,7 @@ export class HostServerConnection {
     private readonly hostCapabilities: () => readonly string[] = () => [],
     private readonly harnessVersion?: string,
     private readonly onOnline?: () => void,
+    private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
   ) {}
 
   start(): void {
@@ -213,7 +215,9 @@ export class HostServerConnection {
 
   lastActivity(): number | undefined { return this.lastActiveAt }
 
-  isReconnecting(): boolean { return !this.online && !this.stopped && this.running !== undefined }
+  isReconnecting(): boolean {
+    return !this.online && !this.stopped && this.running !== undefined && !this.awaitingCredentialRenewal
+  }
 
   reconnect(): void {
     this.online = false
@@ -261,6 +265,11 @@ export class HostServerConnection {
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
+          if (code === 'ACCOUNT_AUTH_REQUIRED' && await this.waitForCredentialRenewal()) continue
+          if (!this.stopped && this.reconnectRequested) {
+            this.reconnectRequested = false
+            continue
+          }
           return
         }
         if (!this.config.reconnect.enabled) return
@@ -1637,6 +1646,72 @@ export class HostServerConnection {
     }
   }
 
+  /**
+   * Wait until external reauthorization (for example `ds-harness-remote
+   * reauthorize`) writes usable credentials for this Host identity, then let
+   * the normal connect loop resume without restarting Harness.
+   */
+  private async waitForCredentialRenewal(): Promise<boolean> {
+    if (typeof this.api.hasUsableStoredAuthorization !== 'function') return false
+    this.awaitingCredentialRenewal = true
+    try {
+      return await new Promise<boolean>(resolve => {
+        let settled = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const finish = (renewed: boolean): void => {
+          if (settled) return
+          settled = true
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+          if (this.retryWake === wake) this.retryWake = undefined
+          resolve(renewed)
+        }
+        const check = async (): Promise<void> => {
+          if (settled) return
+          if (this.stopped || this.reconnectRequested) {
+            finish(false)
+            return
+          }
+          let usable = false
+          try {
+            usable = await this.api.hasUsableStoredAuthorization()
+          } catch {
+            usable = false
+          }
+          if (settled) return
+          if (usable) {
+            this.terminalError = undefined
+            finish(true)
+            return
+          }
+          if (this.stopped || this.reconnectRequested) {
+            finish(false)
+            return
+          }
+          timer = setTimeout(() => {
+            timer = undefined
+            void check()
+          }, this.credentialRenewalPollMs)
+          timer.unref?.()
+        }
+        const wake = (): void => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+          if (this.stopped || this.reconnectRequested) finish(false)
+          else void check()
+        }
+        this.retryWake = wake
+        void check()
+      })
+    } finally {
+      this.awaitingCredentialRenewal = false
+    }
+  }
+
   private waitBeforeRetry(): Promise<void> {
     // Full jitter over the configured maximum (AWS "full jitter"): every
     // retry draws uniformly from [0, maxDelayMs], so the fleet spreads out
@@ -1650,6 +1725,8 @@ export class HostServerConnection {
     })
   }
 }
+
+const CREDENTIAL_RENEWAL_POLL_MS = 5_000
 
 const TERMINAL_AUTH_ERRORS = new Set([
   'CONNECTION_REPLACED',
