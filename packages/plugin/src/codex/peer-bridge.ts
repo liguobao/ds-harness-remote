@@ -1,4 +1,4 @@
-import { imageFrameParts } from '../image-frame.js'
+import { encodeImageFrameParts, imageFrameParts } from '../image-frame.js'
 import { compactHistory } from '../compact-history.js'
 import { previewCall } from './history-preview.js'
 import type {
@@ -26,6 +26,7 @@ import type { SafeLogger } from '../logging.js'
 import { RpcError } from '../safe-error.js'
 import { MAX_BUFFERED_CODEX_FRAMES, type CodexRemoteDomain } from './domain.js'
 import { createTransferSchemas, PeerTransferStore } from '../virtual-peer-transfer.js'
+import { publishWithEncoded } from '../encoded-message.js'
 
 export type PublishCodexFrame = (
   event: 'codex.app.frame' | 'codex.app.stream.closed',
@@ -278,12 +279,18 @@ export class CodexPeerBridge {
 
   private async publishFrame(data: CodexAppFrameData): Promise<boolean> {
     const limit = this.context.maxSecureMessageBytes?.() ?? MAX_SECURE_MESSAGE_BYTES
-    const parts = encodeMessage(createEvent('codex.app.frame', data)).byteLength <= limit
-      ? [data] : imageFrameParts('codex.app.frame', data, limit)
+    const eventMessage = createEvent('codex.app.frame', data)
+    const encodedEvent = encodeMessage(eventMessage)
+    if (encodedEvent.byteLength <= limit) {
+      this.requireOpen()
+      await publishWithEncoded(this.publish, 'codex.app.frame', data, { message: eventMessage, bytes: encodedEvent })
+      return true
+    }
+    const parts = encodeImageFrameParts('codex.app.frame', data, limit)
     if (!parts) return false
     for (const part of parts) {
       this.requireOpen()
-      await this.publish('codex.app.frame', part)
+      await publishWithEncoded(this.publish, 'codex.app.frame', part.data, part.encoded)
     }
     return true
   }

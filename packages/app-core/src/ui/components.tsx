@@ -767,7 +767,7 @@ function createStyles(colors: ThemeColors) {
     iconButtonPressed: { backgroundColor: colors.surfaceStrong },
     iconButtonFilled: { backgroundColor: colors.primary },
     iconButtonFilledPressed: { backgroundColor: colors.primaryPressed },
-    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    button: { minHeight: 50, paddingHorizontal: spacing.xl, ...continuousRadius(radius.pill), flexDirection: 'row', gap: spacing.xs, alignItems: 'center', justifyContent: 'center', borderWidth: 0, overflow: 'hidden' },
     buttonPrimary: { backgroundColor: colors.primary },
     buttonTinted: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
     buttonSecondary: { backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },

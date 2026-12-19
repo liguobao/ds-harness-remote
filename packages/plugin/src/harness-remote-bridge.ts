@@ -57,6 +57,7 @@ import {
   type SessionListLookupResult,
 } from './session-list-cache.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
+import { publishWithEncoded } from './encoded-message.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
 
@@ -1216,11 +1217,13 @@ export class HarnessRemoteBridge {
           hasValue: true,
           ...(value === undefined ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value) : value }),
         }
-        if (encodeMessage(createEvent('harness.remote.frame', frame)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+        const eventMessage = createEvent('harness.remote.frame', frame)
+        const encodedEvent = encodeMessage(eventMessage)
+        if (encodedEvent.byteLength > MAX_SECURE_MESSAGE_BYTES) {
           if (!transferFrames) throw new Error('Oversized Harness Remote frame')
           await this.transferStreamFrame(frame, signal)
         } else {
-          await this.publish('harness.remote.frame', frame)
+          await publishWithEncoded(this.publish, 'harness.remote.frame', frame, { message: eventMessage, bytes: encodedEvent })
         }
       }
       if (signal.aborted) reason = 'cancelled'
