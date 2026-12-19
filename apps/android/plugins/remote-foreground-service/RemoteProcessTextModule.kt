@@ -2,12 +2,20 @@ package io.github.liguobao.dshremote
 
 import android.app.Activity
 import android.content.Intent
+import android.text.Selection
+import android.text.Spannable
+import android.widget.TextView
 import com.facebook.react.bridge.ActivityEventListener
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.modules.core.DeviceEventManagerModule
+import com.facebook.react.uimanager.UIManagerHelper
+import com.facebook.react.uimanager.common.UIManagerType
+import java.lang.ref.WeakReference
 
 class RemoteProcessTextModule(
   private val reactContext: ReactApplicationContext
@@ -16,10 +24,51 @@ class RemoteProcessTextModule(
   private var pendingText: String? = null
 
   init {
+    synchronized(Companion) {
+      activeModuleRef = WeakReference(this)
+    }
     reactContext.addActivityEventListener(this)
   }
 
   override fun getName(): String = "DshProcessText"
+
+  @ReactMethod
+  fun setExpandSelectionEnabled(enabled: Boolean) {
+    canExpandSelection = enabled
+  }
+
+  @ReactMethod
+  fun revealSelection(reactTag: Int, start: Int, end: Int) {
+    UiThreadUtil.runOnUiThread {
+      try {
+        val uiManager = UIManagerHelper.getUIManager(reactContext, UIManagerType.FABRIC) ?: return@runOnUiThread
+        val view = uiManager.resolveView(reactTag) as? TextView ?: return@runOnUiThread
+        val applyReveal = {
+          try {
+            val content = view.text
+            if (content is Spannable) {
+              val len = content.length
+              val s = minOf(start, end).coerceIn(0, len)
+              val e = maxOf(start, end).coerceIn(0, len)
+              Selection.setSelection(content, s, e)
+              val layout = view.layout
+              if (s > 0 && layout != null && view.height > 0) {
+                val lineTop = layout.getLineTop(layout.getLineForOffset(s))
+                val maxScroll = (layout.height + view.totalPaddingTop + view.totalPaddingBottom - view.height).coerceAtLeast(0)
+                val targetY = (lineTop - view.height / 3).coerceIn(0, maxScroll)
+                view.scrollTo(0, targetY)
+              }
+            }
+          } catch (_: Throwable) {}
+        }
+        if (view.layout != null && view.height > 0) {
+          applyReveal()
+        } else {
+          view.post { applyReveal() }
+        }
+      } catch (_: Throwable) {}
+    }
+  }
 
   @ReactMethod
   fun getInitialText(promise: Promise) {
@@ -58,6 +107,12 @@ class RemoteProcessTextModule(
 
   override fun invalidate() {
     super.invalidate()
+    synchronized(Companion) {
+      if (activeModuleRef?.get() === this) {
+        activeModuleRef = null
+        canExpandSelection = false
+      }
+    }
     reactContext.removeActivityEventListener(this)
   }
 
@@ -67,5 +122,31 @@ class RemoteProcessTextModule(
       return text?.toString()
     }
     return null
+  }
+
+  companion object {
+    const val EXPAND_SELECTION_MENU_ID = 0x44534801
+
+    @Volatile
+    var canExpandSelection: Boolean = false
+
+    @Volatile
+    private var activeModuleRef: WeakReference<RemoteProcessTextModule>? = null
+
+    fun emitExpandSelection(blockText: String?, selStart: Int, selEnd: Int) {
+      try {
+        val module = activeModuleRef?.get() ?: return
+        val ctx = module.reactContext
+        if (!ctx.hasActiveReactInstance()) return
+        val payload = Arguments.createMap().apply {
+          putString("blockText", blockText ?: "")
+          putInt("selStart", selStart)
+          putInt("selEnd", selEnd)
+        }
+        ctx
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("onExpandTextSelection", payload)
+      } catch (_: Throwable) {}
+    }
   }
 }
