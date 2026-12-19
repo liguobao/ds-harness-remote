@@ -81538,6 +81538,9 @@ var AgentAcpClient = class {
   supportsHistoryPagination() {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY);
   }
+  supportsMessageFork() {
+    return this.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY);
+  }
   onSessionArchived(handler) {
     return this.core.onEvent((event2) => {
       if (event2.event === "agent.acp.catalog.changed" && isRecord4(event2.data) && event2.data.backend === "opencode" && event2.data.archived === true && typeof event2.data.sessionId === "string" && /^[A-Za-z0-9_-]{1,256}$/.test(event2.data.sessionId))
@@ -81609,12 +81612,35 @@ var AgentAcpClient = class {
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []);
   }
-  async forkSession(sessionId, backend, signal) {
-    const result = await this.call("session/fork", { sessionId, backend }, signal);
+  async forkSession(sessionId, backend, signal, options) {
+    let messageId;
+    if (options?.messageId !== void 0) {
+      const trimmed = options.messageId.trim();
+      if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) {
+        throw new RemoteGatewayError("INVALID_MESSAGE", "ACP session/fork messageId must be a non-empty single-line identifier.");
+      }
+      messageId = trimmed;
+    }
+    const result = await this.call("session/fork", {
+      sessionId,
+      backend,
+      ...messageId !== void 0 ? { messageId } : {}
+    }, signal);
     const forkedId = readString(result, "sessionId");
     if (forkedId === void 0)
       throw new RemoteGatewayError("INVALID_RESPONSE", "ACP session/fork did not return sessionId.");
     return { sessionId: forkedId };
+  }
+  async renameSession(sessionId, backend, title, signal) {
+    const trimmed = title.trim();
+    if (!trimmed)
+      throw new RemoteGatewayError("INVALID_MESSAGE", "The session title must not be empty.");
+    const result = await this.call("dsh/sessionRename", { backend, sessionId, title: trimmed }, signal);
+    const confirmedTitle = readString(result, "title");
+    if (confirmedTitle === void 0 || confirmedTitle.trim().length === 0) {
+      throw new RemoteGatewayError("INVALID_RESPONSE", "ACP did not confirm the renamed session title.");
+    }
+    return { sessionId: readString(result, "sessionId") ?? sessionId, title: confirmedTitle };
   }
   async createWorkspace(path, backend, title, signal) {
     const result = await this.call("dsh/workspaceCreate", { backend, path, ...title ? { title } : {} }, signal);
@@ -81727,12 +81753,14 @@ var AgentAcpClient = class {
       ...typeof item.description === "string" ? { description: item.description } : {},
       ...isRecord4(item.input) && typeof item.input.hint === "string" ? { input: { hint: item.input.hint } } : {}
     }] : []) : void 0;
+    const contextUsage = isRecord4(result.contextUsage) && typeof result.contextUsage.used === "number" && Number.isFinite(result.contextUsage.used) && result.contextUsage.used >= 0 && typeof result.contextUsage.size === "number" && Number.isFinite(result.contextUsage.size) && result.contextUsage.size > 0 ? { used: result.contextUsage.used, size: result.contextUsage.size } : void 0;
     return {
       events,
       ...permissionPreset2 ? { permissionPreset: permissionPreset2 } : {},
       ...models ? { models } : {},
       ...modes ? { modes } : {},
       ...commands ? { commands } : {},
+      ...contextUsage ? { contextUsage } : {},
       ...running !== void 0 ? { running } : {},
       ...hasMore !== void 0 ? { hasMore } : {},
       ...oldestSeq !== void 0 ? { oldestSeq } : {}
