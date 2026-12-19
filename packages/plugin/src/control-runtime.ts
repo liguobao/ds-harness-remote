@@ -242,6 +242,7 @@ export class PluginControlRuntime {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true })
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl('mode.set', { mode: 'local' }, signal)
         }
+        if (action !== 'status') this.invalidateSettingsView()
         return ok(view)
       }
       if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
@@ -321,7 +322,10 @@ export class PluginControlRuntime {
       if (endpoint === 'host.account.login') {
         if (this.client !== undefined) {
           const result = await this.client.handleControl(endpoint, payload, signal)
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+            this.invalidateSettingsView()
+          }
           return result
         }
         if (this.host === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'This plugin is not running as a Host.')
@@ -331,12 +335,16 @@ export class PluginControlRuntime {
         }
         const authorization = await this.host.authorizeHostWithAccount(value.email, value.password, readAccountVerification(value.verification))
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+        this.invalidateSettingsView()
         return ok(authorization)
       }
       if (endpoint === 'host.registration-code.submit') {
         if (this.client !== undefined) {
           const result = await this.client.handleControl(endpoint, payload, signal)
-          if (result.ok) await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+          if (result.ok) {
+            await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+            this.invalidateSettingsView()
+          }
           return result
         }
         if (this.host === undefined) throw new ClientModeError('METHOD_NOT_ALLOWED', 'This plugin is not running as a Host.')
@@ -346,6 +354,7 @@ export class PluginControlRuntime {
         }
         const authorization = await this.host.authorizeHostWithCode(value.code)
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
+        this.invalidateSettingsView()
         return ok(authorization)
       }
       if (endpoint === 'attention.ackUnread' && this.localAttentionMode()) {
@@ -924,7 +933,7 @@ export class PluginControlRuntime {
     const current = resolveConfig(this.settings.get())
     if (options?.onlyIfChanged && (current.hostControl?.enabled ?? true) === enabled) return
     await this.settings.replace(editableConfig({ ...current, hostControl: { enabled } }))
-    this.settingsViewFlight = undefined
+    this.invalidateSettingsView()
   }
 
   private modelShareBinding(): NonNullable<ReturnType<NonNullable<typeof this.modelShare>>> {
@@ -1120,9 +1129,13 @@ export class PluginControlRuntime {
     }
   }
 
-  private refreshSettingsView(): Promise<PluginSettingsView> {
+  private invalidateSettingsView(): void {
     this.settingsViewFlight = undefined
     this.invalidateBackendAvailability()
+  }
+
+  private refreshSettingsView(): Promise<PluginSettingsView> {
+    this.invalidateSettingsView()
     return this.settingsView()
   }
 
