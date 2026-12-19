@@ -17,6 +17,32 @@ const { stringLocales, writeStringResources } = require('./remote-notification-s
 const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
   private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
+  private var sheetBackTrapCallback: androidx.activity.OnBackPressedCallback? = null
+
+  // Registered right after super.onCreate, i.e. after RN registers its own
+  // callback, so the dispatcher (LIFO) consults this trap first. Some ROMs
+  // (ColorOS on Android 16) deliver the predictive-back gesture to the
+  // hosting Activity even while a Dialog window is showing, bypassing both
+  // the Dialog callbacks and JS BackHandler: the chat route underneath then
+  // pops while the sheet is still open. While JS reports a visible sheet we
+  // consume the press natively and ask JS to close the top sheet; otherwise
+  // we disable ourselves and re-dispatch so RN's callback runs unchanged.
+  private fun ensureSheetBackTrap() {
+    if (sheetBackTrapCallback != null) return
+    val callback = object : androidx.activity.OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        if (RemoteProcessTextModule.visibleSheetCount > 0) {
+          RemoteProcessTextModule.emitSheetBackRequest()
+        } else {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          isEnabled = true
+        }
+      }
+    }
+    sheetBackTrapCallback = callback
+    onBackPressedDispatcher.addCallback(this, callback)
+  }
 
   private fun findSelectedTextView(root: android.view.View?): android.widget.TextView? {
     if (root == null) return null
@@ -226,6 +252,7 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
 function applyMainActivityActionModePatch(contents) {
   const markers = [
     'private var actionModeOriginViewRef:',
+    'private fun ensureSheetBackTrap(',
     'private fun findSelectedTextView(',
     'private fun reorderActionModeMenu(',
     'override fun onActionModeStarted(',
@@ -243,7 +270,15 @@ function applyMainActivityActionModePatch(contents) {
   const base = startIdx > 0 && startIdx < lastBrace
     ? contents.slice(0, startIdx).trimEnd() + '\n'
     : contents.slice(0, lastBrace)
-  return `${base}${MAIN_ACTIVITY_ACTION_MODE_SNIPPET}\n}\n`
+  const patched = `${base}${MAIN_ACTIVITY_ACTION_MODE_SNIPPET}\n}\n`
+  // Register the back trap at the end of onCreate (idempotent): the snippet
+  // region above replaces everything from the first marker to EOF, so the
+  // call site in onCreate needs this separate targeted insertion.
+  const trapCall = 'super.onCreate(null)\n    ensureSheetBackTrap()'
+  if (!patched.includes(trapCall) && patched.includes('super.onCreate(null)')) {
+    return patched.replace('super.onCreate(null)', trapCall)
+  }
+  return patched
 }
 
 function withRemoteForegroundService(config) {

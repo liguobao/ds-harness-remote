@@ -278,7 +278,12 @@ function clampRange(length: number, start: number, end: number): SelectionRange 
 /**
  * Locate the best selection range inside `fullText` for a given `anchor`.
  * Falls back cleanly from exact block + sub-selection offset -> selected text
- * snippet -> first/last non-empty block lines -> full text selection.
+ * snippet -> proportional block-relative offsets -> first/last non-empty block
+ * lines (only when there is no sub-selection) -> full text selection.
+ * A sub-selection is never widened to the whole block: rendered block text
+ * (link glyphs stripped, list markers, table tabs) routinely fails the exact
+ * match against the projected plain text, and widening made a two-character
+ * drag preselect paragraphs.
  */
 export function resolveSelectionAnchorRange(fullText: string, anchor?: SelectionAnchor): SelectionRange {
   const len = fullText.length
@@ -315,13 +320,31 @@ export function resolveSelectionAnchorRange(fullText: string, anchor?: Selection
   }
 
   // 2. Fallback to the explicit selected snippet hint (e.g. mode switch or bare URL rewrite).
+  //    With a sub-selection this must run before any block-span widening, and the
+  //    search starts at the proportional block offset so a repeated snippet
+  //    resolves to the occurrence inside the originating block, not the first
+  //    one in the message.
   const hint = (anchor.selectedText ?? extracted.cleanSelected).trim()
   if (hint.length > 0) {
-    const hintIdx = fullText.indexOf(hint)
+    const from = extracted.hasSubSelection && cleanBlock.length > 0
+      ? Math.min(len, Math.round((extracted.subStart / cleanBlock.length) * len))
+      : 0
+    let hintIdx = fullText.indexOf(hint, from)
+    if (hintIdx < 0 && from > 0) hintIdx = fullText.indexOf(hint)
     if (hintIdx >= 0) return clampRange(len, hintIdx, hintIdx + hint.length)
+    // The rendered snippet itself may not exist verbatim in the projection
+    // (bare URL expanded, whitespace normalized). Map the sub-selection
+    // offsets proportionally onto the full text instead of widening.
+    if (extracted.hasSubSelection && cleanBlock.length > 0) {
+      const s = Math.round((extracted.subStart / cleanBlock.length) * len)
+      const e = Math.round((extracted.subEnd / cleanBlock.length) * len)
+      if (e > s) return clampRange(len, s, e)
+    }
   }
 
-  // 3. Fallback to first/last non-empty lines of the block.
+  // 3. Fallback to first/last non-empty lines of the block. Only reached with
+  //    no sub-selection; widening a real drag to the block span is the bug
+  //    this guards against.
   const lines = cleanBlock
     .split('\n')
     .map(line => line.trim())

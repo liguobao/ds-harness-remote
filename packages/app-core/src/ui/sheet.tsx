@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Animated,
   BackHandler,
+  DeviceEventEmitter,
   Easing,
   KeyboardAvoidingView,
   Modal,
+  NativeModules,
   PanResponder,
   Platform,
   Pressable,
@@ -46,6 +48,35 @@ function notifySheetOpening(openerId: string) {
 export function dismissClosingSheets() {
   routeDismissEpoch += 1
   notifySheetOpening('__route__')
+}
+
+// Visible SheetModal instances, mirrored to the native back trap
+// (DshProcessText.setVisibleSheetCount). Some ROMs deliver the predictive-
+// back gesture to the hosting Activity even while a Dialog is showing, so
+// the JS BackHandler alone never runs there; the trap consumes the press
+// natively and asks JS to close the topmost sheet via onSheetBackRequest.
+let visibleSheetCount = 0
+let sheetBackListenerInstalled = false
+const sheetBackRequestListeners: Array<() => void> = []
+
+function syncVisibleSheetCountToNative(): void {
+  if (Platform.OS !== 'android') return
+  try {
+    NativeModules.DshProcessText?.setVisibleSheetCount?.(visibleSheetCount)
+  } catch { /* native module unavailable in tests/old builds */ }
+}
+
+function ensureSheetBackRequestListener(): void {
+  if (Platform.OS !== 'android' || sheetBackListenerInstalled) return
+  sheetBackListenerInstalled = true
+  DeviceEventEmitter.addListener('onSheetBackRequest', () => {
+    sheetBackRequestListeners[sheetBackRequestListeners.length - 1]?.()
+  })
+}
+
+/** True while any SheetModal is visible; chat surfaces use it to ignore back/edge gestures. */
+export function isAnySheetVisible(): boolean {
+  return visibleSheetCount > 0
 }
 
 // `animationType="none"` dismisses on UIKit in 1–2 frames; this caps wait time if
@@ -304,6 +335,28 @@ export function SheetModal({
       return true
     })
     return () => subscription.remove()
+  }, [visible])
+
+  // Native back trap mirroring: while this sheet is visible, keep the native
+  // counter in sync and answer onSheetBackRequest (the trap fires it when the
+  // ROM delivers the gesture straight to the Activity). Only the most
+  // recently registered listener runs, matching BackHandler LIFO semantics.
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'android') return
+    ensureSheetBackRequestListener()
+    visibleSheetCount += 1
+    syncVisibleSheetCountToNative()
+    const onBackRequest = () => {
+      if (!visibleRef.current) return
+      ;(onRequestCloseRef.current ?? onCloseRef.current)()
+    }
+    sheetBackRequestListeners.push(onBackRequest)
+    return () => {
+      visibleSheetCount = Math.max(0, visibleSheetCount - 1)
+      syncVisibleSheetCountToNative()
+      const idx = sheetBackRequestListeners.indexOf(onBackRequest)
+      if (idx >= 0) sheetBackRequestListeners.splice(idx, 1)
+    }
   }, [visible])
 
   if (phase === 'unmounted') return null

@@ -314,6 +314,40 @@ describe('multiline text selection helpers', () => {
           })
         },
       },
+      {
+        name: 'does not widen a small sub-selection when rendered block misses the projection',
+        run: () => {
+          // Rendered list item text has no "1. " marker / different spacing than
+          // the projected plain text, so exact block match fails. The user's
+          // two-character drag must still land on those characters, not span
+          // the whole block or the whole message.
+          const fullText = 'Intro paragraph here.\n\n1. First task item\n2. Second task item\n\nClosing line.'
+          const block = 'Second task item'
+          const start = block.indexOf('task')
+          const range = resolveSelectionAnchorRange(fullText, {
+            blockText: block,
+            selStart: start,
+            selEnd: start + 2,
+          })
+          expect(fullText.slice(range.start, range.end)).toBe('ta')
+          expect(range.start).toBe(fullText.indexOf('Second') + start)
+        },
+      },
+      {
+        name: 'resolves a repeated snippet to the occurrence inside the originating block',
+        run: () => {
+          const fullText = 'alpha beta gamma\n\ndelta epsilon zeta\n\neta theta beta kappa'
+          const block = 'eta theta beta kappa'
+          const start = block.indexOf('beta')
+          const range = resolveSelectionAnchorRange(fullText, {
+            blockText: `${block} (rendered suffix mismatch)`,
+            selStart: start,
+            selEnd: start + 'beta'.length,
+          })
+          expect(fullText.slice(range.start, range.end)).toBe('beta')
+          expect(range.start).toBe(fullText.indexOf('eta theta beta') + start)
+        },
+      },
     ])
   })
 

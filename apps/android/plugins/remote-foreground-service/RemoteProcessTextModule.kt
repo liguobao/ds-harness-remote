@@ -37,6 +37,18 @@ class RemoteProcessTextModule(
     canExpandSelection = enabled
   }
 
+  // Count of JS SheetModal instances currently visible. The Activity-level
+  // back callback registered by the MainActivity patch consults this counter
+  // before any JS BackHandler runs: some ROMs (ColorOS on Android 16) deliver
+  // the predictive-back gesture to the hosting Activity even while a Dialog
+  // is showing, so a JS-only interceptor never gets the event and the route
+  // underneath pops instead. The native callback consumes the press and asks
+  // JS to close the top sheet via onSheetBackRequest instead.
+  @ReactMethod
+  fun setVisibleSheetCount(count: Int) {
+    visibleSheetCount = count.coerceAtLeast(0)
+  }
+
   @ReactMethod
   fun revealSelection(reactTag: Int, start: Int, end: Int) {
     UiThreadUtil.runOnUiThread {
@@ -111,6 +123,7 @@ class RemoteProcessTextModule(
       if (activeModuleRef?.get() === this) {
         activeModuleRef = null
         canExpandSelection = false
+        visibleSheetCount = 0
       }
     }
     reactContext.removeActivityEventListener(this)
@@ -131,7 +144,21 @@ class RemoteProcessTextModule(
     var canExpandSelection: Boolean = false
 
     @Volatile
+    var visibleSheetCount: Int = 0
+
+    @Volatile
     private var activeModuleRef: WeakReference<RemoteProcessTextModule>? = null
+
+    fun emitSheetBackRequest() {
+      try {
+        val module = activeModuleRef?.get() ?: return
+        val ctx = module.reactContext
+        if (!ctx.hasActiveReactInstance()) return
+        ctx
+          .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+          .emit("onSheetBackRequest", null)
+      } catch (_: Throwable) {}
+    }
 
     fun emitExpandSelection(blockText: String?, selStart: Int, selEnd: Int) {
       try {
