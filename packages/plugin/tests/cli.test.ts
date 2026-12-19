@@ -1,4 +1,4 @@
-import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -140,7 +140,6 @@ describe('Remote CLI', () => {
         startOAuthQrLogin: start,
         pollOAuthQrLogin: poll,
         bindIdentity: vi.fn(),
-        authenticate: vi.fn(),
         revokeCurrentDevice: vi.fn(),
         authorizeHostWithCode: vi.fn(),
       }),
@@ -228,7 +227,7 @@ describe('Remote CLI', () => {
     expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(credentialBytes)
     await expect(stat(join(dshHome, 'ds-harness-remote'))).rejects.toMatchObject({ code: 'ENOENT' })
 
-    expect(output.text).toContain('Host control: enabled')
+    expect(output.text).toContain('Host control: not exposed by this CLI')
     expect(output.text).toContain('Authorization: logged in (account)')
     expect(output.text).toContain('Account: status@example.com')
     expect(output.text).toContain('Credential: ready')
@@ -236,6 +235,142 @@ describe('Remote CLI', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(output.text).not.toContain('access-token-value')
     expect(output.text).not.toContain('refresh-token-value')
+  })
+
+  it('keeps status read-only when the device name differs from the stored identity', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-name-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome, DSH_REMOTE_DEVICE_NAME: 'Temporary Name' }
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, 'https://dsh.r2049.cn', 'host')
+    const identity = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Stored Host')
+    await new ServerCredentialStore(directory).save({
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      account: 'status@example.com',
+      ...tokens(),
+    })
+    const devicePath = join(directory, 'device.json')
+    const deviceBytes = await readFile(devicePath)
+    const fetchMock = vi.fn(async () => { throw new Error('status must not call the Server') }) as unknown as typeof fetch
+    const output = writer()
+
+    await expect(runCli(['status'], {
+      env,
+      stdout: output,
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
+    })).resolves.toBe(0)
+
+    expect(await readFile(devicePath)).toEqual(deviceBytes)
+    expect(JSON.parse(deviceBytes.toString('utf8'))).toMatchObject({ name: 'Stored Host' })
+    expect(output.text).toContain(`Device: Stored Host (${identity.deviceId})`)
+    expect(output.text).not.toContain('Temporary Name')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reports a credential inside the refresh window without rotating it or requesting a new token', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-expiring-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, 'https://dsh.r2049.cn', 'host')
+    const identity = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Expiring Host')
+    const now = Date.now()
+    const accessTokenExpiresAt = now + 10_000
+    const refreshTokenExpiresAt = now + 600_000
+    await new ServerCredentialStore(directory).save({
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      accessToken: 'access-token-value',
+      accessTokenExpiresAt,
+      refreshToken: 'refresh-token-value',
+      refreshTokenExpiresAt,
+    })
+    const credentialBytes = await readFile(join(directory, 'server-credentials.json'))
+    const entriesBefore = (await readdir(directory)).sort()
+    const fetchMock = vi.fn(async () => { throw new Error('status must not refresh credentials') }) as unknown as typeof fetch
+    const output = writer()
+
+    await expect(runCli(['status'], {
+      env,
+      stdout: output,
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
+    })).resolves.toBe(0)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(credentialBytes)
+    expect((await readdir(directory)).sort()).toEqual(entriesBefore)
+    expect(output.text).toContain(`Credential: ready (access token valid until ${new Date(accessTokenExpiresAt).toISOString()})`)
+    expect(output.text).not.toContain('access-token-value')
+    expect(output.text).not.toContain('refresh-token-value')
+  })
+
+  it('reports an expired access token as refresh due without rotating it', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-due-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, 'https://dsh.r2049.cn', 'host')
+    const identity = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Due Host')
+    const now = Date.now()
+    const accessTokenExpiresAt = now - 1_000
+    const refreshTokenExpiresAt = now + 600_000
+    await new ServerCredentialStore(directory).save({
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      accessToken: 'access-token-value',
+      accessTokenExpiresAt,
+      refreshToken: 'refresh-token-value',
+      refreshTokenExpiresAt,
+    })
+    const credentialBytes = await readFile(join(directory, 'server-credentials.json'))
+    const fetchMock = vi.fn(async () => { throw new Error('status must not refresh credentials') }) as unknown as typeof fetch
+    const output = writer()
+
+    await expect(runCli(['status'], {
+      env,
+      stdout: output,
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
+    })).resolves.toBe(0)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(credentialBytes)
+    expect(output.text).toContain(`Credential: refresh due (access token expired at ${new Date(accessTokenExpiresAt).toISOString()}; refresh token valid until ${new Date(refreshTokenExpiresAt).toISOString()})`)
+    expect(output.text).not.toContain('access-token-value')
+    expect(output.text).not.toContain('refresh-token-value')
+  })
+
+  it('reports an expired refresh token without contacting the Server', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-expired-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, 'https://dsh.r2049.cn', 'host')
+    const identity = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Expired Host')
+    const now = Date.now()
+    const accessTokenExpiresAt = now - 120_000
+    const refreshTokenExpiresAt = now - 60_000
+    await new ServerCredentialStore(directory).save({
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      accessToken: 'access-token-value',
+      accessTokenExpiresAt,
+      refreshToken: 'refresh-token-value',
+      refreshTokenExpiresAt,
+    })
+    const credentialBytes = await readFile(join(directory, 'server-credentials.json'))
+    const fetchMock = vi.fn(async () => { throw new Error('status must not refresh credentials') }) as unknown as typeof fetch
+    const output = writer()
+
+    await expect(runCli(['status'], {
+      env,
+      stdout: output,
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
+    })).resolves.toBe(1)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(credentialBytes)
+    expect(output.text).toContain(`Credential: unavailable (refresh token expired at ${new Date(refreshTokenExpiresAt).toISOString()})`)
   })
 
   it('resets local device identity via reset-identity command including legacy corrupt storage and rejects extra args', async () => {
