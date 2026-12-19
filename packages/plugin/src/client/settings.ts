@@ -104,6 +104,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState<string[]>([])
     const [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState('')
     const [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(false)
+    const remoteRpcAllowlistDraftEdited = React.useRef(false)
     const [associations, setAssociations] = React.useState<Partial<Record<'host' | 'client', PluginAssociation>>>({})
     const [loaded, setLoaded] = React.useState(false)
     const [writable, setWritable] = React.useState(false)
@@ -198,7 +199,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       props.remoteTools?.publish(nextRemoteToolsEnabled)
       const nextRemoteRpcAllowlist = view.config.remoteRpcAllowlist ?? []
       setRemoteRpcAllowlist(nextRemoteRpcAllowlist)
-      setRemoteRpcAllowlistDraft(nextRemoteRpcAllowlist.join('\n'))
+      if (!remoteRpcAllowlistDraftEdited.current) setRemoteRpcAllowlistDraft(nextRemoteRpcAllowlist.join('\n'))
       const nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
       setSidebarEntry(nextSidebarEntry)
       props.sidebarEntry?.publish(nextSidebarEntry)
@@ -836,7 +837,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       setNotice(undefined)
       try {
         const endpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map(line => line.trim()).filter(line => line !== '')
-        applyView(await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: endpoints }))
+        const view = await props.control<PluginSettingsView>('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist: endpoints })
+        remoteRpcAllowlistDraftEdited.current = false
+        applyView(view)
+        setRemoteRpcAllowlistDraft((view.config.remoteRpcAllowlist ?? []).join('\n'))
         setNotice({ key: 'remoteRpcAllowlistSaved' })
       } catch (reason) {
         reportError(reason)
@@ -868,7 +872,10 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
           'aria-label': t('remoteRpcAllowlist'),
           disabled: busy || remoteRpcAllowlistBusy || !writable,
           value: remoteRpcAllowlistDraft,
-          onChange: (event: Event) => setRemoteRpcAllowlistDraft((event.target as HTMLTextAreaElement).value),
+          onChange: (event: Event) => {
+            remoteRpcAllowlistDraftEdited.current = true
+            setRemoteRpcAllowlistDraft((event.target as HTMLTextAreaElement).value)
+          },
           style: {
             width: '100%',
             minHeight: '84px',
