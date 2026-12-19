@@ -140714,6 +140714,7 @@ async function activate(ctx, readConfig, entryId, requireRemoteEvents = false, p
       }
       liveHostControlEnabled = current.hostControl?.enabled !== false;
       liveModelShareEnabled = current.modelShare.enabled;
+      runtime?.setRemoteRpcAllowlist?.(current.remoteRpcAllowlist);
       if (!liveModelShareEnabled || !liveHostControlEnabled) {
         revokeAllModelShare();
         return;
