@@ -60,6 +60,7 @@ import {
 import { discoverAntigravitySessions, discoverAntigravityWorkspaces, loadTranscriptEvents, loadTranscriptPage } from './adapters/antigravity/transcript-loader.js'
 import { catalogCwdCandidates } from './catalog-cwd.js'
 import { AcpPeerBridge, type PublishAcpFrame } from './peer-bridge.js'
+import { mayExceedJsonUtf8Limit } from '../frame-size-guard.js'
 import { acpCwdWorkspaceId } from './virtual-catalog.js'
 import { AcpWorkspaceStore } from './workspace-store.js'
 import { isAnyCommandResolvableAsync } from './backend-installer.js'
@@ -85,7 +86,11 @@ const DEFAULT_RESTART_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000] as const
 const STRICT_CATALOG_BACKENDS: ReadonlySet<string> = new Set(['pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'])
 const ACP_DIRECTORY_ENTRY_LIMIT = 500
 const MAX_BUFFERED_ACP_FRAMES = 200
+const MAX_BUFFERED_ACP_SESSIONS = 64
 const ACP_FRAME_BUFFER_TTL_MS = 5 * 60_000
+const ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS = 30_000
+const ACP_BUFFER_WARN_INTERVAL_MS = 10_000
+const ACP_ENVELOPE_UPPER_BOUND_BYTES = 512
 const MAX_TURN_CATCH_UP_FRAMES = 120
 const CATCH_UP_SESSION_UPDATES = new Set([
   'agent_thought_chunk',
@@ -184,6 +189,9 @@ export class AcpRemoteGateway {
   private inboundChain: Promise<void> = Promise.resolve()
   /** Catch-up buffer for turns that finish while the Client is reconnecting. */
   private readonly recentFrames = new Map<string, BufferedAcpFrame[]>()
+  private readonly unorderedFrameLists = new WeakSet<BufferedAcpFrame[]>()
+  private readonly bufferWarnState = new Map<string, { at: number; suppressed: number }>()
+  private lastBufferGlobalPruneAt = 0
   /** Per-prompt live updates; attached to prompt_completed when streaming was lossy. */
   private readonly promptsInProgress = new Map<string, PromptTask>()
   private readonly cancelledSessions = new Set<string>()
@@ -1971,7 +1979,10 @@ export class AcpRemoteGateway {
       const index = pending?.indexOf(frame) ?? -1
       if (pending === undefined || index === -1) continue
       pending.splice(index, 1)
-      if (pending.length === 0) this.recentFrames.delete(sessionId)
+      if (pending.length === 0) {
+        this.recentFrames.delete(sessionId)
+        this.bufferWarnState.delete(sessionId)
+      }
       const resolved = this.resolveReplayedFrame(connectionId, peer, sessionId, frame)
       if (isOversizedAcpFrame(sessionId, resolved, maxBytes)) {
         this.logger.warn('Skipped oversized buffered ACP frame during replay', {
@@ -2043,6 +2054,7 @@ export class AcpRemoteGateway {
       this.preparingPrompts.delete(id)
       this.sessionBackends.delete(id)
       this.recentFrames.delete(id)
+      this.bufferWarnState.delete(id)
       this.turnCatchUp.delete(id)
       this.sessionTitles.delete(id)
       this.sessionTitleOverrides.delete(id)
@@ -2126,6 +2138,8 @@ export class AcpRemoteGateway {
     this.sessionOwners.clear()
     this.sessionBackends.clear()
     this.recentFrames.clear()
+    this.bufferWarnState.clear()
+    this.lastBufferGlobalPruneAt = 0
     this.turnCatchUp.clear()
     this.promptsInProgress.clear()
     for (const preparation of this.preparingPrompts.values()) preparation.cancelled = true
@@ -2529,7 +2543,7 @@ export class AcpRemoteGateway {
         })
         return
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin)
+      this.bufferFrame(sessionId, frame, originFrame?.origin, true)
       return
     }
     const outbound = originFrame !== undefined
@@ -2549,7 +2563,7 @@ export class AcpRemoteGateway {
         })
         return
       }
-      this.bufferFrame(sessionId, frame, originFrame?.origin)
+      this.bufferFrame(sessionId, frame, originFrame?.origin, true)
     }
   }
 
@@ -2617,33 +2631,95 @@ export class AcpRemoteGateway {
     sessionId: string,
     frame: { method: string; params: unknown },
     origin?: BufferedAcpFrameOrigin,
+    sizeChecked = false,
   ): void {
-    if (isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
+    if (!sizeChecked && isOversizedAcpFrame(sessionId, frame, this.sessionMaxSecureMessageBytes(sessionId))) {
       this.logger.warn('Dropped oversized ACP frame without buffering', {
         sessionId: shortSessionId(sessionId),
         method: frame.method,
       })
       return
     }
-    this.pruneFrameBuffer(sessionId)
+    const now = Date.now()
+    this.pruneFrameBuffer(sessionId, now)
+    if (now - this.lastBufferGlobalPruneAt >= ACP_BUFFER_GLOBAL_PRUNE_INTERVAL_MS || now < this.lastBufferGlobalPruneAt) {
+      this.pruneAllFrameBuffers(now)
+    }
     const list = this.recentFrames.get(sessionId) ?? []
-    list.push({ method: frame.method, params: frame.params, at: Date.now(), ...(origin ? { origin } : {}) })
-    while (list.length > MAX_BUFFERED_ACP_FRAMES) list.shift()
-    this.recentFrames.set(sessionId, list)
-    this.logger.warn('Buffered ACP frame for later replay', {
-      sessionId: shortSessionId(sessionId),
-      method: frame.method,
-      buffered: list.length,
-    })
+    this.recentFrames.delete(sessionId)
+    const previous = list.at(-1)
+    let unordered = this.unorderedFrameLists.has(list)
+    if (previous !== undefined && now < previous.at) unordered = true
+    list.push({ method: frame.method, params: frame.params, at: now, ...(origin ? { origin } : {}) })
+    const bounded = list.length > MAX_BUFFERED_ACP_FRAMES
+      ? list.slice(list.length - MAX_BUFFERED_ACP_FRAMES)
+      : list
+    if (unordered) this.unorderedFrameLists.add(bounded)
+    this.recentFrames.set(sessionId, bounded)
+    this.evictExcessBufferedSessions(now)
+
+    const warnState = this.bufferWarnState.get(sessionId)
+    if (warnState === undefined || now - warnState.at >= ACP_BUFFER_WARN_INTERVAL_MS || now < warnState.at) {
+      const suppressed = warnState?.suppressed ?? 0
+      this.bufferWarnState.set(sessionId, { at: now, suppressed: 0 })
+      this.logger.warn('Buffered ACP frame for later replay', {
+        sessionId: shortSessionId(sessionId),
+        method: frame.method,
+        buffered: bounded.length,
+        ...(suppressed > 0 ? { suppressed } : {}),
+      })
+    } else {
+      warnState.suppressed += 1
+    }
   }
 
-  private pruneFrameBuffer(sessionId: string): void {
+  private pruneFrameBuffer(sessionId: string, now = Date.now()): void {
     const list = this.recentFrames.get(sessionId)
     if (list === undefined) return
-    const validAfter = Date.now() - ACP_FRAME_BUFFER_TTL_MS
+    if (list.length === 0) {
+      this.recentFrames.delete(sessionId)
+      this.bufferWarnState.delete(sessionId)
+      return
+    }
+    const validAfter = now - ACP_FRAME_BUFFER_TTL_MS
+    if (!this.unorderedFrameLists.has(list)) {
+      if (list[0]!.at >= validAfter) return
+      if (list[list.length - 1]!.at < validAfter) {
+        this.recentFrames.delete(sessionId)
+        this.bufferWarnState.delete(sessionId)
+        return
+      }
+      let firstValid = 1
+      while (firstValid < list.length && list[firstValid]!.at < validAfter) firstValid += 1
+      this.recentFrames.set(sessionId, list.slice(firstValid))
+      return
+    }
     const next = list.filter(frame => frame.at >= validAfter)
-    if (next.length === 0) this.recentFrames.delete(sessionId)
-    else this.recentFrames.set(sessionId, next)
+    if (next.length === 0) {
+      this.recentFrames.delete(sessionId)
+      this.bufferWarnState.delete(sessionId)
+    } else {
+      this.unorderedFrameLists.add(next)
+      this.recentFrames.set(sessionId, next)
+    }
+  }
+
+  private pruneAllFrameBuffers(now: number): void {
+    this.lastBufferGlobalPruneAt = now
+    for (const sessionId of [...this.recentFrames.keys()]) {
+      this.pruneFrameBuffer(sessionId, now)
+    }
+  }
+
+  private evictExcessBufferedSessions(now: number): void {
+    if (this.recentFrames.size <= MAX_BUFFERED_ACP_SESSIONS) return
+    this.pruneAllFrameBuffers(now)
+    while (this.recentFrames.size > MAX_BUFFERED_ACP_SESSIONS) {
+      const oldest = this.recentFrames.keys().next().value
+      if (oldest === undefined) break
+      this.recentFrames.delete(oldest)
+      this.bufferWarnState.delete(oldest)
+    }
   }
 
   private async handleUnavailable(backend: string, code: string): Promise<void> {
@@ -3444,6 +3520,8 @@ function isOversizedAcpFrame(
   frame: { method: string; params: unknown },
   maxBytes = MAX_SECURE_MESSAGE_BYTES,
 ): boolean {
+  const envelopeBudget = ACP_ENVELOPE_UPPER_BOUND_BYTES + (sessionId.length + frame.method.length) * 6
+  if (!mayExceedJsonUtf8Limit(frame.params, maxBytes - envelopeBudget)) return false
   return encodeMessage(createEvent('agent.acp.frame', {
     streamId: `session:${sessionId}`,
     // Budget for the largest delivery envelope, including offline replay.
