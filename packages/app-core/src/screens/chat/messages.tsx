@@ -1991,7 +1991,8 @@ function compactActivityText(value: string | undefined): string | undefined {
   return compact.length === 0 ? undefined : compact
 }
 
-function ApprovalCard({ item, busy, onRespond }: {
+export function ApprovalCard({ item, busy, onRespond, dock }: {
+  dock?: { count: number; disabled: boolean; maxHeight: number }
   item: ApprovalActivity
   busy?: boolean
   onRespond: (itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string) => Promise<void>
@@ -2011,12 +2012,12 @@ function ApprovalCard({ item, busy, onRespond }: {
       </View>
     )
   }
-  return (
-    <View style={styles.permissionCard} accessibilityRole="alert">
+  const details = (
+    <>
       <View style={styles.permissionHeader}>
         <View style={styles.permissionIcon}><ShieldAlert size={18} color={colors.ink} strokeWidth={1.9} /></View>
         <View style={styles.permissionHeaderCopy}>
-          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}</Text>
+          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}{dock && dock.count > 1 ? ` (1/${dock.count})` : ''}</Text>
           <Text style={styles.permissionKind}>{zhCN.chat.hostOperation(item.toolName)}</Text>
         </View>
       </View>
@@ -2026,9 +2027,22 @@ function ApprovalCard({ item, busy, onRespond }: {
         </View>
       )}
       <Text style={styles.permissionScope}>{zhCN.chat.permissionScope}</Text>
-      <View style={styles.permissionActions}>
-        <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} />
-        <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy} />
+    </>
+  )
+  return (
+    <View style={[styles.permissionCard, dock && styles.dockedPermissionCard]} accessibilityRole="alert">
+      {dock ? (
+        <ScrollView style={{ maxHeight: dock.maxHeight }} contentContainerStyle={styles.approvalDetails} keyboardShouldPersistTaps="handled">
+          {details}
+        </ScrollView>
+      ) : details}
+      <View style={dock ? styles.dockedPermissionActions : styles.permissionActions}>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} disabled={dock?.disabled} />
+        </View>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy || dock?.disabled} />
+        </View>
       </View>
     </View>
   )
