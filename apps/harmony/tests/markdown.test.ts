@@ -284,6 +284,12 @@ describe('links and images', () => {
     expect(image?.imageSrc).toBe('workspace:shot.png')
     expect(image?.imageAlt).toBe('截图')
   })
+
+  it('strips angle brackets around image paths with spaces', () => {
+    const spans = md.parseMarkdown('![shot](<C:\\tmp\\shot image.png>)', false)[0].spans
+    const image = spans.find(span => span.imageSrc.length > 0)
+    expect(image?.imageSrc).toBe('C:\\tmp\\shot image.png')
+  })
 })
 
 describe('resilience', () => {

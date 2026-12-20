@@ -832,14 +832,19 @@ function readLinkParts(source: string, openBracket: number): MdLinkParts | null 
     return null;
   }
   const rawTarget: string = source.substring(close + 2, end).trim();
+  // CommonMark 允许用尖括号包住含空格的地址。
+  if (rawTarget.startsWith('<') && rawTarget.endsWith('>')) {
+    const parts: MdLinkParts = new MdLinkParts();
+    parts.label = source.substring(openBracket + 1, close);
+    parts.target = rawTarget.substring(1, rawTarget.length - 1).trim();
+    parts.end = end + 1;
+    return parts;
+  }
   // 去掉可选的 "title"。
   let target: string = rawTarget;
   const space: number = target.search(/\s/);
   if (space > 0) {
     target = target.substring(0, space);
-  }
-  if (target.startsWith('<') && target.endsWith('>')) {
-    target = target.substring(1, target.length - 1);
   }
   const parts: MdLinkParts = new MdLinkParts();
   parts.label = source.substring(openBracket + 1, close);

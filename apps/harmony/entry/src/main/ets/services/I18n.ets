@@ -73,6 +73,10 @@ function buildEnglish(): Map<string, string> {
   map.set('完成', 'Done');
   map.set('返回', 'Back');
   map.set('已完成', 'Completed');
+  map.set('思考', 'Think');
+  map.set('思考中', 'Thinking');
+  map.set('展开思考过程', 'Expand thinking process');
+  map.set('收起思考过程', 'Collapse thinking process');
   map.set('用量', 'Usage');
   map.set('搜索', 'Search');
   map.set('工作区列表', 'Workspaces');

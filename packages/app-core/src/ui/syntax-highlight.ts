@@ -596,8 +596,8 @@ export function highlightCode(code: string, language?: string): SyntaxToken[] {
   return tokens
 }
 
-export const ANDROID_MAX_STYLED_SPANS_PER_CHUNK = 16
-export const ANDROID_MAX_LINES_PER_CHUNK = 4
+export const ANDROID_MAX_STYLED_SPANS_PER_CHUNK = 96
+export const ANDROID_MAX_LINES_PER_CHUNK = 32
 
 /**
  * Partition syntax-highlighted tokens along newline boundaries into bounded

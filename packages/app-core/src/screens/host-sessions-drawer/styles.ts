@@ -4,6 +4,10 @@ import { DRAWER_FULL_CONTENT_MAX_WIDTH } from '../../ui/responsive'
 import { floatingShadow, radius, spacing, type } from '../../ui/theme'
 import type { ThemeColors } from '../../ui/theme-context'
 
+// Android can ellipsize single-line text at its measured intrinsic width.
+// Give names the space left after the fixed controls and counts.
+const nameWidth = Platform.OS === 'android' ? { flex: 1, minWidth: 0 } : { flexShrink: 1 }
+
 export const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     searchStatus: { color: colors.muted, padding: spacing.md },
@@ -57,7 +61,7 @@ export const createStyles = (colors: ThemeColors) =>
       columnGap: spacing.xs,
       rowGap: 2,
     },
-    brandTitle: { ...type.heading, maxWidth: '100%', fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
+    brandTitle: { ...type.heading, flexGrow: Platform.OS === 'android' ? 1 : 0, maxWidth: '100%', fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
     brandTitleCompact: { fontSize: 16, lineHeight: 19 },
     // Wrap the entire chip below the title before truncating its label.
     membershipChip: {
@@ -133,13 +137,15 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
       flexShrink: 1,
       minWidth: 0,
+      ...(Platform.OS === 'android' && { flexGrow: 1, maxWidth: 120 }),
     },
     platformChipText: {
       ...type.caption,
       fontSize: 12.5,
       fontWeight: '600',
       color: colors.ink,
-      flexShrink: 1,
+      ...nameWidth,
+      textAlign: Platform.OS === 'android' ? 'center' : 'auto',
     },
     toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
 
@@ -210,8 +216,8 @@ export const createStyles = (colors: ThemeColors) =>
       gap: 6,
       paddingHorizontal: spacing.sm,
     },
-    hostFooterNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0, flexShrink: 1 },
-    hostFooterName: { ...type.bodyStrong, fontSize: 13.5, lineHeight: 18, color: colors.ink, flexShrink: 1 },
+    hostFooterNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0, ...nameWidth },
+    hostFooterName: { ...type.bodyStrong, fontSize: 13.5, lineHeight: 18, color: colors.ink, ...nameWidth },
     hostFooterStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
@@ -254,7 +260,7 @@ export const createStyles = (colors: ThemeColors) =>
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
     workspaceRowLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 },
-    workspaceRowTitle: { ...type.bodyStrong, fontSize: 15, color: colors.ink, flexShrink: 1 },
+    workspaceRowTitle: { ...type.bodyStrong, fontSize: 15, color: colors.ink, ...nameWidth },
     workspaceCountText: {
       ...type.caption,
       fontSize: 12,

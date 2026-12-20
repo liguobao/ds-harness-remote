@@ -3409,6 +3409,25 @@ export class AppRuntime {
     }
   }
 
+  /**
+   * 本地先发的图片带 base64 预览；收到 Host 的 user/message 后气泡同时有预览和 attachmentId。
+   * 把预览按附件 id 放进缓存，补水时就不会把同一张图再追加一遍（手机上短暂显示两张）。
+   */
+  private seedLocalImagePreviews(): void {
+    for (const item of this.messages) {
+      if (item.kind !== 'user' || item.imageAttachmentIds.length === 0 || item.images.length === 0) {
+        continue;
+      }
+      for (let i = 0; i < item.imageAttachmentIds.length && i < item.images.length; i += 1) {
+        const id: string = item.imageAttachmentIds[i];
+        const body: string = item.images[i];
+        if (id.length > 0 && body.length > 0 && !this.attachmentCache.has(id)) {
+          this.attachmentCache.set(id, body);
+        }
+      }
+    }
+  }
+
   /** 下一个 tick 再补水，避免每个事件都触发一轮 RPC。 */
   private scheduleImageHydration(): void {
     if (this.imageHydrateScheduled) {
@@ -5738,6 +5757,9 @@ export class AppRuntime {
       this.turnSteps += 1;
     }
     this.messages = applySessionEvent(this.messages, event);
+    if (event.type === 'user/message') {
+      this.seedLocalImagePreviews();
+    }
     if (event.type === 'user/message' || event.type === 'turn/end') {
       this.scheduleImageHydration();
     }

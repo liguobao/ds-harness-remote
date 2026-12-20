@@ -398,6 +398,12 @@ export const styles = StyleSheet.create({
     minWidth: 0,
     gap: 2,
   },
+  hunkHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
   hunkRangeText: {
     fontFamily: monoFontFamily,
     fontSize: 12,

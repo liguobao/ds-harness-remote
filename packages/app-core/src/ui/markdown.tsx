@@ -16,6 +16,7 @@ import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
 import { CodeBlockView, type CodeBlockSearchHighlight } from './code-block'
 import { SelectableText } from './selectable-text'
+import { markdownToSelectableText } from './selection-helpers'
 import { PresentedFileGroup } from './file-card'
 import { QuotePreview } from './quote-preview'
 import { DshLinkIcon, classifyDshLinkPath, type DshLinkIconKind } from './dsh-icons'
@@ -448,6 +449,11 @@ export function parseMarkdownBlocks(
   cacheRef: { current: BlockParseCache | undefined } = { current: undefined },
 ): MarkdownNode[] {
   return parseBlocks(cacheRef, text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text)
+}
+
+/** Project raw Markdown into readable multi-line plain text reusing the block parse cache. */
+export function markdownPlainText(text: string): string {
+  return markdownToSelectableText(text, parseMarkdownBlocks)
 }
 
 /**
