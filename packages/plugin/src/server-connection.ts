@@ -250,6 +250,9 @@ export class HostServerConnection {
           ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
           ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
           ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
+          ...(error instanceof ControlConnectionError && error.phase !== undefined ? { phase: error.phase } : {}),
+          ...(error instanceof ControlConnectionError && error.closeCode !== undefined ? { closeCode: error.closeCode } : {}),
+          ...(error instanceof ControlConnectionError && error.reason !== undefined ? { reason: error.reason } : {}),
         })
         if (code === 'UNSUPPORTED_VERSION') {
           this.logger.warn('Server does not support the Remote protocol version; automatic reconnect is paused.')
@@ -306,10 +309,14 @@ export class HostServerConnection {
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS
     let reroute = false
+    let opened = false
     let acknowledged = false
+    let onlineAt: number | undefined
+    let sessionId: string | undefined
     let retainOnClose = false
     let invalidControl = false
     let socketError: string | undefined
+    let lastSocketErrorReason: string | undefined
     let messageQueue = Promise.resolve()
     await new Promise<void>((resolve, reject) => {
       let settled = false
@@ -401,15 +408,27 @@ export class HostServerConnection {
           if (settled) return
           if (this.stopped) { finish(); return }
           if (event.code === 4003 || event.reason === 'CONNECTION_REPLACED' || socketError === 'CONNECTION_REPLACED') {
-            finish(new ControlConnectionError('CONNECTION_REPLACED', 'Another instance connected with this Host identity.'))
+            finish(new ControlConnectionError('CONNECTION_REPLACED', 'Another instance connected with this Host identity.', {
+              ...(acknowledged ? {} : { phase: opened ? 'ws_hello' : 'ws_upgrade' }),
+              ...(safeCloseCode(event.code) === undefined ? {} : { closeCode: safeCloseCode(event.code) }),
+              reason: 'connection_replaced',
+            }))
             return
           }
           if (event.code === 4004 || event.reason === 'DEVICE_REVOKED' || socketError === 'DEVICE_REVOKED' || this.terminalError === 'DEVICE_REVOKED') {
-            finish(new ControlConnectionError('DEVICE_REVOKED', 'The Server revoked this Host device.'))
+            finish(new ControlConnectionError('DEVICE_REVOKED', 'The Server revoked this Host device.', {
+              ...(acknowledged ? {} : { phase: opened ? 'ws_hello' : 'ws_upgrade' }),
+              ...(safeCloseCode(event.code) === undefined ? {} : { closeCode: safeCloseCode(event.code) }),
+              reason: 'device_revoked',
+            }))
             return
           }
           if (event.code === 4011 || event.reason === 'UNSUPPORTED_VERSION' || socketError === 'UNSUPPORTED_VERSION' || this.terminalError === 'UNSUPPORTED_VERSION') {
-            finish(new ControlConnectionError('UNSUPPORTED_VERSION', 'The Server does not support the Remote protocol version.'))
+            finish(new ControlConnectionError('UNSUPPORTED_VERSION', 'The Server does not support the Remote protocol version.', {
+              ...(acknowledged ? {} : { phase: opened ? 'ws_hello' : 'ws_upgrade' }),
+              ...(safeCloseCode(event.code) === undefined ? {} : { closeCode: safeCloseCode(event.code) }),
+              reason: 'unsupported_version',
+            }))
             return
           }
           if (!acknowledged && recoveryTickets.length && ([4008, 4012].includes(event.code)
@@ -433,7 +452,11 @@ export class HostServerConnection {
             || (event.code === 4001 && (event.reason === 'AUTH_INVALID' || event.reason === 'TOKEN_EXPIRED'))
           if (isAuthRejection) {
             if (this.authRecoveryAttempted) {
-              finish(new ControlConnectionError('AUTH_INVALID', 'Server rejected refreshed credentials.'))
+              finish(new ControlConnectionError('AUTH_INVALID', 'Server rejected refreshed credentials.', {
+                ...(acknowledged ? {} : { phase: opened ? 'ws_hello' : 'ws_upgrade' }),
+                ...(safeCloseCode(event.code) === undefined ? {} : { closeCode: safeCloseCode(event.code) }),
+                reason: classifyControlCloseReason(event.code, event.reason, socketError),
+              }))
               return
             }
             this.terminalError = undefined
@@ -442,7 +465,10 @@ export class HostServerConnection {
                 this.api.refreshCredentials(credentials.accessToken),
                 new Promise<never>((_, rejectRefresh) => {
                   refreshTimer = setTimeout(
-                    () => rejectRefresh(new ControlConnectionError('CONNECTION_FAILED', 'Credential refresh timed out.')),
+                    () => rejectRefresh(new ControlConnectionError('CONNECTION_FAILED', 'Credential refresh timed out.', {
+                      phase: 'credential_refresh',
+                      reason: 'timeout',
+                    })),
                     15_000,
                   )
                 }),
@@ -476,8 +502,27 @@ export class HostServerConnection {
             return
           }
           const finalCode = socketError ?? closeCode(event.code)
-          if (acknowledged && this.terminalError === undefined) this.terminalError = finalCode
-          finish(acknowledged ? undefined : new ControlConnectionError(finalCode, event.reason || 'Server control connection closed.'))
+          const safeClose = safeCloseCode(event.code)
+          const closeReason = classifyControlCloseReason(event.code, event.reason, socketError, lastSocketErrorReason)
+          if (acknowledged) {
+            if (this.terminalError === undefined) this.terminalError = finalCode
+            this.logger.info('server control connection closed', {
+              code: finalCode,
+              ...(safeClose === undefined ? {} : { closeCode: safeClose }),
+              reason: closeReason,
+              ...(sessionId === undefined ? {} : { connectionSessionId: sessionId }),
+              ...(onlineAt === undefined ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) }),
+              retainTunnels: retainOnClose,
+              ...(reroute ? { reroute: true } : {}),
+            })
+            finish()
+            return
+          }
+          finish(new ControlConnectionError(finalCode, event.reason || 'Server control connection closed.', {
+            phase: opened ? 'ws_hello' : 'ws_upgrade',
+            ...(safeClose === undefined ? {} : { closeCode: safeClose }),
+            reason: closeReason,
+          }))
         }
         void close()
       }
@@ -514,6 +559,7 @@ export class HostServerConnection {
       ;(upgradeTimer as { unref?: () => void }).unref?.()
       socket.onopen = () => {
         if (settled || closing || this.socket !== socket) return
+        opened = true
         if (upgradeTimer !== undefined) {
           clearTimeout(upgradeTimer)
           upgradeTimer = undefined
@@ -572,6 +618,8 @@ export class HostServerConnection {
               throw new ControlConnectionError('INVALID_MESSAGE', 'Server did not negotiate a transport capability.')
             }
             acknowledged = true
+            onlineAt = Date.now()
+            sessionId = shortId(payload.connectionSessionId)
             clearTimeout(helloTimer)
             armLiveness()
             // Warm the RTC backend right away: loading it lazily inside the
@@ -616,8 +664,17 @@ export class HostServerConnection {
           closeSocket(4008, 'invalid control frame')
         })
       }
-      socket.onerror = () => {
-        if (!acknowledged) finish(new ControlConnectionError('CONNECTION_FAILED', 'Unable to open the Server WebSocket.'))
+      socket.onerror = event => {
+        const reason = classifySocketErrorReason(event)
+        if (reason !== 'socket_error' || lastSocketErrorReason === undefined) {
+          lastSocketErrorReason = reason
+        }
+        if (!acknowledged) {
+          finish(new ControlConnectionError('CONNECTION_FAILED', 'Unable to open the Server WebSocket.', {
+            phase: opened ? 'ws_hello' : 'ws_upgrade',
+            reason,
+          }))
+        }
       }
       socket.onclose = event => {
         handleClose(event)
@@ -1662,6 +1719,7 @@ export class HostServerConnection {
     // `reconnect.jitter` remain accepted configuration but no longer shape
     // the delay; only `maxDelayMs` bounds it.
     const delay = Math.round(Math.random() * this.config.reconnect.maxDelayMs)
+    this.logger.debug('server control reconnect scheduled', { delayMs: delay })
     return new Promise(resolve => {
       const timer = setTimeout(() => { this.retryWake = undefined; resolve() }, delay)
       this.retryWake = () => { clearTimeout(timer); resolve() }
@@ -1945,8 +2003,106 @@ export class ServerNoiseChannel implements AuthenticatedPeerChannel {
   }
 }
 
+type ControlConnectionPhase = 'ws_upgrade' | 'ws_hello' | 'credential_refresh'
+
+interface ControlConnectionErrorMeta {
+  phase?: ControlConnectionPhase
+  closeCode?: number
+  reason?: string
+}
+
 class ControlConnectionError extends Error {
-  constructor(readonly code: string, message: string) { super(message) }
+  readonly phase?: ControlConnectionPhase
+  readonly closeCode?: number
+  readonly reason?: string
+  constructor(readonly code: string, message: string, meta: ControlConnectionErrorMeta = {}) {
+    super(message)
+    this.phase = meta.phase
+    this.closeCode = meta.closeCode
+    this.reason = meta.reason
+  }
+}
+
+const KNOWN_CONTROL_CLOSE_REASONS: Readonly<Record<string, string>> = {
+  'server shutdown': 'server_shutdown',
+  'heartbeat timeout': 'heartbeat_timeout',
+  'rediscover gateway': 'rediscover_gateway',
+  'upgrade timeout': 'upgrade_timeout',
+  'hello timeout': 'hello_timeout',
+  'hello rejected': 'hello_rejected',
+  'invalid control frame': 'invalid_control_frame',
+  'manual reconnect': 'manual_reconnect',
+  'recovery authorization rejected': 'recovery_authorization_rejected',
+  'device revoked': 'device_revoked',
+  CONNECTION_FAILED: 'connection_failed',
+  CONNECTION_REPLACED: 'connection_replaced',
+  DEVICE_REVOKED: 'device_revoked',
+  UNSUPPORTED_VERSION: 'unsupported_version',
+  AUTH_INVALID: 'auth_invalid',
+  TOKEN_EXPIRED: 'token_expired',
+  RATE_LIMITED: 'rate_limited',
+  MEMBERSHIP_REQUIRED: 'membership_required',
+}
+
+const SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/
+const UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/
+
+function safeCloseCode(code: number): number | undefined {
+  return Number.isSafeInteger(code) && code >= 0 && code <= 65_535 ? code : undefined
+}
+
+/**
+ * Map a WebSocket error event to a small allowlisted diagnostic token without
+ * leaking hostnames, URLs, tokens or raw TLS/network error messages.
+ */
+function classifySocketErrorReason(event: unknown): string {
+  const err = typeof event === 'object' && event !== null && 'error' in event
+    ? (event as { error?: unknown }).error
+    : event
+  if (typeof err === 'object' && err !== null) {
+    const code = 'code' in err ? (err as { code?: unknown }).code : undefined
+    if (typeof code === 'string' && SAFE_SOCKET_ERROR_CODE_RE.test(code)) return code
+    const message = 'message' in err ? (err as { message?: unknown }).message : undefined
+    if (typeof message === 'string') {
+      const status = UNEXPECTED_SERVER_RESPONSE_RE.exec(message)?.[1]
+      if (status !== undefined) return `http_${status}`
+    }
+  }
+  return 'socket_error'
+}
+
+/**
+ * Classify a WebSocket close into a fixed allowlist of safe reason tokens.
+ * Never echo untrusted wire close text verbatim into logs.
+ */
+function classifyControlCloseReason(
+  code: number,
+  rawReason: string | undefined,
+  socketError?: string,
+  socketErrorReason?: string,
+): string {
+  if (socketError !== undefined) {
+    const mappedSocketError = KNOWN_CONTROL_CLOSE_REASONS[socketError]
+    if (mappedSocketError !== undefined) return mappedSocketError
+  }
+  const trimmed = typeof rawReason === 'string' ? rawReason.trim() : ''
+  if (trimmed.length > 0) {
+    const mapped = KNOWN_CONTROL_CLOSE_REASONS[trimmed]
+    if (mapped !== undefined) return mapped
+  }
+  if (code === 1006 && socketErrorReason !== undefined && socketErrorReason !== 'socket_error') {
+    return socketErrorReason
+  }
+  if (code === 1000) return 'normal_closure'
+  if (code === 1001) return 'going_away'
+  if (code === 1006) return 'abnormal_closure'
+  if (code === 1011) return 'server_error'
+  if (code === 1012) return 'service_restart'
+  if (code === 1013) return 'try_again_later'
+  if (code === 4007) return 'rate_limited'
+  if (code === 4008) return 'invalid_control_frame'
+  if (code === 4012) return 'recovery_authorization_rejected'
+  return 'closed'
 }
 
 function websocketUrl(baseUrl: string): string {
