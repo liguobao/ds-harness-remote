@@ -97,6 +97,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     portal?: PortalRenderer
     t: Translate
     openSettings?: () => void
+    pluginNavigation?: {
+      available: () => boolean
+      subscribe: (listener: () => void) => () => void
+    }
   }): unknown {
     const { t } = props
     const [attachEntry, entryForm] = useFooterLane(props.wide)
@@ -205,6 +209,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const progressRun = React.useRef(0)
     const qrFlowRun = React.useRef(0)
     const pageRef = React.useRef<HTMLElement | null>(null)
+    const restorePageFocusRef = React.useRef(true)
     const [notice, setNotice] = React.useState<string | undefined>(undefined)
     const [error, setError] = React.useState<string | undefined>(undefined)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry.read())
@@ -214,6 +219,13 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     React.useEffect(
       () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
       [props.sidebarEntry],
+    )
+    const [pluginNavigationAvailable, setPluginNavigationAvailable] = React.useState(
+      () => props.pluginNavigation?.available() ?? false,
+    )
+    React.useEffect(
+      () => props.pluginNavigation?.subscribe(() => setPluginNavigationAvailable(props.pluginNavigation?.available() ?? false)),
+      [props.pluginNavigation],
     )
 
     React.useEffect(() => {
@@ -230,23 +242,54 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     React.useEffect(() => {
       if (!open) return
+      const active = document.activeElement as HTMLElement | null | undefined
+      const trigger = active != null && typeof active.focus === 'function' && pageRef.current?.contains(active) !== true ? active : null
+      restorePageFocusRef.current = true
       const frame = window.requestAnimationFrame(() => pageRef.current?.focus())
-      return () => window.cancelAnimationFrame(frame)
+      return () => {
+        window.cancelAnimationFrame(frame)
+        if (restorePageFocusRef.current && trigger !== null && trigger.isConnected) trigger.focus()
+      }
     }, [open])
 
     React.useEffect(() => {
       if (!open) return
-      const closeOnEscape = (event: KeyboardEvent): void => {
-        if (event.key !== 'Escape') return
-        if (devicesOpen) {
-          event.stopPropagation()
-          setDevicesOpen(false)
+      const onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape') {
+          if (devicesOpen) {
+            event.stopPropagation()
+            setDevicesOpen(false)
+            return
+          }
+          setOpen(false)
           return
         }
-        setOpen(false)
+        if (event.key !== 'Tab') return
+        const page = pageRef.current
+        if (page === null) return
+        const focusable = Array.from(page.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+          .filter(element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden')
+        if (focusable.length === 0) {
+          event.preventDefault()
+          page.focus()
+          return
+        }
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (first === undefined || last === undefined) return
+        const active = document.activeElement
+        if (event.shiftKey) {
+          if (active === first || active === page || active === null || !page.contains(active)) {
+            event.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || active === null || !page.contains(active)) {
+          event.preventDefault()
+          first.focus()
+        }
       }
-      window.addEventListener('keydown', closeOnEscape)
-      return () => window.removeEventListener('keydown', closeOnEscape)
+      window.addEventListener('keydown', onKeyDown)
+      return () => window.removeEventListener('keydown', onKeyDown)
     }, [open, devicesOpen])
 
     React.useEffect(() => {
@@ -1376,6 +1419,15 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const serverUnavailable = discoveryUnavailable || (status?.host?.online === false
       && status.host.reconnecting && (status.host.lastActiveAt !== undefined || status.host.error === 'CONNECTION_FAILED'))
     const listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === undefined ? devices : [connectingHost]
+    const selectedHostStatus = selectedHost === undefined
+      ? undefined
+      : status !== undefined && status.connected === true && (status.connectedTargetDeviceId ?? status.target?.deviceId) === selectedHost.deviceId
+        ? { className: 'isOnline', label: t('connected') }
+        : serverUnavailable
+          ? { className: 'isUnavailable', label: t('unavailable') }
+          : selectedHost.online
+            ? { className: 'isOnline', label: t('online') }
+            : { className: 'isOffline', label: t('offline') }
 
     const computerIcon = React.createElement('svg', {
       className: 'dshRemoteComputerIcon',
@@ -1475,7 +1527,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 target: '_blank',
                 rel: 'noreferrer',
               }, t('starProject')) : null),
-            React.createElement('p', null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? 'pairingHostOnly' : 'remoteDescription'))),
+            React.createElement('p', null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? 'pairingHostOnly' : 'remoteDescription')),
+            needsAuthorization === false && selectedHostStatus !== undefined ? React.createElement('span', { className: `dshRemoteStatusPill ${selectedHostStatus.className}` },
+              React.createElement('i', { 'aria-hidden': true }),
+              selectedHostStatus.label) : null),
           React.createElement('div', { className: 'dshRemotePageActions' },
             selectedHost === undefined ? null : React.createElement('button', {
               type: 'button',
@@ -1483,7 +1538,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               disabled: busy,
               title: t('backToHosts'),
               onClick: chooseAnotherHost,
-            }, t('backToHosts')),
+            }, React.createElement('span', { 'aria-hidden': true }, '← '), t('backToHosts')),
             React.createElement('button', {
               type: 'button',
               className: 'dshRemotePageRefresh',
@@ -1491,7 +1546,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               title: t('refreshRemote'),
               'aria-label': t('refreshRemote'),
               onClick: () => void refreshRemote(),
-            }, t('refreshRemoteShort')),
+            }, React.createElement('svg', {
+              className: 'dshRemoteRefreshIcon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+              strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+            }, React.createElement('path', { d: 'M20 12a8 8 0 1 1-2.34-5.66M20 3v5h-5' }))),
             React.createElement('button', { type: 'button', className: 'dshRemotePageClose', onClick: () => setOpen(false), 'aria-label': t('close') }, '×'))),
         React.createElement('main', { className: 'dshRemotePageBody' },
           status?.mode === 'remote' ? React.createElement('button', {
@@ -1499,7 +1557,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             className: 'dshRemoteLocalLink',
             disabled: busy,
             onClick: () => void openLocalWorkspaces(),
-          }, t('openLocalWorkspaces')) : null,
+          }, React.createElement('span', { 'aria-hidden': true }, '⌂'), t('openLocalWorkspaces')) : null,
           React.createElement(React.Fragment, null,
             needsAuthorization === undefined && busy
               ? React.createElement('p', null, t('checkingConnection')) : null,
@@ -1664,8 +1722,11 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       target: '_blank',
                       rel: 'noreferrer',
                       title: t('manageHosts'),
-                    }, t('manageHosts')) : null,
-                    status?.hostAuthorizationAvailable ? React.createElement('div', { className: 'dshRemoteHostControlToggle' },
+                    }, t('manageHosts'), React.createElement('svg', {
+                      className: 'dshRemoteManageHostsIcon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+                      strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+                    }, React.createElement('path', { d: 'M15 3h6v6M10 14L21 3M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5' }))) : null,
+                    status?.hostAuthorizationAvailable ? React.createElement('label', { className: 'dshRemoteHostControlToggle' },
                       React.createElement('span', null, t('allowControlDevice')),
                       React.createElement('input', {
                         type: 'checkbox', role: 'switch', disabled: busy,
@@ -1674,87 +1735,103 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         onChange: (event: Event) => void setCurrentDeviceControl((event.target as HTMLInputElement).checked),
                       })) : null,
                     connectedMenu)),
-                React.createElement('div', {
-                  className: `dshRemoteHostList${connectingHost === undefined ? '' : ' isCollapsed'}`,
-                  'aria-busy': refreshingHosts || connectingHost !== undefined,
-                }, listedHosts.length === 0
-                  ? (error !== undefined ? null : React.createElement('p', null, t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : 'noRemoteHosts')))
-                  : listedHosts.map(device => React.createElement('button', {
-                    type: 'button',
-                    key: device.deviceId,
-                    disabled: busy || serverUnavailable || !device.online,
-                    'aria-current': connectingHost?.deviceId === device.deviceId ? 'true' : undefined,
-                    onClick: () => void selectHost(device),
-                  }, React.createElement('span', null,
-                    React.createElement('strong', null, device.name),
-                    React.createElement('small', null, [
-                      formatPlatform(device.platform),
-                      device.harnessVersion === undefined ? undefined : t('harnessVersion', { version: device.harnessVersion }),
-                      device.clientVersion === undefined ? undefined : t('pluginVersion', { version: device.clientVersion }),
-                      deviceUpdateAvailable(device) ? t('updateAvailableTag') : undefined,
-                    ].filter(Boolean).join(' · '))),
-                    React.createElement('small', null, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
+                error !== undefined && listedHosts.length === 0
+                  ? null
+                  : React.createElement('div', {
+                    className: `dshRemoteHostList${connectingHost === undefined ? '' : ' isCollapsed'}`,
+                    'aria-busy': refreshingHosts || connectingHost !== undefined,
+                  }, listedHosts.length === 0
+                    ? refreshingHosts
+                      ? React.createElement('div', { className: 'dshRemoteHostEmpty', role: 'status' },
+                        React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true }),
+                        t('checkingConnection'))
+                      : React.createElement('p', null, t(status?.host?.pairingHostOnly ? 'pairingHostOnlyDetail' : 'noRemoteHosts'))
+                    : listedHosts.map(device => React.createElement('button', {
+                      type: 'button',
+                      key: device.deviceId,
+                      disabled: busy || serverUnavailable || !device.online,
+                      'aria-current': connectingHost?.deviceId === device.deviceId ? 'true' : undefined,
+                      onClick: () => void selectHost(device),
+                    }, React.createElement('span', { className: 'dshRemoteHostName' },
+                      React.createElement('strong', null, device.name),
+                      React.createElement('small', null, [
+                        formatPlatform(device.platform),
+                        device.harnessVersion === undefined ? undefined : t('harnessVersion', { version: device.harnessVersion }),
+                        device.clientVersion === undefined ? undefined : t('pluginVersion', { version: device.clientVersion }),
+                        deviceUpdateAvailable(device) ? t('updateAvailableTag') : undefined,
+                      ].filter(Boolean).join(' · '))),
+                      React.createElement('span', { className: 'dshRemoteHostChevron', 'aria-hidden': true }, '›'),
+                      React.createElement('small', { className: serverUnavailable ? 'isUnavailable' : device.online ? 'isOnline' : 'isOffline' }, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
               React.createElement(RemoteProgressView, { progress, t }),
               selectedHost === undefined
                 ? (connectingHost === undefined ? React.createElement(React.Fragment, null,
                   status?.host?.pairingHostOnly ? null : React.createElement('p', { className: 'dshRemoteHint' }, t('selectHostHint')),
                   React.createElement('footer', { className: 'dshRemoteAccountFooter' },
-                    refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
-                      React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null,
-                    React.createElement('span', { className: 'dshRemoteHostNameLine' },
-                      React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
-                      React.createElement(ServerNotice, {
-                        offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
-                        linked: connectedCount > 0 || status?.connected === true,
-                        expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
-                      })),
-                    updateNotice === undefined ? null : canUpgradeInPlace
-                      ? React.createElement(React.Fragment, null,
-                        React.createElement('button', {
-                          type: 'button',
-                          className: 'dshRemoteAccountUpdate',
-                          disabled: upgradePhase === 'running' || upgradePhase === 'verifying' || upgradePhase === 'started',
-                          title: upgradePhase === 'failed' || upgradePhase === 'unknown' ? upgradeError ?? updateNotice : updateNotice,
-                          onClick: () => void startLocalUpgrade(),
-                        }, t(
-                          upgradePhase === 'running' || upgradePhase === 'verifying' ? 'pluginUpdating'
-                            : upgradePhase === 'started' ? 'pluginUpdateReload'
-                              : upgradePhase === 'failed' ? 'pluginUpdateFailed'
-                                : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
-                                  : 'updateAvailableShort',
-                          { version: updateInfo?.latestVersion ?? '' },
-                        )),
-                        React.createElement('a', {
+                    React.createElement('div', { className: 'dshRemoteAccountProfile' },
+                      React.createElement('div', { className: 'dshRemoteAccountText' },
+                        React.createElement('span', { className: 'dshRemoteHostNameLine' },
+                          React.createElement('span', null, status?.target?.name ?? status?.deviceName ?? (status?.host?.account === undefined ? t('account') : displayRemoteAccount(status.host.account))),
+                          React.createElement(ServerNotice, {
+                            offline: discoveryUnavailable || (status?.host?.online === false && status.host.reconnecting),
+                            linked: connectedCount > 0 || status?.connected === true,
+                            expiresAt: status?.host?.recoveryExpiresAt ?? status?.network?.recoveryExpiresAt, t,
+                          }),
+                          refreshingHosts ? React.createElement('span', { className: 'dshRemoteHostLoading', role: 'status', 'aria-label': t('checkingConnection') },
+                            React.createElement('span', { className: 'dshRemoteLoginSpinner', 'aria-hidden': true })) : null),
+                        status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
+                          ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
+                            React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansIntro')),
+                            React.createElement('a', {
+                              className: 'dshRemoteAccountPlan',
+                              href: `${hostedServerUrl}/pricing`,
+                              target: '_blank',
+                              rel: 'noreferrer',
+                            }, t('membershipPlans')),
+                            React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansOutro')))
+                          : null)),
+                    React.createElement('div', { className: 'dshRemoteAccountActions' },
+                      updateNotice === undefined ? null : canUpgradeInPlace
+                        ? React.createElement(React.Fragment, null,
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'dshRemoteAccountUpdate',
+                            disabled: upgradePhase === 'running' || upgradePhase === 'verifying' || upgradePhase === 'started',
+                            title: upgradePhase === 'failed' || upgradePhase === 'unknown' ? upgradeError ?? updateNotice : updateNotice,
+                            onClick: () => void startLocalUpgrade(),
+                          }, t(
+                            upgradePhase === 'running' || upgradePhase === 'verifying' ? 'pluginUpdating'
+                              : upgradePhase === 'started' ? 'pluginUpdateReload'
+                                : upgradePhase === 'failed' ? 'pluginUpdateFailed'
+                                  : upgradePhase === 'unknown' ? 'pluginUpdateUnknown'
+                                    : 'updateAvailableShort',
+                            { version: updateInfo?.latestVersion ?? '' },
+                          )),
+                          React.createElement('a', {
+                            className: 'dshRemoteAccountUpdate',
+                            href: releasesUrl,
+                            target: '_blank',
+                            rel: 'noreferrer',
+                            title: updateNotice,
+                          }, t('pluginUpdateManual')))
+                        : React.createElement('a', {
                           className: 'dshRemoteAccountUpdate',
                           href: releasesUrl,
                           target: '_blank',
                           rel: 'noreferrer',
                           title: updateNotice,
-                        }, t('pluginUpdateManual')))
-                      : React.createElement('a', {
-                        className: 'dshRemoteAccountUpdate',
-                        href: releasesUrl,
-                        target: '_blank',
-                        rel: 'noreferrer',
-                        title: updateNotice,
-                      }, t('updateAvailableShort', { version: updateInfo?.latestVersion ?? '' })),
-                    props.openSettings === undefined ? null : React.createElement('button', {
-                      type: 'button', className: 'dshRemoteAccountSettings',
-                      onClick: props.openSettings,
-                      'aria-label': t('settings'), title: t('settings'),
-                    }, t('settings')),
-                    React.createElement('div', { className: 'dshRemoteAccountActions' },
-                      status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
-                        ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
-                          React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansIntro')),
-                          React.createElement('a', {
-                            className: 'dshRemoteAccountPlan',
-                            href: `${hostedServerUrl}/pricing`,
-                            target: '_blank',
-                            rel: 'noreferrer',
-                          }, t('membershipPlans')),
-                          React.createElement('span', { className: 'dshRemoteAccountPlanCopy' }, t('membershipPlansOutro')))
-                        : null,
+                        }, t('updateAvailableShort', { version: updateInfo?.latestVersion ?? '' })),
+                      props.openSettings === undefined || !pluginNavigationAvailable ? null : React.createElement('button', {
+                        type: 'button', className: 'dshRemoteAccountSettings',
+                        onClick: () => {
+                          restorePageFocusRef.current = false
+                          setOpen(false)
+                          props.openSettings?.()
+                        },
+                        'aria-label': t('settings'), title: t('settings'),
+                      }, React.createElement('svg', {
+                        className: 'dshRemoteSettingsIcon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+                        strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
+                      }, React.createElement('circle', { cx: 12, cy: 12, r: 3.2 }), React.createElement('path', { d: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' })), t('settings')),
                       React.createElement('button', {
                         type: 'button', className: 'dshRemoteAccountExit', disabled: busy,
                         onClick: () => void logoutRemote(),
