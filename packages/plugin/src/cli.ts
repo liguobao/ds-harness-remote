@@ -16,12 +16,14 @@ import {
 import {
   HostServerApi,
   ServerApiError,
+  type ReauthorizationSnapshot,
   type DeviceAuthorization,
   type OAuthProvider,
   type OAuthProviderInfo,
   type OAuthQrPollResult,
   type OAuthQrSession,
 } from './server-api.js'
+import { AccountTwoFactorRequired } from './account-two-factor-required.js'
 import {
   type AuthorizationReset,
   ServerCredentialStore,
@@ -56,6 +58,8 @@ interface CliHostApi {
   bindIdentity(identity: HostIdentity): void
   revokeCurrentDevice(): Promise<void>
   authorizeHostWithCode(identity: HostIdentity, code: string): Promise<DeviceAuthorization>
+  reauthorizeWithAccount: HostServerApi['reauthorizeWithAccount']
+  reauthorizeWithOAuthQr: HostServerApi['reauthorizeWithOAuthQr']
 }
 
 export interface RemoteCliDependencies {
@@ -65,6 +69,7 @@ export interface RemoteCliDependencies {
   now?: () => number
   wait?: (milliseconds: number) => Promise<void>
   renderQr?: (url: string) => Promise<string>
+  prompt?: (question: string, options?: { secret?: boolean }) => Promise<string>
   createIdentityStore?: (options: IdentityStoreOptions) => IdentityStore
   createHostApi?: (serverUrl: string, store: ServerCredentialStore) => CliHostApi
 }
@@ -76,6 +81,7 @@ interface CliRuntime {
   now: () => number
   wait: (milliseconds: number) => Promise<void>
   renderQr: (url: string) => Promise<string>
+  prompt: (question: string, options?: { secret?: boolean }) => Promise<string>
   createIdentityStore: (options: IdentityStoreOptions) => IdentityStore
   createHostApi: (serverUrl: string, store: ServerCredentialStore) => CliHostApi
 }
@@ -90,6 +96,7 @@ export async function runCli(
   try {
     if (command === 'login') return await login(rest, runtime)
     if (command === 'register') return await register(rest, runtime)
+    if (command === 'reauthorize') return await reauthorize(rest, runtime)
     if (command === 'status') return await status(rest, runtime)
     if (command === 'logout') return await logout(rest, runtime)
     if (command === 'reset-identity') return await resetIdentity(rest, runtime)
@@ -116,6 +123,120 @@ async function register(args: readonly string[], runtime: CliRuntime): Promise<n
   await context.api.authorizeHostWithCode(context.identity, args[0])
   write(runtime.stdout, 'Remote Host registration complete. Restart the Harness instance to bring the Remote Host online.\n')
   return 0
+}
+
+const REAUTHORIZE_USAGE = 'Usage: ds-harness-remote reauthorize [--email <account> | --qr [provider]]'
+
+async function reauthorize(args: readonly string[], runtime: CliRuntime): Promise<number> {
+  const [flag, next] = args
+  const qrMode = flag === '--qr' || flag?.startsWith('--qr=') === true
+  let value: string | undefined
+  if (flag !== undefined) {
+    if (flag === '--email' || flag === '--qr') {
+      if (args.length > 2 || (flag === '--email' && next === undefined)) throw new CliUsageError(REAUTHORIZE_USAGE)
+      value = next?.trim()
+    } else if (args.length === 1 && (flag.startsWith('--email=') || flag.startsWith('--qr='))) {
+      value = flag.slice(flag.indexOf('=') + 1).trim()
+    } else {
+      throw new CliUsageError(REAUTHORIZE_USAGE)
+    }
+    if (value === '' || value?.startsWith('-')) throw new CliUsageError(REAUTHORIZE_USAGE)
+  }
+  const serverUrl = selectedServer(runtime.env)
+  const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
+  const directory = serverStorageDirectory(root, serverUrl, 'host')
+  const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: 'host' })
+  const identity = await identities.loadExisting()
+  if (identity === undefined) {
+    throw new Error('No existing Host identity was found for this Server. Reauthorize never creates a new identity; run "ds-harness-remote login" or "ds-harness-remote register" to enroll a new Host.')
+  }
+  const store = new ServerCredentialStore(directory)
+  const api = runtime.createHostApi(serverUrl, store)
+  api.bindIdentity(identity)
+  // One attempt spans all prompts and polls, even if another process signs in meanwhile.
+  const snapshot = { generation: await store.authorizationGeneration() }
+  if (qrMode) return await reauthorizeWithQr(identity, value, runtime, api, snapshot)
+  const email = (value ?? await runtime.prompt('Account email: ')).trim()
+  if (email === '') throw new CliUsageError('An account email is required.')
+  const password = await runtime.prompt('Account password: ', { secret: true })
+  if (password === '') throw new CliUsageError('An account password is required.')
+  let authorization: DeviceAuthorization
+  try {
+    try {
+      authorization = await api.reauthorizeWithAccount(identity, email, password, undefined, snapshot)
+    } catch (error) {
+      if (!(error instanceof AccountTwoFactorRequired)) throw error
+      const code = (await runtime.prompt('Two-factor code: ', { secret: true })).trim()
+      if (code === '') throw new CliUsageError('A two-factor code is required.')
+      authorization = await api.reauthorizeWithAccount(identity, '', '', {
+        challenge: error.challenge,
+        code,
+        serverUrl: error.serverUrl,
+      }, snapshot)
+    }
+  } catch (error) {
+    if (error instanceof ServerApiError && error.code === 'REAUTHORIZE_UNSUPPORTED') {
+      throw unsupportedReauthorizeError()
+    }
+    throw error
+  }
+  write(runtime.stdout, `${authorizedMessage(authorization)} The existing Host identity was kept. Hosts waiting for credentials with automatic reconnect enabled will resume. Otherwise restart Harness.\n`)
+  return 0
+}
+
+function unsupportedReauthorizeError(): ServerApiError {
+  return new ServerApiError(
+    'REAUTHORIZE_UNSUPPORTED',
+    'This Server does not support reauthorizing an existing Host without new enrollment. No device was enrolled and the local identity was not changed. Upgrade the Server, or use login/register to enroll a new Host.',
+    false,
+    404,
+  )
+}
+
+async function reauthorizeWithQr(
+  identity: HostIdentity,
+  requestedProvider: string | undefined,
+  runtime: CliRuntime,
+  api: CliHostApi,
+  snapshot: ReauthorizationSnapshot,
+): Promise<number> {
+  const providers = (await api.oauthProviders()).filter(item => item.qrStartUrl != null)
+  if (providers.length === 0) {
+    throw new ServerApiError('OAUTH_PROVIDER_UNAVAILABLE',
+      'This Server does not support QR reauthorization. Use reauthorize --email <account> instead.', false)
+  }
+  const selected = requestedProvider === undefined
+    ? providers.find(item => item.id === 'zhihu') ?? providers[0]
+    : providers.find(item => item.id === requestedProvider)
+  if (selected === undefined) {
+    throw new CliUsageError('OAuth provider unavailable. Run "ds-harness-remote login list" to see available providers.')
+  }
+  const session = await api.startOAuthQrLogin(selected.id)
+  const qr = await runtime.renderQr(session.scanUrl)
+  write(runtime.stdout, `Using ${selected.displayName} QR reauthorization. The existing Host identity will be kept.\n`)
+  write(runtime.stdout, 'Scan this QR code to reauthorize this Host:\n\n')
+  write(runtime.stdout, `${qr.trimEnd()}\n`)
+  write(runtime.stdout, `Authorization URL: ${terminalLink(session.scanUrl, runtime.stdout)}\n\nWaiting for authorization...\n`)
+
+  const deadline = runtime.now() + session.expiresIn * 1_000
+  while (runtime.now() < deadline) {
+    let result: OAuthQrPollResult
+    try {
+      // A completed poll also rotates credentials. A lost response must not replay that POST.
+      result = await api.reauthorizeWithOAuthQr(identity, session.qrId, snapshot)
+    } catch (error) {
+      if (error instanceof ServerApiError && error.code === 'REAUTHORIZE_UNSUPPORTED') throw unsupportedReauthorizeError()
+      throw error
+    }
+    if (result.status === 'complete') {
+      write(runtime.stdout, `${authorizedMessage(result.authorization)} The existing Host identity was kept. Hosts waiting for credentials with automatic reconnect enabled will resume. Otherwise restart Harness.\n`)
+      return 0
+    }
+    if (result.status === 'expired') break
+    await runtime.wait(Math.min(QR_POLL_INTERVAL_MS, Math.max(1, deadline - runtime.now())))
+  }
+  write(runtime.stderr, 'The QR reauthorization expired. Run the reauthorize command again to generate a new code.\n')
+  return 1
 }
 
 async function login(args: readonly string[], runtime: CliRuntime): Promise<number> {
@@ -377,9 +498,133 @@ function resolveDependencies(input: RemoteCliDependencies): CliRuntime {
     now: input.now ?? Date.now,
     wait: input.wait ?? (milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))),
     renderQr: input.renderQr ?? renderTerminalQr,
+    prompt: input.prompt ?? defaultPrompt,
     createIdentityStore: input.createIdentityStore ?? (options => new IdentityStore(options)),
     createHostApi: input.createHostApi ?? ((serverUrl, store) => new HostServerApi(serverUrl, store)),
   }
+}
+
+export async function defaultPrompt(
+  question: string,
+  options?: { secret?: boolean },
+  streams?: { input?: NodeJS.ReadStream; output?: NodeJS.WriteStream },
+): Promise<string> {
+  const input = streams?.input ?? process.stdin
+  const output = streams?.output ?? process.stdout
+  if (options?.secret === true && input.isTTY === true) {
+    return await readSecretFromTty(question, input, output)
+  }
+  const { createInterface } = await import('node:readline/promises')
+  const rl = createInterface({ input, output, terminal: input.isTTY === true && output.isTTY === true })
+  try {
+    const answer = await rl.question(question)
+    if (!input.isTTY || !output.isTTY) output.write('\n')
+    return answer
+  } finally {
+    rl.close()
+  }
+}
+
+async function readSecretFromTty(question: string, input: NodeJS.ReadStream, output: NodeJS.WriteStream): Promise<string> {
+  if (typeof input.setRawMode !== 'function') {
+    throw new Error('Hidden input is unavailable because the terminal cannot disable echo.')
+  }
+  const previousRaw = input.isRaw === true
+  output.write(question)
+  try {
+    input.setRawMode(true)
+  } catch {
+    throw new Error('Hidden input is unavailable because the terminal cannot disable echo.')
+  }
+  try {
+    input.resume()
+    input.setEncoding('utf8')
+  } catch (error) {
+    try {
+      input.setRawMode(previousRaw)
+    } catch {}
+    throw error
+  }
+  return await new Promise<string>((resolve, reject) => {
+    const characters: string[] = []
+    let escape: 'start' | 'sequence' | undefined
+    let settled = false
+    const restore = (): void => {
+      try {
+        input.setRawMode(previousRaw)
+      } catch {}
+      try {
+        input.pause()
+      } catch {}
+    }
+    const onProcessExit = (): void => {
+      restore()
+    }
+    const cleanup = (): void => {
+      input.off('data', onData)
+      input.off('error', onError)
+      input.off('end', onEnd)
+      input.off('close', onClose)
+      process.off('exit', onProcessExit)
+    }
+    const finish = (error?: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      restore()
+      output.write('\n')
+      if (error === undefined) resolve(characters.join(''))
+      else reject(error)
+    }
+    const onData = (chunk: string): void => {
+      for (const char of chunk) {
+        if (char === '\u0003') {
+          finish(new Error('Aborted.'))
+          return
+        }
+        if (char === '\r' || char === '\n') {
+          finish()
+          return
+        }
+        // Ignore CSI and SS3 navigation keys, including sequences split over data events.
+        if (char === '\u001b') {
+          escape = 'start'
+          continue
+        }
+        if (escape === 'start') {
+          escape = char === '[' || char === 'O' ? 'sequence' : undefined
+          continue
+        }
+        if (escape === 'sequence') {
+          if (char >= '@' && char <= '~') escape = undefined
+          continue
+        }
+        if (char === '\u007f' || char === '\b') {
+          if (characters.pop() !== undefined) {
+            output.write('\b \b')
+          }
+          continue
+        }
+        if (char < ' ') continue
+        characters.push(char)
+        output.write('*')
+      }
+    }
+    const onError = (error: Error): void => {
+      finish(error)
+    }
+    const onEnd = (): void => {
+      finish(new Error('Input ended before the secret was provided.'))
+    }
+    const onClose = (): void => {
+      finish(new Error('Input closed before the secret was provided.'))
+    }
+    input.on('data', onData)
+    input.on('error', onError)
+    input.on('end', onEnd)
+    input.on('close', onClose)
+    process.once('exit', onProcessExit)
+  })
 }
 
 export async function renderTerminalQr(url: string): Promise<string> {
@@ -434,11 +679,14 @@ function helpText(): string {
     'Usage:',
     '  ds-harness-remote login [provider|list]',
     '  ds-harness-remote register <server-token>',
+    '  ds-harness-remote reauthorize [--email <account>]',
+    '  ds-harness-remote reauthorize --qr [provider]',
     '  ds-harness-remote status',
     '  ds-harness-remote logout',
     '  ds-harness-remote reset-identity [host|client|all]',
     '',
     'login uses an available QR provider (preferring Zhihu). Use login list to see available providers.',
+    'reauthorize renews credentials for the existing Host identity only; --email uses password sign-in, --qr uses an OAuth QR provider.',
     `Set DSH_REMOTE_SERVER to select the Server (default ${DEFAULT_REMOTE_SERVER_URL}).`,
     'Host configuration is not exposed by this CLI yet. Restart the Harness instance after login or logout.',
     '',

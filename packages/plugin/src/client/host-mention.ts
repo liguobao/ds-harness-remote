@@ -60,7 +60,7 @@ function isUnsupportedSettingsEndpointError(reason: unknown): boolean {
 
 function createSource(
   deps: RemoteHostMentionSourceDeps,
-  settingsSupport: { unsupported: boolean },
+  settingsSupport: { unsupported: boolean; legacyStatus?: boolean },
 ): InputTriggerSourceLike {
   return {
     trigger: '@',
@@ -70,7 +70,7 @@ function createSource(
     candidates: async (_session, request) => {
       const enabled = deps.remoteTools.read()
       if (enabled === false || request.signal?.aborted) return []
-      if (!settingsSupport.unsupported) {
+      if ((enabled === undefined || settingsSupport.legacyStatus) && !settingsSupport.unsupported) {
         let settings: { config?: { remoteTools?: { enabled?: boolean } } } | undefined
         try {
           settings = await deps.control<{ config?: { remoteTools?: { enabled?: boolean } } }>('settings.get')
@@ -123,7 +123,7 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
 
   const hostCache = options.hostCache ?? new Map<string, RemoteDevice>()
   const retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS
-  const settingsSupport = { unsupported: false }
+  const settingsSupport = { unsupported: false, legacyStatus: false }
   const source = createSource({
     control: options.control,
     remoteTools: options.remoteTools,
@@ -260,6 +260,8 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
     }
     const recoveredFromUnavailable = wasControlUnavailable
     wasControlUnavailable = false
+    // Older Hosts cannot push preference changes. Recheck before listing devices.
+    settingsSupport.legacyStatus = typeof status.remoteToolsEnabled !== 'boolean'
     if (typeof status.remoteToolsEnabled === 'boolean') {
       const previousStatusValue = lastStatusRemoteToolsEnabled
       lastStatusRemoteToolsEnabled = status.remoteToolsEnabled
@@ -274,21 +276,13 @@ export function installRemoteHostMentionSource(options: InstallRemoteHostMention
       ignoreInitialStatusReplay = false
       return
     }
-    if (ignoreInitialStatusReplay) {
-      ignoreInitialStatusReplay = false
-      return
-    }
     if (options.remoteTools.read() === undefined || recoveredFromUnavailable) {
       void probe(recoveredFromUnavailable)
     }
   })
   ignoreInitialStatusReplay = false
 
-  if (options.remoteTools.read() !== undefined) {
-    sync()
-  } else {
-    void probe(false)
-  }
+  if (options.remoteTools.read() !== undefined) sync()
 
   return () => {
     disposed = true

@@ -457,6 +457,100 @@ describe('compact sidebar entry rendering', () => {
     }])
   })
 
+  it('seeds the sidebar entry from the pushed status without a startup settings.get', async () => {
+    await runScenarios([{
+      name: 'status sidebarEntry publishes into the shared preference',
+      run: () => {
+        setup()
+        const shim = createReactShim()
+        const { React, unmount } = shim
+        const published: string[] = []
+        const status = {
+          mode: 'local' as const,
+          available: true,
+          hostAuthorizationAvailable: true,
+          sidebarEntry: 'standard' as const,
+        }
+        const control = vi.fn(async (endpoint: string) => {
+          throw new Error(`unexpected control endpoint: ${endpoint}`)
+        })
+        const props = {
+          wide: true,
+          control,
+          statusFeed: {
+            subscribe: (listener: (next: typeof status) => void) => {
+              listener(status)
+              return () => undefined
+            },
+            getSnapshot: () => status,
+          },
+          subscribeOpen: () => () => undefined,
+          preferredQrProvider: 'github',
+          sidebarEntry: {
+            read: () => 'compact' as const,
+            subscribe: () => () => undefined,
+            publish: (style: string) => { published.push(style) },
+          },
+          t: (key: string) => key,
+        }
+        const Action = createRemoteWorkspaceAction(React) as any
+        Action(props)
+        expect(published).toEqual(['standard'])
+        expect(control).not.toHaveBeenCalled()
+        unmount()
+      },
+    }, {
+      name: 'controlUnavailable placeholder does not consume the legacy settings fallback',
+      run: async () => {
+        setup()
+        const shim = createReactShim()
+        const { React, unmount } = shim
+        const published: string[] = []
+        const unavailable = {
+          mode: 'local' as const,
+          available: false,
+          controlUnavailable: true,
+          hostAuthorizationAvailable: false,
+        }
+        const legacy = {
+          mode: 'local' as const,
+          available: true,
+          hostAuthorizationAvailable: true,
+        }
+        const control = vi.fn(async (endpoint: string) => {
+          if (endpoint === 'settings.get') return { config: { sidebar: { entry: 'standard' } } }
+          throw new Error(`unexpected control endpoint: ${endpoint}`)
+        })
+        const props = {
+          wide: true,
+          control,
+          statusFeed: {
+            subscribe: (listener: (status: typeof unavailable | typeof legacy) => void) => {
+              listener(unavailable)
+              listener(legacy)
+              return () => undefined
+            },
+            getSnapshot: () => legacy,
+          },
+          subscribeOpen: () => () => undefined,
+          preferredQrProvider: 'github',
+          sidebarEntry: {
+            read: () => 'compact' as const,
+            subscribe: () => () => undefined,
+            publish: (style: string) => { published.push(style) },
+          },
+          t: (key: string) => key,
+        }
+        const Action = createRemoteWorkspaceAction(React) as any
+        Action(props)
+        for (let i = 0; i < 4; i += 1) await Promise.resolve()
+        expect(published).toEqual(['standard'])
+        expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
+        unmount()
+      },
+    }])
+  })
+
   it('keeps the remote Host label and Exit action in compact mode without measuring the account row as a footer lane', async () => {
     await runScenarios([{
       name: 'active remote entry portalled into the account row stays labelled and does not bind the footer lane ref',

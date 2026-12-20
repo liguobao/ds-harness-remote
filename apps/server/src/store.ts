@@ -527,6 +527,22 @@ export class Store {
       return { ok: true, ...credentials }
     })
   }
+  /** Only replace credentials. The CLI's descriptor may predate a rename or Host upgrade. */
+  async reauthorize(descriptor: AccountDeviceDescriptor, authorize: () => void): Promise<IssuedTokens> {
+    return this.enqueue(async () => {
+      authorize()
+      const { deviceId, identityKey, role } = descriptor
+      const current = this.get(deviceId)
+      if (this.isPairingRestricted(current) || this.isInboundOnly(current)) throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
+      if (current.descriptor.identityKey !== identityKey || current.descriptor.role !== role
+        || this.hasOtherDeviceWithKey(deviceId, identityKey)) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
+      const { tokens, issued } = this.prepareIssue(deviceId, undefined, undefined, deviceId)
+      await this.save({ tokens })
+      this.state.tokens = tokens
+      this.onInvalidate(deviceId)
+      return issued
+    })
+  }
   async register(descriptor: AccountDeviceDescriptor, options?: { allowExisting?: boolean; authorize?: () => void }): Promise<IssuedTokens> {
     return this.enqueue(async () => {
       options?.authorize?.()

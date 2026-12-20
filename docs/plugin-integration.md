@@ -284,6 +284,57 @@ owner 的设备或其他 Server 签发的 token。
 Host 与 Remote 必须使用不同 deviceId 和 identity key。Remote 主机列表应排除本机 Host
 deviceId，避免用户把当前 Harness 连接回自身。
 
+### 5.5 已有设备的重新授权（不新建登记）
+
+设备 refresh token 过期后，普通账号登录默认会走 §5.1 注册流程；若 Server 已丢失该设备记录
+（例如恢复旧备份），该流程会静默登记一个新设备，或对已撤销设备轮换本地身份，破坏其他客户端
+固定的 Host 公钥。需要「只续期这个已有身份，否则停止」时使用独立接口：
+
+```http
+POST /api/v1/devices/reauthorize
+Authorization: Bearer <accountToken>
+Content-Type: application/json
+
+{
+  "v": 1,
+  "device": {
+    "deviceId": "0198...",
+    "name": "Headless Linux Host",
+    "role": "host",
+    "platform": "linux",
+    "identityKey": "base64url-x25519-public-key",
+    "clientVersion": "0.6.12"
+  }
+}
+```
+
+该接口只接受已存在、未撤销且 `deviceId` / `role` / `identityKey` 完全匹配的记录；缺失返回
+`404 DEVICE_NOT_FOUND`，已撤销返回 `403 DEVICE_REVOKED`，不匹配返回
+`409 PEER_IDENTITY_MISMATCH`，成功响应与 §5.1 相同并保留原身份。插件必须 fail-closed：
+Server 返回 `404 METHOD_NOT_FOUND`（旧版 Server）或代理的非协议 404 时报告
+`REAUTHORIZE_UNSUPPORTED`，不得回退调用 `/api/v1/devices/register`，也不得修改本地
+`device.json` / `device.key`。
+
+无头 Host 可在本机使用 CLI 交互式重新授权（密码输入不回显，支持两步验证）：
+
+```bash
+DSH_REMOTE_SERVER=https://remote.example.com \
+  ds-harness-remote reauthorize --email owner@example.com
+```
+
+支持 OAuth 扫码登录的 Server 也可用二维码重新授权已有身份（不会回退普通注册或轮换密钥）：
+
+```bash
+DSH_REMOTE_SERVER=https://dsh.r2049.cn \
+  ds-harness-remote reauthorize --qr [provider]
+```
+
+CLI 只读取已有身份（`IdentityStore.loadExisting()`）；身份文件不存在或损坏时直接失败，不会
+创建新身份。受限配对设备仍需使用原配对流程。成功后凭据经 `ServerCredentialStore` 加锁写入。
+两步验证或扫码期间若其他进程更新了授权，本次续期停止，避免覆盖新凭据。已开启自动重连的 Host
+若因 `ACCOUNT_AUTH_REQUIRED`、`AUTH_INVALID` 或 `TOKEN_EXPIRED` 暂停重连，会在检测到新凭据后
+恢复上线。`4003 CONNECTION_REPLACED` 仍停止自动抢占。
+
 ## 6. 凭证保存和刷新
 
 建议按以下结构保存，字段名仅供参考：

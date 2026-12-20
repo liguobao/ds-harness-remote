@@ -460,6 +460,11 @@ export function createRemoteServer(config: Config) {
       authorizeRegister()
       json(res, 200, await store.register(device, { allowExisting: !isOwnedRole, authorize: authorizeRegister })); return
     }
+    if (method === 'POST' && path === '/api/v1/devices/reauthorize') {
+      accountAuth(req)
+      const { device } = deviceRegistrationRequestSchema.parse(await body(req))
+      json(res, 200, await store.reauthorize(device, () => accountAuth(req))); return
+    }
     if (method === 'POST' && path === '/api/v1/auth/refresh') {
       const data = deviceRefreshRequestSchema.parse(await body(req))
       json(res, 200, await store.refresh(data.deviceId, data.refreshToken)); return

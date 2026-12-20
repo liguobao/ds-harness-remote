@@ -131,9 +131,45 @@ function windowsBundledCodexCandidates(userHome: string): string[] {
   }
 }
 
+const WINDOWS_STORE_PROBE_CACHE_MS = 30_000
+let windowsStoreCodexBinaryFlight: { key: string; promise: Promise<string | undefined> } | undefined
+let windowsStoreCodexRootCache: { key: string; root: string; expiresAt: number } | undefined
+
+async function windowsStoreCodexBinaryAt(root: string | undefined): Promise<string | undefined> {
+  if (root === undefined) return undefined
+  const binary = join(root, 'app', 'resources', 'codex.exe')
+  try {
+    return (await stat(binary)).isFile() ? binary : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function windowsStoreCodexBinary(): Promise<string | undefined> {
+  const key = `${process.env.SystemRoot ?? ''}\u0000${process.env.LOCALAPPDATA ?? ''}`
+  if (windowsStoreCodexBinaryFlight?.key === key) return windowsStoreCodexBinaryFlight.promise
+  const cached = windowsStoreCodexRootCache
+  if (cached !== undefined && cached.key === key && cached.expiresAt > Date.now()) {
+    return windowsStoreCodexBinaryAt(cached.root)
+  }
+  const flight = probeWindowsStoreCodexRoot().then(async root => {
+    const binary = await windowsStoreCodexBinaryAt(root)
+    if (root !== undefined && binary !== undefined && windowsStoreCodexBinaryFlight?.promise === flight) {
+      windowsStoreCodexRootCache = { key, root, expiresAt: Date.now() + WINDOWS_STORE_PROBE_CACHE_MS }
+    }
+    return binary
+  })
+  windowsStoreCodexBinaryFlight = { key, promise: flight }
+  const settle = (): void => {
+    if (windowsStoreCodexBinaryFlight?.promise === flight) windowsStoreCodexBinaryFlight = undefined
+  }
+  void flight.then(settle, settle)
+  return flight
+}
+
 // Query the current user's registered package, including installs on other
 // volumes where WindowsApps cannot be enumerated.
-async function windowsStoreCodexBinary(): Promise<string | undefined> {
+async function probeWindowsStoreCodexRoot(): Promise<string | undefined> {
   const systemRoot = process.env.SystemRoot
   if (!systemRoot || !isAbsolute(systemRoot)) return undefined
   const powershell = join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -143,9 +179,7 @@ async function windowsStoreCodexBinary(): Promise<string | undefined> {
       "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); (Get-AppxPackage -Name OpenAI.Codex | Sort-Object Version -Descending | Select-Object -First 1).InstallLocation",
     ], { windowsHide: true, timeout: 4000, maxBuffer: 16384 })
     const root = stdout.trim()
-    if (!isAbsolute(root)) return undefined
-    const binary = join(root, 'app', 'resources', 'codex.exe')
-    return (await stat(binary)).isFile() ? binary : undefined
+    return isAbsolute(root) ? root : undefined
   } catch {
     return undefined
   }

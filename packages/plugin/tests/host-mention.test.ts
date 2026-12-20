@@ -178,6 +178,13 @@ async function setupClientIntegrationRepro(
     onmessage: ((event: MessageEvent) => void) | null = null
     onerror: ((event: Event) => void) | null = null
     readyState = 1
+    constructor() {
+      void Promise.resolve().then(() => {
+        this.onmessage?.({
+          data: JSON.stringify({ mode: 'local', available: true, hostAuthorizationAvailable: true }),
+        } as MessageEvent)
+      })
+    }
     close(): void {}
   }
   class FakeMutationObserver {
@@ -336,11 +343,15 @@ describe('installRemoteHostMentionSource', () => {
           const doc = stubDocumentEvents()
           const unregister = vi.fn()
           const registerSource = vi.fn(() => unregister)
-          const { feed } = createFakeStatusFeed()
+          const { feed } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: false,
+          })
           const remoteTools = createRemoteToolsPreference()
           const control = vi.fn(async (endpoint: string) => {
-            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: false } } }
-            return []
+            throw new Error(`unexpected control endpoint: ${endpoint}`)
           })
 
           const dispose = installRemoteHostMentionSource({
@@ -353,6 +364,7 @@ describe('installRemoteHostMentionSource', () => {
           })
 
           await flushMicrotasks()
+          expect(control).not.toHaveBeenCalled()
           expect(registerSource).not.toHaveBeenCalled()
           expect(doc.addEventListener).not.toHaveBeenCalled()
           expect(remoteTools.read()).toBe(false)
@@ -374,7 +386,11 @@ describe('installRemoteHostMentionSource', () => {
               registeredSource = source
               return unregister
             })
-            const { feed } = createFakeStatusFeed()
+            const { feed } = createFakeStatusFeed({
+              mode: 'local',
+              available: true,
+              hostAuthorizationAvailable: true,
+            })
             const remoteTools = createRemoteToolsPreference()
             const devices: RemoteDevice[] = [
               { deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true },
@@ -382,8 +398,9 @@ describe('installRemoteHostMentionSource', () => {
               { deviceId: 'host-3', name: 'Offline PC', platform: 'win32', online: false },
             ]
             let currentDevices = devices
+            let disabledExternally = false
             const control = vi.fn(async (endpoint: string) => {
-              if (endpoint === 'settings.get') return settingsResponse
+              if (endpoint === 'settings.get') return disabledExternally ? { config: { remoteTools: { enabled: false } } } : settingsResponse
               if (endpoint === 'devices') return currentDevices
               return undefined
             })
@@ -426,6 +443,12 @@ describe('installRemoteHostMentionSource', () => {
             expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
             expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(3)
 
+            disabledExternally = true
+            expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
+            expect(remoteTools.read()).toBe(false)
+            expect(unregister).toHaveBeenCalledTimes(1)
+            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(2)
+
             dispose()
             expect(unregister).toHaveBeenCalledTimes(1)
             expect(doc.removeEventListener).toHaveBeenCalledWith('click', expect.any(Function), true)
@@ -443,7 +466,11 @@ describe('installRemoteHostMentionSource', () => {
               registeredSource = source
               return vi.fn()
             })
-            const { feed } = createFakeStatusFeed()
+            const { feed } = createFakeStatusFeed({
+              mode: 'local',
+              available: true,
+              hostAuthorizationAvailable: true,
+            })
             const remoteTools = createRemoteToolsPreference()
             const control = vi.fn(async (endpoint: string) => {
               if (endpoint === 'settings.get') throw Object.assign(new Error(`unsupported: ${code}`), { code })
@@ -483,7 +510,11 @@ describe('installRemoteHostMentionSource', () => {
             vi.unstubAllGlobals()
             stubDocumentEvents()
             const registerSource = vi.fn(() => vi.fn())
-            const { feed, listenerCount } = createFakeStatusFeed()
+            const { feed, listenerCount } = createFakeStatusFeed({
+              mode: 'local',
+              available: true,
+              hostAuthorizationAvailable: true,
+            })
             const remoteTools = createRemoteToolsPreference()
             let attempts = 0
             const control = vi.fn(async (endpoint: string) => {
@@ -524,7 +555,7 @@ describe('installRemoteHostMentionSource', () => {
         },
       },
       {
-        name: 'transient HTTP 503 retries and registers when Host confirms enabled, skipping subsequent settings.get',
+        name: 'transient HTTP 503 retries and rechecks older Hosts on candidate lookup',
         run: async () => {
           vi.useFakeTimers()
           stubDocumentEvents()
@@ -533,7 +564,11 @@ describe('installRemoteHostMentionSource', () => {
             registeredSource = source
             return vi.fn()
           })
-          const { feed, listenerCount } = createFakeStatusFeed()
+          const { feed, listenerCount } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+          })
           const remoteTools = createRemoteToolsPreference()
           let settingsAttempts = 0
           const control = vi.fn(async (endpoint: string) => {
@@ -610,7 +645,8 @@ describe('installRemoteHostMentionSource', () => {
           await flushMicrotasks()
           expect(registerSource).not.toHaveBeenCalled()
           expect(listenerCount()).toBe(1)
-          expect(vi.getTimerCount()).toBe(1)
+          expect(vi.getTimerCount()).toBe(0)
+          expect(control).not.toHaveBeenCalled()
 
           ready = true
           emit({
@@ -621,6 +657,7 @@ describe('installRemoteHostMentionSource', () => {
           })
           await flushMicrotasks()
 
+          expect(control).toHaveBeenCalledTimes(1)
           expect(registerSource).not.toHaveBeenCalled()
           expect(listenerCount()).toBe(1)
           expect(vi.getTimerCount()).toBe(0)
@@ -684,7 +721,11 @@ describe('installRemoteHostMentionSource', () => {
           vi.useFakeTimers()
           stubDocumentEvents()
           const registerSource = vi.fn(() => vi.fn())
-          const { feed, listenerCount } = createFakeStatusFeed()
+          const { feed, listenerCount } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+          })
           const remoteTools = createRemoteToolsPreference()
           const control = vi.fn(async () => {
             throw new ControlRouteUnavailableError('unavailable')
@@ -758,7 +799,7 @@ describe('installRemoteHostMentionSource', () => {
         },
       },
       {
-        name: 'revalidates settings.get in candidates(), caches unsupported legacy Hosts, and respects abort',
+        name: 'probes settings.get only while preference is unknown, caches unsupported legacy Hosts, and respects abort',
         run: async () => {
           stubDocumentEvents()
           const hostCache = new Map<string, RemoteDevice>()
@@ -801,7 +842,7 @@ describe('installRemoteHostMentionSource', () => {
 
           const first = await sourceFromInstall!.candidates({}, { query: '' })
           expect(first).toHaveLength(1)
-          expect(control.mock.calls.map(([endpoint]) => endpoint)).toEqual(['settings.get', 'devices'])
+          expect(control.mock.calls.map(([endpoint]) => endpoint)).toEqual(['devices'])
 
           hostCache.clear()
           shouldAbortDevices = true
@@ -848,7 +889,7 @@ describe('installRemoteHostMentionSource', () => {
           expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
           expect(enabledPref.read()).toBe(true)
           expect(await enabledStandalone.candidates({}, { query: '' })).toHaveLength(1)
-          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(2)
+          expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
           expect(enabledControl.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(2)
 
           const transientPref = createRemoteToolsPreference()
@@ -1006,7 +1047,7 @@ describe('installRemoteHostMentionSource', () => {
   it('unmounts @ host source when remoteTools.enabled changes outside the current settings page', async () => {
     await runScenarios([
       {
-        name: 'external disable detected by candidates() unmounts source and clears hostCache without calling devices',
+        name: 'known preference skips settings.get in candidates() and statusFeed push unmounts source',
         run: async () => {
           const doc = stubDocumentEvents()
           const hostCache = new Map<string, RemoteDevice>()
@@ -1016,15 +1057,14 @@ describe('installRemoteHostMentionSource', () => {
             registeredSource = source
             return unregister
           })
-          const { feed } = createFakeStatusFeed({
+          const { feed, emit } = createFakeStatusFeed({
             mode: 'local',
             available: true,
             hostAuthorizationAvailable: true,
           })
           const remoteTools = createRemoteToolsPreference()
-          let externalEnabled = true
           const control = vi.fn(async (endpoint: string) => {
-            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: externalEnabled } } }
+            if (endpoint === 'settings.get') return { config: { remoteTools: { enabled: true } } }
             if (endpoint === 'devices') return [{ deviceId: 'host-1', name: 'Office Mac', platform: 'darwin', online: true }]
             return []
           })
@@ -1042,14 +1082,19 @@ describe('installRemoteHostMentionSource', () => {
           await flushMicrotasks()
           expect(registerSource).toHaveBeenCalledTimes(1)
           expect(remoteTools.read()).toBe(true)
+          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
 
+          emit({ mode: 'local', available: true, hostAuthorizationAvailable: true, remoteToolsEnabled: true })
           expect(await registeredSource!.candidates({}, { query: '' })).toHaveLength(1)
           expect(hostCache.size).toBe(1)
+          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
 
-          externalEnabled = false
-          const devicesCallsBefore = control.mock.calls.filter(([endpoint]) => endpoint === 'devices').length
-          expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
-          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(devicesCallsBefore)
+          emit({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+            remoteToolsEnabled: false,
+          })
           expect(remoteTools.read()).toBe(false)
           expect(unregister).toHaveBeenCalledTimes(1)
           expect(doc.removeEventListener).toHaveBeenCalledTimes(1)
@@ -1142,7 +1187,11 @@ describe('installRemoteHostMentionSource', () => {
           const hostCache = new Map<string, RemoteDevice>()
           const unregister = vi.fn()
           const registerSource = vi.fn(() => unregister)
-          const { feed, emit } = createFakeStatusFeed()
+          const { feed, emit } = createFakeStatusFeed({
+            mode: 'local',
+            available: true,
+            hostAuthorizationAvailable: true,
+          })
           const remoteTools = createRemoteToolsPreference()
           let externalEnabled = true
           const control = vi.fn(async (endpoint: string) => {
