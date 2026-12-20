@@ -141,6 +141,7 @@ vi.mock('../src/services/browse-memory', () => {
 })
 
 import { Platform } from 'react-native'
+import { updateBrowseEntry, useBrowseMemory } from '../src/services/browse-memory'
 import { chatSections } from '../src/state/message-helpers'
 import { createTranscriptLayout, type DisplayChatSection } from '../src/screens/chat/transcript-chunks'
 import { useChatScroll } from '../src/screens/chat/use-chat-scroll'
@@ -236,6 +237,8 @@ describe('chat scroll follow intent', () => {
     const loadOlder = vi.fn(async () => {})
     const scrollToOffset = vi.fn()
     const responderScrollToEnd = vi.fn()
+    const drawerOpenRef = { current: false }
+    const onDrawerClosedRef = { current: undefined as (() => void) | undefined }
     let historyLoadingOlder = false
     const render = () => useChatScroll({
       session,
@@ -245,6 +248,8 @@ describe('chat scroll follow intent', () => {
       memoryScope: 'scope',
       memoryKey: `scope:${session.sessionId}`,
       panelOpen: false,
+      drawerOpenRef,
+      onDrawerClosedRef,
       historyLoadingOlder,
       loadOlder,
       busy: undefined,
@@ -281,11 +286,13 @@ describe('chat scroll follow intent', () => {
     const scrollCalls = () => scrollToOffset.mock.calls.length + responderScrollToEnd.mock.calls.length
     return {
       get state() { return state },
+      drawerOpenRef,
+      onDrawerClosedRef,
       loadOlder,
       read: () => settle(render),
-      switchSession: (id: string) => {
+      switchSession: (id: string, size = count) => {
         session = makeSession(id)
-        messages = makeMessages(id, count)
+        messages = makeMessages(id, size)
         visibleSections = chatSections(messages)
         return settle(render)
       },
@@ -310,6 +317,131 @@ describe('chat scroll follow intent', () => {
       },
     }
   }
+
+  it('positions the incoming Android tail before the drawer reveals it, without resetting to the top', () => {
+    const test = setup('outgoing')
+    test.clearScrollCalls()
+    test.drawerOpenRef.current = true
+    test.state.onListContentSizeChange(400, CONTENT_HEIGHT + 80)
+    expect(test.scrollCalls()).toBe(0)
+    const incoming = test.switchSession('cached')
+    expect(test.responderScrollToEnd).toHaveBeenCalledWith({ animated: false })
+    expect(test.scrollToOffset).not.toHaveBeenCalled()
+    incoming.onListContentSizeChange(400, CONTENT_HEIGHT + 200)
+    expect(test.responderScrollToEnd).toHaveBeenCalledTimes(2)
+    test.drawerOpenRef.current = false
+    test.onDrawerClosedRef.current?.()
+    flushScroll(test.render)
+    expect(test.scrollToOffset).not.toHaveBeenCalled()
+  })
+
+  it('positions a cold arrival under the drawer and respects a saved reading position on the next switch', () => {
+    const test = setup('start')
+    test.drawerOpenRef.current = true
+    test.switchSession('cold', 0)
+    test.clearScrollCalls()
+    test.appendMessage().onListContentSizeChange(400, CONTENT_HEIGHT)
+    expect(test.responderScrollToEnd).toHaveBeenCalledTimes(1)
+    const entries = useBrowseMemory.getState().entries
+    entries['scope:reading'] = { position: { atBottom: false, offset: 400 } }
+    try {
+      test.clearScrollCalls()
+      test.switchSession('reading').onListContentSizeChange(400, CONTENT_HEIGHT)
+      test.drawerOpenRef.current = false
+      test.onDrawerClosedRef.current?.()
+      flushScroll(test.render)
+      expect(test.responderScrollToEnd).not.toHaveBeenCalled()
+      expect(test.scrollToOffset).toHaveBeenLastCalledWith({ offset: 400, animated: false })
+    } finally {
+      delete entries['scope:reading']
+    }
+  })
+
+  it.each([2, 12])('keeps refreshes above a pinned Android window hidden until requested (%i rows)', count => {
+    const test = setup('refresh', 'android', count)
+    const previous = test.state.displaySections
+    test.prependPage(9)
+    flushScroll(test.render)
+    const refreshed = test.read()
+    expect(refreshed.displaySections).toEqual(previous)
+    expect(refreshed.maintainVisibleContentPosition).toBeUndefined()
+    refreshed.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    refreshed.onListScroll(scrollEvent(110))
+    test.read()
+    flushRafs()
+    expect(test.read().displaySections).toHaveLength(previous.length + 4)
+  })
+
+  it('restores the final Android drag offset against the same measured window during a switch', () => {
+    const test = setup('reader')
+    test.state.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    test.state.onListScroll(scrollEvent(110))
+    test.read()
+    flushRafs()
+    const expanded = test.read()
+    expanded.viewability({ viewableItems: [{ key: expanded.displaySections[4]!.key }] })
+    expanded.onListScroll(scrollEvent(1180))
+    expanded.onListDragEnd(scrollEvent(1120))
+    const position = vi.mocked(updateBrowseEntry).mock.calls.at(-1)?.[2].position
+    expect(position).toMatchObject({ atBottom: false, offset: 1120, windowStartKey: expanded.displaySections[0]?.key })
+    const entries = useBrowseMemory.getState().entries
+    entries['scope:reader'] = { position }
+    try {
+      test.switchSession('other')
+      test.clearScrollCalls()
+      test.drawerOpenRef.current = true
+      const restored = test.switchSession('reader')
+      expect(restored.displaySections).toEqual(expanded.displaySections)
+      expect(restored.initialNumToRender).toBe(expanded.displaySections.length)
+      expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: 1120, animated: false })
+      expect(restored.initialContentOffset).toEqual({ x: 0, y: 1120 })
+      expect(restored.readingListKey).toBe('scope:reader')
+      test.clearScrollCalls()
+      restored.onListContentSizeChange(400, CONTENT_HEIGHT)
+      expect(test.scrollToOffset).toHaveBeenCalledWith({ offset: 1120, animated: false })
+      test.drawerOpenRef.current = false
+      test.onDrawerClosedRef.current?.()
+      flushScroll(test.render)
+      expect(test.responderScrollToEnd).not.toHaveBeenCalled()
+      expect(restored.listRef.current?.scrollToIndex).not.toHaveBeenCalled()
+    } finally {
+      delete entries['scope:reader']
+    }
+  })
+
+  it.each(['android', 'ios'] as const)('falls back to the visible anchor for a changed or unsupported window on %s', platform => {
+    const test = setup('other', platform)
+    const entries = useBrowseMemory.getState().entries
+    const sections = chatSections(makeMessages('changed', 12))
+    entries['scope:changed'] = { position: {
+      atBottom: false, offset: 900, key: sections[10]!.key,
+      windowStartKey: sections[platform === 'android' ? 0 : 9]!.key,
+    } }
+    try {
+      const restored = test.switchSession('changed')
+      flushScroll(test.render)
+      expect(restored.displaySections).toHaveLength(12)
+      expect(restored.listRef.current?.scrollToIndex).toHaveBeenCalledWith({ index: 10, animated: false, viewPosition: 0 })
+      expect(test.scrollToOffset).not.toHaveBeenCalledWith({ offset: 900, animated: false })
+    } finally {
+      delete entries['scope:changed']
+    }
+  })
+
+  it('keeps the measured short tail mounted on Android when its native anchor is released', () => {
+    const test = setup('short')
+    test.state.onListContentSizeChange(400, VIEWPORT_HEIGHT)
+    vi.advanceTimersByTime(180)
+    test.read()
+    flushRafs()
+    const filled = test.read()
+    expect(filled.displaySections).toHaveLength(3)
+    filled.onListContentSizeChange(400, CONTENT_HEIGHT)
+    flushScroll(test.render)
+    expect(test.read().maintainVisibleContentPosition).toBeUndefined()
+    expect(test.read().initialNumToRender).toBe(3)
+    expect(test.switchSession('next').initialNumToRender).toBe(2)
+  })
 
   it.each(['android', 'ios'] as const)('loads one page per user gesture including momentum on %s', platform => {
     const test = setup('page', platform, 2)

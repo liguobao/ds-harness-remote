@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import { FlatList, Keyboard, Platform, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
-import { updateBrowseEntry, useBrowseMemory } from '../../services/browse-memory'
+import { updateBrowseEntry, useBrowseMemory, type ReadingPosition } from '../../services/browse-memory'
 import { computeStreamingSignature, LATEST_EDGE_PX } from '../../state/message-helpers'
 import type { ChatItem, RemoteSession } from '../../types'
 import { reachedHistoryEdge } from './history-gesture'
@@ -27,6 +27,7 @@ type Options = {
 const MAINTAIN_VISIBLE_POSITION = { minIndexForVisible: 0 } as const
 export const TAIL_WINDOW_SIZE = 2
 export const TAIL_EXPAND_STEP = 4
+const MAX_ANCHORED_ROWS = 2 * TAIL_EXPAND_STEP
 const DEFAULT_WINDOW_SIZE = 3
 const MAX_WINDOW_SIZE = 9
 const TOP_EDGE_EXPAND_PX = 480
@@ -68,8 +69,20 @@ export function nextTailWindowLimit(
   return totalSections <= next ? undefined : next
 }
 
-function savedAtBottomFor(memoryKey: string): boolean {
-  return useBrowseMemory.getState().entries[memoryKey]?.position?.atBottom !== false
+// An offset is relative to the mounted slice, not the whole transcript.
+// Only restore a small, fully measurable window. Older or changed transcripts
+// can still fall back to the first visible section.
+function readingWindowSize(sections: readonly DisplayChatSection[], startKey?: string) {
+  if (Platform.OS !== 'android' || startKey === undefined) return undefined
+  for (let count = 1; count <= MAX_ANCHORED_ROWS && count <= sections.length; count++) {
+    if (sections[sections.length - count]?.key === startKey) return count
+  }
+  return undefined
+}
+
+function savedWindowOffset(sections: readonly DisplayChatSection[], saved?: ReadingPosition) {
+  if (Platform.OS !== 'android' || !saved || saved.atBottom || sections.length > MAX_ANCHORED_ROWS) return undefined
+  return saved.windowStartKey !== undefined && sections[0]?.key === saved.windowStartKey ? saved.offset : undefined
 }
 
 export function useChatScroll({
@@ -132,21 +145,29 @@ export function useChatScroll({
   const initialPinRef = useRef(true)
   const [newContent, setNewContent] = useState(false)
   const initialTailSize = resolveInitialTailLimit(visibleSections, TAIL_WINDOW_SIZE)
-  const initialLimitForCurrent = visibleSections.length > initialTailSize ? initialTailSize : undefined
+  // Freeze the entry position for this visit. Saving a subsequent drag must
+  // not change the list key or reset its native offset.
+  const position = useMemo(() => useBrowseMemory.getState().entries[memoryKey]?.position, [memoryKey])
+  const readingSize = position?.atBottom === false
+    ? readingWindowSize(visibleSections, position.windowStartKey)
+    : undefined
+  const initialSize = position?.atBottom === false ? readingSize : initialTailSize
+  const initialLimitForCurrent = initialSize !== undefined && visibleSections.length > initialSize ? initialSize : undefined
   const [windowState, setWindowState] = useState<{
     key: string
     tailLimit: number | undefined
     /** First mounted section key while sliced so appending new turns never evicts read rows. */
     firstKey: string | undefined
     windowSize?: number
+    filledRows?: number
     anchorEnabled: boolean
     coldPending: boolean
   }>(() => {
-    const tailLimit = savedAtBottomFor(memoryKey) ? initialLimitForCurrent : undefined
+    const tailLimit = initialLimitForCurrent
     const firstKey = tailLimit !== undefined && visibleSections.length > tailLimit
       ? visibleSections[visibleSections.length - tailLimit]?.key
       : undefined
-    return { key: memoryKey, tailLimit, firstKey, anchorEnabled: false, coldPending: visibleSections.length === 0 }
+    return { key: memoryKey, tailLimit, firstKey, filledRows: readingSize, anchorEnabled: false, coldPending: visibleSections.length === 0 }
   })
   const isFreshSessionRender = windowState.key !== memoryKey
   const isColdArrival = !isFreshSessionRender && windowState.coldPending && visibleSections.length > 0
@@ -157,17 +178,19 @@ export function useChatScroll({
   const committedHead = useRef<string | undefined>(undefined)
   const previousHead = committedHead.current
   const inserted = Platform.OS === 'android' && !deriveFreshWindow && !searchActive
-    && previousHead !== undefined && visibleSections[0]?.key !== previousHead
-    && visibleSections.some(section => section.key === previousHead)
-    ? visibleSections.findIndex(section => section.key === (windowState.firstKey ?? previousHead))
+    && windowState.firstKey === undefined && previousHead !== undefined && visibleSections[0]?.key !== previousHead
+    ? visibleSections.findIndex(section => section.key === previousHead)
     : 0
   // A cached page can arrive without a loading render. Hold the previous
   // head for one commit so native anchoring exists before any row moves.
-  const stagePage = inserted > 0 && !windowState.anchorEnabled
+  // A background refresh above a pinned tail isn't a request to read older
+  // rows. Leave them outside the slice until a gesture or short-tail fill.
+  const keepHead = inserted > 0 && pinToBottomRef.current && !historyLoadingOlder
+  const stagePage = inserted > 0 && (keepHead || !windowState.anchorEnabled)
   const pageLimit = stagePage ? visibleSections.length - inserted
     : inserted > TAIL_EXPAND_STEP ? visibleSections.length - inserted + TAIL_EXPAND_STEP : undefined
   const rawTailLimit = deriveFreshWindow
-    ? (savedAtBottomFor(memoryKey) ? initialLimitForCurrent : undefined)
+    ? initialLimitForCurrent
     : pageLimit ?? windowState.tailLimit
   const effectiveFirstKey = deriveFreshWindow || pageLimit !== undefined
     ? (rawTailLimit !== undefined && visibleSections.length > rawTailLimit
@@ -185,19 +208,30 @@ export function useChatScroll({
   }
   const effectiveAnchorEnabled = deriveFreshWindow
     ? false
-    : (windowState.anchorEnabled || historyLoadingOlder || inserted > 0)
+    : (windowState.anchorEnabled || historyLoadingOlder || (inserted > 0 && !keepHead))
   const displaySections = useMemo(
     () => resolveDisplaySections(visibleSections, effectiveTailLimit),
     [visibleSections, effectiveTailLimit],
   )
+  // A reader returning to a measured window needs a fresh native scroll view:
+  // a reused one can clamp its first offset to the outgoing content height.
+  // Keep reusing the list for the common bottom-to-bottom switch.
+  const readingListKey = Platform.OS === 'android' && position?.atBottom === false ? memoryKey : undefined
+  const initialContentOffset = useMemo(() => {
+    const y = savedWindowOffset(displaySections, position)
+    return y === undefined ? undefined : { x: 0, y }
+  }, [memoryKey])
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
   const windowSize = deriveFreshWindow ? DEFAULT_WINDOW_SIZE : windowState.windowSize ?? DEFAULT_WINDOW_SIZE
   // Keep both the incoming and previous batch mounted during anchoring.
   // Otherwise FlatList can substitute estimated spacers for tall Markdown
   // blocks or temporarily drop the old tail and clamp the scroll offset.
+  // After a short-tail fill the old last row may still be outside RN's
+  // render mask for a frame. Keep the small measured batch through release.
+  const measuredRows = deriveFreshWindow ? readingSize : windowState.filledRows
   const initialNumToRender = Platform.OS === 'android' && effectiveAnchorEnabled
-    ? 2 * TAIL_EXPAND_STEP
-    : TAIL_WINDOW_SIZE
+    ? MAX_ANCHORED_ROWS
+    : Math.max(TAIL_WINDOW_SIZE, measuredRows ?? 0)
   const tailLimitRef = useRef(effectiveTailLimit)
   tailLimitRef.current = effectiveTailLimit
   const visibleSectionsRef = useRef(visibleSections)
@@ -433,9 +467,12 @@ export function useChatScroll({
       const nextFirstKey = nextLimit !== undefined && total > nextLimit
         ? sections[total - nextLimit]?.key
         : undefined
+      const filledRows = Platform.OS === 'android' && keepBottom && step === 1
+        ? Math.min(nextLimit ?? total, MAX_ANCHORED_ROWS)
+        : undefined
       return prev.tailLimit === nextLimit && prev.firstKey === nextFirstKey
         ? prev
-        : { ...prev, tailLimit: nextLimit, firstKey: nextFirstKey }
+        : { ...prev, tailLimit: nextLimit, firstKey: nextFirstKey, filledRows }
     }
     // Start the frame from the committed anchor effect. Scheduling it at
     // gesture time can batch anchor installation and insertion in one mount.
@@ -460,9 +497,9 @@ export function useChatScroll({
     committedHead.current = visibleSections[0]?.key
     if (pageLimit === undefined) return
     const firstKey = visibleSections[visibleSections.length - pageLimit]?.key
-    setWindowState(prev => ({ ...prev, tailLimit: pageLimit, firstKey, anchorEnabled: true }))
-    if (stagePage) expandTailWindow(false, TAIL_EXPAND_STEP, true)
-  }, [visibleSections, pageLimit, stagePage, expandTailWindow])
+    setWindowState(prev => ({ ...prev, tailLimit: pageLimit, firstKey, anchorEnabled: !keepHead }))
+    if (stagePage && !keepHead) expandTailWindow(false, TAIL_EXPAND_STEP, true)
+  }, [visibleSections, pageLimit, stagePage, keepHead, expandTailWindow])
 
   // Following the latest turn is suspended once the user scrolls away, so the
   // floating button is the only way back without a manual fling. It follows
@@ -507,8 +544,8 @@ export function useChatScroll({
   }, [cancelPendingScroll, releaseTailAnchor, scheduleScrollToBottom, scrollListToBottom, memoryScope, session?.sessionId, session?.updatedAt])
 
   // Restore reading position before the reused list can emit scroll events.
-  // Keep `listViewportRef` intact because the FlatList no longer remounts on
-  // session switch, so `onLayout` will not re-fire for the same viewport size.
+  // Keep `listViewportRef` intact because a reused FlatList does not re-fire
+  // `onLayout` for the same viewport size.
   // `effectiveTailLimit` and `effectiveAnchorEnabled` already derive the fresh
   // session window synchronously during render, so defer committing `windowState`
   // to `useEffect` to avoid a redundant synchronous pre-paint double-commit.
@@ -542,21 +579,28 @@ export function useChatScroll({
     latestScrollMetricsRef.current = { contentHeight: 0, viewportHeight: 0 }
     bottomSettleRetriesRef.current = 0
     listOffsetRef.current = 0
-    markProgrammaticScroll()
-    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+    lastPositionSave.current = 0
+    // The drawer is still sliding away. Showing offset zero until its close
+    // callback exposes the top of the reused list before the first follow.
+    if (Platform.OS === 'android' && bottom && baseAutoScrollAllowedRef.current && displaySectionsLengthRef.current > 0) {
+      scrollListToBottom()
+    } else {
+      markProgrammaticScroll()
+      const offset = savedWindowOffset(displaySectionsRef.current, savedPosition.current) ?? 0
+      listRef.current?.scrollToOffset({ offset, animated: false })
+    }
     if (drawerOpenRef?.current) dirtyWhileDrawerOpenRef.current = true
     const nextAway = !bottom
     if (awayFromLatestRef.current !== nextAway) {
       awayFromLatestRef.current = nextAway
       setAwayFromLatest(nextAway)
     }
-  }, [memoryKey, cancelPendingScroll, cancelTailExpansion, markProgrammaticScroll, setTrajectory, drawerOpenRef])
+  }, [memoryKey, cancelPendingScroll, cancelTailExpansion, markProgrammaticScroll, scrollListToBottom, setTrajectory, drawerOpenRef])
 
-  const initialLimitRef = useRef(initialLimitForCurrent)
-  initialLimitRef.current = initialLimitForCurrent
+  const initialLimitRef = useRef({ tailLimit: initialLimitForCurrent, filledRows: readingSize })
+  initialLimitRef.current = { tailLimit: initialLimitForCurrent, filledRows: readingSize }
   useEffect(() => {
-    const bottom = savedPosition.current?.atBottom !== false
-    const initialTailLimit = bottom ? initialLimitRef.current : undefined
+    const { tailLimit: initialTailLimit, filledRows } = initialLimitRef.current
     const sections = visibleSectionsRef.current
     const coldPending = sections.length === 0
     const initialFirstKey = initialTailLimit !== undefined && sections.length > initialTailLimit
@@ -565,7 +609,7 @@ export function useChatScroll({
     setWindowState(prev =>
       prev.key === memoryKey && prev.tailLimit === initialTailLimit && prev.firstKey === initialFirstKey && !prev.anchorEnabled && prev.coldPending === coldPending
         ? prev
-        : { key: memoryKey, tailLimit: initialTailLimit, firstKey: initialFirstKey, anchorEnabled: false, coldPending },
+        : { key: memoryKey, tailLimit: initialTailLimit, firstKey: initialFirstKey, filledRows, anchorEnabled: false, coldPending },
     )
   }, [memoryKey])
 
@@ -579,7 +623,7 @@ export function useChatScroll({
       if (prev.key !== memoryKey) return prev
       const shouldClearCold = prev.coldPending && hasVisibleSections
       const resolvedTailLimit = shouldClearCold
-        ? (savedPosition.current?.atBottom !== false ? initialLimitRef.current : undefined)
+        ? initialLimitRef.current.tailLimit
         : prev.tailLimit
       const nextFirstKey = prev.firstKey !== undefined ? prev.firstKey : firstMountedKey
       const resolvedFirstKey = resolvedTailLimit !== undefined ? nextFirstKey : undefined
@@ -589,6 +633,7 @@ export function useChatScroll({
       return {
         ...prev,
         tailLimit: resolvedTailLimit,
+        filledRows: shouldClearCold ? initialLimitRef.current.filledRows : prev.filledRows,
         firstKey: resolvedFirstKey,
         coldPending: shouldClearCold ? false : prev.coldPending,
       }
@@ -748,7 +793,24 @@ export function useChatScroll({
     if (drawerOpenRef?.current) dirtyWhileDrawerOpenRef.current = true
     syncLatestTurnIndicator(height - listViewportRef.current.height - listOffsetRef.current)
     scheduleShortTailFill()
-    if (!isAutoScrollAllowed() || !pinned || userScrollingRef.current) return
+    if (userScrollingRef.current) return
+    if (!pinned) {
+      // The first scroll command can be clamped to the outgoing list height.
+      // Reapply it as soon as the saved window measures under the drawer.
+      if (restoringPosition.current && laidOutSessionRef.current === undefined && baseAutoScrollAllowedRef.current) {
+        const offset = savedWindowOffset(displaySectionsRef.current, savedPosition.current)
+        if (offset !== undefined) listRef.current?.scrollToOffset({ offset, animated: false })
+      }
+      return
+    }
+    // A cache miss or a refreshed tail can lay out after the switch commit
+    // but before the drawer closes. Only position the incoming conversation.
+    if (Platform.OS === 'android' && drawerOpenRef?.current && laidOutSessionRef.current === undefined
+      && baseAutoScrollAllowedRef.current) {
+      scrollListToBottom()
+      return
+    }
+    if (!isAutoScrollAllowed()) return
     // Android clamps the offset immediately when a tall row shrinks. If a
     // recycled row straddles the new render boundary, FlatList can alternate
     // between a stale spacer and its measured height on every scrollToEnd.
@@ -768,7 +830,7 @@ export function useChatScroll({
       })
     }
     scheduleScrollToBottom()
-  }, [drawerOpenRef, isAutoScrollAllowed, scheduleScrollToBottom, scheduleShortTailFill, syncLatestTurnIndicator])
+  }, [drawerOpenRef, isAutoScrollAllowed, scheduleScrollToBottom, scheduleShortTailFill, scrollListToBottom, syncLatestTurnIndicator])
 
   // Re-check short-tail fill after each progressive tail step: because
   // `shortConversation` uses `flexGrow: 1`, prepending a small chunk while
@@ -785,6 +847,7 @@ export function useChatScroll({
     if (panelOpen || drawerOpenRef?.current || visibleMessages.length === 0 || historyLoadingOlder || sessionId === undefined) return
     if (laidOutSessionRef.current === sessionId) return
     const position = savedPosition.current
+    const windowOffset = savedWindowOffset(displaySections, position)
     const anchorIndex = resolveReadingAnchorIndex(displaySections, position?.key)
     if (position?.atBottom === false && anchorIndex < 0 && busy?.startsWith('session:')) return
     laidOutSessionRef.current = sessionId
@@ -794,7 +857,8 @@ export function useChatScroll({
           if (sessionIdRef.current === sessionId) laidOutSessionRef.current = undefined
           return
         }
-        if (anchorIndex >= 0) listRef.current?.scrollToIndex({ index: anchorIndex, animated: false, viewPosition: 0 })
+        if (windowOffset !== undefined) listRef.current?.scrollToOffset({ offset: windowOffset, animated: false })
+        else if (anchorIndex >= 0) listRef.current?.scrollToIndex({ index: anchorIndex, animated: false, viewPosition: 0 })
         else listRef.current?.scrollToOffset({ offset: position.key === undefined ? position.offset : 0, animated: false })
         requestAnimationFrame(() => {
           if (sessionIdRef.current === sessionId) restoringPosition.current = false
@@ -830,7 +894,7 @@ export function useChatScroll({
     }
   }, [cancelScrollRef, onDrawerClosedRef, cancelPendingScroll, drawerOpenRef, scheduleScrollToBottom, scheduleShortTailFill])
 
-  const onListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+  const onListScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>, final = false) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
     if (contentSize.height > 0 && layoutMeasurement.height > 0) {
       latestScrollMetricsRef.current = {
@@ -931,10 +995,13 @@ export function useChatScroll({
     // initial tail window.
     const effectiveAtBottom = atBottom || pinToBottomRef.current
     const shouldSavePosition = atBottom || (!pinToBottomRef.current && !initialPinRef.current) || userScrollingRef.current
-    if (session !== undefined && shouldSavePosition && (Date.now() - lastPositionSave.current > 200 || atBottom)) {
+    if (session !== undefined && shouldSavePosition && (final || Date.now() - lastPositionSave.current > 200 || atBottom)) {
       lastPositionSave.current = Date.now()
+      const windowStartKey = Platform.OS === 'android' && !effectiveAtBottom && displaySectionsLengthRef.current <= MAX_ANCHORED_ROWS
+        ? displaySectionsRef.current[0]?.key
+        : undefined
       updateBrowseEntry(memoryScope, session.sessionId, {
-        position: { key: visibleAnchor.current, offset: contentOffset.y, atBottom: effectiveAtBottom },
+        position: { key: visibleAnchor.current, windowStartKey, offset: contentOffset.y, atBottom: effectiveAtBottom },
         ...(effectiveAtBottom ? { seenAt: session.updatedAt } : {}),
       })
     }
@@ -1010,7 +1077,7 @@ export function useChatScroll({
   }, [releaseTailAnchor, scheduleScrollToBottom, syncLatestTurnIndicator])
 
   const onListDragEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    onListScroll(event)
+    onListScroll(event, true)
     const nativeEvent = event.nativeEvent
     const velocity = nativeEvent.velocity?.y ?? 0
     if (Platform.OS === 'android' || velocity !== 0) {
@@ -1035,7 +1102,7 @@ export function useChatScroll({
     // Android may report the previous fling ending after a new drag began.
     // Its stale offset must not finish or disarm the new history gesture.
     if (dragStartOffsetRef.current !== null) return
-    onListScroll(event)
+    onListScroll(event, true)
     finishListScroll(event.nativeEvent, true)
     historyGesture.current = null
   }, [onListScroll, finishListScroll])
@@ -1202,7 +1269,7 @@ export function useChatScroll({
     momentumStartOffsetRef.current = listOffsetRef.current
   }, [cancelPendingScroll])
   return {
-    listRef, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
+    listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }

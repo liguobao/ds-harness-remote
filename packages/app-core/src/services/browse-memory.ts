@@ -9,7 +9,7 @@ import type { AgentBackend, ChatImage, ChatItem, PromptImage, RemoteDevice, Remo
 
 export { isDeletedAcpWorkspace }
 
-export type ReadingPosition = { key?: string; offset: number; atBottom: boolean }
+export type ReadingPosition = { key?: string; windowStartKey?: string; offset: number; atBottom: boolean }
 export type BrowseEntry = {
   draft?: string; images?: PromptImage[]; quotes?: string[]; handoff?: PendingHandoffDraft
   position?: ReadingPosition; starred?: boolean

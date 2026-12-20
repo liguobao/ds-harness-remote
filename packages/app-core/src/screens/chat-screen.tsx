@@ -1291,7 +1291,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return () => clearTimeout(timer)
   }, [searchOpen, searchQuery])
 
-  const { listRef, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent, jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll,
+  const { listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent, jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll,
     onListLayout, onListContentSizeChange, onListScroll, onListDragEnd, onListMomentumEnd,
     onScrollBeginDrag, onMomentumScrollBegin } = useChatScroll({
     session, messages, visibleMessages, visibleSections: chunkedSections, memoryScope, memoryKey,
@@ -2675,6 +2675,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </View>
         )}
         <FlatList
+          key={readingListKey}
+          contentOffset={initialContentOffset}
           ref={listRef}
           style={[styles.list, readableColumn]}
           contentContainerStyle={[styles.listContent, visibleMessages.length === 0 ? styles.emptyList : styles.shortConversation]}
@@ -2713,9 +2715,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
           ) : undefined}
           ListHeaderComponent={historyHasMore ? (
             <View>
-              {historyLoadingOlder ? (
-                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.muted} />
-              ) : <>
+              {/* Preserve the header height through automatic history loads.
+                  Replacing the buttons with a smaller spinner moves every row. */}
+              <View
+                style={historyLoadingOlder ? { opacity: 0 } : undefined}
+                pointerEvents={historyLoadingOlder ? 'none' : 'auto'}
+                accessibilityElementsHidden={historyLoadingOlder}
+                importantForAccessibility={historyLoadingOlder ? 'no-hide-descendants' : 'auto'}
+              >
                 {historyTurnIncomplete && (
                   <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory('turn')} style={styles.olderButton}>
                     <Text style={styles.olderText}>{strings.chat.completeTurn}</Text>
@@ -2724,7 +2731,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory()} style={styles.olderButton}>
                   <Text style={styles.olderText}>{historyTurnIncomplete ? strings.chat.olderPage : strings.chat.older}</Text>
                 </Pressable>
-              </>}
+              </View>
+              {historyLoadingOlder && (
+                <ActivityIndicator style={StyleSheet.absoluteFill} accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.muted} />
+              )}
             </View>
           ) : undefined}
         />
