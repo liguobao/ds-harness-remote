@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { RelaySendPacer, waitForRelayCapacity, SerialSend, ControlLease } from '@ds-harness-remote/webrtc'
 import {
   NoiseIkSession,
@@ -28,6 +29,7 @@ import {
   encodeControlFrame,
   encodeMessage,
   encodeRelayDataFrame,
+  errorCodes,
   type ControlFrameByteLimits,
   type ConnectIncomingPayload,
   type ControlErrorPayload,
@@ -198,7 +200,7 @@ export class HostServerConnection {
     try {
       this.sendControl('host.attention.signal', { digest: validated })
     } catch (error) {
-      this.logger.debug('host attention signal skipped', { code: errorCode(error) })
+      this.logger.debug('host attention signal skipped', { code: safeControlLogCode(errorCode(error)) })
     }
   }
 
@@ -246,7 +248,8 @@ export class HostServerConnection {
         if (code === 'CREDENTIALS_REFRESHED') continue
         this.terminalError = code
         this.logger.warn('server control connection failed', {
-          code, retryable: isRetryable(error),
+          code: safeControlLogCode(code, error instanceof ControlConnectionError ? error.closeCode : undefined),
+          retryable: isRetryable(error),
           ...(error instanceof ServerApiError && error.phase !== undefined ? { phase: error.phase } : {}),
           ...(error instanceof ServerApiError && error.status !== undefined ? { status: error.status } : {}),
           ...(error instanceof ServerApiError && error.reason !== undefined ? { reason: error.reason } : {}),
@@ -631,7 +634,7 @@ export class HostServerConnection {
             }
             acknowledged = true
             onlineAt = Date.now()
-            sessionId = shortId(payload.connectionSessionId)
+            sessionId = sessionIdDigest(payload.connectionSessionId)
             clearTimeout(helloTimer)
             armLiveness()
             // Warm the RTC backend right away: loading it lazily inside the
@@ -650,7 +653,7 @@ export class HostServerConnection {
             this.terminalError = undefined
             this.logger.info('server control connection online', {
               serverVersion: payload.serverVersion,
-              connectionSessionId: shortId(payload.connectionSessionId),
+              connectionSessionId: sessionId,
             })
             for (const tunnel of this.tunnels.values()) tunnel.lease?.tick(true)
             this.onOnline?.()
@@ -670,7 +673,7 @@ export class HostServerConnection {
           const code = errorCode(error)
           this.terminalError = code
           this.logger.error('server control frame failed', {
-            code,
+            code: safeControlLogCode(code),
             reason: diagnosticReason(error),
           })
           closeSocket(4008, 'invalid control frame')
@@ -694,7 +697,7 @@ export class HostServerConnection {
     }).catch(async error => {
       if (!this.stopped && errorCode(error) === 'DEVICE_REVOKED') {
         const cleared = await this.api.clearAuthorization(credentials).catch(clearError => {
-          this.logger.error('failed to clear revoked Host authorization', { code: errorCode(clearError) })
+          this.logger.error('failed to clear revoked Host authorization', { code: safeControlLogCode(errorCode(clearError)) })
         })
         if (cleared === false) {
           this.terminalError = undefined
@@ -768,7 +771,7 @@ export class HostServerConnection {
           retryable: payload.retryable,
         })
         const fields = {
-          code: payload.code,
+          code: safeControlLogCode(payload.code),
           connectionId: shortId(payload.connectionId),
           retryable: payload.retryable,
         }
@@ -778,22 +781,22 @@ export class HostServerConnection {
         if (payload.retryable) this.logger.info('server closed a remote connection', fields)
         else this.logger.warn('server closed a remote connection', fields)
       } else if (payload.code === 'AUTH_INVALID' || payload.code === 'TOKEN_EXPIRED') {
-        this.logger.warn('server returned a control error', { code: payload.code, retryable: payload.retryable })
+        this.logger.warn('server returned a control error', { code: safeControlLogCode(payload.code), retryable: payload.retryable })
         if (this.forceCloseSocket) this.forceCloseSocket(4002, payload.code)
         else this.socket?.close(4002, payload.code)
       } else if (payload.code === 'UNSUPPORTED_VERSION') {
         this.terminalError = payload.code
-        this.logger.warn('server returned a control error', { code: payload.code, retryable: payload.retryable })
+        this.logger.warn('server returned a control error', { code: safeControlLogCode(payload.code), retryable: payload.retryable })
         if (this.forceCloseSocket) this.forceCloseSocket(4011, 'unsupported version')
         else this.socket?.close(4011, 'unsupported version')
       } else if (payload.code === 'CONNECTION_REPLACED') {
         this.terminalError = payload.code
-        this.logger.warn('server returned a control error', { code: payload.code, retryable: payload.retryable })
+        this.logger.warn('server returned a control error', { code: safeControlLogCode(payload.code), retryable: payload.retryable })
         if (this.forceCloseSocket) this.forceCloseSocket(4003, 'connection replaced')
         else this.socket?.close(4003, 'connection replaced')
       } else {
         this.terminalError = payload.code
-        this.logger.warn('server returned a control error', { code: payload.code, retryable: payload.retryable })
+        this.logger.warn('server returned a control error', { code: safeControlLogCode(payload.code), retryable: payload.retryable })
       }
       return
     }
@@ -2057,15 +2060,36 @@ const KNOWN_CONTROL_CLOSE_REASONS: Readonly<Record<string, string>> = {
 }
 
 const SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/
-const SAFE_CONTROL_LOG_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/
+const ALLOWED_CONTROL_LOG_CODES = new Set<string>([
+  ...errorCodes,
+  'REQUEST_REJECTED',
+  'IDENTITY_INVALID',
+  'IDENTITY_LOCKED',
+  'STORAGE_CONFLICT',
+  'SERVER_CREDENTIALS_INVALID',
+  'SERVER_CREDENTIALS_BUSY',
+  'SERVER_CREDENTIALS_LOCK_DIRECTORY',
+  'SERVER_CREDENTIALS_LOCK_UNSUPPORTED',
+  'CREDENTIALS_REFRESHED',
+])
 const UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/
 
 function safeCloseCode(code: number): number | undefined {
   return Number.isSafeInteger(code) && code >= 0 && code <= 65_535 ? code : undefined
 }
 
-function safeControlLogCode(code: string, wsCloseCode: number): string {
-  return SAFE_CONTROL_LOG_CODE_RE.test(code) ? code : closeCode(wsCloseCode)
+function safeControlLogCode(code: string, wsCloseCode?: number): string {
+  if (ALLOWED_CONTROL_LOG_CODES.has(code)) return code
+  return wsCloseCode === undefined ? 'CONNECTION_FAILED' : closeCode(wsCloseCode)
+}
+
+/**
+ * Digest a Server-supplied control session ID so logs can correlate online and
+ * closed events without ever echoing raw characters (including short values or
+ * path-like strings).
+ */
+function sessionIdDigest(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 12)
 }
 
 /**
