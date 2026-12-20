@@ -908,7 +908,7 @@ export const zh: Record<keyof typeof en, string> = {
   checkingAcp: '正在检测 ACP…',
   acpAvailable: 'ACP 可用',
   acpUnavailable: 'ACP 不可用',
-  hiveTitle: '蜂窝模式适配',
+  hiveTitle: '蜂窝模式',
   hiveHint: '适配 DSH Go 蜂窝 Agent。开启后请在手机上重新进入蜂窝。关闭会解散本机群，已提交的任务可能继续运行。',
   hiveList: '当前蜂窝列表',
   hiveMembers: '{count} 位成员',
