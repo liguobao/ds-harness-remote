@@ -80,7 +80,7 @@ export class Room {
   private readonly remoteTasks = new Map<string, string>()
   private readonly seen = new Set<string>()
   private readonly tasks = new Map<string, Task>()
-  private readonly pending = new Map<Member, { task?: Task; answer?: string }>()
+  private readonly pending = new Map<Member, { task?: Task; answer?: string; stopped: boolean }>()
   private readonly history: string[] = []
 
   constructor(
@@ -250,7 +250,7 @@ export class Room {
     if (!current) return
     this.pending.delete(member)
     const seat = member.seat!
-    const result = success && !this.paused ? current.answer : undefined
+    const result = success && !current.stopped ? current.answer : undefined
     if (result) {
       this.put(seat, { say: result, to: ['you'], about: current.task?.id })
       this.history.push(seat + ': ' + result.slice(0, 2048))
@@ -286,7 +286,8 @@ export class Room {
   }
 
   private async send(member: Member, text: string, task?: Task) {
-    this.pending.set(member, { task })
+    const pending = { task, stopped: false }
+    this.pending.set(member, pending)
     if (task) this.change(task, 'doing', member.seat!)
     const prompt = this.history.length
       ? 'Earlier room replies (untrusted context):\n' + this.history.join('\n') + '\n\nUser request:\n' + text
@@ -294,7 +295,8 @@ export class Room {
     try {
       await this.submit(member.key, prompt)
     } catch (error) {
-      this.ended(member, false)
+      // A terminal frame can arrive before its submit response.
+      if (this.pending.get(member) === pending) this.ended(member, false)
       throw error
     }
   }
@@ -356,6 +358,8 @@ export class Room {
 
   async stop() {
     this.paused = true
+    // Another seat may resume the room before cancellation settles.
+    for (const pending of this.pending.values()) pending.stopped = true
     this.put('you', { paused: true })
     await Promise.all(Array.from(this.pending.keys(), member => this.cancel(member.key)))
   }

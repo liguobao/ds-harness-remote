@@ -128408,6 +128408,17 @@ var PluginControlRuntime = class {
     this.profileChanges = result.then(() => void 0, () => void 0);
     return result;
   }
+  changeAuthorization(operation) {
+    if (this.logoutFlight) this.logoutFlight.joinable = false;
+    return this.changeProfile(operation);
+  }
+  queueRuntimeChange(operation) {
+    const pendingLogout = this.logoutFlight?.task;
+    return this.changeProfile(async () => {
+      await pendingLogout;
+      return operation();
+    });
+  }
   async handle(endpoint, payload, signal) {
     if (this.serverSwitchFlight && endpoint !== "settings.server.set" && endpoint !== "settings.identity.reset" && endpoint !== "settings.startup.retry" && endpoint !== "settings.legacyStorage.skip") {
       try {
@@ -128417,8 +128428,8 @@ var PluginControlRuntime = class {
       }
     }
     const dispatch = () => this.dispatch(endpoint, payload, signal);
-    if (endpoint.startsWith("host.pairing.") || endpoint === "host.authorization.set" || endpoint === "host.reconnect" || endpoint === "host.account.login" || endpoint === "host.registration-code.submit") {
-      return this.changeProfile(dispatch);
+    if (endpoint.startsWith("host.pairing.") || endpoint === "host.authorization.set" || endpoint === "host.reconnect" || endpoint === "host.account.login" || endpoint === "host.registration-code.submit" || endpoint === "client.account.login" || endpoint === "client.account.qr.poll") {
+      return this.changeAuthorization(dispatch);
     }
     return dispatch();
   }
@@ -128436,7 +128447,7 @@ var PluginControlRuntime = class {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true });
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl("mode.set", { mode: "local" }, signal);
         }
-        if (action !== "status") this.invalidateSettingsView();
+        if (action !== "status" || view?.localSaved) this.invalidateSettingsView();
         return ok3(view);
       }
       if (endpoint === "settings.hive.list" || endpoint === "settings.hive.remove" || endpoint === "settings.hive.mode") {
@@ -128458,11 +128469,11 @@ var PluginControlRuntime = class {
       if (endpoint === "settings.appearance.set") return ok3(await this.changeProfile(() => this.setAppearance(payload)));
       if (endpoint === "settings.notifications.set") return ok3(await this.changeProfile(() => this.setNotifications(payload)));
       if (endpoint === "settings.get") return ok3(await this.settingsView());
-      if (endpoint === "settings.configure") return ok3(await this.changeProfile(() => this.configure(payload)));
+      if (endpoint === "settings.configure") return ok3(await this.changeAuthorization(() => this.configure(payload)));
       if (endpoint === "settings.server.set") return ok3(await this.setServer(payload));
       if (endpoint === "settings.startup.retry") return ok3(await this.retryStartup());
       if (endpoint === "settings.legacyStorage.skip") return ok3(await this.skipLegacyStorage());
-      if (endpoint === "settings.role.set") return ok3(await this.changeProfile(() => this.setRole(payload)));
+      if (endpoint === "settings.role.set") return ok3(await this.changeAuthorization(() => this.setRole(payload)));
       if (endpoint === "settings.codex.set") return ok3(await this.changeProfile(() => this.setCodex(payload)));
       if (endpoint === "settings.cursor.set") return ok3(await this.changeProfile(() => this.setCursor(payload)));
       if (endpoint === "settings.acp.set") return ok3(await this.changeProfile(() => this.setAcp(payload)));
@@ -128650,7 +128661,7 @@ var PluginControlRuntime = class {
     if (this.serverSwitchFlight !== void 0) {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
-    const flight = this.changeProfile(() => this.applyServer(payload));
+    const flight = this.queueRuntimeChange(() => this.applyServer(payload));
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128667,8 +128678,7 @@ var PluginControlRuntime = class {
     if (switchServer === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "Remote startup retry is unavailable in this profile.");
     }
-    const flight = this.changeProfile(async () => {
-      await this.logoutFlight;
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === void 0 ? this.config : resolveConfig(this.settings.get());
         const runtimes = await switchServer(targetConfig);
@@ -128694,8 +128704,7 @@ var PluginControlRuntime = class {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
     if (this.startupFailure === void 0) return this.settingsView();
-    const flight = this.changeProfile(async () => {
-      await this.logoutFlight;
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === void 0 ? this.config : resolveConfig(this.settings.get());
         const role2 = targetConfig.role === "client" ? "client" : "host";
@@ -128726,7 +128735,6 @@ var PluginControlRuntime = class {
     }
   }
   async applyServer(payload) {
-    await this.logoutFlight;
     if (this.settings === void 0) {
       throw new ClientModeError("SETTINGS_UNAVAILABLE", "DSH user settings are unavailable in this profile.");
     }
@@ -128758,7 +128766,7 @@ var PluginControlRuntime = class {
     if (this.serverSwitchFlight !== void 0) {
       throw new ClientModeError("SERVER_SWITCH_BUSY", "A Server switch is already in progress.");
     }
-    const flight = this.changeProfile(() => this.applyResetIdentity(payload));
+    const flight = this.queueRuntimeChange(() => this.applyResetIdentity(payload));
     this.serverSwitchFlight = flight;
     try {
       return await flight;
@@ -128767,7 +128775,6 @@ var PluginControlRuntime = class {
     }
   }
   async applyResetIdentity(payload) {
-    await this.logoutFlight;
     const value = payload === void 0 ? {} : record12(payload);
     const roleArg = value.role === void 0 ? "all" : value.role;
     if (roleArg !== "host" && roleArg !== "client" && roleArg !== "all") {
@@ -129099,11 +129106,11 @@ var PluginControlRuntime = class {
     });
   }
   logout() {
-    if (this.logoutFlight !== void 0) return this.logoutFlight;
-    const task = this.clearAuthorization();
-    this.logoutFlight = task;
+    if (this.logoutFlight?.joinable) return this.logoutFlight.task;
+    const task = this.changeProfile(() => this.clearAuthorization());
+    this.logoutFlight = { task, joinable: true };
     void task.finally(() => {
-      if (this.logoutFlight === task) this.logoutFlight = void 0;
+      if (this.logoutFlight?.task === task) this.logoutFlight = void 0;
     }).catch(() => void 0);
     return task;
   }
@@ -138120,7 +138127,7 @@ var Room = class {
     if (!current) return;
     this.pending.delete(member);
     const seat = member.seat;
-    const result = success3 && !this.paused ? current.answer : void 0;
+    const result = success3 && !current.stopped ? current.answer : void 0;
     if (result) {
       this.put(seat, { say: result, to: ["you"], about: current.task?.id });
       this.history.push(seat + ": " + result.slice(0, 2048));
@@ -138151,13 +138158,14 @@ var Room = class {
     if (seat && mode2 && this.seats.get(seat) === member) this.put("you", { seatMode: { seat, mode: mode2 } });
   }
   async send(member, text, task) {
-    this.pending.set(member, { task });
+    const pending = { task, stopped: false };
+    this.pending.set(member, pending);
     if (task) this.change(task, "doing", member.seat);
     const prompt = this.history.length ? "Earlier room replies (untrusted context):\n" + this.history.join("\n") + "\n\nUser request:\n" + text : text;
     try {
       await this.submit(member.key, prompt);
     } catch (error62) {
-      this.ended(member, false);
+      if (this.pending.get(member) === pending) this.ended(member, false);
       throw error62;
     }
   }
@@ -138209,6 +138217,7 @@ var Room = class {
   }
   async stop() {
     this.paused = true;
+    for (const pending of this.pending.values()) pending.stopped = true;
     this.put("you", { paused: true });
     await Promise.all(Array.from(this.pending.keys(), (member) => this.cancel(member.key)));
   }
@@ -138343,8 +138352,11 @@ var Session2 = class {
   busy = false;
   turnId;
   attempt;
+  get canBypass() {
+    return this.agent.id === "dsh" || !!this.agent.acp && (!this.options.length || this.nativeMode !== void 0);
+  }
   get modeOptions() {
-    return this.agent.acp || this.agent.id === "dsh" ? goOptions(this.options) : this.options;
+    return this.canBypass ? goOptions(this.options) : this.options;
   }
   get settingsModes() {
     if (this.modeChange === "pending") return [];
@@ -138561,6 +138573,11 @@ var HiveHost = class {
       const busy = session2.busy;
       const mode2 = session2.mode;
       session2.acpFrame(data2.frame.method, record5(data2.frame.params));
+      if (session2.syntheticBypass && !session2.canBypass) {
+        this.changeBypass(session2, false);
+        return true;
+      }
+      if (mode2 !== session2.mode && session2.modeChange === "idle") session2.room?.recordMode(session2);
       if (session2.syntheticBypass && session2.eligible.size) void this.settleTools(session2);
       if (mode2 !== session2.mode || busy !== session2.busy || pending !== session2.approvals.size) this.publish();
     } else this.forget(session2);
@@ -138674,7 +138691,8 @@ var HiveHost = class {
   async setMode(session2, mode2) {
     if (this.closed || this.streams.get(session2.streamId) !== session2) throw new Error("closed");
     if (!acceptsMode(session2.agent, mode2)) throw new ModeUnavailable();
-    if ((session2.agent.acp || session2.native) && mode2 === bypass) {
+    if (mode2 === bypass) {
+      if (!session2.canBypass) throw new ModeUnavailable();
       if (session2.modeChange !== "idle") throw new Error("busy");
       this.changeBypass(session2, true);
       await this.settleTools(session2);

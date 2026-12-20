@@ -130,27 +130,49 @@ async function dispatchCodexGoalCommand(
   }
 }
 
+// Ordinary prompts and approvals can take over busyAction during a long
+// compaction. Only the command that owns this session may settle its result.
+export function hasPendingHarnessCommand(state: AppState, runtime: SessionAccess['runtime']): boolean {
+  const pending = state.pendingHarnessCommand
+  return pending !== undefined && pending.sessionId === state.selectedSession?.sessionId
+    && pending.loadGeneration === runtime.sessionLoadGeneration
+    && pending.connectionGeneration === runtime.connectionGeneration
+}
+
 async function dispatchHarnessCommand(
   { get, set, runtime }: SessionAccess,
   session: RemoteSession,
   images: PromptImage[],
   execute: () => Promise<string | undefined>,
 ): Promise<SendMessageResult> {
-  const generation = runtime.sessionLoadGeneration
-  const connection = runtime.connectionGeneration
-  const current = () => runtime.sessionLoadGeneration === generation && runtime.connectionGeneration === connection
-    && get().selectedSession?.sessionId === session.sessionId && get().busyAction === 'command'
-  set({ busyAction: 'command', error: undefined })
+  if (hasPendingHarnessCommand(get(), runtime)) {
+    set({ error: zhCN.errors.AGENT_BUSY })
+    return 'rejected'
+  }
+  const command = {
+    sessionId: session.sessionId,
+    loadGeneration: runtime.sessionLoadGeneration,
+    connectionGeneration: runtime.connectionGeneration,
+  }
+  set({ pendingHarnessCommand: command, busyAction: 'command', error: undefined })
+  const settle = (result: Pick<AppState, 'commandResult' | 'error'>) => {
+    const state = get()
+    if (state.pendingHarnessCommand !== command) return
+    set({
+      pendingHarnessCommand: undefined,
+      ...(hasPendingHarnessCommand(state, runtime) ? {
+        ...result,
+        ...(state.busyAction === 'command' ? { busyAction: undefined } : {}),
+      } : {}),
+    })
+  }
   try {
     if (images.length > 0) throw new Error(zhCN.messageActions.unavailable)
     const text = await execute()
-    if (current()) set({
-      busyAction: undefined,
-      commandResult: text?.trim() ? { sessionId: session.sessionId, text } : undefined,
-    })
+    settle({ commandResult: text?.trim() ? { sessionId: session.sessionId, text } : undefined })
     return 'sent'
   } catch (error) {
-    if (current()) set({ busyAction: undefined, error: friendlyError(error) })
+    settle({ error: friendlyError(error) })
     return 'rejected'
   }
 }

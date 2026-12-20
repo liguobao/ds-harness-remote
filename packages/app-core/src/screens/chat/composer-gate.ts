@@ -8,6 +8,12 @@
  * clears it before `sendMessage` runs.
  */
 
+// While a file uploads, the submitted prefix is locked but Ask Agent may append
+// quotes for the next draft. Never consume a replacement draft on completion.
+export function remainingDraftQuotes(live: string[], submitted: readonly string[]): string[] {
+  return submitted.every((text, i) => live[i] === text) ? live.slice(submitted.length) : live
+}
+
 /** Reason a send attempt must not start. */
 export type SubmitIntent = 'submit' | 'offline' | 'ignore'
 

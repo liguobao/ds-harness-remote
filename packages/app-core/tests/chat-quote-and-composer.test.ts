@@ -4,6 +4,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   applyQuickPromptDraft,
   composerEditable,
+  remainingDraftQuotes,
   isBusySendMode,
   isQuickPromptActionMode,
   resolveHardwareEnterAction,
@@ -47,6 +48,17 @@ describe('Composer availability while the Host is unreachable', () => {
 })
 
 describe('Prompt actions', () => {
+  it('consumes only the submitted quote prefix after a file upload', async () => {
+    await runScenarios([
+      { name: 'added during upload', sent: [], live: ['next'], expected: ['next'] },
+      { name: 'same quote appended again', sent: ['A', 'B'], live: ['A', 'B', 'A'], expected: ['A'] },
+      { name: 'unchanged', sent: ['A', 'A'], live: ['A', 'A'], expected: [] },
+      { name: 'draft replaced', sent: ['A'], live: ['B'], expected: ['B'] },
+    ].map(({ name, sent, live, expected }) => ({
+      name, run: () => { expect(remainingDraftQuotes(live, sent)).toEqual(expected) },
+    })))
+  })
+
   it('fills quick prompts into drafts with clean spacing and cursor placement', () => {
     expect(applyQuickPromptDraft('', '请总结当前进展')).toEqual({
       draft: '请总结当前进展',

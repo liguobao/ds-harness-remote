@@ -30,7 +30,7 @@ import { logInfo, logWarn, logError } from '../util/Log';
 import { isVisibleSession } from '../util/SessionVisibility';
 import { keepModelSelection } from '../util/ModelSelection';
 import { keepQueuedUnlessHostSaysIn } from '../util/QueuedPrompts';
-import { ComposerTarget, SessionDraftStore } from '../util/ComposerQuotes';
+import { ComposerTarget, SessionDraftStore, composePromptWithQuotes } from '../util/ComposerQuotes';
 import { setEnglish, resolveEnglish, systemEnglish, english, t } from './I18n';
 import { RtcBridge } from './RtcBridge';
 import { ConnectAttemptGuard } from './ConnectAttemptGuard';
@@ -182,10 +182,9 @@ export class AppRuntime {
   keepAliveDeviceId: string = '';
   /** 这次连接最终用的数据面：'' | 'relay' | 'lan' | 'p2p' | 'turn'。 */
   transportLabel: string = '';
-  /** 历史图片字节缓存：attachmentId -> base64（'' 表示取失败，别反复打主机）。 */
+  /** 只缓存当前会话向主机读取的附件。空值代表读取中或已失败，避免重复请求。 */
+  private attachmentScope: string = '';
   private attachmentCache: Map<string, string> = new Map<string, string>();
-  /** 已经尝试补过的附件，避免 hydrate 死循环。 */
-  private fetchedAttachments: Map<string, string> = new Map<string, string>();
   /** 历史图片补水已排程（历史是异步帧回来的，不能在 openSession 里只跑一次）。 */
   private imageHydrateScheduled: boolean = false;
   /** 断线后的重连退避：逐次放大，最多 MAX_RECONNECT_ATTEMPTS 次后交回用户。 */
@@ -414,6 +413,7 @@ export class AppRuntime {
   private connectedHostIdentity: string = '';
   private composerTarget: ComposerTarget = new ComposerTarget();
   private botTargets: Map<string, BotCatalogRow> = new Map<string, BotCatalogRow>();
+  private pendingBotSends: Set<ComposerTarget> = new Set<ComposerTarget>();
   private botCatalog: BotCatalog | undefined = undefined;
   private botCatalogRequest: number = 0;
   private draftStore: SessionDraftStore = new SessionDraftStore();
@@ -2273,6 +2273,10 @@ export class AppRuntime {
     return this.botCatalog !== undefined && this.botCatalog.readOnly.length > 0;
   }
 
+  botSending(): boolean {
+    return this.pendingBotSends.has(this.currentComposer());
+  }
+
   canSendBotMessage(row: BotCatalogRow): boolean {
     const catalog = this.botCatalog;
     return !this.reconnecting && this.phase === PHASE_CHAT && this.currentBot() === row
@@ -2285,19 +2289,25 @@ export class AppRuntime {
    * 给 Bot 发一条文字。报文里的 sessionId 是 **bot/room 名册 id**，不是 Harness 会话 id
    * （见 app-core `botMessageRequest`）；回执只表示主机收下了，回复走会话流。
    * Bot send 不带 requestId，只有会话流能确定用户消息，避免重复插入气泡。
+   * 返回 true 仅表示可以清空提交时的草稿，不能据此自动重发。
    */
-  async sendBotMessage(row: BotCatalogRow, text: string): Promise<void> {
-    const trimmed: string = text.trim();
+  async sendBotMessage(row: BotCatalogRow, text: string, quotes: string[] = []): Promise<boolean> {
+    const trimmed = composePromptWithQuotes(quotes, text).trim();
     if (!this.canSendBotMessage(row) || row.id.length === 0 || trimmed.length === 0) {
-      return;
+      return false;
     }
     const harness = this.harness;
     if (harness === undefined || row.sessionId.length === 0 || row.sessionId !== this.currentSessionId) {
-      return;
+      return false;
     }
-    this.errorMsg = '';
-    this.notify();
+    const target = this.currentComposer();
+    if (this.pendingBotSends.has(target)) return false;
+    this.pendingBotSends.add(target);
     try {
+      // 先落盘尚未防抖保存的末尾输入。只有主机确认接收且草稿未被替换，才清空输入框。
+      this.saveComposerDraft(target, text, quotes);
+      this.errorMsg = '';
+      this.notify();
       const payload: Record<string, Object | null> = { 'sessionId': row.id, 'text': trimmed };
       const value = await this.botRoute('send', payload);
       const envelope = asRecord(asRecord(value)?.['json']);
@@ -2305,13 +2315,21 @@ export class AppRuntime {
         const error = asRecord(envelope?.['error']) ?? {};
         throw new Error(jsonStr(error, 'code', '') === 'bot/stale' ? 'BOT_STALE' : 'BOT_UNAVAILABLE');
       }
+      if (this.harness !== harness || !this.isCurrentComposer(target)
+        || this.draftStore.textOf(target.key) !== (text.trim() ? text : '')
+        || JSON.stringify(this.draftStore.quotesOf(target.key)) !== JSON.stringify(quotes)) return false;
+      this.saveComposerDraft(target, '', []);
+      return true;
     } catch (error) {
-      if (this.harness !== harness || this.currentSessionId !== row.sessionId) {
-        return;
-      }
+      if (this.harness !== harness || !this.isCurrentComposer(target)) return false;
       this.errorMsg = error instanceof Error && error.message === 'BOT_STALE'
-        ? t('Bot 名册已变化，请重新打开') : t('Bot 发送失败');
-      this.notify();
+        ? t('Bot 名册已变化，请重新打开')
+        : error instanceof Error && error.message === 'BOT_UNAVAILABLE'
+          ? t('Bot 发送失败') : t('未能确认 Bot 是否收到消息，请先检查会话。');
+      return false;
+    } finally {
+      this.pendingBotSends.delete(target);
+      if (this.harness === harness && this.isCurrentComposer(target)) this.notify();
     }
   }
 
@@ -3333,15 +3351,17 @@ export class AppRuntime {
     }
   }
 
-  /**
-   * 取某张历史图片的字节（base64）；没拉到时返回空串。
-   *
-   * 之前是把字节塞进 ChatItem，一旦会话重新折叠历史（openSession / follow 快照）
-   * 就被冲掉，界面上只剩一条空消息。改成「消息只记 attachmentId，渲染时查缓存」。
-   */
+  private sessionAttachments(): Map<string, string> {
+    const key = this.sessionKey(this.currentSessionId);
+    if (this.attachmentScope !== key) {
+      this.attachmentScope = key;
+      this.attachmentCache = new Map<string, string>();
+    }
+    return this.attachmentCache;
+  }
+
   imageFor(attachmentId: string): string {
-    const cached: string | undefined = this.attachmentCache.get(attachmentId);
-    return cached !== undefined ? cached : '';
+    return this.sessionAttachments().get(attachmentId) ?? '';
   }
 
   /** 读一次 `/permission`（不带参数）：回执带当前值与可选项，用来把面板铺对。 */
@@ -3493,7 +3513,8 @@ export class AppRuntime {
     this.notify();
     try {
       await harness.sessionPrompt(item.sessionId, item.text, item.requestRpcId, mode, images);
-      this.clearRetry();
+      // 另一个请求可能已经失败并登记了重试，迟到的成功回执不能清除它。
+      if (!current()) return;
       // 主机是否把这条排进队列，只有它的 inbox 投影说了算。拉一次列表把
       // 乐观行的 queued 标记校正过来，否则本轮在别处跑着时它会直接进内容区。
       this.refreshSessionsSoon();
@@ -3509,37 +3530,19 @@ export class AppRuntime {
     }
   }
 
-  /**
-   * 本地先发的图片带 base64 预览；收到 Host 的 user/message 后气泡同时有预览和 attachmentId。
-   * 把预览按附件 id 放进缓存，补水时就不会把同一张图再追加一遍（手机上短暂显示两张）。
-   */
-  private seedLocalImagePreviews(): void {
-    for (const item of this.messages) {
-      if (item.kind !== 'user' || item.imageAttachmentIds.length === 0 || item.images.length === 0) {
-        continue;
-      }
-      for (let i = 0; i < item.imageAttachmentIds.length && i < item.images.length; i += 1) {
-        const id: string = item.imageAttachmentIds[i];
-        const body: string = item.images[i];
-        if (id.length > 0 && body.length > 0 && !this.attachmentCache.has(id)) {
-          this.attachmentCache.set(id, body);
-        }
-      }
-    }
-  }
-
   /** 下一个 tick 再补水，避免每个事件都触发一轮 RPC。 */
   private scheduleImageHydration(): void {
     if (this.imageHydrateScheduled) {
       return;
     }
+    const cache = this.sessionAttachments();
     let needed: boolean = false;
     for (const item of this.messages) {
       if (item.kind !== 'user') {
         continue;
       }
       for (const id of item.imageAttachmentIds) {
-        if (!this.fetchedAttachments.has(id)) {
+        if (!cache.has(id)) {
           needed = true;
           break;
         }
@@ -3568,7 +3571,10 @@ export class AppRuntime {
     if (harness === undefined || sessionId.length === 0) {
       return;
     }
-    for (let guard = 0; guard < 24; guard += 1) {
+    const cache = this.sessionAttachments();
+    if (!this.attachmentScope) return;
+    const current = (): boolean => this.harness === harness && cache === this.sessionAttachments();
+    for (let guard = 0; guard < 24 && current(); guard += 1) {
       let attachmentId: string = '';
       let attachmentRef: Record<string, Object> | undefined = undefined;
       for (const item of this.messages) {
@@ -3577,7 +3583,7 @@ export class AppRuntime {
         }
         for (let i = 0; i < item.imageAttachmentIds.length; i += 1) {
           const id: string = item.imageAttachmentIds[i];
-          if (this.fetchedAttachments.has(id)) {
+          if (cache.has(id)) {
             continue;
           }
           attachmentId = id;
@@ -3591,41 +3597,28 @@ export class AppRuntime {
       if (attachmentId.length === 0) {
         return;
       }
-      this.fetchedAttachments.set(attachmentId, '');
-      let body: string = '';
-      const cached: string | undefined = this.attachmentCache.get(attachmentId);
-      if (cached !== undefined) {
-        body = cached;
-      } else {
-        try {
-          body = await harness.sessionAttachment(sessionId, attachmentId, attachmentRef);
-          this.attachmentCache.set(attachmentId, body);
-        } catch (error) {
-          const text: string = errorMessage(error);
-          logWarn('history image fetch failed');
-          // 0.2.2+ 的 Host 要完整 ImageAttachmentRef；只报日志的话用户只会看到图片空着
-          if (text.toLowerCase().indexOf('attachment') >= 0) {
-            this.pushLinkEvent('图片附件读取失败（可能是 Host 版本要求完整引用）');
-          }
-          this.attachmentCache.set(attachmentId, '');
+      cache.set(attachmentId, '');
+      try {
+        const body = await harness.sessionAttachment(sessionId, attachmentId, attachmentRef);
+        if (!current()) return;
+        cache.set(attachmentId, body);
+      } catch (error) {
+        if (!current()) return;
+        logWarn('history image fetch failed');
+        if (errorMessage(error).toLowerCase().indexOf('attachment') >= 0) {
+          this.pushLinkEvent('图片附件读取失败（可能是 Host 版本要求完整引用）');
         }
-      }
-      if (body.length === 0) {
-        this.notify();
         continue;
       }
-      logInfo('history image ok ' + attachmentId.substring(0, 20) + ' base64=' + body.length +
-        ' ref=' + (attachmentRef === undefined ? 'no' : 'yes'));
-      this.notify();
+      // 本地预览仅属于原消息，不能按位置猜测附件 ID，也不能与主机重编码的字节拼接。
       const next: ChatItem[] = this.messages.slice();
       let changed: boolean = false;
       for (let i = 0; i < next.length; i += 1) {
         const item: ChatItem = next[i];
-        if (!item.imageAttachmentIds.includes(attachmentId) || item.images.includes(body)) {
+        if (!item.imageAttachmentIds.includes(attachmentId)) {
           continue;
         }
         const updated: ChatItem = cloneItem(item);
-        updated.images = updated.images.concat([body]);
         updated.rev += 1;
         next[i] = updated;
         changed = true;
@@ -4749,6 +4742,7 @@ export class AppRuntime {
   private async openSessionInternal(harness: HarnessAlphaClient, sessionId: string,
     title: string): Promise<void> {
     this.currentSessionId = sessionId;
+    this.sessionAttachments();
     this.currentSessionTitle = title;
     // 换会话先清翻页游标：列表刚重建时可能触发 onReachStart，拿着上一个会话的 seq 去翻页
     // 会被主机拒（session/page ... is past cursor）——那是最典型的串会话。
@@ -4848,6 +4842,8 @@ export class AppRuntime {
     this.composerTarget = new ComposerTarget();
     this.botCatalog = undefined;
     this.botCatalogRequest++;
+    this.attachmentScope = '';
+    this.attachmentCache = new Map<string, string>();
     this.historyCache.clear();
     this.historyOrder = [];
     this.keepAliveDeviceId = '';
@@ -5967,7 +5963,6 @@ export class AppRuntime {
           }
         }
       }
-      this.seedLocalImagePreviews();
     }
     if (event.type === 'user/message' || event.type === 'turn/end') {
       this.refreshSessionsSoon();
@@ -7033,7 +7028,7 @@ function imageAttachmentsOf(data: Record<string, Object>, idsOut: string[], refs
       continue;
     }
     const attachmentId: string = jsonStr(attachment, 'attachmentId', '');
-    if (attachmentId.length > 0 && !idsOut.includes(attachmentId)) {
+    if (attachmentId.length > 0) {
       idsOut.push(attachmentId);
       refsOut.push(JSON.stringify(attachment));
     }
