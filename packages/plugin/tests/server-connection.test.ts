@@ -3615,57 +3615,91 @@ describe('HostServerConnection close and failure observability', () => {
   it('logs sanitized close code, allowlisted reason, uptime, and reconnect schedule when an online control connection closes', async () => {
     await runScenarios([
       {
-        name: '1006 close with ECONNRESET socket error logs ECONNRESET and retains tunnels',
+        name: '1006 close with ECONNRESET socket error logs ECONNRESET and retainOnClose',
         code: 1006,
         rawReason: '',
         socketError: { error: Object.assign(new Error('read ECONNRESET 10.1.2.3:443'), { code: 'ECONNRESET' }) },
+        expectScheduled: true,
         expected: {
           code: 'CONNECTION_FAILED',
           closeCode: 1006,
           reason: 'ECONNRESET',
           connectionSessionId: 'sess-obs-1',
           uptimeMs: 42_000,
-          retainTunnels: true,
+          retainOnClose: true,
         },
       },
       {
         name: '1006 close with untrusted wire text redacts reason to abnormal_closure',
         code: 1006,
         rawReason: 'Bearer secret-token-xyz from https://internal.corp/admin',
+        expectScheduled: true,
         expected: {
           code: 'CONNECTION_FAILED',
           closeCode: 1006,
           reason: 'abnormal_closure',
           connectionSessionId: 'sess-obs-1',
           uptimeMs: 42_000,
-          retainTunnels: true,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: 'Object.prototype property names and non-canonical error frame codes never leak into close logs',
+        code: 1006,
+        rawReason: 'constructor',
+        controlErrorCode: 'secret://Bearer-token/path',
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 1006,
+          reason: 'abnormal_closure',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
         },
       },
       {
         name: '1013 rediscover gateway logs rediscover_gateway and reroute flag',
         code: 1013,
         rawReason: 'rediscover gateway',
+        expectScheduled: true,
         expected: {
           code: 'CONNECTION_FAILED',
           closeCode: 1013,
           reason: 'rediscover_gateway',
           connectionSessionId: 'sess-obs-1',
           uptimeMs: 42_000,
-          retainTunnels: true,
+          retainOnClose: true,
           reroute: true,
         },
       },
       {
-        name: '4001 server shutdown logs server_shutdown and retains tunnels',
+        name: '4001 server shutdown logs server_shutdown and retainOnClose',
         code: 4001,
         rawReason: 'server shutdown',
+        expectScheduled: true,
         expected: {
           code: 'CONNECTION_FAILED',
           closeCode: 4001,
           reason: 'server_shutdown',
           connectionSessionId: 'sess-obs-1',
           uptimeMs: 42_000,
-          retainTunnels: true,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: '4002 close after successful credential refresh logs closed event with credentialsRefreshed before immediate retry',
+        code: 4002,
+        rawReason: 'TOKEN_EXPIRED',
+        expectScheduled: false,
+        expected: {
+          code: 'AUTH_INVALID',
+          closeCode: 4002,
+          reason: 'token_expired',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: false,
+          credentialsRefreshed: true,
         },
       },
     ].map(scenario => ({
@@ -3702,6 +3736,14 @@ describe('HostServerConnection close and failure observability', () => {
             sockets[0]!.receive(createControlFrame('hello.ack', helloAck('sess-obs-1')))
             await vi.advanceTimersByTimeAsync(42_000)
 
+            if (scenario.controlErrorCode !== undefined) {
+              sockets[0]!.receive(createControlFrame('error', {
+                code: scenario.controlErrorCode,
+                message: 'untrusted upstream message',
+                retryable: true,
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+            }
             if (scenario.socketError !== undefined) {
               sockets[0]!.onerror?.(scenario.socketError)
             }
@@ -3709,11 +3751,18 @@ describe('HostServerConnection close and failure observability', () => {
             await vi.advanceTimersByTimeAsync(0)
 
             expect(logs.info).toHaveBeenCalledWith('server control connection closed', scenario.expected)
-            expect(logs.debug).toHaveBeenCalledWith('server control reconnect scheduled', { delayMs: expect.any(Number) })
+            if (scenario.expectScheduled) {
+              expect(logs.debug).toHaveBeenCalledWith('server control reconnect scheduled', { delayMs: expect.any(Number) })
+            } else {
+              expect(api.refreshCredentials).toHaveBeenCalledTimes(1)
+              expect(sockets).toHaveLength(2)
+            }
             const serialized = JSON.stringify((logs.info as ReturnType<typeof vi.fn>).mock.calls)
             expect(serialized).not.toContain('secret-token-xyz')
             expect(serialized).not.toContain('internal.corp')
             expect(serialized).not.toContain('10.1.2.3')
+            expect(serialized).not.toContain('Bearer-token')
+            expect(serialized).not.toContain('constructor')
           } finally {
             await server.stop()
           }

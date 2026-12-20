@@ -131963,6 +131963,18 @@ var HostServerConnection = class {
             if (settled) return;
             this.authRecoveryAttempted = true;
             this.terminalError = void 0;
+            if (acknowledged) {
+              const safeClose2 = safeCloseCode(event2.code);
+              this.logger.info("server control connection closed", {
+                code: safeControlLogCode(socketError ?? closeCode(event2.code), event2.code),
+                ...safeClose2 === void 0 ? {} : { closeCode: safeClose2 },
+                reason: classifyControlCloseReason(event2.code, event2.reason, socketError, lastSocketErrorReason),
+                ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
+                ...onlineAt === void 0 ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) },
+                retainOnClose,
+                credentialsRefreshed: true
+              });
+            }
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry hello with refreshed credentials."));
             return;
           }
@@ -131976,12 +131988,12 @@ var HostServerConnection = class {
           if (acknowledged) {
             if (this.terminalError === void 0) this.terminalError = finalCode;
             this.logger.info("server control connection closed", {
-              code: finalCode,
+              code: safeControlLogCode(finalCode, event2.code),
               ...safeClose === void 0 ? {} : { closeCode: safeClose },
               reason: closeReason,
               ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
               ...onlineAt === void 0 ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) },
-              retainTunnels: retainOnClose,
+              retainOnClose,
               ...reroute ? { reroute: true } : {}
             });
             finish();
@@ -133319,9 +133331,13 @@ var KNOWN_CONTROL_CLOSE_REASONS = {
   MEMBERSHIP_REQUIRED: "membership_required"
 };
 var SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/;
+var SAFE_CONTROL_LOG_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/;
 var UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/;
 function safeCloseCode(code) {
   return Number.isSafeInteger(code) && code >= 0 && code <= 65535 ? code : void 0;
+}
+function safeControlLogCode(code, wsCloseCode) {
+  return SAFE_CONTROL_LOG_CODE_RE.test(code) ? code : closeCode(wsCloseCode);
 }
 function classifySocketErrorReason(event2) {
   const err5 = typeof event2 === "object" && event2 !== null && "error" in event2 ? event2.error : event2;
@@ -133337,14 +133353,12 @@ function classifySocketErrorReason(event2) {
   return "socket_error";
 }
 function classifyControlCloseReason(code, rawReason, socketError, socketErrorReason) {
-  if (socketError !== void 0) {
-    const mappedSocketError = KNOWN_CONTROL_CLOSE_REASONS[socketError];
-    if (mappedSocketError !== void 0) return mappedSocketError;
+  if (socketError !== void 0 && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, socketError)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[socketError];
   }
   const trimmed = typeof rawReason === "string" ? rawReason.trim() : "";
-  if (trimmed.length > 0) {
-    const mapped = KNOWN_CONTROL_CLOSE_REASONS[trimmed];
-    if (mapped !== void 0) return mapped;
+  if (trimmed.length > 0 && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, trimmed)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[trimmed];
   }
   if (code === 1006 && socketErrorReason !== void 0 && socketErrorReason !== "socket_error") {
     return socketErrorReason;

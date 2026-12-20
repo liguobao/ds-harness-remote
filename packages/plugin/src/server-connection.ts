@@ -491,6 +491,18 @@ export class HostServerConnection {
             // Transient refresh errors must remain eligible for normal backoff.
             this.authRecoveryAttempted = true
             this.terminalError = undefined
+            if (acknowledged) {
+              const safeClose = safeCloseCode(event.code)
+              this.logger.info('server control connection closed', {
+                code: safeControlLogCode(socketError ?? closeCode(event.code), event.code),
+                ...(safeClose === undefined ? {} : { closeCode: safeClose }),
+                reason: classifyControlCloseReason(event.code, event.reason, socketError, lastSocketErrorReason),
+                ...(sessionId === undefined ? {} : { connectionSessionId: sessionId }),
+                ...(onlineAt === undefined ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) }),
+                retainOnClose,
+                credentialsRefreshed: true,
+              })
+            }
             finish(new ControlConnectionError('CREDENTIALS_REFRESHED', 'Retry hello with refreshed credentials.'))
             return
           }
@@ -507,12 +519,12 @@ export class HostServerConnection {
           if (acknowledged) {
             if (this.terminalError === undefined) this.terminalError = finalCode
             this.logger.info('server control connection closed', {
-              code: finalCode,
+              code: safeControlLogCode(finalCode, event.code),
               ...(safeClose === undefined ? {} : { closeCode: safeClose }),
               reason: closeReason,
               ...(sessionId === undefined ? {} : { connectionSessionId: sessionId }),
               ...(onlineAt === undefined ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) }),
-              retainTunnels: retainOnClose,
+              retainOnClose,
               ...(reroute ? { reroute: true } : {}),
             })
             finish()
@@ -2045,10 +2057,15 @@ const KNOWN_CONTROL_CLOSE_REASONS: Readonly<Record<string, string>> = {
 }
 
 const SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/
+const SAFE_CONTROL_LOG_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/
 const UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/
 
 function safeCloseCode(code: number): number | undefined {
   return Number.isSafeInteger(code) && code >= 0 && code <= 65_535 ? code : undefined
+}
+
+function safeControlLogCode(code: string, wsCloseCode: number): string {
+  return SAFE_CONTROL_LOG_CODE_RE.test(code) ? code : closeCode(wsCloseCode)
 }
 
 /**
@@ -2081,14 +2098,12 @@ function classifyControlCloseReason(
   socketError?: string,
   socketErrorReason?: string,
 ): string {
-  if (socketError !== undefined) {
-    const mappedSocketError = KNOWN_CONTROL_CLOSE_REASONS[socketError]
-    if (mappedSocketError !== undefined) return mappedSocketError
+  if (socketError !== undefined && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, socketError)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[socketError]!
   }
   const trimmed = typeof rawReason === 'string' ? rawReason.trim() : ''
-  if (trimmed.length > 0) {
-    const mapped = KNOWN_CONTROL_CLOSE_REASONS[trimmed]
-    if (mapped !== undefined) return mapped
+  if (trimmed.length > 0 && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, trimmed)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[trimmed]!
   }
   if (code === 1006 && socketErrorReason !== undefined && socketErrorReason !== 'socket_error') {
     return socketErrorReason
