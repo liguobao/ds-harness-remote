@@ -126,8 +126,9 @@ export async function reconcileActiveCodexSession(
     let nextCandidate: ChatItem[]
     retainedOlderPrefix = false
     if (folded.length > 0) {
-      const foldedIds = new Set(folded.map(item => item.id))
-      const firstOverlapIdx = existing.findIndex(item => foldedIds.has(item.id))
+      const foldedSeqs = new Map(folded.map(item => [item.id, item.nativeSeq]))
+      const firstOverlapIdx = existing.findIndex(item =>
+        item.nativeSeq !== undefined && foldedSeqs.get(item.id) === item.nativeSeq)
       const olderPrefix = firstOverlapIdx > 0
         ? existing.slice(0, firstOverlapIdx).filter(item => !(item.kind === 'message' && item.streaming))
         : []

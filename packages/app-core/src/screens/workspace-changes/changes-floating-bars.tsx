@@ -3,7 +3,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChevronUp, MessageSquare, MessageSquarePlus, Send, X } from 'lucide-react-native'
 import { strings as t } from '../../locales/i18n'
 import { IconButton } from '../../ui/components'
-import { triggerLightHaptic } from '../../ui/haptics'
+import { triggerSelectionHaptic } from '../../ui/haptics'
 import { motionTokens } from '../../ui/motion'
 import { floatingShadow, spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
@@ -61,7 +61,7 @@ export function ChangesFloatingBars({
             styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
               opacity: selectionBarAnim.opacity,
               transform: [{ translateY: selectionBarAnim.translateY }],
@@ -79,10 +79,7 @@ export function ChangesFloatingBars({
               label={t.tools.changesSelectionClear}
               icon={X}
               dense
-              onPress={() => {
-                triggerLightHaptic()
-                onClearSelection()
-              }}
+              onPress={onClearSelection}
             />
           </View>
           <View style={styles.selectionActionRow}>
@@ -90,14 +87,14 @@ export function ChangesFloatingBars({
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
-                  triggerLightHaptic()
+                  triggerSelectionHaptic()
                   onQuoteSelection(selectedReference)
                 }}
                 style={({ pressed }) => [
                   styles.secondaryBarButton,
                   styles.selectionActionButton,
                   { backgroundColor: colors.surfaceStrong },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={14} color={colors.ink} />
@@ -109,15 +106,12 @@ export function ChangesFloatingBars({
             {canAddReviewComment && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => {
-                  triggerLightHaptic()
-                  onOpenCreateComment()
-                }}
+                onPress={onOpenCreateComment}
                 style={({ pressed }) => [
                   styles.primaryBarButton,
                   styles.selectionActionPrimary,
                   { backgroundColor: colors.primary },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <MessageSquarePlus size={14} color={onPrimaryColor} />
@@ -136,7 +130,7 @@ export function ChangesFloatingBars({
             styles.floatingCapsule,
             {
               backgroundColor: colors.surface,
-              borderColor: colors.border,
+              borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               bottom: Math.max(spacing.sm, insets.bottom + spacing.xs),
               opacity: draftBarAnim.opacity,
               transform: [{ translateY: draftBarAnim.translateY }],
@@ -148,14 +142,11 @@ export function ChangesFloatingBars({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${t.tools.changesDraftOpen}: ${t.tools.changesDraftSummary(reviewCommentsCount, stagedFileCount)}`}
-              onPress={() => {
-                triggerLightHaptic()
-                onOpenDraftDrawer()
-              }}
+              onPress={onOpenDraftDrawer}
               style={({ pressed }) => [
                 styles.draftSummaryPill,
                 { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
+                pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <MessageSquare size={14} color={colors.muted} />
@@ -173,7 +164,7 @@ export function ChangesFloatingBars({
                   styles.primaryBarButton,
                   { backgroundColor: colors.primary },
                   submittingReview && styles.disabledButton,
-                  pressed && !submittingReview && styles.pressed,
+                  pressed && !submittingReview && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 {submittingReview

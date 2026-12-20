@@ -1,5 +1,5 @@
 import { useMemo, useRef } from 'react'
-import { placeUiArtifacts, projectUiArtifacts, type UiArtifact } from '../../state/ui-artifacts'
+import { createUiArtifactProjector, placeUiArtifacts, type UiArtifact } from '../../state/ui-artifacts'
 import type { ChatItem } from '../../types'
 import type { ChatSection } from '../../state/message-helpers'
 
@@ -51,11 +51,12 @@ export function useSessionUiArtifacts({
     visibleUiIdsCache.current = EMPTY_UI_IDS
   }
 
+  const project = useMemo(() => createUiArtifactProjector(), [hostId, sessionId, backend])
   const rawArtifacts = useMemo(() => {
     if (hostId === undefined || sessionId === undefined
       || (backend !== undefined && backend !== 'harness')) return []
-    return projectUiArtifacts(messages, hostId, sessionId)
-  }, [messages, hostId, sessionId, backend])
+    return project(messages, hostId, sessionId)
+  }, [messages, hostId, sessionId, backend, project])
 
   const uiBySection = useMemo<ReadonlyMap<string, SectionArtifacts>>(() => {
     if (hostId === undefined || sessionId === undefined

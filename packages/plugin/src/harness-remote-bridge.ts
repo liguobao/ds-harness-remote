@@ -1,3 +1,4 @@
+import type { HiveHost } from './hive/host.js'
 import { ordinaryUserFile, userFileReadRoot } from './workspace-file-policy.js'
 import { tmpFileRoot } from './tmp-file-root.js'
 import { WorkspaceDownloadPeer } from './workspace-download-peer.js'
@@ -56,6 +57,7 @@ import {
   type SessionListLookupResult,
 } from './session-list-cache.js'
 import { raceTurnStarting, type TurnDiffLifecycleObserver } from './workspace-turn-diff.js'
+import { publishWithEncoded } from './encoded-message.js'
 
 export { filterSessionListProjections } from './session-list-cache.js'
 
@@ -65,6 +67,7 @@ type PublishRemoteFrame = (
 ) => Promise<void>
 
 interface ActiveRemoteStream {
+  hive?: boolean
   controller: AbortController
 }
 
@@ -438,8 +441,21 @@ export class HarnessRemoteBridge {
     private readonly turnDiff?: TurnDiffLifecycleObserver,
     private readonly workspaceReadTransport?: { mode?: () => string | undefined; member?: () => boolean },
     private readonly readArchivedSessionIds?: ReadArchivedSessionIds,
+    private hive?: HiveHost,
   ) {
     this.terminalCarrier = usesDuplexTerminal(harnessVersion) ? new TerminalCarrierCompat(gateway) : undefined
+  }
+
+  onDispose(dispose: () => void): void {
+    this.lifetime.signal.addEventListener('abort', dispose, { once: true })
+  }
+
+  setHive(next: HiveHost | undefined): void {
+    if (this.hive === next) return
+    const previous = this.hive
+    this.hive = next
+    for (const stream of this.streams.values()) if (stream.hive) stream.controller.abort('hive-disabled')
+    previous?.disable()
   }
 
   async call(input: unknown, binaryWorkspaceRead = false): Promise<TypertRpcResult> {
@@ -450,6 +466,10 @@ export class HarnessRemoteBridge {
     if ((params.endpoint === 'remoteUploads/upload' || params.endpoint === 'remoteImages/upload') && this.uploadAttachment !== undefined) {
       const payload = z.object({ args: z.unknown() }).strict().parse(params.payload)
       return { ok: true, value: await this.uploadAttachment(payload.args) }
+    }
+    if (this.hive && params.endpoint === 'agentBackends/call') {
+      this.lifetime.signal.throwIfAborted()
+      return { ok: true, value: await this.hive.call(params.payload, this.logger) }
     }
     this.assertAllowed(params.endpoint)
     if (core03Streams.includes(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'Use a stream for this endpoint.')
@@ -890,7 +910,8 @@ export class HarnessRemoteBridge {
 
   async openStream(input: unknown): Promise<{ opened: true; streamId: string }> {
     const params = streamOpenSchema.parse(input) as HarnessRemoteStreamOpenParams
-    this.assertAllowed(params.endpoint)
+    const hive = params.endpoint === 'agentBackends/watch' ? this.hive : undefined
+    if (!hive) this.assertAllowed(params.endpoint)
     if (core03Calls.includes(params.endpoint) || MOVED_UNARY_ENDPOINTS.has(params.endpoint)) throw new RpcError('METHOD_NOT_ALLOWED', 'This endpoint is not a stream.')
     if (params.endpoint === 'directoryPicker/createDirectory') throw new RpcError('METHOD_NOT_ALLOWED', 'Folder creation is not a stream.')
     if (params.endpoint === 'workspace/create' || params.endpoint === 'session/create' || params.endpoint === 'schedule/create') {
@@ -919,7 +940,7 @@ export class HarnessRemoteBridge {
     this.lifetime.signal.throwIfAborted()
     const controller = new AbortController()
     const signal = AbortSignal.any([this.lifetime.signal, controller.signal])
-    this.streams.set(params.streamId, { controller })
+    this.streams.set(params.streamId, { controller, hive: hive !== undefined })
     let source: AsyncIterable<unknown>
     try {
       let payload = normalizeWorkspaceChangesPayload(params.endpoint, params.payload, this.harnessVersion)
@@ -927,7 +948,7 @@ export class HarnessRemoteBridge {
       if (messageFileWatch) {
         payload = await this.resolveMessageFilePayload(payload, params.endpoint, signal)
       }
-      const virtualSource = await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
+      const virtualSource = hive?.watch(params.payload, signal) ?? await this.codexWorkspace?.open(params.endpoint, params.payload, signal)
       if (virtualSource === undefined && params.endpoint === 'workspaceFiles/changes' && !messageFileWatch
         && this.resolveWorkspaceRoot !== undefined) {
         payload = await this.assertNativeWorkspaceFileCall(params.endpoint, payload, signal)
@@ -1018,6 +1039,7 @@ export class HarnessRemoteBridge {
     this.transfers.clear()
     this.workspaceDownloads.closeAll()
     this.messageFiles.clear()
+    this.hive?.close()
     for (const [, stream] of streams) stream.controller.abort(reason)
     await Promise.all([this.gateway.dispose?.(), this.codexWorkspace?.closeAll()])
   }
@@ -1147,6 +1169,7 @@ export class HarnessRemoteBridge {
       else signal.addEventListener('abort', notifyClosed, { once: true })
     }
     try {
+      let eventClientId: string | undefined
       let followSessionId = sessionId
       for await (const value of source) {
         if (signal.aborted) break
@@ -1172,6 +1195,11 @@ export class HarnessRemoteBridge {
           }
         }
         if (forwardedEvents) {
+          if (isRecord(value) && value.type === 'ready') {
+            eventClientId = typeof value.clientId === 'string' ? value.clientId : undefined
+          }
+          if (eventClientId && this.hive && isRecord(value) && value.type === 'waterfall'
+            && await this.hive.consumeDshApproval(eventClientId, value, signal)) continue
           if (this.sessionListCache !== undefined && isRecord(value) && value.type === 'emit'
             && typeof value.event === 'string' && SESSION_LIST_INVALIDATING_EVENTS.has(value.event)) {
             this.sessionListCache.invalidate()
@@ -1189,11 +1217,13 @@ export class HarnessRemoteBridge {
           hasValue: true,
           ...(value === undefined ? {} : { value: historyFollow && this.compactHistoryEnabled && isCompactSnapshot(value) ? compactHistory(value) : value }),
         }
-        if (encodeMessage(createEvent('harness.remote.frame', frame)).byteLength > MAX_SECURE_MESSAGE_BYTES) {
+        const eventMessage = createEvent('harness.remote.frame', frame)
+        const encodedEvent = encodeMessage(eventMessage)
+        if (encodedEvent.byteLength > MAX_SECURE_MESSAGE_BYTES) {
           if (!transferFrames) throw new Error('Oversized Harness Remote frame')
           await this.transferStreamFrame(frame, signal)
         } else {
-          await this.publish('harness.remote.frame', frame)
+          await publishWithEncoded(this.publish, 'harness.remote.frame', frame, { message: eventMessage, bytes: encodedEvent })
         }
       }
       if (signal.aborted) reason = 'cancelled'

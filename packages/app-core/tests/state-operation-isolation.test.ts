@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     'loadTrustedHosts', 'forgetHost', 'clearCodexPermissionPresets', 'clearDeviceCredentials',
     'saveServerConfig', 'saveMemberShortcutScopes', 'clearLocalData', 'loadOrCreateIdentity', 'createDeviceIdentity', 'saveLanguagePreference',
     'saveCompactHistory', 'saveThemePreference', 'saveChatAppearance', 'loadChatAppearance', 'saveActivityDockMode', 'loadActivityDockMode', 'saveQuickPromptActionMode', 'loadQuickPromptActionMode', 'saveBusySendMode', 'loadBusySendMode', 'saveStatusBarVisible', 'saveDefaultPermissionPreset', 'saveFavoriteWorkspaces',
-    'saveHighContrast', 'loadHighContrast',
+    'saveHighContrast', 'loadHighContrast', 'saveHapticsEnabled',
     'saveRecentWorkspaces', 'loadCodexPermissionPresets', 'clearLastConnectedDeviceId',
   ].map(name => [name, vi.fn()])),
   createCodex: vi.fn(), loadCodex: vi.fn(), loadAgy: vi.fn(), loadPi: vi.fn(), loadOpencode: vi.fn(), loadClaude: vi.fn(), loadHermes: vi.fn(), loadKimi: vi.fn(), loadCopilot: vi.fn(),
@@ -225,7 +225,7 @@ describe('account directory operation isolation', () => {
       name: `${stage}/${transition}`,
       run: async () => {
         const store = accountFixture()
-        if (transition === 'sign-out' || transition === 'reset') store.set({ busySendMode: 'steer' })
+        if (transition === 'sign-out' || transition === 'reset') store.set({ busySendMode: 'steer', hapticsEnabled: false })
         const gate = deferred<any>()
         if (stage === 'authenticate') mocks.authenticate.mockReturnValueOnce(gate.promise)
         else {
@@ -250,9 +250,12 @@ describe('account directory operation isolation', () => {
         expect(store.get().account).toBe(transition === 'login' ? 'B' : undefined)
         expect(store.get().reauthRequired).toBe(transition === 'reauth')
         if (transition === 'sign-out') {
+          expect(mocks.storage.saveHapticsEnabled).toHaveBeenCalledWith(false)
+          expect(store.get().hapticsEnabled).toBe(false)
           expect(mocks.storage.saveBusySendMode).toHaveBeenCalledWith('steer')
           expect(store.get().busySendMode).toBe('steer')
         } else if (transition === 'reset') {
+          expect(store.get().hapticsEnabled).toBe(true)
           expect(store.get().busySendMode).toBe('queue')
         }
       },
@@ -356,6 +359,27 @@ describe('workspace operation isolation', () => {
         expect(fixture.get().workspaceCatalog).toEqual({ backend, loading: false,
           ...(outcome === 'error' && backend !== 'cursor' ? { error: 'category unavailable' } : {}) })
       } }))), prepare)
+  })
+
+  it('keeps the Codex catalog refresh across thread restoration but not a new mutation', async () => {
+    const opening = 'session:codex:restored'
+    await runScenarios([
+      { name: 'open starts', before: undefined, after: opening, applied: true },
+      { name: 'open finishes', before: opening, after: undefined, applied: true },
+      { name: 'send starts', before: opening, after: 'send-message', applied: false },
+    ].map(({ name, before, after, applied }) => ({ name, run: async () => {
+      const fixture = workspaceFixture()
+      fixture.set({ busyAction: before })
+      const response = deferred<{ workspaces: WorkspaceView[]; sessions: never[] }>()
+      mocks.loadCodex.mockReturnValueOnce(response.promise)
+      const refresh = fixture.get().refreshWorkspaces('codex')
+      await vi.waitFor(() => expect(mocks.loadCodex).toHaveBeenCalledOnce())
+      fixture.set({ busyAction: after })
+      response.resolve({ workspaces: [workspace('fresh', 'codex')], sessions: [] })
+      await refresh
+      expect(fixture.get().workspaces.some(item => item.workspaceId === 'fresh')).toBe(applied)
+      expect(fixture.get().busyAction).toBe(after)
+    } })), prepare)
   })
 
   it('ignores catalog results and failures after another category opens', async () => {

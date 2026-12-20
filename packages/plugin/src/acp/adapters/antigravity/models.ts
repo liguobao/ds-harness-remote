@@ -26,10 +26,10 @@ export function parseAgyModels(output: string): AgyCatalog {
     const match = line.match(/^([A-Za-z0-9_.-]{1,128})\t([^\t]{1,256})$/)
     if (!match) continue
     const wireId = match[1]!
-    const suffix = wireId.match(/-(low|medium|high|xhigh|max|thinking)$/)?.[1]
+    const suffix = wireId.match(/-(none|low|medium|high|xhigh|max|thinking)$/)?.[1]
     const effort = suffix ?? (/\(Thinking\)$/i.test(match[2]!) ? 'thinking' : undefined)
     const id = suffix ? wireId.slice(0, -(suffix.length + 1)) : wireId
-    const model = models.get(id) ?? { id, name: match[2]!.replace(/\s+\((Low|Medium|High|Xhigh|Max|Thinking)\)$/i, '') }
+    const model = models.get(id) ?? { id, name: match[2]!.replace(/\s+\((None|Low|Medium|High|Xhigh|Max|Thinking)\)$/i, '') }
     if (effort) {
       model.reasoning ??= { efforts: [], defaultEffort: effort }
       if (!model.reasoning.efforts.some(item => item.id === effort)) model.reasoning.efforts.push({ id: effort, name: effort[0]!.toUpperCase() + effort.slice(1) })

@@ -36,6 +36,8 @@ const KEY_AUTO_CONNECT_LAST_HOST = 'dshremote.autoConnectLastHost.v1';
 const KEY_HOST_INFO = 'dshremote.hostInfo.v1';
 /** 上次成功拉到的会话列表（只存侧栏要用的字段），启动/重连时先把列表画出来。 */
 const KEY_SESSION_SNAPSHOT = 'dshremote.sessionSnapshot.v1';
+/** 上次成功拉到的工作区列表（只存侧栏分组要用的字段），启动/重连时先把分组画对。 */
+const KEY_WORKSPACE_SNAPSHOT = 'dshremote.workspaceSnapshot.v1';
 /** 精简历史：主机把历史里的工具参数/输出转摘要，省流量。 */
 const KEY_COMPACT_HISTORY = 'dshremote.compactHistory.v1';
 /** 主题着色（0 默认/1 深海/2 森林/3 暖沙/4 玫紫）。 */
@@ -1008,6 +1010,32 @@ export class SecureStore {
       this.putSync(KEY_SESSION_SNAPSHOT, json);
     } catch (error) {
       logWarn('session snapshot save failed');
+    }
+  }
+
+  /** 工作区快照（侧栏分组首屏用）；空串表示没有。 */
+  loadWorkspaceSnapshot(hostDeviceId: string): string {
+    const raw: string = this.getSync(KEY_WORKSPACE_SNAPSHOT, '');
+    if (raw.length === 0) {
+      return '';
+    }
+    try {
+      const parsed: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
+      const host: Object | undefined = parsed['host'];
+      if (typeof host !== 'string' || host !== hostDeviceId) {
+        return '';
+      }
+      return raw;
+    } catch (error) {
+      return '';
+    }
+  }
+
+  saveWorkspaceSnapshot(json: string): void {
+    try {
+      this.putSync(KEY_WORKSPACE_SNAPSHOT, json);
+    } catch (error) {
+      logWarn('workspace snapshot save failed');
     }
   }
 

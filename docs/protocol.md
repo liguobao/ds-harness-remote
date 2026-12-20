@@ -766,6 +766,31 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
+`harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
+`agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
+调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
+后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
+Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionId>` 作为会话键。ACP 列表沿用网关的毫秒时间戳。恢复前由网关校验后端、会话及工作区，使用原生 `session/load`，失败时不新建会话。每次重新打开都有独立的 `instanceId` 和订阅地址。`attach` 在当前连接找不到会话时返回 `not-live`，客户端可以调用只读的 `preview` 或发送 `open` 并指定 `target.kind=resume`。预览和恢复都通过当前连接的 `dsh/sessionHistory` 校验访问权限并读取近期文本。预览返回 `{events,hasEarlier}`，恢复时先将历史事件写入连接内的订阅流，不重发消息、工具调用或审批。
+审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
+蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
+本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。
+会话能力和蜂巢索引用 `syntheticBypass` 标记，`mode.changed` 和 `mode` 回执用 `synthetic` 标记。插件对当前及后续可识别的普通工具请求逐条选择唯一的 `allow_once`，排除计划与问答。对已自动批准的请求再次选择单次允许只返回 `{already:"allowed"}`，不重发审批。
+本机 DSH 也支持 `bypassPermissions`。仅在蜂巢请求 ID 与本轮用户消息匹配且 `approval/asked` 与当前连接的 `approval/request` 对应同一工具及调用 ID 时，插件才通过 `$events/result` 单次答复 `allowed-once`。用户问答和其他调用者的请求保持原样。
+本机 Codex 支持 `auto` 和 `full-access`。建群时若明确选择完全访问，`thread/start` 必须同时确认关闭沙箱及免审批，否则不发送开场消息。席位切换也需要 Codex 确认。
+建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
+仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
+用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+`room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
+`room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
+同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
+跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
+群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
+转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。
+流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
+
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与
 `cotTranslation/translate` unary 调用；不开放该命名空间的其他方法或 stream。
 Host 必须启用对应官方插件，原生 Gateway 的不可用或翻译失败结果原样返回。
@@ -1498,7 +1523,13 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
 归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
-`dsh/sessionModels` 响应一致。
+`dsh/sessionModels` 响应一致；若上游回放提供 `usage_update`，响应可附带 `contextUsage: { used, size }`。
+主交互进程在后端宣告 `sessionCapabilities.resume` 时可内部改用 `session/resume` 恢复会话（不重放历史），
+独立历史 reader 仍始终调用 `session/load`；`AntigravityNativeAcpClient` 采用延迟鉴权确认（`deferAuthConfirmation`），
+在真实会话调用成功或返回鉴权错误前保持 `authStatus: "unknown"`。
+Host 声明 `agent.acp.fork.message.v1` 时，`session/fork` 支持可选参数 `messageId`（1–256 字符非空且不含 `\r\n\0`）：
+`antigravity` 后端将其映射为上游 `_meta.jetbrains.air.fork.messageId` 精确按轮次分叉；不支持的后端收到 `messageId`
+时必须 fail-closed 返回 `METHOD_NOT_ALLOWED`，不得静默退回整会话分叉。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
@@ -2403,7 +2434,7 @@ The additive `transport.webrtc.resume.v1` contract is specified in
 
 ## Device pairing v1
 
-The full Server and Remote plugin implement phone confirmation followed by one local Host code submission. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md). This capability is not available in the bundled minimal `apps/server`; unsupported Servers fail closed.
+The full Server and the self-hosted `apps/server` support phone confirmation followed by one local Host code submission. On `apps/server`, at least one device must already have an active registration under the configured Web account. Pairing grants access only to the confirmed pair and never creates a separate `device_only` account on that Server. New Hosts accept incoming connections only. See the [pairing contract and mobile integration](device-pairing-v1.md).
 
 ### Remote official attachment uploads
 

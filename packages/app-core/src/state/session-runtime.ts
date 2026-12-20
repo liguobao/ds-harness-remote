@@ -9,7 +9,7 @@ import { codexModelSelectionFromSession, loadCodexModels } from '../services/cod
 import { cursorNativeId } from '../services/cursor'
 import { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveRecentWorkspaces } from '../services/storage'
-import type { ModelSelection, MuxStreamFrame, RemoteSession, WorkspaceShortcut, WorkspaceView } from '../types'
+import type { ModelSelection, MuxStreamFrame, RemoteSession, SessionModels, WorkspaceShortcut, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
 import { reconcileAcpStream } from './acp-reconcile'
 import type { StoreAccess } from './store-state'
@@ -84,6 +84,27 @@ export class SessionRuntime {
   acpFrameRevision = 0
   /** Last terminal (`prompt_completed` / `prompt_failed`) frame ordinal per session. */
   readonly acpTerminalRevisions = new Map<string, number>()
+  private acpModelRevision = 0
+  private readonly acpModelRefreshes = new Map<string, {
+    promise: Promise<void>
+    dirty: boolean
+    latestSession: RemoteSession
+    latestCurrent: () => boolean
+  }>()
+  private pendingAcpModelSelection: {
+    sessionId: string
+    loadGeneration: number
+    connectionGeneration: number
+    revision: number
+    selection?: ModelSelection
+    currentModelId?: string
+  } | undefined
+  private acpOpenLiveMeta: {
+    sessionId: string
+    loadGeneration: number
+    connectionGeneration: number
+    fields: Set<'title' | 'mode' | 'commands' | 'todos' | 'contextPressure' | 'pendingCatalog'>
+  } | undefined
   readonly codexModelSelections = new Map<string, ModelSelection>()
   connectionGeneration = 0
   /** Rows created before this instant predate the current connection (reconcile scope). */
@@ -525,19 +546,169 @@ export class SessionRuntime {
     }
   }
 
+  bumpAcpModelRevision(): number {
+    return ++this.acpModelRevision
+  }
+
+  recordPendingAcpModelSelection(
+    sessionId: string,
+    selection: ModelSelection | undefined,
+    currentModelId: string | undefined,
+    revision: number,
+  ): void {
+    this.pendingAcpModelSelection = {
+      sessionId,
+      loadGeneration: this.sessionLoadGeneration,
+      connectionGeneration: this.connectionGeneration,
+      revision,
+      ...(selection !== undefined ? { selection } : {}),
+      ...(currentModelId !== undefined ? { currentModelId } : {}),
+    }
+  }
+
+  clearPendingAcpModelSelection(sessionId?: string, maxRevision?: number): void {
+    const pending = this.pendingAcpModelSelection
+    if (pending === undefined) return
+    if (sessionId !== undefined && pending.sessionId !== sessionId) return
+    if (maxRevision !== undefined && pending.revision > maxRevision) return
+    this.pendingAcpModelSelection = undefined
+  }
+
+  applyPendingAcpModelSelection(
+    sessionId: string,
+    backend: string,
+    models: SessionModels | undefined,
+    minRevision?: number,
+  ): SessionModels | undefined {
+    const pending = this.pendingAcpModelSelection
+    if (pending === undefined) return models
+    if (
+      pending.sessionId !== sessionId
+      || pending.loadGeneration !== this.sessionLoadGeneration
+      || pending.connectionGeneration !== this.connectionGeneration
+    ) {
+      return models
+    }
+    if (minRevision !== undefined && pending.revision <= minRevision) return models
+    if (models === undefined) return undefined
+    this.pendingAcpModelSelection = undefined
+    if (models.current.provider !== backend) return models
+    return {
+      ...models,
+      current: pending.selection !== undefined
+        ? pending.selection
+        : pending.currentModelId === models.current.model
+          ? models.current
+          : { provider: models.current.provider, model: pending.currentModelId! },
+    }
+  }
+
+  beginAcpOpenMeta(sessionId: string): void {
+    this.acpOpenLiveMeta = {
+      sessionId,
+      loadGeneration: this.sessionLoadGeneration,
+      connectionGeneration: this.connectionGeneration,
+      fields: new Set(),
+    }
+  }
+
+  markAcpOpenLiveMeta(
+    sessionId: string,
+    field: 'title' | 'mode' | 'commands' | 'todos' | 'contextPressure' | 'pendingCatalog',
+  ): void {
+    const meta = this.acpOpenLiveMeta
+    if (
+      meta === undefined
+      || meta.sessionId !== sessionId
+      || meta.loadGeneration !== this.sessionLoadGeneration
+      || meta.connectionGeneration !== this.connectionGeneration
+    ) {
+      return
+    }
+    meta.fields.add(field)
+  }
+
+  getAcpOpenLiveMeta(
+    sessionId: string,
+  ): ReadonlySet<'title' | 'mode' | 'commands' | 'todos' | 'contextPressure' | 'pendingCatalog'> | undefined {
+    const meta = this.acpOpenLiveMeta
+    if (
+      meta === undefined
+      || meta.sessionId !== sessionId
+      || meta.loadGeneration !== this.sessionLoadGeneration
+      || meta.connectionGeneration !== this.connectionGeneration
+    ) {
+      return undefined
+    }
+    return meta.fields
+  }
+
   async refreshAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {
-    if (!isAcpManagedBackend(session.backend)) return
+    const backend = session.backend
+    if (!isAcpManagedBackend(backend)) return
     const generation = this.connectionGeneration
-    try {
-      const models = await loadAcpModels(
-        acpClientForBackend(this.connection, session.backend),
-        cursorNativeId(session),
-        session.backend,
-      )
-      if (!current() || generation !== this.connectionGeneration) return
-      this.store.set(state => state.selectedSession?.sessionId === session.sessionId
-        ? { sessionModels: models } : {})
-    } catch { /* Optional model discovery must not prevent conversation recovery. */ }
+    const loadGeneration = this.sessionLoadGeneration
+    const key = `${generation}:${loadGeneration}:${session.sessionId}`
+    const existing = this.acpModelRefreshes.get(key)
+    if (existing !== undefined) {
+      existing.dirty = true
+      existing.latestSession = session
+      existing.latestCurrent = current
+      this.bumpAcpModelRevision()
+      return existing.promise
+    }
+    const entry = {
+      promise: Promise.resolve(),
+      dirty: true,
+      latestSession: session,
+      latestCurrent: current,
+    }
+    entry.promise = (async () => {
+      try {
+        while (entry.dirty) {
+          entry.dirty = false
+          const activeSession = entry.latestSession
+          const activeCurrent = entry.latestCurrent
+          const startedRevision = this.acpModelRevision
+          try {
+            const models = await loadAcpModels(
+              acpClientForBackend(this.connection, backend),
+              cursorNativeId(activeSession),
+              backend,
+            )
+            if (!activeCurrent() || generation !== this.connectionGeneration || loadGeneration !== this.sessionLoadGeneration) {
+              break
+            }
+            if (entry.dirty) continue
+            if (this.acpModelRevision !== startedRevision) {
+              this.store.set(state => {
+                if (state.selectedSession?.sessionId !== activeSession.sessionId) return {}
+                if (state.sessionModels !== undefined) return {}
+                const merged = this.applyPendingAcpModelSelection(activeSession.sessionId, backend, models, startedRevision)
+                return merged !== undefined ? { sessionModels: merged } : {}
+              })
+            } else {
+              this.store.set(state => {
+                if (state.selectedSession?.sessionId !== activeSession.sessionId) return {}
+                if (state.sessionModels === undefined) {
+                  const merged = this.applyPendingAcpModelSelection(activeSession.sessionId, backend, models) ?? models
+                  return { sessionModels: merged }
+                }
+                this.clearPendingAcpModelSelection(activeSession.sessionId, startedRevision)
+                return { sessionModels: models }
+              })
+            }
+          } catch {
+            // Optional model discovery must not prevent conversation recovery.
+            if (!entry.dirty) break
+          }
+        }
+      } finally {
+        if (this.acpModelRefreshes.get(key) === entry) this.acpModelRefreshes.delete(key)
+      }
+    })()
+    this.acpModelRefreshes.set(key, entry)
+    return entry.promise
   }
 
   refreshCustomAcpModels(session: RemoteSession, current: () => boolean): Promise<void> {

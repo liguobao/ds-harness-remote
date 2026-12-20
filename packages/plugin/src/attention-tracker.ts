@@ -85,6 +85,26 @@ interface StoredToken {
   expiresAt: number
 }
 
+/** Listen to the Session controller's own events without opening another answering peer. */
+export function bindHarnessTaskEvents(
+  events: { on(name: string, listener: (...args: unknown[]) => void): () => void },
+  current: () => HostAttentionTracker | undefined,
+): () => void {
+  const offStatus = events.on('api-session/status', (id, running) => {
+    if (typeof running === 'boolean') current()?.observeLocalTurn(id, running ? 'running' : 'idle')
+  })
+  // Never copy the controller's raw error into a desktop notice.
+  const offError = events.on('api-session/error', id => current()?.observeLocalTurn(id, 'failed'))
+  const offRemoved = events.on('api-session/removed', id => {
+    if (typeof id === 'string' && id) current()?.onSessionRemoved('harness', id)
+  })
+  return () => {
+    offStatus()
+    offError()
+    offRemoved()
+  }
+}
+
 interface SessionMetadata {
   sessionTitle?: string
   workspaceId?: string
@@ -160,12 +180,13 @@ export class HostAttentionTracker implements AttentionBackendObserver {
       updateRunningItemUpdatedAt: (key, updatedAt) => this.updateRunningItemUpdatedAt(key, updatedAt),
       hasTurnStarted: key => this.turnStartedAt.has(key),
       deleteTurnStarted: key => { this.turnStartedAt.delete(key) },
-      deleteHarnessTurnStarted: () => this.deleteHarnessTurnStarted(),
+      deleteHarnessTurnStarted: keep => this.deleteHarnessTurnStarted(keep),
       rememberMeta: (key, info) => this.rememberMeta(key, info),
       hasSessionMetaTitle: sessionId => this.sessionMeta.get(sessionItemId('harness', sessionId))?.sessionTitle !== undefined,
       hasHarnessAttentionItem: sessionId => [...this.items.values()].some(item => item.backend === 'harness' && item.sessionId === sessionId),
-      onSessionRunning: info => this.onSessionRunning(info),
+      onSessionRunning: (info, source) => this.recordSessionRunning(info, source),
       onSessionCompleted: info => this.onSessionCompleted(info),
+      onHarnessTurnCancelled: sessionId => this.onSessionCancelled('harness', sessionId),
       onSessionRemoved: (backend, sessionId, acpAdapter) => this.onSessionRemoved(backend, sessionId, acpAdapter),
       onInteractionPending: info => this.onInteractionPending(info),
       onInteractionResolved: itemId => this.onInteractionResolved(itemId),
@@ -213,6 +234,10 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   /** Observe live Harness `$events` frames forwarded through an authenticated client bridge. */
   observeHarnessEventFrame(frame: unknown): void {
     this.harnessObserver.observeHarnessEventFrame(frame)
+  }
+
+  observeLocalTurn(sessionId: unknown, status: 'running' | 'idle' | 'failed'): void {
+    this.harnessObserver.observeLocalTurn(sessionId, status)
   }
 
   /**
@@ -358,11 +383,16 @@ export class HostAttentionTracker implements AttentionBackendObserver {
   }
 
   onSessionRunning(info: AttentionSessionInfo): void {
+    this.recordSessionRunning(info)
+  }
+
+  private recordSessionRunning(info: AttentionSessionInfo, source?: 'control'): void {
     if (this.closed) return
     // DS-Bot owns reporting for its sessions: a harness-side duplicate would
     // surface as a second notification titled with the raw fallback label.
     if (this.isSuppressedHarnessSession(info.backend, info.sessionId)) return
-    if (info.backend === 'harness') {
+    // Passive inbox observation must not trigger workspace discovery (session/list).
+    if (info.backend === 'harness' && source !== 'control') {
       this.options.turnDiff?.onTurnStarted(info.sessionId)
     }
     const key = sessionItemId(info.backend, info.sessionId, info.acpAdapter)
@@ -544,9 +574,9 @@ export class HostAttentionTracker implements AttentionBackendObserver {
     this.items.set(key, { ...existing, updatedAt: Math.floor(updatedAt) })
   }
 
-  private deleteHarnessTurnStarted(): void {
+  private deleteHarnessTurnStarted(keep: ReadonlySet<string>): void {
     for (const key of [...this.turnStartedAt.keys()]) {
-      if (key.startsWith('harness:')) this.turnStartedAt.delete(key)
+      if (key.startsWith('harness:') && !keep.has(key)) this.turnStartedAt.delete(key)
     }
   }
 

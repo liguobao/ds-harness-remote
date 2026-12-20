@@ -54,6 +54,7 @@ export class AntigravityNativeAcpClient extends ClaudeAcpClient {
   ) {
     super(binary, logger, spawnAcp, {
       ...options,
+      deferAuthConfirmation: true,
       args: options.args && options.args.length > 0 && !isLegacyAntigravityStreamJsonArgs(options.args)
         ? options.args
         : ['acp'],

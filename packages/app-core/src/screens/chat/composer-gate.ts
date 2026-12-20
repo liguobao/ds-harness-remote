@@ -83,6 +83,30 @@ export function shouldShowExpandCorner(input: { draft: string; contentHeight: nu
   return input.draft.split('\n').length >= 5 || input.contentHeight > 110
 }
 
+export type HardwareEnterActionInput = {
+  editable: boolean
+  sendDisabled: boolean
+  sending: boolean
+  stopping: boolean
+  /** Whether the dual busy-send actions (`steer` / `queue`) are currently active. */
+  busyActionsActive: boolean
+}
+
+export type HardwareEnterAction = 'submit' | 'busy-preferred' | 'ignore'
+
+/**
+ * Resolve what a plain hardware-keyboard Enter press should do in the composer.
+ * Never stops an active run when the composer is empty, and mirrors the disabled
+ * gates of both the regular Send button and the dual busy-send actions.
+ */
+export function resolveHardwareEnterAction(input: HardwareEnterActionInput): HardwareEnterAction {
+  if (!input.editable || input.sending || input.sendDisabled) return 'ignore'
+  if (input.busyActionsActive) {
+    return input.stopping ? 'ignore' : 'busy-preferred'
+  }
+  return 'submit'
+}
+
 /**
  * Insert a quick prompt into an existing or empty draft and place the caret at the end.
  */

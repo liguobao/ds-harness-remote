@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import { Pressable, ScrollView, Text, View } from 'react-native'
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg'
 import { strings as s } from '../../locales/i18n'
@@ -152,14 +152,14 @@ export function BotChart({ node, scope }: { node: BotObject; scope: Scope }) {
           const lines = categories.map((label, idx) =>
             [label, ...series.map(entry => (Number.isFinite(entry.values[idx]) ? asText(entry.values[idx]) : ''))].map(escape).join(','),
           )
-          void Clipboard.setStringAsync([header, ...lines].join('\n'))
+          void copyText([header, ...lines].join('\n'))
         }}
       />
       <Button variant="quiet" label={s.bots.chartData} onPress={() => setTable(current => !current)} />
     </View>
     {(table || !valid) && <ScrollView horizontal><View>
       <View style={styles.tableRow}><Text style={styles.cell}>{unit}</Text>{series.map((entry, i) => <Text key={i} style={styles.cell}>{entry.label}</Text>)}</View>
-      {categories.map((label, index) => <View key={index} style={styles.tableRow}><Text style={styles.cell}>{label}</Text>{series.map((entry, i) => <Text selectable key={i} style={styles.cell}>{Number.isFinite(entry.values[index]) ? asText(entry.values[index]) : '—'}{unit ? ` ${unit}` : ''}</Text>)}</View>)}
+      {categories.map((label, index) => <View key={index} style={styles.tableRow}><Text style={styles.cell}>{label}</Text>{series.map((entry, i) => <Text selectable selectionColor={highContrast ? colors.selectionBg : undefined} key={i} style={styles.cell}>{Number.isFinite(entry.values[index]) ? asText(entry.values[index]) : '—'}{unit ? ` ${unit}` : ''}</Text>)}</View>)}
     </View></ScrollView>}
   </View>
 }

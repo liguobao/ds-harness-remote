@@ -197,8 +197,8 @@ const createStyles = (colors: ThemeColors) =>
       maxWidth: 340,
       ...continuousRadius(radius.xl),
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       paddingHorizontal: 20,
       paddingTop: 20,
       paddingBottom: 16,
@@ -243,7 +243,7 @@ const createStyles = (colors: ThemeColors) =>
       borderColor: colors.dangerBorder ?? hexToRgba(colors.danger, 0.65),
     },
     buttonPressed: {
-      opacity: 0.7,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.7,
     },
     buttonLabel: {
       fontSize: 15,

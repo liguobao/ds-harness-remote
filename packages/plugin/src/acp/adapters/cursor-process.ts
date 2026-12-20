@@ -1,4 +1,4 @@
-import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand, AcpSessionModes } from '@ds-harness-remote/protocol'
+import type { AcpAuthDiagnostic, AcpAuthMethod, AcpAvailableCommand, AcpContextUsage, AcpSessionModes } from '@ds-harness-remote/protocol'
 import {
   buildAuthDiagnosticFromMetadata,
   parseAvailableCommands,
@@ -86,6 +86,7 @@ export interface AcpHistoryMetadata {
   models?: unknown
   modes?: AcpSessionModes
   commands?: AcpAvailableCommand[]
+  contextUsage?: AcpContextUsage
 }
 
 export interface CursorAcpLike {
@@ -149,20 +150,48 @@ export class CursorAcpClient implements CursorAcpLike {
   protected evictSessionState(sessionId: string): void {
     this.modelStates.delete(sessionId)
     this.sessionCommands.delete(sessionId)
+    this.sessionContextUsage.delete(sessionId)
     this.loadingSessions.delete(sessionId)
     this.reconcilingSessions.delete(sessionId)
   }
 
   protected sessionMetadata(sessionId: string) {
     const state = this.modelStates.get(sessionId)
+    const contextUsage = this.lastContextUsage(sessionId)
     return {
       models: state?.catalog(),
       modes: state?.modesCatalog(),
       commands: this.sessionCommands.get(sessionId),
+      ...(contextUsage !== undefined ? { contextUsage } : {}),
     }
   }
 
+  protected seedSessionMetadata(
+    sessionId: string,
+    metadata: Pick<AcpHistoryMetadata, 'commands' | 'contextUsage'> | undefined,
+  ): void {
+    if (metadata?.commands && metadata.commands.length > 0 && !this.sessionCommands.has(sessionId)) {
+      this.sessionCommands.set(sessionId, [...metadata.commands])
+      if (this.sessionCommands.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionCommands.keys().next().value
+        if (oldest !== undefined) this.sessionCommands.delete(oldest)
+      }
+    }
+    if (metadata?.contextUsage !== undefined && !this.sessionContextUsage.has(sessionId)) {
+      this.sessionContextUsage.set(sessionId, { ...metadata.contextUsage })
+      if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+        const oldest = this.sessionContextUsage.keys().next().value
+        if (oldest !== undefined) this.sessionContextUsage.delete(oldest)
+      }
+    }
+  }
+
+  lastContextUsage(sessionId: string): AcpContextUsage | undefined {
+    return this.sessionContextUsage.get(sessionId)
+  }
+
   private readonly sessionCommands = new Map<string, AcpAvailableCommand[]>()
+  private readonly sessionContextUsage = new Map<string, AcpContextUsage>()
   private initMetadata?: AcpInitializeMetadata
   private lastAuthDiagnostic?: AcpAuthDiagnostic
   private authConfirmed = false
@@ -296,7 +325,7 @@ export class CursorAcpClient implements CursorAcpLike {
             }
           }
         }
-        const result = await this.request(method, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS)
+        const result = await this.requestPrompt(id, params, timeoutMs ?? ACP_PROMPT_TIMEOUT_MS)
         this.markAuthConfirmed()
         return result
       } finally { this.modelBusy.delete(id) }
@@ -305,11 +334,12 @@ export class CursorAcpClient implements CursorAcpLike {
       this.write({ jsonrpc: '2.0', method, params })
       return {}
     }
+    const isAttachMethod = method === 'session/load' || method === 'session/resume'
     const budget = timeoutMs
       ?? (method === 'session/prompt' ? ACP_PROMPT_TIMEOUT_MS
-        : method === 'session/load' ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS)
-    const provisionalLoad = Boolean(backend && method === 'session/load' && id && !this.modelStates.has(id))
-    const trackingLoad = Boolean(backend && method === 'session/load' && id)
+        : isAttachMethod ? ACP_HISTORY_LOAD_TIMEOUT_MS : ACP_REQUEST_TIMEOUT_MS)
+    const provisionalLoad = Boolean(backend && isAttachMethod && id && !this.modelStates.has(id))
+    const trackingLoad = Boolean(backend && isAttachMethod && id)
     if (provisionalLoad && backend && id) {
       this.modelStates.set(id, new AcpSessionModelState(backend))
     }
@@ -318,19 +348,25 @@ export class CursorAcpClient implements CursorAcpLike {
     try {
       result = await this.request(method, params, budget)
     } catch (error) {
-      if (provisionalLoad && id) this.modelStates.delete(id)
+      if (provisionalLoad && id) {
+        this.modelStates.delete(id)
+        this.sessionContextUsage.delete(id)
+      }
       throw error
     } finally {
       if (trackingLoad && id) this.loadingSessions.delete(id)
     }
-    if (backend && (method === 'session/new' || method === 'session/load' || method === 'session/fork')) {
+    if (backend && (method === 'session/new' || isAttachMethod || method === 'session/fork')) {
       const returnedId = isRecord(result) && typeof result.sessionId === 'string' ? result.sessionId : undefined
-      const sessionId = method === 'session/load' ? id : returnedId
+      const sessionId = isAttachMethod ? id : returnedId
       if (!this.ready || !sessionId || (returnedId && returnedId !== sessionId)) {
-        if (provisionalLoad && id) this.modelStates.delete(id)
+        if (provisionalLoad && id) {
+          this.modelStates.delete(id)
+          this.sessionContextUsage.delete(id)
+        }
         throw new CursorAcpError('ACP_INVALID_SESSION', 'ACP returned an invalid session.')
       }
-      const state = (method === 'session/load' ? this.modelStates.get(sessionId) : undefined) ?? new AcpSessionModelState(backend)
+      const state = (isAttachMethod ? this.modelStates.get(sessionId) : undefined) ?? new AcpSessionModelState(backend)
       state.update(result)
       this.modelStates.set(sessionId, state)
       if (this.options.enforceSafeSessionDefaults && state.hasUnsafeState()) {
@@ -339,6 +375,7 @@ export class CursorAcpClient implements CursorAcpLike {
         } catch (err) {
           this.modelStates.delete(sessionId)
           this.sessionCommands.delete(sessionId)
+          this.sessionContextUsage.delete(sessionId)
           this.markAuthConfirmed()
           throw new CursorAcpError('COPILOT_UNSAFE_SESSION_STATE', err instanceof Error ? err.message : String(err), { cause: err })
         }
@@ -380,6 +417,7 @@ export class CursorAcpClient implements CursorAcpLike {
     this.authConfirmed = false
     this.modelStates.clear()
     this.sessionCommands.clear()
+    this.sessionContextUsage.clear()
     this.loadingSessions.clear()
     this.reconcilingSessions.clear()
     this.rpc.failPending(new CursorAcpError(this.code('CLOSED'), `${this.adapterLabel} ACP was closed.`))
@@ -449,6 +487,7 @@ export class CursorAcpClient implements CursorAcpLike {
       this.authConfirmed = false
       this.modelStates.clear()
       this.sessionCommands.clear()
+      this.sessionContextUsage.clear()
       this.loadingSessions.clear()
       this.reconcilingSessions.clear()
       this.rpc.failPending(new CursorAcpError(this.code('ACP_EXITED'), `${this.adapterLabel} ACP exited unexpectedly.`))
@@ -490,6 +529,7 @@ export class CursorAcpClient implements CursorAcpLike {
       this.authConfirmed = false
       this.modelStates.clear()
       this.sessionCommands.clear()
+      this.sessionContextUsage.clear()
       this.loadingSessions.clear()
       this.reconcilingSessions.clear()
       if (this.process === child) this.process = undefined
@@ -506,6 +546,10 @@ export class CursorAcpClient implements CursorAcpLike {
     if (this.process !== child || child.exitCode !== null || child.killed) {
       throw new CursorAcpError(this.code('UNAVAILABLE'), `${this.adapterLabel} ACP is not available.`)
     }
+  }
+
+  protected requestPrompt(_sessionId: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    return this.request('session/prompt', params, timeoutMs)
   }
 
   private request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
@@ -544,6 +588,18 @@ export class CursorAcpClient implements CursorAcpLike {
               configOptions: sanitizeCopilotConfigOptions(backend, params.update.configOptions),
             },
           },
+        }
+      } else if (isRecord(params.update) && params.update.sessionUpdate === 'usage_update') {
+        const used = params.update.used
+        const size = params.update.size
+        if (typeof used === 'number' && Number.isFinite(used) && used >= 0
+          && typeof size === 'number' && Number.isFinite(size) && size > 0) {
+          this.sessionContextUsage.delete(params.sessionId)
+          this.sessionContextUsage.set(params.sessionId, { used, size })
+          if (this.sessionContextUsage.size > MAX_SESSION_COMMANDS) {
+            const oldest = this.sessionContextUsage.keys().next().value
+            if (oldest !== undefined) this.sessionContextUsage.delete(oldest)
+          }
         }
       } else if (isRecord(params.update) && params.update.sessionUpdate === 'available_commands_update') {
         this.sessionCommands.delete(params.sessionId)
@@ -608,6 +664,7 @@ export class CursorAcpClient implements CursorAcpLike {
     this.authConfirmed = false
     this.modelStates.clear()
     this.sessionCommands.clear()
+    this.sessionContextUsage.clear()
     this.loadingSessions.clear()
     this.reconcilingSessions.clear()
     this.rpc.failPending(new CursorAcpError(code, `${this.adapterLabel} ACP communication failed.`, { cause }))

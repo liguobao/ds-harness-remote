@@ -386,12 +386,34 @@ export function countDisplaySectionMatches(
   return countChatMessageMatches(section.item, query, parseBlocks)
 }
 
+/** One query and parser per cache. Only immutable, still-mounted section
+ * objects retain a count. Rebuild positions on every page prepend. */
+export function createChatSearchIndexer(query: string, parseBlocks: (text: string) => MarkdownNode[]) {
+  const normalized = normalizeSearchQuery(query)
+  const counts = new WeakMap<DisplayChatSection, number>()
+  return (sections: readonly DisplayChatSection[]) => indexSections(sections, normalized, section => {
+    const cached = counts.get(section)
+    if (cached !== undefined) return cached
+    const count = countDisplaySectionMatches(section, normalized, parseBlocks)
+    counts.set(section, count)
+    return count
+  })
+}
+
 export function buildChatSearchIndex(
   sections: readonly DisplayChatSection[],
   query: string,
   parseBlocks: (text: string) => MarkdownNode[],
 ): ChatSearchIndex {
   const normalized = normalizeSearchQuery(query)
+  return indexSections(sections, normalized, section => countDisplaySectionMatches(section, normalized, parseBlocks))
+}
+
+function indexSections(
+  sections: readonly DisplayChatSection[],
+  normalized: string,
+  countMatches: (section: DisplayChatSection) => number,
+): ChatSearchIndex {
   const matches: ChatSearchMatch[] = []
   const countBySectionKey = new Map<string, number>()
   if (normalized.length === 0) {
@@ -399,7 +421,7 @@ export function buildChatSearchIndex(
   }
   for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex += 1) {
     const section = sections[sectionIndex]!
-    const count = countDisplaySectionMatches(section, normalized, parseBlocks)
+    const count = countMatches(section)
     if (count <= 0) continue
     countBySectionKey.set(section.key, count)
     for (let localIndex = 0; localIndex < count; localIndex += 1) {

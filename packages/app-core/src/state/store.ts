@@ -61,6 +61,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   hostSessionEvents: false,
   hostWorkspaceGit: false,
   hostWorkspaceGitTurns: false,
+  acpMessageForkSupported: false,
   codexAvailable: false,
   cursorAvailable: false,
   antigravityAvailable: false,
@@ -103,6 +104,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   transportPreference: 'auto',
   languagePreference: 'system',
   language: getActiveLanguage(),
+  hapticsEnabled: false, // Stay quiet until local preferences are loaded.
   compactHistory: false,
   themePreference: 'system',
   highContrastPreference: 'system',

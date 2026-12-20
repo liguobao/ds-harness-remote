@@ -2,6 +2,7 @@ import {
   MAX_SECURE_MESSAGE_BYTES,
   createRpcError,
   encodeMessage,
+  errorCodes,
   type RemoteMessage,
 } from '@ds-harness-remote/protocol'
 import type { IdentityStore } from './identity-store.js'
@@ -45,7 +46,7 @@ export interface ConnectionCloseDetail {
 
 export type RpcRouterFactory = (
   context: PeerConnectionContext,
-  send: (message: RemoteMessage) => Promise<void>,
+  send: (message: RemoteMessage, encoded?: Uint8Array) => Promise<void>,
 ) => RpcRouter
 
 export class ConnectionController {
@@ -103,7 +104,7 @@ export class ConnectionController {
 
     const router = this.createRouter(
       { connectionId, peerDeviceId: channel.peerDeviceId, peerIdentityKey: channel.peerIdentityKey, memberRelayUpload: () => channel.memberRelayUpload === true, transportMode: () => channel.mode, enableLargeSecureMessages: channel.enableLargeSecureMessages?.bind(channel), maxSecureMessageBytes: () => channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES, sameLinkIpv6Endpoints: channel.sameLinkIpv6Endpoints?.bind(channel), lanWebAddress: channel.lanWebAddress?.bind(channel), createTransportUpgradeHost: channel.createTransportUpgradeHost?.bind(channel) },
-      message => this.sendTo(connectionId, channel, message),
+      (message, encoded) => this.sendTo(connectionId, channel, message, encoded),
     )
     const connection: ActiveConnection = {
       channel,
@@ -158,7 +159,9 @@ export class ConnectionController {
   }
 
   async send(message: RemoteMessage): Promise<void> {
-    await Promise.all([...this.active.values()].map(connection => this.sendConnection(connection, message)))
+    if (this.active.size === 0) return
+    const encoded = encodeMessage(message)
+    await Promise.all([...this.active.values()].map(connection => this.sendConnection(connection, message, encoded)))
   }
 
   revoke(deviceId: string): Promise<void> {
@@ -191,27 +194,26 @@ export class ConnectionController {
     try {
       const response = await connection.router.handle(message)
       if (!this.isActive(connection)) return
-      const responseBytes = encodeMessage(response).byteLength
-      let outbound: RemoteMessage
+      const encodedResponse = encodeMessage(response)
       const limit = connection.channel.maxSecureMessageBytes ?? MAX_SECURE_MESSAGE_BYTES
-      if (responseBytes <= limit) {
-        outbound = response
+      if (encodedResponse.byteLength <= limit) {
+        await this.deliverToChannel(connection.channel, response, encodedResponse)
       } else {
         const endpoint = extractEndpoint(message)
         this.logger?.warn('host response exceeds secure channel', {
           endpoint,
-          bytes: responseBytes,
+          bytes: encodedResponse.byteLength,
           limit,
         })
-        outbound = createRpcError(
+        const outbound = createRpcError(
           message.id,
           'RESPONSE_TOO_LARGE',
           'The Host response is too large for the secure Remote channel. Request a smaller page.',
           { maxBytes: limit },
           true,
         )
+        await connection.channel.send(outbound)
       }
-      await connection.channel.send(outbound)
     } catch (error) {
       this.logger?.warn('peer message handling failed; disconnecting', {
         peerDeviceId: shortId(connection.channel.peerDeviceId),
@@ -221,20 +223,33 @@ export class ConnectionController {
     }
   }
 
-  private async sendTo(connectionId: string, channel: AuthenticatedPeerChannel, message: RemoteMessage): Promise<void> {
+  private async sendTo(
+    connectionId: string,
+    channel: AuthenticatedPeerChannel,
+    message: RemoteMessage,
+    encoded?: Uint8Array,
+  ): Promise<void> {
     const connection = this.active.get(connectionId)
     if (connection === undefined || connection.channel !== channel) {
       throw new Error('peer channel is not active')
     }
-    await this.sendConnection(connection, message)
+    await this.sendConnection(connection, message, encoded)
   }
 
-  private async sendConnection(connection: ActiveConnection, message: RemoteMessage): Promise<void> {
+  private async deliverToChannel(channel: AuthenticatedPeerChannel, message: RemoteMessage, encoded?: Uint8Array): Promise<void> {
+    if (encoded !== undefined && channel.sendEncoded !== undefined) {
+      await channel.sendEncoded(message, encoded)
+    } else {
+      await channel.send(message)
+    }
+  }
+
+  private async sendConnection(connection: ActiveConnection, message: RemoteMessage, encoded?: Uint8Array): Promise<void> {
     if (!this.isActive(connection)) {
       throw new Error('peer channel is not active')
     }
     try {
-      await connection.channel.send(message)
+      await this.deliverToChannel(connection.channel, message, encoded)
     } catch (error) {
       this.logger?.warn('peer send failed; disconnecting', {
         peerDeviceId: shortId(connection.channel.peerDeviceId),
@@ -262,7 +277,7 @@ export class ConnectionController {
     this.logger?.info('peer connection disconnected', {
       peerDeviceId: shortId(connection.channel.peerDeviceId),
       connectionId: shortId(connection.channel.security.connectionId),
-      code: code ?? 'closed',
+      code: code === undefined ? 'closed' : safeControlLogCode(code),
       closedBy: detail?.closedBy ?? 'host',
       ...(detail?.retryable === undefined ? {} : { retryable: detail.retryable }),
     })
@@ -296,6 +311,23 @@ function extractEndpoint(message: RemoteMessage): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const ALLOWED_CONTROL_LOG_CODES = new Set<string>([
+  ...errorCodes,
+  'REQUEST_REJECTED',
+  'IDENTITY_INVALID',
+  'IDENTITY_LOCKED',
+  'STORAGE_CONFLICT',
+  'SERVER_CREDENTIALS_INVALID',
+  'SERVER_CREDENTIALS_BUSY',
+  'SERVER_CREDENTIALS_LOCK_DIRECTORY',
+  'SERVER_CREDENTIALS_LOCK_UNSUPPORTED',
+  'CREDENTIALS_REFRESHED',
+])
+
+export function safeControlLogCode(code: string, fallback = 'CONNECTION_FAILED'): string {
+  return ALLOWED_CONTROL_LOG_CODES.has(code) ? code : fallback
 }
 
 function shortId(value: string): string { return value.length <= 12 ? value : `${value.slice(0, 8)}…${value.slice(-4)}` }

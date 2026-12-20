@@ -1,3 +1,4 @@
+import { BusySendActions, type BusyActions } from './busy-send-actions'
 import { ArrowUp, CircleStop } from 'lucide-react-native'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
@@ -16,6 +17,7 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { type ComposerInputBridge } from './composer'
 import { useComposerDraftMirror } from './composer-input-mirror'
 import { ComposerQuoteList } from './composer-quote-list'
+import { resolveHardwareEnterAction, useHardwareEnterSend } from './hardware-enter'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -52,6 +54,7 @@ export type ExpandedComposerProps = {
   stopping: boolean
   sending?: boolean
   sendDisabled: boolean
+  busyActions?: BusyActions
   onSubmit: () => void
   onStop: () => void
 }
@@ -82,6 +85,7 @@ function ExpandedComposerContent({
   stopping,
   sending = false,
   sendDisabled,
+  busyActions,
   onSubmit,
   onStop,
 }: ExpandedComposerProps & { onExitComplete: () => void }) {
@@ -103,6 +107,51 @@ function ExpandedComposerContent({
   const reduceMotion = useReduceMotion()
   const [mounted, setMounted] = useState(visible)
   const entrance = useRef(new Animated.Value(visible ? 1 : 0)).current
+  const inputRef = useRef<TextInput | null>(null)
+  const dual = busyActions !== undefined && hasContent && !sending
+  const hardwareEnterActionRef = useRef({
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  })
+  hardwareEnterActionRef.current = {
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  }
+  const hardwareEnter = useHardwareEnterSend({
+    inputRef,
+    enabled: visible,
+    onTrigger: () => {
+      const state = hardwareEnterActionRef.current
+      const action = resolveHardwareEnterAction({
+        editable: state.visible,
+        sendDisabled: state.sendDisabled,
+        sending: state.sending,
+        stopping: state.stopping,
+        busyActionsActive: state.dual,
+      })
+      if (action === 'ignore') return
+      if (action === 'busy-preferred' && state.busyActions) {
+        void state.busyActions.submit(state.busyActions.preferred).then(sent => {
+          if (sent) state.onClose()
+        })
+        return
+      }
+      state.onSubmit()
+      state.onClose()
+    },
+  })
 
   useEffect(() => {
     if (visible) {
@@ -188,6 +237,7 @@ function ExpandedComposerContent({
 
         <View style={[styles.expandedInputContainer, focus.frameStyle]}>
           <TextInput
+            ref={inputRef}
             accessibilityLabel={resolvedLabel}
             style={styles.expandedTextInput}
             value={showTokenHighlight ? undefined : localDraft}
@@ -199,6 +249,14 @@ function ExpandedComposerContent({
             multiline
             autoFocus
             {...focus.inputProps}
+            onFocus={event => {
+              focus.inputProps.onFocus?.(event)
+              hardwareEnter.onFocus()
+            }}
+            onBlur={event => {
+              focus.inputProps.onBlur?.(event)
+              hardwareEnter.onBlur()
+            }}
           >
             {showTokenHighlight ? (
               <Text>
@@ -212,8 +270,8 @@ function ExpandedComposerContent({
           </TextInput>
         </View>
 
-        <View style={styles.expandedFooter}>
-          {replyActive && !hasContent && !sending ? (
+        <View style={[styles.expandedFooter, busyActions && styles.busySendTrailing]}>
+          {replyActive && (!hasContent || busyActions) && !sending && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.stop}
@@ -231,7 +289,10 @@ function ExpandedComposerContent({
                 <CircleStop size={20} color={colors.onInverse} />
               )}
             </Pressable>
-          ) : (
+          )}
+          {busyActions && hasContent && !sending ? (
+            <BusySendActions actions={busyActions} disabled={sendDisabled || stopping} onClose={onClose} />
+          ) : (!replyActive || hasContent || sending) && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.send}

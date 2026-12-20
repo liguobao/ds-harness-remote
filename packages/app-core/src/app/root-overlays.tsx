@@ -62,6 +62,7 @@ export function RootOverlays({
       <HostSwitcherSheet
         visible={hostSwitcherVisible}
         initialConnectingDevice={startupConnection ? deviceForRoute : undefined}
+        initialConnectingManual={route.name === 'connecting' && route.manual === true}
         onClose={() => {
           deepLinks.cancelInboundShareDevicePick()
           setHostSwitcherOpen(false)

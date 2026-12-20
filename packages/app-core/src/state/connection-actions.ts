@@ -99,9 +99,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         connectionProbeOrder: [],
         connectionNetworkDetails: undefined,
         hostDescriptor: undefined,
+        agentsOnly: false,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
         hostWorkspaceGitTurns: false,
+        acpMessageForkSupported: false,
         codexAvailable: false,
         cursorAvailable: false,
         antigravityAvailable: false,
@@ -237,6 +239,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                   hostSessionEvents: false,
                   hostWorkspaceGit: false,
                   hostWorkspaceGitTurns: false,
+                  acpMessageForkSupported: false,
                   codexAvailable: false,
                   cursorAvailable: false,
                   antigravityAvailable: false,
@@ -262,9 +265,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (stored !== gateway) await persistGateway(routeKey, gateway)
         if (generation !== runtime.connectionGeneration) return false
         set({ connectionStage: 'loading' })
-        const proxy = runtime.connection.requireProxy()
-        // Catalogs belong to the category the user opens, not connection setup.
-        const hostDescriptor = await proxy.hostDescribe()
+        // An agents-only connection has no Harness descriptor or session mux.
+        const agentsOnly = runtime.connection.agentsOnly === true
+        const hostDescriptor = agentsOnly ? undefined : await runtime.connection.requireProxy().hostDescribe()
         const connectionNetworkDetails = await runtime.connection.getNetworkDetails().catch(() => undefined)
         if (generation !== runtime.connectionGeneration) return false
         const connectedStats = runtime.connection.getStats() ?? { mode: 'Relay', connected: true }
@@ -281,9 +284,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         })()
         set({
           hostDescriptor,
+          agentsOnly,
           hostSessionEvents: runtime.connection.hasSessionEvents(),
           hostWorkspaceGit: runtime.connection.hasWorkspaceGit?.() ?? false,
           hostWorkspaceGitTurns: runtime.connection.hasWorkspaceGitTurns?.() ?? false,
+          acpMessageForkSupported: runtime.connection.hasAcpMessageFork?.() ?? false,
           codexAvailable: runtime.connection.hasCodex(),
           cursorAvailable: runtime.connection.hasCursor(),
           antigravityAvailable: runtime.connection.hasAntigravity(),
@@ -355,6 +360,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           ...(failedStage === 'transport' ? { relayDowngrades: recordRelayDowngrade(get().relayDowngrades, routeSignature, 'transport') } : {}),
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
+          acpMessageForkSupported: false,
           codexAvailable: false,
           cursorAvailable: false,
           antigravityAvailable: false,
@@ -520,9 +526,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         connectionNetworkDetails: undefined,
         selectedDevice: undefined,
         hostDescriptor: undefined,
+        agentsOnly: false,
         hostSessionEvents: false,
         hostWorkspaceGit: false,
         hostWorkspaceGitTurns: false,
+        acpMessageForkSupported: false,
         codexAvailable: false,
         cursorAvailable: false,
         antigravityAvailable: false,
@@ -580,6 +588,7 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           hostSessionEvents: false,
           hostWorkspaceGit: false,
           hostWorkspaceGitTurns: false,
+          acpMessageForkSupported: false,
           codexAvailable: false,
           archivedSessionsLoading: false,
           busyAction: undefined,

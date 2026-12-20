@@ -135,6 +135,16 @@ function applyNativeEvent(
     const enriched = finalizeNativeItem(appended, previous, event, time, eventTurn, usage)
     return enriched === appended ? next : [...current, enriched]
   }
+  // A delta replaces exactly one row in a fresh array. Preserve first-id
+  // revision semantics without indexing the entire history on each token.
+  if (!hasUnownedPendingRequest && event.type === 'assistant/chunk' && next.length === current.length) {
+    const index = next.findIndex((item, i) => item !== current[i])
+    if (index < 0) return current
+    const changed = next[index]!
+    const previous = current.find(item => item.id === changed.id)
+    next[index] = finalizeNativeItem(changed, previous, event, time, eventTurn, usage)
+    return next
+  }
   const currentSet = new Set(current)
   let previousById: Map<string, ChatItem> | undefined
   return next.map(item => {
@@ -387,9 +397,11 @@ function addAssistantMessage(current: ChatItem[], data: UnknownRecord, sessionId
     if (streamingIndex < 0) return current
     return current.filter((_, index) => index !== streamingIndex)
   }
+  const acpMessageId = sanitizeAcpMessageId(data.acpMessageId)
   const message: ChatMessage = {
     kind: 'message', id, sessionId, role: 'assistant', text: finalText, createdAt: now(data),
     ...(typeof data.codexTurnId === 'string' ? { codexTurnId: data.codexTurnId } : {}),
+    ...(acpMessageId === undefined ? {} : { acpMessageId }),
     ...(images.length === 0 ? {} : { images }),
     ...(group === undefined ? {} : { replyGroup: group }),
     ...(finalReasoning === undefined ? {} : { reasoning: finalReasoning }),
@@ -429,11 +441,13 @@ function applyAssistantChunk(
       createdAt: now(data),
     } satisfies ChatMessage]
   }
-  return current.map((item, itemIndex) => itemIndex === index && item.kind === 'message'
-    ? chunk.type === 'reasoning-delta'
-      ? { ...item, reasoning: `${item.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
-      : { ...item, text: `${item.text}${delta}`, streaming: true, streamingPhase: 'text' }
-    : item)
+  const item = current[index]
+  if (item?.kind !== 'message') return current
+  const next = current.slice()
+  next[index] = chunk.type === 'reasoning-delta'
+    ? { ...item, reasoning: `${item.reasoning ?? ''}${delta}`, streaming: true, streamingPhase: 'reasoning' }
+    : { ...item, text: `${item.text}${delta}`, streaming: true, streamingPhase: 'text' }
+  return next
 }
 
 /** True when text contains something that can produce visible chat content. */
@@ -911,6 +925,13 @@ function stringValue(value: unknown): string | undefined {
 
 function nonEmptyString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined
+}
+
+function sanitizeAcpMessageId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) return undefined
+  return trimmed
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

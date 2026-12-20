@@ -21,6 +21,7 @@ const EMPTY_HIDDEN_HOSTS: readonly string[] = []
 export interface HostSwitcherSheetProps {
   visible: boolean
   initialConnectingDevice?: RemoteDevice | undefined
+  initialConnectingManual?: boolean
   onClose: () => void
   onSelectDevice: (device: RemoteDevice) => void
   onManageHosts: () => void
@@ -34,7 +35,7 @@ export interface HostSwitcherSheetProps {
  * the label start, the inset separators and the right edge match the cards
  * used elsewhere, and the trailing status text lands on one baseline.
  */
-export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHosts, onConnected, initialConnectingDevice }: HostSwitcherSheetProps) {
+export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHosts, onConnected, initialConnectingDevice, initialConnectingManual = false }: HostSwitcherSheetProps) {
   useAppStore(state => state.language)
   const config = useAppStore(state => state.config)
   const devices = useAppStore(state => state.devices)
@@ -101,6 +102,7 @@ export function HostSwitcherSheet({ visible, onClose, onSelectDevice, onManageHo
             <View style={{ height: Math.min(560, sheetMaxHeight - 110 - insets.bottom) }}>
               <ConnectionScreen
                 embedded
+                manual={chosenDevice !== undefined || initialConnectingManual}
                 device={connectingDevice}
                 onBack={() => {
                   setChosenDevice(undefined)

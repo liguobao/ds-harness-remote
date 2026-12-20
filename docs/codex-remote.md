@@ -108,7 +108,8 @@ Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，
 外部列目录和变更订阅仍被拒绝，写入和终端授权不变。
 
 Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图片选择器提供的 PNG、JPEG、WebP、
-GIF 图片 Prompt。图片走受限的加密分块传输。Desktop 普通文件通过专用工作区上传通道写入当前
+GIF 图片 Prompt。长截图按单张总像素（最多 4000 万）和文件大小校验，图片走受限的加密分块传输。
+Desktop 普通文件通过专用工作区上传通道写入当前
 Codex 会话的工作目录，发送时将同一会话的上传回执转换为相对路径引用。上传不会覆盖已有文件。
 外部图片 URL 和由 Client 指定 Host 上传目录的操作不开放。
 
@@ -118,12 +119,12 @@ Harness 日志或第二份 Codex 数据存储。
 
 ## 配置
 
-Codex 默认开启，可在 Remote 的 Agent 后端设置中关闭。保存后热更新该后端，不需要重启整个 DSH。
+Codex 默认关闭。可在 Remote 的 Agent 后端设置中开启。保存后热更新该后端，不需要重启整个 DSH。
 
 ```yaml
 ds-harness-remote:
   codex:
-    enabled: false
+    enabled: true
     binary: codex
 ```
 

@@ -141,7 +141,7 @@ export async function loadAcpDirectoryCatalog(spec: {
   warmPath?: string
   options?: AcpCatalogFilterOptions
   createWorkspace: (path: string, title?: string) => WorkspaceView
-  createSession: (input: { acpSessionId: string; cwd?: string; title?: string }) => RemoteSession
+  createSession: (input: { acpSessionId: string; cwd?: string; title?: string; titleOverridden?: boolean }) => RemoteSession
 }): Promise<{ workspaces: WorkspaceView[]; sessions: RemoteSession[]; pinnedSessionIds?: string[] }> {
   const roots = await spec.client.call('dsh/workspaceList', { backend: spec.backend })
   if (!Array.isArray(roots)) throw new Error(`Invalid ${spec.label} workspace catalog.`)
@@ -208,6 +208,7 @@ export async function loadAcpDirectoryCatalog(spec: {
         acpSessionId: row.conversationId,
         cwd: workspace.path,
         ...(typeof row.title === 'string' && row.title.trim() ? { title: row.title } : {}),
+        ...(row.titleOverridden === true ? { titleOverridden: true } : {}),
       })
       if (typeof row.updatedAt === 'number' && Number.isFinite(row.updatedAt)) session.updatedAt = row.updatedAt
       sessions.set(session.sessionId, session)

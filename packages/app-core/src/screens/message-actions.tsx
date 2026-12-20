@@ -1,9 +1,10 @@
 import { createContext, memo, useContext, useEffect, useRef, useState } from 'react'
 import { AccessibilityInfo, Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { TextSelectionSheet } from '../ui/selectable-text'
+import { markdownPlainText } from '../ui/markdown'
 import { TextSelect } from 'lucide-react-native'
 import { Alert } from '../ui/alert'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import type { ChatItemBase, ChatMessage, RemoteSession } from '../types'
 import { useAppStore } from '../state/store'
 import { isSubagentSession } from '../lib/session-kind'
@@ -65,16 +66,20 @@ export function TurnUsageModal({
   const outputTokens = u.outputTokens ?? 0
   const reasoningTokens = u.reasoningTokens ?? 0
   const uncachedInput = resolveUncachedInputTokens(u)
-  const sessionModels = useAppStore.getState().sessionModels
-  const currentModelStr = sessionModels?.current
+  const storeState = useAppStore.getState()
+  const sessionModels = storeState.selectedSession?.sessionId === item.sessionId
+    ? storeState.sessionModels
+    : undefined
+  const modelMatchesSession = sessionModels?.current !== undefined
+    && (session?.backend === undefined || session.backend === 'harness' || sessionModels.current.provider === session.backend)
+  const currentModelStr = modelMatchesSession && sessionModels?.current
     ? `${sessionModels.current.provider ? `${sessionModels.current.provider}/` : ''}${sessionModels.current.model}`
     : undefined
   const modelName = (item as unknown as { model?: string }).model
     ?? (u as unknown as { model?: string }).model
     ?? (session as unknown as { model?: string })?.model
-    ?? (session?.backend ? `dsh/${session.backend}` : undefined)
     ?? currentModelStr
-    ?? 'deepseek-v4.1-flash'
+    ?? (session?.backend && session.backend !== 'harness' ? session.backend : undefined)
 
   return (
     <Modal
@@ -85,7 +90,7 @@ export function TurnUsageModal({
       statusBarTranslucent
     >
       <Pressable style={[styles.modalOverlay, { backgroundColor: colors.scrim }]} onPress={onClose}>
-        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
+        <View style={[styles.usageCard, { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, shadowColor: colors.shadow }]} onStartShouldSetResponder={() => true}>
           {/* Header row */}
           <View style={styles.usageTitleRow}>
             <View style={styles.usageTitleLeft}>
@@ -158,7 +163,11 @@ export function TurnUsageModal({
 /** Mutating icons only change after the official Host write has been read back. */
 export const BotMessageActionsContext = createContext(false)
 
-export const MessageActions = memo(function MessageActions({ item, hideTime }: { item: ChatMessage; hideTime?: boolean }) {
+export const MessageActions = memo(function MessageActions({ item, hideTime, actionText = item.text }: {
+  item: ChatMessage
+  hideTime?: boolean
+  actionText?: string
+}) {
   const { colors } = useTheme()
   const user = item.role === 'user'
   const botConversation = useContext(BotMessageActionsContext)
@@ -169,6 +178,11 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
       ? state.selectedSession
       : state.sessions.find(candidate => candidate.sessionId === item.sessionId)
     if (row?.backend === 'codex') return !isSubagentSession(row) && typeof item.turn === 'string' && item.turn.length > 0
+    if (row?.backend === 'antigravity') {
+      return state.acpMessageForkSupported === true
+        && typeof item.acpMessageId === 'string'
+        && item.acpMessageId.trim().length > 0
+    }
     return row !== undefined && (row.backend === undefined || row.backend === 'harness')
       && item.nativeSeq !== undefined && Number.isSafeInteger(item.nativeSeq) && item.nativeSeq >= 0
   })
@@ -193,9 +207,9 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   const report = () => Alert.alert(strings.messageActions.failed, useAppStore.getState().error ?? strings.messageActions.unavailable)
 
   const handleCopy = () => {
-    if (item.text.length === 0) return
+    if (actionText.length === 0) return
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
-    Clipboard.setStringAsync(item.text)
+    copyText(actionText)
       .then(() => {
         Animated.sequence([
           Animated.timing(copyOpacity, { toValue: 0.3, duration: 80, useNativeDriver: true }),
@@ -225,36 +239,44 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={copied ? strings.messageActions.copied : strings.messageActions.copy}
-      accessibilityState={{ disabled: item.text.length === 0 }}
-      disabled={item.text.length === 0}
+      accessibilityState={{ disabled: actionText.length === 0 }}
+      disabled={actionText.length === 0}
       pointerEvents="box-only"
       hitSlop={actionHitSlop}
-      style={({ pressed }) => [styles.actionBtn, (pressed || !item.text.length) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
+      style={({ pressed }) => [styles.actionBtn, (pressed || !actionText.length) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
       onPress={handleCopy}
     >
       <Animated.View style={{ opacity: copyOpacity }}>
         {copied ? (
           <IconCheckOutline size={user ? 13 : 14} color={colors.muted} />
         ) : (
-          <IconCopyOutline size={user ? 13 : 14} color={highContrast && !item.text.length ? colors.disabled : user ? colors.subtle : colors.muted} />
+          <IconCopyOutline size={user ? 13 : 14} color={highContrast && !actionText.length ? colors.disabled : user ? colors.subtle : colors.muted} />
         )}
       </Animated.View>
     </Pressable>
   )
-  const selectionButton = item.text.length > 0 && (
+  const selectionButton = actionText.length > 0 && (
     <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
-      hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(item.text)}>
+      hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(actionText)}>
       <TextSelect size={14} color={colors.muted} />
       <Text style={[styles.timeText, { color: colors.muted, marginLeft: 0 }]}>{strings.messageActions.selectText}</Text>
     </Pressable>
   )
-  const selectionSheet = selection !== undefined && (
-    <TextSelectionSheet
-      text={selection}
-      onClosed={() => setSelection(undefined)}
-      onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
-    />
-  )
+  const selectionSheet = selection !== undefined && (() => {
+    const plain = markdownPlainText(selection)
+    const hasAlternate = plain !== selection
+    return (
+      <TextSelectionSheet
+        text={plain}
+        alternateText={hasAlternate ? selection : undefined}
+        modeLabels={hasAlternate
+          ? { primary: strings.tools.selectionModePlain, alternate: strings.tools.selectionModeSource }
+          : undefined}
+        onClosed={() => setSelection(undefined)}
+        onAskAgent={botConversation ? undefined : selected => useAppStore.getState().quoteChatMessage(selected, item.sessionId)}
+      />
+    )
+  })()
 
   if (user) {
     return (

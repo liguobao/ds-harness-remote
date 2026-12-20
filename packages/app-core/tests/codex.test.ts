@@ -232,6 +232,22 @@ describe('Android CodeX Remote projection', () => {
     expect(await loadCodexCatalog(client)).toEqual(catalog)
   })
 
+  it('lists all providers across filtered pages without publishing a cyclic catalog', async () => {
+    const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
+      if (method === 'project/list') return { data: [{ id: 'p', name: 'P', roots: [{ path: '/project' }] }] }
+      expect(method).toBe('thread/list')
+      expect(params).toMatchObject({ modelProviders: [], archived: false })
+      const page = Number(params.cursor ?? 0)
+      return page < 32 ? { data: [], nextCursor: String(page + 1) }
+        : { data: [{ id: 'other-provider', name: 'Earlier chat', cwd: '/project' }] }
+    })
+    const client = { request } as unknown as CodexRemoteClient
+    expect((await loadCodexCatalog(client)).workspaces[0]?.sessionIds).toEqual(['codex:other-provider'])
+    request.mockImplementation(async method => method === 'project/list'
+      ? { data: [] } : { data: [], nextCursor: 'stuck' })
+    await expect(loadCodexCatalog(client)).rejects.toThrow()
+  })
+
   it('accepts only the bounded native History page shape', async () => {
     const client = {
       request: vi.fn(async () => ({

@@ -156,6 +156,7 @@ export interface HostAuthorizationControl {
   } | undefined
   ackLocalAttentionUnread?(itemIds: readonly string[]): { ok: true }
   setAgentBackends?(config: ResolvedConfig): Promise<void>
+  setHiveEnabled?(enabled: boolean): void
   setTerminalEnabled?(enabled: boolean): void
   setLoopbackPorts?(ports: readonly number[]): void
   pairingControl?(action: 'start' | 'status' | 'confirm' | 'cancel', input: { sessionId?: string; verificationCode?: string }): Promise<import('./pairing-contract.js').HostPairingView | undefined>

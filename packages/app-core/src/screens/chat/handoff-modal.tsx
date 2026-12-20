@@ -993,7 +993,7 @@ export const HandoffModal = memo(function HandoffModal({
                 {strings.handoff.contextSummaryShort(packet.meta.turnsCount, sizeKb)}
               </Text>
               <View style={styles.previewContainer}>
-                <Text selectable style={styles.previewCode}>{previewText}</Text>
+                <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.previewCode}>{previewText}</Text>
               </View>
             </View>
           </View>
@@ -1045,6 +1045,7 @@ export const HandoffDraftPreviewModal = memo(function HandoffDraftPreviewModal({
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
   const listMaxHeight = usePickerListMaxHeight()
+  const { colors } = useTheme()
   const previewText = useMemo(
     () => (draft === undefined ? '' : formatHandoffContextPreview(draft.contextBlock)),
     [draft],
@@ -1077,7 +1078,7 @@ export const HandoffDraftPreviewModal = memo(function HandoffDraftPreviewModal({
         nestedScrollEnabled
       >
         <View style={styles.previewContainer}>
-          <Text selectable style={styles.previewCode}>{previewText}</Text>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.previewCode}>{previewText}</Text>
         </View>
       </ScrollView>
     </SheetModal>
@@ -1129,8 +1130,8 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   previewContainer: {
     ...continuousRadius(radius.xl),
     backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.separator,
+    borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     padding: spacing.md,
   },
   previewCode: { fontFamily: monoFontFamily, fontSize: 12, lineHeight: 18, color: colors.ink },
@@ -1150,7 +1151,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
     gap: spacing.xs,
   },
   submitButtonDisabled: {
-    opacity: 0.52,
+    opacity: colors.outlineWidth > 0 ? 0.85 : 0.52,
   },
   submitButtonPressed: {
     backgroundColor: colors.primaryPressed,

@@ -180,6 +180,7 @@ export const ACP_OPENCODE_CAPABILITY = 'agent.acp.opencode.v1' as const
 export const ACP_OPENCODE_ARCHIVE_CAPABILITY = 'agent.acp.opencode.archive.v1' as const
 export const ACP_SESSION_TOOLS_CAPABILITY = 'agent.acp.session.tools.v1' as const
 export const ACP_HISTORY_PAGE_CAPABILITY = 'agent.acp.history.page.v1' as const
+export const ACP_FORK_MESSAGE_CAPABILITY = 'agent.acp.fork.message.v1' as const
 export const ACP_TOOL_CALL_ENDPOINTS = ['workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
   'terminal/environment', 'terminal/shells', 'terminal/list', 'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'] as const
 export const ACP_TOOL_STREAM_ENDPOINTS = ['workspaceFiles/changes', 'terminal/follow', 'terminal/retain'] as const
@@ -652,6 +653,9 @@ export const controlCapabilities = [
 export const WORKSPACE_DOWNLOAD_CAPABILITY = 'workspace.download.binary.v1' as const
 export const WORKSPACE_OFFICE_DOWNLOAD_CAPABILITY = 'workspace.download.office.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_CAPABILITY = 'workspace.download.chunk.1m.v1' as const
+export const AGENT_BACKENDS_CAPABILITY = 'agent.backends.v1' as const
+export const DSH_GO_AGENTS_CAPABILITY = 'dsh.go.agents.v1' as const
+export const DSH_GO_AGENTS_ONLY_CAPABILITY = 'dshgo.agents-only.v1' as const
 export const WORKSPACE_DOWNLOAD_LARGE_CHUNK_BYTES = 1024 * 1024
 
 export const workspaceDownloadFileSchema = z.object({
@@ -701,6 +705,9 @@ export const harnessCapabilityValues = [
   'codex.appserver.transfer.v1',
   'codex.project.manage.v1',
   'plugin.route.v1',
+  AGENT_BACKENDS_CAPABILITY,
+  DSH_GO_AGENTS_CAPABILITY,
+  DSH_GO_AGENTS_ONLY_CAPABILITY,
 ] as const
 
 export type TransportCapability = typeof transportCapabilities[number]
@@ -1019,6 +1026,9 @@ export interface RemoteHistoryConfigureParams {
 
 export interface HarnessTransportDescription {
   capabilities: string[]
+  harnessVersion?: string | null
+  hasDsh?: boolean
+  gatewayId?: string | null
   workspaceTypes?: RemoteWorkspaceTypeDescription[]
   sameLinkIpv6Endpoints?: string[]
   sameLinkIpv6PairProbe?: true

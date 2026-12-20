@@ -13,7 +13,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import { randomUUID } from 'expo-crypto'
 import { File as LocalFile, FileMode, Paths } from 'expo-file-system'
 import * as FileSystem from 'expo-file-system/legacy'
@@ -55,8 +55,8 @@ import { Alert } from '../ui/alert'
 import { AnimatedEllipsisLabel } from '../ui/animated-ellipsis'
 import { BlurHeaderFrame, Button, IconButton, TopBar } from '../ui/components'
 import { DshFileTypeIcon } from '../ui/dsh-icons'
-import { MarkdownLinkProvider, NativeMarkdown } from '../ui/markdown'
-import { SelectableText } from '../ui/selectable-text'
+import { MarkdownLinkProvider, NativeMarkdown, markdownPlainText } from '../ui/markdown'
+import { SelectableText, TextSelectionScopeProvider, clearActiveAndroidSelectionScope } from '../ui/selectable-text'
 import { IosFileActions, iosFileActionLabel } from '../ui/ios-file-actions'
 import { continuousRadius, elevationStyle, monoFontFamily } from '../ui/platform-style'
 import { floatingShadow, radius, spacing, type } from '../ui/theme'
@@ -659,7 +659,7 @@ export function WorkspaceFileViewer({
   const copyPath = async () => {
     setMenuOpen(false)
     if (messageAttachment) return
-    await Clipboard.setStringAsync(file)
+    await copyText(file)
     showNotice(t.tools.pathCopied)
   }
 
@@ -667,7 +667,7 @@ export function WorkspaceFileViewer({
     setMenuOpen(false)
     if (loading || error !== undefined || text === undefined) return
     try {
-      await Clipboard.setStringAsync(text)
+      await copyText(text)
       showNotice(t.messageActions.copied)
     } catch {
       Alert.alert(t.tools.copyContent, t.tools.failed)
@@ -818,11 +818,13 @@ export function WorkspaceFileViewer({
                 >
                   {markdown ? (
                     <MarkdownLinkProvider>
-                      <NativeMarkdown text={text} sourceFile={file} />
+                      <TextSelectionScopeProvider rawText={text} getPlainText={markdownPlainText}>
+                        <NativeMarkdown text={text} sourceFile={file} />
+                      </TextSelectionScopeProvider>
                     </MarkdownLinkProvider>
                   ) : (
                     <ScrollView horizontal>
-                      <SelectableText selectionText={text} style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
+                      <SelectableText selectionText={text} monospace style={[styles.code, { color: colors.ink }]}>{text}</SelectableText>
                     </ScrollView>
                   )}
                 </ScrollView>}
@@ -901,7 +903,7 @@ export function WorkspaceFileViewer({
                 right: spacing.md,
                 width: Math.min(286, windowWidth - spacing.md * 2),
                 backgroundColor: colors.elevated,
-                borderColor: colors.border,
+                borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               },
             ]}
           >
@@ -946,7 +948,7 @@ export function WorkspaceFileViewer({
                 style={({ pressed }) => [
                   styles.menuRow,
                   pressed && { backgroundColor: colors.surfaceStrong },
-                  (tooLargeToSave || downloading || sharing) && styles.menuRowDisabled,
+                  (tooLargeToSave || downloading || sharing) && [styles.menuRowDisabled, colors.outlineWidth > 0 && { opacity: 0.85 }],
                 ]}
               >
                 {!downloading && <Download size={18} color={colors.ink} strokeWidth={1.9} />}
@@ -984,7 +986,7 @@ export function WorkspaceFileViewer({
               style={({ pressed }) => [
                 styles.menuRow,
                 pressed && { backgroundColor: colors.surfaceStrong },
-                refreshDisabled && styles.menuRowDisabled,
+                refreshDisabled && [styles.menuRowDisabled, colors.outlineWidth > 0 && { opacity: 0.85 }],
               ]}
             >
               <RefreshCw size={18} color={colors.ink} strokeWidth={1.9} />
@@ -1095,19 +1097,29 @@ export function FileViewerModal({
       statusBarTranslucent
     >
       {showing ? (
-        <WorkspaceFileViewer
-          sessionId={sessionId}
-          offline={offline}
-          botFile={botFile}
-          file={file}
-          leadingMode="close"
-          onLeadingPress={onClose}
-          onOpenDirectory={onOpenDirectory}
-          menuOpen={menuOpen}
-          onMenuOpenChange={setMenuOpen}
-          railOpen={railOpen}
-          onRailOpenChange={setRailOpen}
-        />
+        <View
+          style={styles.flex}
+          onStartShouldSetResponderCapture={Platform.OS === 'android'
+            ? () => {
+              clearActiveAndroidSelectionScope()
+              return false
+            }
+            : undefined}
+        >
+          <WorkspaceFileViewer
+            sessionId={sessionId}
+            offline={offline}
+            botFile={botFile}
+            file={file}
+            leadingMode="close"
+            onLeadingPress={onClose}
+            onOpenDirectory={onOpenDirectory}
+            menuOpen={menuOpen}
+            onMenuOpenChange={setMenuOpen}
+            railOpen={railOpen}
+            onRailOpenChange={setRailOpen}
+          />
+        </View>
       ) : null}
     </Modal>
   )

@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError } from '../lib/errors'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import {
@@ -107,13 +107,24 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
   return {
     async refreshWorkspaces(backend = get().workspaceCatalog?.backend ?? 'harness') {
       if (get().connection.phase !== 'connected') return
+      if (backend === 'harness' && get().agentsOnly) {
+        const firstAgent = connection.hasCodex() ? 'codex' : connection.acpBackendIds()[0]
+        if (!firstAgent) return
+        backend = firstAgent
+      }
       const scope = captureConnection()
       const refresh = ++refreshGeneration
       const metadataVersion = catalogMutationVersion(connection, backend)
       const mutation = mutationGeneration
-      const busyAction = get().busyAction
+      // Cold start restores the last Codex thread concurrently with the drawer
+      // refresh. Starting or finishing that read must not discard the catalog.
+      const blockingAction = () => {
+        const action = get().busyAction
+        return backend === 'codex' && action?.startsWith('session:codex:') ? undefined : action
+      }
+      const busyAction = blockingAction()
       const current = () => scope.current() && refresh === refreshGeneration
-        && mutation === mutationGeneration && get().busyAction === busyAction
+        && mutation === mutationGeneration && blockingAction() === busyAction
       set({ workspaceCatalog: { backend, loading: true } })
       try {
         await connection.refreshBackends()
@@ -188,6 +199,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
             hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
+            acpMessageForkSupported: connection.hasAcpMessageFork?.() ?? false,
             codexAvailable: connection.hasCodex(),
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
@@ -417,9 +429,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return existing
       }
       set({ favoriteWorkspaces: next })
-      await Haptics.notificationAsync(existing
-        ? Haptics.NotificationFeedbackType.Warning
-        : Haptics.NotificationFeedbackType.Success)
+      triggerSelectionHaptic()
       return !existing
     },
 
@@ -434,6 +444,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return false
       }
       set({ favoriteWorkspaces: next })
+      triggerSelectionHaptic()
       return true
     },
 

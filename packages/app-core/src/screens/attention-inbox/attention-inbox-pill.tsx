@@ -26,14 +26,14 @@ function createPillStyles(colors: ThemeColors) {
     },
     inboxPillActive: {
       paddingHorizontal: 10,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
     },
     inboxPillCount: {
       ...type.caption,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
     },
-    pressed: { opacity: 0.72 },
+    pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
   })
 }
 

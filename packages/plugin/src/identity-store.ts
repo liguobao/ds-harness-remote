@@ -142,7 +142,7 @@ export class IdentityStore {
    * neither identity file exists yet.
    */
   async loadExisting(): Promise<HostIdentity | undefined> {
-    if (this.defaultOptions !== undefined) this.storageDirectory = await prepareDefaultIdentityDirectory(this.defaultOptions)
+    if (this.defaultOptions !== undefined) this.storageDirectory = await resolveExistingDefaultIdentityDirectory(this.defaultOptions)
     const devicePath = join(this.directory, 'device.json')
     const keyPath = join(this.directory, 'device.key')
     const [hasDevice, hasKey] = await Promise.all([exists(devicePath), exists(keyPath)])
@@ -359,6 +359,73 @@ export async function prepareDefaultIdentityDirectory(
   return withDefaultStorageTransaction(options, prepareDefaultIdentityDirectoryLocked)
 }
 
+/** Resolve the storage root for a read-only command without creating
+ * directories or locks and without renaming legacy `remote` storage. Ownership
+ * and conflict checks match the write path; initialization and migration stay
+ * with prepareDefaultIdentityDirectory() or another explicit write flow.
+ */
+export async function resolveExistingDefaultIdentityDirectory(
+  options: IdentityStoreOptions = {},
+): Promise<string> {
+  if (options.directory !== undefined) return options.directory
+  const home = remoteStorageHome(options)
+  if ((options.env ?? process.env).DSH_REMOTE_STORAGE_HOME) {
+    await validateRemoteStorageHome(home, harnessHome(options))
+  }
+  const source = join(home, 'remote')
+  const target = join(home, 'ds-harness-remote')
+  const lockDirectory = join(home, '.ds-harness-remote-migration')
+  const [old, current] = await Promise.all([
+    storageDirectoryStat(source),
+    storageDirectoryStat(target),
+  ])
+  const pin = await readLegacyRootPin(lockDirectory)
+  if (old !== undefined) {
+    if (current !== undefined) {
+      if (await isUnownedStorageRoot(source)) {
+        await assertOwnedRemoteStorage(target)
+        return target
+      }
+      throw new IdentityInvalidError('Both Remote storage directories exist; stop all Harness instances and resolve them manually. No credentials were overwritten.', 'STORAGE_CONFLICT')
+    }
+    await assertOwnedRemoteStorage(source, { isLegacyRoot: true })
+    if (pin !== undefined) {
+      if (pin.dev !== old.dev || pin.ino !== old.ino) {
+        throw new IdentityInvalidError('Legacy Remote storage changed after fallback; inspect it before reconnecting.', 'STORAGE_CONFLICT')
+      }
+      return source
+    }
+    // A verified legacy tree is the live location until an explicit write
+    // command migrates it. A read-only command must not rename it.
+    return source
+  }
+  if (pin !== undefined) {
+    if (current === undefined) {
+      throw new IdentityInvalidError('Pinned Remote storage is missing; no replacement identity was created.', 'STORAGE_CONFLICT')
+    }
+    await assertOwnedRemoteStorage(target)
+  }
+  return target
+}
+
+async function readLegacyRootPin(lockDirectory: string): Promise<z.infer<typeof legacyRootPinSchema> | undefined> {
+  const pinPath = join(lockDirectory, 'legacy-root.json')
+  const metadata = await lstat(pinPath).catch(error => {
+    if (isNodeError(error) && error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (metadata === undefined) return undefined
+  if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.nlink !== 1 || metadata.size > 4096) {
+    throw new IdentityInvalidError('Remote storage fallback record is invalid; no credentials were changed.', 'STORAGE_CONFLICT')
+  }
+  await assertPrivateMode(pinPath)
+  try {
+    return legacyRootPinSchema.parse(JSON.parse(await readFile(pinPath, 'utf8')))
+  } catch {
+    throw new IdentityInvalidError('Remote storage fallback record is invalid; no credentials were changed.', 'STORAGE_CONFLICT')
+  }
+}
+
 interface DefaultStoragePaths {
   source: string
   target: string
@@ -414,22 +481,7 @@ async function prepareDefaultIdentityDirectoryLocked({ source, target, lockDirec
     const old = await storageDirectoryStat(source)
     const current = await storageDirectoryStat(target)
     const pinPath = join(lockDirectory, 'legacy-root.json')
-    const pinMetadata = await lstat(pinPath).catch(error => {
-      if (isNodeError(error) && error.code === 'ENOENT') return undefined
-      throw error
-    })
-    let pin: z.infer<typeof legacyRootPinSchema> | undefined
-    if (pinMetadata !== undefined) {
-      if (!pinMetadata.isFile() || pinMetadata.isSymbolicLink() || pinMetadata.nlink !== 1 || pinMetadata.size > 4096) {
-        throw new IdentityInvalidError('Remote storage fallback record is invalid; no credentials were changed.', 'STORAGE_CONFLICT')
-      }
-      await assertPrivateMode(pinPath)
-      try {
-        pin = legacyRootPinSchema.parse(JSON.parse(await readFile(pinPath, 'utf8')))
-      } catch {
-        throw new IdentityInvalidError('Remote storage fallback record is invalid; no credentials were changed.', 'STORAGE_CONFLICT')
-      }
-    }
+    const pin = await readLegacyRootPin(lockDirectory)
     if (old !== undefined) {
       if (current !== undefined) {
         // A directory named `remote` that holds none of this plugin's records

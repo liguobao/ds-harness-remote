@@ -1,5 +1,6 @@
 import type { DisplaySession } from '@ds-harness-remote/client-core'
 import { deriveCodexCwdWorkspaces, projectCodexThread } from '@ds-harness-remote/client-core'
+import { codexThreadPages } from './thread-pages.js'
 import type { CodexClientLike, JsonRecord } from './virtual-values.js'
 import { array, basename, errorCode, finiteNumber, isoTime, normalizeTime, record, string } from './virtual-values.js'
 
@@ -152,21 +153,10 @@ export async function loadCatalog(
 
 async function loadCodexThreads(client: CodexClientLike, signal?: AbortSignal): Promise<JsonRecord[]> {
   const threads: JsonRecord[] = []
-  let cursor: string | null | undefined
-  for (let page = 0;page < MAX_CODEX_PAGES;page += 1) {
-    const result = record(await client.request('thread/list', {
-      limit: CODEX_PAGE_LIMIT,
-      sortKey: 'updated_at',
-      sortDirection: 'desc',
-      archived: false,
-      ...(cursor === undefined ? {} : { cursor }),
-    }, signal))
-    for (const value of array(result.data)) {
-      const thread = record(value)
+  for await (const page of codexThreadPages(params => client.request('thread/list', params, signal))) {
+    for (const thread of page) {
       if (string(thread.id) !== undefined) threads.push(thread)
     }
-    cursor = typeof result.nextCursor === 'string' && result.nextCursor.length > 0 ? result.nextCursor : undefined
-    if (cursor === undefined) break
   }
   return threads
 }

@@ -3,10 +3,12 @@ import { pendingWorkspaceSelectionKey } from './navigation.js'
 import type {
   RemoteStatus,
   SessionsClientServiceLike,
+  TaskNotificationsPreference,
   UiWorkspaceClientServiceLike,
   WorkspacesClientServiceLike,
 } from './types.js'
 import type { StatusFeed } from '../status-stream.js'
+export type { TaskNotificationsPreference } from './types.js'
 
 const ALERT_STATUSES = new Set(['waiting_approval', 'waiting_question', 'completed_unread', 'failed_unread'])
 const ACK_UNREAD_STATUSES = new Set(['completed_unread', 'failed_unread'])
@@ -22,6 +24,7 @@ export interface TaskNotificationItem {
   sessionTitle: string
   status: string
   summary?: string
+  updatedAt?: number
 }
 
 export interface TaskNotificationSnapshot {
@@ -30,14 +33,9 @@ export interface TaskNotificationSnapshot {
   items: TaskNotificationItem[]
 }
 
-export interface TaskNotificationsPreference {
-  read: () => boolean
-  subscribe: (listener: () => void) => () => void
-  publish: (enabled: boolean) => void
-}
-
 export interface TaskNotificationDecisionInput {
   previousHostId: string | undefined
+  previousSnapshot?: TaskNotificationSnapshot
   baselined: boolean
   seen: ReadonlySet<string>
   snapshot: TaskNotificationSnapshot | undefined
@@ -51,6 +49,7 @@ export interface TaskNotificationDecision {
   baselined: boolean
   seen: Set<string>
   alerts: TaskNotificationItem[]
+  banner?: TaskNotificationItem
   clear: boolean
 }
 
@@ -68,6 +67,7 @@ export function decideTaskNotifications(input: TaskNotificationDecisionInput): T
   const seen = hostChanged || !input.baselined ? new Set<string>() : new Set(input.seen)
   const currentKeys = new Set<string>()
   const alerts: TaskNotificationItem[] = []
+  let banner: TaskNotificationItem | undefined
   for (const item of snapshot.items) {
     if (!ALERT_STATUSES.has(item.status)) continue
     const key = attentionAlertKey(snapshot.hostId, item)
@@ -76,9 +76,17 @@ export function decideTaskNotifications(input: TaskNotificationDecisionInput): T
       seen.add(key)
       continue
     }
-    if (seen.has(key)) continue
+    if (seen.has(key)) {
+      // The 1.5s status sampler can miss the entire running phase of a
+      // second turn. A title refresh on the same unread row isn't a turn.
+      const prior = input.previousSnapshot?.items.find(row => row.id === item.id)
+      if (!ACK_UNREAD_STATUSES.has(item.status) || !prior || prior.status !== item.status
+        || prior.sessionTitle !== item.sessionTitle || prior.summary !== item.summary
+        || item.updatedAt === undefined || prior.updatedAt === undefined || item.updatedAt <= prior.updatedAt) continue
+    }
     seen.add(key)
     if (!input.enabled) continue
+    banner ??= item
     if (input.focused && input.currentSessionId === item.sessionId) continue
     alerts.push(item)
   }
@@ -90,6 +98,7 @@ export function decideTaskNotifications(input: TaskNotificationDecisionInput): T
     baselined: true,
     seen,
     alerts,
+    banner,
     clear: hostChanged,
   }
 }
@@ -220,15 +229,23 @@ export function installTaskNotifications(options: {
   let baselined = false
   let seen = new Set<string>()
   let disposed = false
+  let previousSnapshot: TaskNotificationSnapshot | undefined
+  let generation = 0
+  let permission: Promise<NotificationPermission> | undefined
+  let bannerTimer: ReturnType<typeof setTimeout> | undefined
+  let bannerKey: string | undefined
   const notices = new Map<string, Notification>()
   let banner: HTMLElement | undefined
 
   const closeBanner = (): void => {
+    clearTimeout(bannerTimer)
+    bannerKey = undefined
     banner?.remove()
     banner = undefined
   }
 
   const closeNotices = (): void => {
+    generation += 1
     for (const notice of notices.values()) notice.close()
     notices.clear()
     closeBanner()
@@ -236,12 +253,14 @@ export function installTaskNotifications(options: {
 
   const openItem = (item: TaskNotificationItem): void => {
     const status = statusFeed.getSnapshot()
-    if (status === undefined) return
+    if (disposed || !preference.read() || status === undefined) return
+    const openedAt = generation
     window.focus()
     void (async () => {
       if (taskNotificationAckRequired(item)) {
         await control('attention.ackUnread', { itemIds: [item.id] }).catch(() => undefined)
       }
+      if (disposed || openedAt !== generation) return
       await openTaskNotificationSession({
         item,
         status,
@@ -253,16 +272,19 @@ export function installTaskNotifications(options: {
     })().catch(() => undefined)
   }
 
+  // Electron may grant Web Notification permission even when the OS hides
+  // alerts. Keep an independent in-app notice available in that case.
   const showBanner = (item: TaskNotificationItem): void => {
-    if (disposed) return
     closeBanner()
+    if (hostId) bannerKey = attentionAlertKey(hostId, item)
     banner = document.createElement('div')
     banner.className = 'dshRemoteTaskNotice'
     banner.setAttribute('role', 'status')
-    const title = document.createElement('strong')
-    title.textContent = item.sessionTitle
-    const body = document.createElement('p')
-    body.textContent = taskNotificationBody(item, t)
+    const heading = document.createElement('strong')
+    heading.textContent = item.sessionTitle
+    const detail = document.createElement('p')
+    detail.textContent = taskNotificationBody(item, t)
+    const actions = document.createElement('div')
     const open = document.createElement('button')
     open.type = 'button'
     open.textContent = t('taskNotifyOpen')
@@ -274,54 +296,42 @@ export function installTaskNotifications(options: {
     dismiss.type = 'button'
     dismiss.textContent = t('taskNotifyDismiss')
     dismiss.addEventListener('click', closeBanner)
-    const actions = document.createElement('div')
     actions.append(open, dismiss)
-    banner.append(title, body, actions)
+    banner.append(heading, detail, actions)
     document.body.append(banner)
+    if (document.visibilityState === 'visible' && document.hasFocus()) {
+      bannerTimer = setTimeout(closeBanner, 8_000)
+    }
   }
 
-  const present = (item: TaskNotificationItem, key: string): void => {
-    const title = item.sessionTitle
-    const body = taskNotificationBody(item, t)
-    const NotificationCtor = window.Notification
-    if (typeof NotificationCtor !== 'function') {
-      showBanner(item)
-      return
-    }
-    const show = (): void => {
-      if (disposed) return
+  const notify = async (item: TaskNotificationItem, key: string): Promise<void> => {
+    const at = generation
+    try {
+      const NotificationCtor = window.Notification
+      if (typeof NotificationCtor !== 'function' || NotificationCtor.permission === 'denied') return
       if (NotificationCtor.permission !== 'granted') {
-        showBanner(item)
-        return
+        permission ??= NotificationCtor.requestPermission().finally(() => { permission = undefined })
+        if (await permission !== 'granted') return
       }
-      try {
-        const notice = new NotificationCtor(title, { body, tag: key })
-        notices.set(key, notice)
-        notice.onclick = () => {
-          notice.close()
-          notices.delete(key)
-          openItem(item)
-        }
-      } catch {
-        showBanner(item)
+      if (disposed || at !== generation || !preference.read() || !seen.has(key)) return
+      notices.get(key)?.close()
+      const notice = new NotificationCtor(item.sessionTitle, { body: taskNotificationBody(item, t), tag: key })
+      notices.set(key, notice)
+      const forget = () => {
+        if (notices.get(key) === notice) notices.delete(key)
       }
+      notice.onclose = forget
+      notice.onerror = forget
+      notice.onclick = () => {
+        if (at !== generation || notices.get(key) !== notice) return
+        forget()
+        notice.close()
+        closeBanner()
+        openItem(item)
+      }
+    } catch {
+      // Permission requests and native delivery can both fail. The banner is already visible.
     }
-    if (NotificationCtor.permission === 'granted') {
-      show()
-      return
-    }
-    if (NotificationCtor.permission === 'denied') {
-      showBanner(item)
-      return
-    }
-    void NotificationCtor.requestPermission().then(permission => {
-      if (disposed) return
-      if (permission === 'granted') show()
-      else showBanner(item)
-    }).catch(() => {
-      if (disposed) return
-      showBanner(item)
-    })
   }
 
   const observe = (status: RemoteStatus | undefined): void => {
@@ -330,6 +340,7 @@ export function installTaskNotifications(options: {
     const snapshot = readAttentionSnapshot(status)
     const decision = decideTaskNotifications({
       previousHostId: hostId,
+      previousSnapshot,
       baselined,
       seen,
       snapshot,
@@ -337,15 +348,28 @@ export function installTaskNotifications(options: {
       focused: document.visibilityState === 'visible' && document.hasFocus(),
       currentSessionId: currentDesktopSessionId(),
     })
-    if (decision.clear) closeNotices()
+    if (decision.clear || !preference.read()) closeNotices()
+    previousSnapshot = snapshot
     hostId = decision.hostId
     baselined = decision.baselined
     seen = decision.seen
-    for (const item of decision.alerts) present(item, attentionAlertKey(snapshot!.hostId, item))
+    if (bannerKey && !seen.has(bannerKey)) closeBanner()
+    for (const [key, notice] of notices) {
+      if (!seen.has(key)) {
+        notice.close()
+        notices.delete(key)
+      }
+    }
+    if (decision.banner) showBanner(decision.banner)
+    for (const item of decision.alerts) {
+      void notify(item, attentionAlertKey(snapshot!.hostId, item))
+    }
   }
 
   const unsubscribeStatus = statusFeed.subscribe(observe)
-  const unsubscribePreference = preference.subscribe(() => observe(statusFeed.getSnapshot()))
+  const unsubscribePreference = preference.subscribe(() => {
+    if (!preference.read()) closeNotices()
+  })
   observe(statusFeed.getSnapshot())
   return () => {
     disposed = true

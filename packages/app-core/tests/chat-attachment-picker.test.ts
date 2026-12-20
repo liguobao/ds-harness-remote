@@ -24,14 +24,19 @@ vi.mock('../src/state/store', () => ({ useAppStore: { getState: () => ({
   selectedSession: { sessionId: 's1' }, connection: { stats: { mode: 'relay' } },
 }) } }))
 import { useChatAttachments } from '../src/screens/chat/use-chat-attachments'
+import { createCodexTimelineState } from '@ds-harness-remote/client-core'
+import { codexSession } from '../src/services/codex'
 
 beforeEach(() => { vi.clearAllMocks(); memory.pendingCamera = undefined; mocks.pending.mockResolvedValue(null) })
 
 function picker(backend = 'harness', sessionGenerationRef = { current: 0 }) {
   const setImages = vi.fn()
   const files: unknown[] = []
+  const session = backend === 'codex'
+    ? { ...codexSession(createCodexTimelineState({ id: 's1' })!.session), sessionId: 's1' }
+    : { sessionId: 's1', backend } as RemoteSession
   const attachments = useChatAttachments({
-    session: { sessionId: 's1', backend } as RemoteSession,
+    session,
     memoryKey: JSON.stringify(['host-a', 's1']), images: [], setImages, stagedFiles: [],
     setStagedFiles: update => { files.push(...(typeof update === 'function' ? update([]) : update)) },
     sessionGenerationRef,
@@ -65,13 +70,15 @@ it('accepts a normal JPG through the document picker without reporting an unsupp
   expect(mocks.alert).not.toHaveBeenCalled()
 })
 
-it('preserves direct image attachments for sessions that support them', async () => {
+it('stages a long screenshot as a direct Codex image attachment', async () => {
   mocks.library.mockResolvedValue({ canceled: false, assets: [
-    { uri: 'file:///photo.jpg', fileName: 'photo.jpg', mimeType: 'image/jpeg', type: 'image', base64: '/9j/AAAA', width: 20, height: 20 },
+    { uri: 'file:///photo.jpg', fileName: 'photo.jpg', mimeType: 'image/jpeg', type: 'image', base64: '/9j/AAAA', width: 1440, height: 12_000 },
   ] })
   const result = picker('codex')
   await result.pickImages()
-  expect(result.setImages).toHaveBeenCalledWith([expect.objectContaining({ mediaType: 'image/jpeg', name: 'photo.jpg' })])
+  expect(result.setImages).toHaveBeenCalledWith([
+    expect.objectContaining({ mediaType: 'image/jpeg', name: 'photo.jpg', width: 1440, height: 12_000 }),
+  ])
   expect(result.files).toEqual([])
   expect(mocks.alert).not.toHaveBeenCalled()
 })

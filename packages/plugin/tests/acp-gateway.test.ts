@@ -47,6 +47,30 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('passes Host-configured MCP servers only to Hive sessions through the authenticated ACP peer', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'claude'
+    const servers = [{ name: 'local', command: 'fixture', args: [], env: [] }]
+    const adapter = readyAcp()
+    adapter.call = vi.fn(async method => method === 'session/list' ? { sessions: [{ sessionId: 'saved', cwd }] } : { sessionId: randomUUID() })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter)
+    vi.stubEnv('DSH_REMOTE_HIVE_MCP_SERVERS', JSON.stringify(servers))
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'phone', peerDeviceId: 'device' } as never, async () => undefined)!
+      const input = { method: 'session/new', params: { cwd, backend } }
+      await peer.callHive(input)
+      await peer.call(input)
+      await expect(peer.callHive({ ...input, params: { cwd, backend, mcpServers: servers } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/new').map(([, params]) => params))
+        .toEqual([{ cwd, mcpServers: servers }, { cwd, mcpServers: [] }])
+    } finally {
+      vi.unstubAllEnvs()
+      await gateway.close()
+    }
+  })
+
   it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
     const cwd = await realpath(process.cwd())
     const backend = 'claude'
@@ -438,12 +462,13 @@ describe('AcpRemoteGateway', () => {
     } })))
   })
 
-  it('auto-initializes PI, respects explicit disable and isolates unavailable PI startup', async () => {
+  it('starts PI only when enabled and isolates unavailable PI startup', async () => {
     await runScenarios([
-      { name: 'default PI becomes ready after initialization', input: {}, disabled: false, missing: false },
+      { name: 'default PI stays off', input: {}, disabled: true, missing: false },
+      { name: 'enabled PI becomes ready after initialization', input: { acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: false },
       { name: 'explicit backend disable prevents startup', input: { acp: { backends: [{ id: 'pi', enabled: false }] } }, disabled: true, missing: false },
       { name: 'ACP master disable prevents startup', input: { acp: { enabled: false } }, disabled: true, missing: false },
-      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true } }, disabled: false, missing: true },
+      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true }, acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: true },
     ].map(scenario => ({ name: scenario.name, run: async () => {
       const pi = readyAcp(), cursor = readyAcp()
       if (scenario.missing) vi.mocked(pi.start).mockRejectedValue(new Error('PI executable unavailable'))

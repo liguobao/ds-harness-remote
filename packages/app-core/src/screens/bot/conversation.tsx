@@ -25,7 +25,7 @@ import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatComposer } from '../chat/composer'
 import type { ExpandedComposerProps } from '../chat/expanded-composer'
-import type { ChatItemView } from '../chat/messages'
+import { QueueDock, type ChatItemView } from '../chat/messages'
 import { createStyles as createChatStyles } from '../chat/styles'
 import { useChatPrompts } from '../chat/use-chat-prompts'
 import { useSessionUiArtifacts } from '../chat/use-session-ui-artifacts'
@@ -119,7 +119,6 @@ function useBotConversationStore(sessionId: string, roomId?: string) {
   const selected = useAppStore(store => store.selectedSession)
   const storeBusy = useAppStore(store => store.busyAction)
   const busySendMode = useAppStore(store => store.busySendMode)
-  const setBusySendMode = useAppStore(store => store.setBusySendMode)
   const quickPromptActionMode = useAppStore(store => store.quickPromptActionMode)
   const setQuickPromptActionMode = useAppStore(store => store.setQuickPromptActionMode)
   const hasMore = useAppStore(store => store.historyHasMore)
@@ -142,7 +141,6 @@ function useBotConversationStore(sessionId: string, roomId?: string) {
     selected,
     storeBusy,
     busySendMode,
-    setBusySendMode,
     quickPromptActionMode,
     setQuickPromptActionMode,
     hasMore,
@@ -237,6 +235,7 @@ function BotStagedMediaBar({
 }
 
 function BotConversationComposerArea({
+  queue,
   logicalOwnerId,
   composer,
   connected,
@@ -248,6 +247,7 @@ function BotConversationComposerArea({
   onStop,
 }: {
   logicalOwnerId: string
+  queue?: React.ReactNode
   composer: ReturnType<typeof useBotConversationComposer>
   connected: boolean
   inputDisabled: boolean
@@ -277,15 +277,17 @@ function BotConversationComposerArea({
           onRemoveFile={id => composer.setStagedFiles(cur => cur.filter(item => item.id !== id))}
         />
         <ChatComposer
-          key={`${logicalOwnerId}:${composer.composerExpanded ? 'expanded' : 'inline'}`}
+          key={logicalOwnerId}
           draft={composer.draft}
           input={composer.composerInputBridge}
           accessibilityLabel={composer.composerLabel}
-          placeholder={composer.composerLabel}
+          placeholder={composer.placeholder}
+          headerSlot={queue}
+          busyActions={composer.busyActions}
           highlightMentionTokens={false}
           replyActive={composer.replyActive}
           stopping={stopping}
-          sending={busy}
+          sending={busy || composer.submitting}
           hasComposerContent={composer.hasComposerContent}
           connected={connected}
           editable={!inputDisabled}
@@ -506,10 +508,7 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             sessionId={session.sessionId}
             botRunning={botRunning}
             sessionRunning={sessionRunning}
-            connected={store.connected}
             disabled={disabled}
-            busySendMode={store.busySendMode}
-            setBusySendMode={store.setBusySendMode}
             queueItems={queueItems}
             onSelectTask={setSelectedTaskId}
             onOpenSideChat={() => setSideChatOpen(true)}
@@ -517,6 +516,17 @@ export function BotConversation({ bot, room, state, client, session, busy, activ
             perform={perform}
           />
           <BotConversationComposerArea
+            queue={bot !== undefined && queueItems.length > 0 && (
+              <QueueDock
+                key={session.sessionId}
+                sessionId={session.sessionId}
+                collapsible
+                items={queueItems}
+                showSteer={botRunning || sessionRunning}
+                disabled={disabled}
+                onSteer={composer.steerQueueItem}
+              />
+            )}
             logicalOwnerId={logicalOwnerId}
             composer={composer}
             connected={store.connected}

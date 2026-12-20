@@ -11,8 +11,8 @@ import {
   View,
 } from 'react-native'
 import { useInputFocus } from '../ui/themed-text-input'
-import * as Clipboard from 'expo-clipboard'
-import * as Haptics from 'expo-haptics'
+import { copyText } from '../ui/copy-text'
+import { triggerLightHaptic } from '../ui/haptics'
 import {
   AlignLeft,
   ArrowLeftRight,
@@ -551,7 +551,7 @@ export function BotSidebarSection({
               accessibilityState={{ selected: isSelected }}
               onPress={() => onSelectBot(entry.id)}
               onLongPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                triggerLightHaptic()
                 setContextMenu({ kind: 'bot', id: entry.id })
               }}
               style={({ pressed }) => [
@@ -613,7 +613,7 @@ export function BotSidebarSection({
               accessibilityState={{ selected: isSelected }}
               onPress={() => onSelectBot(entry.id)}
               onLongPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                triggerLightHaptic()
                 setContextMenu({ kind: 'room', id: entry.id })
               }}
               style={({ pressed }) => [
@@ -692,7 +692,7 @@ export function BotSidebarSection({
                   accessibilityState={{ selected: isSelected }}
                   onPress={() => onSelectBot(sid)}
                   onLongPress={() => {
-                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+                    triggerLightHaptic()
                     setContextMenu({ kind: 'agent', id: agent.id })
                   }}
                   style={({ pressed }) => [
@@ -864,7 +864,7 @@ export function BotModalsHost() {
       label: s.bots.copyId,
       onPress: () => {
         const targetId = menuBot?.id ?? menuRoom?.id ?? ''
-        if (targetId) void Clipboard.setStringAsync(targetId)
+        if (targetId) void copyText(targetId)
       },
     })
   }
@@ -1082,12 +1082,11 @@ function DsBotInstallCopyRow({ label, value }: { label: string; value: string })
         accessibilityRole="button"
         accessibilityLabel={`${s.plugins.copy}: ${value}`}
         onPress={() => {
-          void Haptics.selectionAsync().catch(() => undefined)
-          void Clipboard.setStringAsync(value).then(() => setCopied(true)).catch(() => undefined)
+          void copyText(value).then(() => setCopied(true)).catch(() => undefined)
         }}
         style={({ pressed }) => [styles.installCodeBox, pressed && styles.rowPressed]}
       >
-        <Text style={styles.installCodeText} selectable>{value}</Text>
+        <Text style={styles.installCodeText} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined}>{value}</Text>
         <View style={styles.installCopyAction}>
           {copied ? <Check size={15} color={colors.success} /> : <Copy size={15} color={colors.muted} />}
           {!copied && <Text style={styles.installCopyActionText}>{s.plugins.copy}</Text>}
@@ -1157,8 +1156,8 @@ function createStyles(colors: ThemeColors) {
       shadowRadius: 8,
       shadowOffset: { width: 0, height: 2 },
       elevation: 2,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     scroll: {
       flex: 1,
@@ -1267,8 +1266,8 @@ function createStyles(colors: ThemeColors) {
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 3 },
       elevation: 2,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     dockSearchCapsule: {
       flex: 1,
@@ -1283,8 +1282,8 @@ function createStyles(colors: ThemeColors) {
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 3 },
       elevation: 2,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     dockSearchInput: {
       flex: 1,
@@ -1328,8 +1327,8 @@ function createStyles(colors: ThemeColors) {
       marginBottom: 6,
       borderRadius: 16,
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       overflow: 'hidden',
     },
     unifiedInboxHeader: {
@@ -1361,8 +1360,8 @@ function createStyles(colors: ThemeColors) {
       color: colors.warning,
     },
     unifiedInboxList: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     unifiedInboxRow: {
       flexDirection: 'row',
@@ -1395,11 +1394,11 @@ function createStyles(colors: ThemeColors) {
     emptyWrap: { paddingVertical: spacing.lg, paddingHorizontal: 8 },
     sectionBlock: { gap: 4, marginTop: 4, paddingHorizontal: 6 },
     rowDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
-    pressedFade: { opacity: 0.72 },
-    disabled: { opacity: 0.45 },
+    pressedFade: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
+    disabled: { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
     emptyCardText: {
       ...type.small,
       color: colors.muted,
@@ -1497,8 +1496,8 @@ function createStyles(colors: ThemeColors) {
       paddingVertical: 8,
       borderRadius: radius.lg,
       backgroundColor: colors.surfaceStrong,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     installCodeText: {
       flex: 1,

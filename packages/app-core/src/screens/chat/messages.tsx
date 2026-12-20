@@ -1,7 +1,7 @@
 import { heartbeatMessageBody } from '../../ui/heartbeat-message'
 import { ChatImageView } from '../../ui/chat-image'
 import { workspaceImageKey } from '../../services/chat-image-loader'
-import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, Wrench, User, X } from 'lucide-react-native'
+import { ArrowRightLeft, ArrowUp, Bot, Check, CircleCheck, CornerDownRight, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Code2, FileDiff, FilePlus2, FileText, FolderSearch, GitCompareArrows, Globe, HelpCircle, Image as ImageIcon, ListChecks, ListTree, RefreshCw, Search, ShieldAlert, Sparkles, Terminal, TextSelect, Wrench, User, X } from 'lucide-react-native'
 import { createContext, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceGitTurnSummary } from '@ds-harness-remote/protocol'
 import { matchTurnSummaryForSection } from '../../lib/turn-diff-matching'
@@ -9,7 +9,9 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  DeviceEventEmitter,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,6 +22,7 @@ import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Alert } from '../../ui/alert'
 import { SheetModal } from '../../ui/sheet'
 import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import { useReduceMotion } from '../../ui/use-reduce-motion'
 import {
@@ -59,7 +62,7 @@ import type {
 } from '../../types'
 import { Button, IconButton } from '../../ui/components'
 import { FISH_LOGO_PATH, FISH_LOGO_VIEWBOX } from '../../ui/fish-logo'
-import { NativeMarkdown, parseMarkdownBlocks, useWorkspaceFilePress } from '../../ui/markdown'
+import { NativeMarkdown, markdownPlainText, parseMarkdownBlocks, useWorkspaceFilePress } from '../../ui/markdown'
 import { parseMessageQuotes, QuoteMarkIcon, QuotePreview } from '../../ui/quote-preview'
 import { PresentedFileGroup, type PresentedFileItem } from '../../ui/file-card'
 import { extractUserSubmittedFiles } from './submitted-files'
@@ -69,15 +72,16 @@ import { SEARCH_HIGHLIGHT_TOKENS, getUserBubblePalettes, isDarkHex } from '../..
 export { getUserBubblePalettes, type UserBubblePalettes } from '../../ui/theme'
 import { useTheme, type ThemeColors } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
-import { highlightCode, syntaxPaletteForTheme } from '../../ui/syntax-highlight'
+import { highlightCode, partitionHighlightedCodeTokens, syntaxPaletteForTheme, type SyntaxPalette, type SyntaxToken } from '../../ui/syntax-highlight'
+import { shouldSplitCodeBlockByLine } from '../../ui/code-block'
 import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText, turnSelectionParts } from '../chat-process'
 export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
-import { SelectableText } from '../../ui/selectable-text'
+import { SelectableText, TextSelectionAskAgentContext, TextSelectionScopeProvider, TextSelectionSheet, clearActiveAndroidSelectionScope } from '../../ui/selectable-text'
 import { IntelligentUiCard } from '../intelligent-ui-card'
 import { harnessDisplayName, handoffPresetLabel } from './handoff-modal'
 import { createStyles } from './styles'
@@ -248,10 +252,7 @@ function TurnDiffChip({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${zhCN.tools.changesTurnChip(summary.totalFiles)} +${summary.totalAdditions} -${summary.totalDeletions}`}
-      onPress={() => {
-        triggerLightHaptic()
-        onPress()
-      }}
+      onPress={onPress}
       style={({ pressed }) => [
         turnDiffChipStyles.chip,
         { backgroundColor: pressed ? colors.surfaceStrong : 'transparent' },
@@ -458,6 +459,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
             item={segment.item}
             compact
             showActions={showActions}
+            processItems={items}
             turnUsage={showActions ? resolvedTurnUsage : undefined}
             artifacts={index === lastResponseIndex ? artifacts : undefined}
             editedFiles={index === lastResponseIndex ? editedFiles : undefined}
@@ -600,13 +602,20 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       {showReasoning && <ReasoningDisclosure item={item} />}
       {showImages && <ReplyImages item={item} />}
       <View style={styles.assistantProseWrap}>
-        <NativeMarkdown
-          text=""
-          preparsedNodes={nodes}
-          suppressReferencedFiles={!isLast}
-          referencedFilesOverride={isLast ? referencedFiles : undefined}
-          searchHighlight={searchHighlight}
-        />
+        <TextSelectionScopeProvider
+          rawText={item.text}
+          group={processItems ?? item}
+          getParts={processItems && (() => turnSelectionParts(processItems, item.id))}
+          getPlainText={markdownPlainText}
+        >
+          <NativeMarkdown
+            text=""
+            preparsedNodes={nodes}
+            suppressReferencedFiles={!isLast}
+            referencedFilesOverride={isLast ? referencedFiles : undefined}
+            searchHighlight={searchHighlight}
+          />
+        </TextSelectionScopeProvider>
       </View>
       {isLast && artifacts.map(ui => (
         <IntelligentUiCard key={ui.hostId + ':' + ui.sessionId + ':' + ui.uiId} artifact={ui} />
@@ -615,7 +624,7 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       {isLast && matchedTurnDiff !== undefined && matchedTurnDiff.totalFiles > 0 && resolvedOpenTurnDiff !== undefined && (
         <TurnDiffChip summary={matchedTurnDiff} onPress={() => resolvedOpenTurnDiff(matchedTurnDiff.turnId)} />
       )}
-      {isLast && showActions && !item.streaming && <MessageActions item={actionsItem} />}
+      {isLast && showActions && !item.streaming && <MessageActions item={actionsItem} actionText={processItems && turnResponseText(processItems)} />}
       {isLast && updatedArtifacts.map(ui => (
         <Text key={'updated:' + ui.uiId} style={[styles.pickerHint, { marginTop: 6 }]}>
           {ui.title || 'Interactive UI'} updated to version {ui.version}; see its original card above.
@@ -799,6 +808,121 @@ function ToolSemanticInlineContent({
   )
 }
 
+function InlineSelectionActions({
+  text,
+  isMarkdown = false,
+  monospace = false,
+}: {
+  text: string
+  isMarkdown?: boolean
+  monospace?: boolean
+}) {
+  const { colors } = useTheme()
+  const [copied, setCopied] = useState(false)
+  const [sheetState, setSheetState] = useState<{ text: string; alternateText?: string }>()
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current)
+  }, [])
+
+  if (text.trim().length === 0) return null
+
+  const handleCopy = () => {
+    const content = isMarkdown ? markdownPlainText(text) : text
+    copyText(content)
+      .then(() => {
+        setCopied(true)
+        AccessibilityInfo.announceForAccessibility(zhCN.messageActions.copied)
+        if (timeoutRef.current) clearTimeout(timeoutRef.current)
+        timeoutRef.current = setTimeout(() => {
+          setCopied(false)
+          timeoutRef.current = null
+        }, 1800)
+      })
+      .catch(() => {})
+  }
+
+  const openSelect = () => {
+    if (isMarkdown) {
+      const plain = markdownPlainText(text)
+      setSheetState({ text: plain, alternateText: plain !== text ? text : undefined })
+    } else {
+      setSheetState({ text })
+    }
+  }
+
+  const hitSlop = Platform.OS === 'ios' ? 0 : { top: 6, bottom: 6, left: 3, right: 3 }
+
+  return (
+    <>
+      <View style={inlineSelectionActionStyles.row}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={zhCN.messageActions.selectText}
+          hitSlop={hitSlop}
+          onPress={openSelect}
+          style={({ pressed }) => [
+            inlineSelectionActionStyles.button,
+            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
+          ]}
+        >
+          <TextSelect size={13} color={colors.muted} />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={copied ? zhCN.messageActions.copied : zhCN.messageActions.copy}
+          hitSlop={hitSlop}
+          onPress={handleCopy}
+          style={({ pressed }) => [
+            inlineSelectionActionStyles.button,
+            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
+          ]}
+        >
+          {copied ? <IconCheckOutline size={13} color={colors.muted} /> : <IconCopyOutline size={13} color={colors.muted} />}
+        </Pressable>
+      </View>
+      {sheetState !== undefined && (
+        <TextSelectionSheet
+          text={sheetState.text}
+          alternateText={sheetState.alternateText}
+          modeLabels={sheetState.alternateText !== undefined
+            ? { primary: zhCN.tools.selectionModePlain, alternate: zhCN.tools.selectionModeSource }
+            : undefined}
+          monospace={monospace}
+          onClosed={() => setSheetState(undefined)}
+        />
+      )}
+    </>
+  )
+}
+
+const inlineSelectionActionStyles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: Platform.OS === 'ios' ? 4 : 6,
+    marginTop: 2,
+  },
+  button: {
+    width: Platform.OS === 'ios' ? 34 : 26,
+    height: Platform.OS === 'ios' ? 32 : 26,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 6,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  headerLabel: {
+    flexShrink: 1,
+  },
+})
+
 function ActivityReasoningRow({ item }: { item: ChatMessage }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -808,6 +932,7 @@ function ActivityReasoningRow({ item }: { item: ChatMessage }) {
   const label = active ? zhCN.chat.reasoningActive : zhCN.chat.reasoning
   const preview = compactActivityText(item.reasoning) ?? ''
   const actionLabel = expanded ? zhCN.chat.reasoningCollapse : zhCN.chat.reasoningExpand
+  const reasoningText = item.reasoning ?? ''
 
   return (
     <View style={styles.activityReasoningRow}>
@@ -830,7 +955,10 @@ function ActivityReasoningRow({ item }: { item: ChatMessage }) {
         <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={13} variant="right" />
       </ToolInteractivePressable>
       <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={styles.activityReasoningBody}>
-        <NativeMarkdown text={item.reasoning ?? ''} compact />
+        <TextSelectionScopeProvider rawText={reasoningText} getPlainText={markdownPlainText}>
+          <NativeMarkdown text={reasoningText} compact />
+        </TextSelectionScopeProvider>
+        <InlineSelectionActions text={reasoningText} isMarkdown />
       </ToolDisclosureBody>
     </View>
   )
@@ -1164,7 +1292,7 @@ function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: stri
       <Text style={[styles.reasoningLabel, { color: activeColors.muted }]}>{expanded ? zhCN.chat.heartbeatCollapse : zhCN.chat.heartbeatExpand}</Text>
       {expanded ? <ChevronUp size={17} color={activeColors.muted} /> : <ChevronDown size={17} color={activeColors.muted} />}
     </Pressable>
-    {expanded && <Text selectable selectionColor={activeColors.outlineWidth > 0 ? activeColors.selectionBg : undefined} style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</Text>}
+    {expanded && <SelectableText selectionText={text} monospace selectionColor={activeColors.outlineWidth > 0 ? activeColors.selectionBg : undefined} style={[styles.toolDetailCode, palette !== undefined && { color: activeColors.ink, backgroundColor: activeColors.toolSurface ?? activeColors.surfaceStrong }]}>{text}</SelectableText>}
   </View>
 }
 
@@ -1174,14 +1302,21 @@ function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: stri
  * When text is selected, floating callout menu [询问智能体] [拷贝] appears
  * right above the selection.
  */
-function AssistantMessageCallout({ item, searchHighlight }: { item: ChatMessage; searchHighlight?: SearchHighlightState }) {
+function AssistantMessageCallout({ item, processItems, searchHighlight }: { item: ChatMessage; processItems?: ChatItem[]; searchHighlight?: SearchHighlightState }) {
   const styles = useThemedStyles(createStyles)
   const body = heartbeatMessageBody(item.text, 'assistant')
   return (
     <View style={styles.assistantProseWrap}>
-      {body === undefined
-        ? <NativeMarkdown text={item.text} searchHighlight={searchHighlight} />
-        : <HeartbeatMessage text={item.text} body={body} searchHighlight={searchHighlight} />}
+      <TextSelectionScopeProvider
+        rawText={body ?? item.text}
+        group={processItems ?? item}
+        getParts={processItems && (() => turnSelectionParts(processItems, item.id))}
+        getPlainText={markdownPlainText}
+      >
+        {body === undefined
+          ? <NativeMarkdown text={item.text} searchHighlight={searchHighlight} />
+          : <HeartbeatMessage text={item.text} body={body} searchHighlight={searchHighlight} />}
+      </TextSelectionScopeProvider>
     </View>
   )
 }
@@ -1270,9 +1405,9 @@ function HandoffContextCard({
       {expanded && (
         <View style={[styles.handoffCardBody, { borderTopColor: cardBorder, backgroundColor: bodyBg }]}>
           <ScrollView style={styles.handoffCardBodyScroll} nestedScrollEnabled showsVerticalScrollIndicator>
-            <Text selectable selectionColor={palette.outlineWidth > 0 ? palette.selectionBg : undefined} style={[styles.handoffCardBodyText, { color: palette.ink }]}>
+            <SelectableText selectionText={parsed.contextBody} selectionColor={palette.outlineWidth > 0 ? palette.selectionBg : undefined} style={[styles.handoffCardBodyText, { color: palette.ink }]}>
               {parsed.contextBody}
-            </Text>
+            </SelectableText>
           </ScrollView>
         </View>
       )}
@@ -1325,10 +1460,11 @@ function PagedUserText({
   </View>
 }
 
-function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
+function MessageBubble({ item, compact, showActions = true, processItems, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
   item: ChatMessage
   compact: boolean
   showActions?: boolean
+  processItems?: ChatItem[]
   turnUsage?: ChatMessage['usage']
   userBubble?: boolean
   artifacts?: UiArtifact[]
@@ -1367,6 +1503,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
 
   // Harness renders assistant prose directly on the conversation canvas.
   if (remote) {
+    const actionText = showActions && processItems ? turnResponseText(processItems) : undefined
     const actionsItem = turnUsage === undefined || turnUsage === item.usage ? item : { ...item, usage: turnUsage }
     const standaloneTurnDiff = !compact && showActions && !item.streaming && item.turnEnd !== undefined
       && turnDiffCtx.onOpenTurnDiff !== undefined && turnDiffCtx.turns.length > 0
@@ -1382,7 +1519,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
         {showReasoning && <ReasoningDisclosure item={item} />}
         {showImages && <ReplyImages item={item} />}
         {showText && (
-          <AssistantMessageCallout item={item} searchHighlight={searchHighlight} />
+          <AssistantMessageCallout item={item} processItems={processItems} searchHighlight={searchHighlight} />
         )}
         {showStreaming && (
           <View style={styles.assistantText}>
@@ -1396,7 +1533,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
         {standaloneTurnDiff !== undefined && standaloneTurnDiff.totalFiles > 0 && turnDiffCtx.onOpenTurnDiff !== undefined && (
           <TurnDiffChip summary={standaloneTurnDiff} onPress={() => turnDiffCtx.onOpenTurnDiff!(standaloneTurnDiff.turnId)} />
         )}
-        {showActions && !item.streaming && (showText || hasArtifacts) && <MessageActions item={actionsItem} />}
+        {showActions && !item.streaming && (showText || hasArtifacts || !!actionText) && <MessageActions item={actionsItem} actionText={actionText} />}
       </View>
     )
   }
@@ -1457,7 +1594,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
             />
           )}
           {heartbeatBody !== undefined ? <HeartbeatMessage text={item.text} body={heartbeatBody} palette={activePalette} searchHighlight={searchHighlight} /> : quotes.length > 0 ? (
-            <View style={styles.userMessageInlineWrap}>
+            <TextSelectionScopeProvider rawText={displayBody} style={styles.userMessageInlineWrap}>
               {quotes.map((quoteText, index) => (
                 <View key={`quote:${index}`} style={styles.composerInlineQuoteBadge}>
                   <QuoteMarkIcon size={14} color={quoteTint} />
@@ -1473,12 +1610,12 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
                   </SelectableText>
                 )
               )}
-            </View>
+            </TextSelectionScopeProvider>
           ) : (
             hasVisibleMessageText(displayBody) && (
-              <View style={styles.userMarkdownWrap}>
+              <TextSelectionScopeProvider rawText={displayBody} getPlainText={markdownPlainText} style={styles.userMarkdownWrap}>
                 {pagedBody ?? <NativeMarkdown text={displayBody} colors={activePalette} searchHighlight={searchHighlight} />}
-              </View>
+              </TextSelectionScopeProvider>
             )
           )}
         </View>
@@ -1521,6 +1658,7 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
   const label = active ? zhCN.chat.reasoningActive : zhCN.chat.reasoning
   const preview = compactActivityText(item.reasoning) ?? ''
   const actionLabel = expanded ? zhCN.chat.reasoningCollapse : zhCN.chat.reasoningExpand
+  const reasoningText = item.reasoning ?? ''
   return (
     <View
       style={[
@@ -1551,7 +1689,10 @@ function ReasoningDisclosure({ item }: { item: ChatMessage }) {
         <ToolDisclosureChevron expanded={expanded} reduceMotion={reduceMotion} color={colors.subtle} size={14} variant="right" />
       </ToolInteractivePressable>
       <ToolDisclosureBody expanded={expanded} reduceMotion={reduceMotion} style={styles.reasoningBody}>
-        <NativeMarkdown text={item.reasoning ?? ''} compact />
+        <TextSelectionScopeProvider rawText={reasoningText} getPlainText={markdownPlainText}>
+          <NativeMarkdown text={reasoningText} compact />
+        </TextSelectionScopeProvider>
+        <InlineSelectionActions text={reasoningText} isMarkdown />
       </ToolDisclosureBody>
     </View>
   )
@@ -1580,7 +1721,24 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
   const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const reduceMotion = useReduceMotion()
+  const parentAskAgent = useContext(TextSelectionAskAgentContext)
   const [sheetOpen, setSheetOpen] = useState(false)
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !sheetOpen) return
+    const sub = DeviceEventEmitter.addListener('onProcessText', () => {
+      setSheetOpen(false)
+    })
+    return () => sub.remove()
+  }, [sheetOpen])
+  const wrappedAskAgent = useMemo(
+    () => (parentAskAgent === undefined
+      ? undefined
+      : (selectedText: string) => {
+        setSheetOpen(false)
+        parentAskAgent(selectedText)
+      }),
+    [parentAskAgent],
+  )
   const running = item.state === 'running'
   const failed = item.state === 'failed'
   const stateText = running ? zhCN.status.running : failed ? zhCN.chat.failed : zhCN.chat.completed
@@ -1652,7 +1810,15 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
           presentation="adaptive"
           showHandle
         >
-          <View style={styles.toolSheetHeader}>
+          <View
+            style={styles.toolSheetHeader}
+            onStartShouldSetResponderCapture={Platform.OS === 'android'
+              ? () => {
+                clearActiveAndroidSelectionScope()
+                return false
+              }
+              : undefined}
+          >
             <View style={styles.toolSheetHeaderCopy}>
               <ToolLeadingGlyph
                 state={item.state}
@@ -1680,17 +1846,25 @@ function ToolRow({ item: original }: { item: ToolActivity; compact: boolean }) {
             style={styles.toolSheetScroll}
             contentContainerStyle={styles.toolSheetContent}
             keyboardShouldPersistTaps="handled"
+            onStartShouldSetResponderCapture={Platform.OS === 'android'
+              ? () => {
+                clearActiveAndroidSelectionScope()
+                return false
+              }
+              : undefined}
           >
-            {loadingDetail && <Text style={styles.toolDetailLabel}>{zhCN.comfort.toolLoading}</Text>}
-            {detailError !== undefined && (
-              <Pressable accessibilityRole="button" style={styles.toolDetailRetry} onPress={() => void loadDetail()}>
-                <Text style={styles.toolDetailLabel}>
-                  {detailError} · <Text style={styles.toolDetailRetryAction}>{zhCN.common.retry}</Text>
-                </Text>
-              </Pressable>
-            )}
-            {item.callDetail !== undefined && <ToolDetailView label={zhCN.chat.toolCall} detail={item.callDetail} />}
-            {item.resultDetail !== undefined && <ToolDetailView label={zhCN.chat.toolResult} detail={item.resultDetail} />}
+            <TextSelectionAskAgentContext.Provider value={wrappedAskAgent}>
+              {loadingDetail && <Text style={styles.toolDetailLabel}>{zhCN.comfort.toolLoading}</Text>}
+              {detailError !== undefined && (
+                <Pressable accessibilityRole="button" style={styles.toolDetailRetry} onPress={() => void loadDetail()}>
+                  <Text style={styles.toolDetailLabel}>
+                    {detailError} · <Text style={styles.toolDetailRetryAction}>{zhCN.common.retry}</Text>
+                  </Text>
+                </Pressable>
+              )}
+              {item.callDetail !== undefined && <ToolDetailView label={zhCN.chat.toolCall} detail={item.callDetail} />}
+              {item.resultDetail !== undefined && <ToolDetailView label={zhCN.chat.toolResult} detail={item.resultDetail} />}
+            </TextSelectionAskAgentContext.Provider>
           </ScrollView>
         </SheetModal>
       )}
@@ -1735,6 +1909,28 @@ export function ChatImages({ images, alignEnd = false, tool = false }: { images:
   )
 }
 
+function renderToolDetailTokens(tokens: readonly SyntaxToken[], palette: SyntaxPalette): ReactNode[] {
+  const out: ReactNode[] = []
+  let plainBuffer = ''
+  const flushPlain = () => {
+    if (plainBuffer.length > 0) {
+      out.push(plainBuffer)
+      plainBuffer = ''
+    }
+  }
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!
+    if (token.kind === 'plain' || token.text.trim().length === 0 || palette[token.kind] === palette.plain) {
+      plainBuffer += token.text
+      continue
+    }
+    flushPlain()
+    out.push(<Text key={index} style={{ color: palette[token.kind] }}>{token.text}</Text>)
+  }
+  flushPlain()
+  return out
+}
+
 function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayDetail }) {
   const { colors, scheme, paletteId, appearance, highContrast } = useTheme()
   const styles = useThemedStyles(createStyles)
@@ -1747,23 +1943,55 @@ function ToolDetailView({ label, detail }: { label: string; detail: ToolDisplayD
     () => (detail.format === 'markdown' ? [] : highlightCode(detail.text, likelyJson ? 'json' : undefined)),
     [detail.format, detail.text, likelyJson],
   )
+  const splitByLine = Platform.OS === 'android' && detail.format !== 'markdown' && shouldSplitCodeBlockByLine(tokens, palette)
+  const chunkedTokens = useMemo(
+    () => (splitByLine ? partitionHighlightedCodeTokens(tokens) : null),
+    [splitByLine, tokens],
+  )
   return (
     <View style={styles.toolDetailBlock}>
-      <Text style={styles.toolDetailLabel}>{label}</Text>
+      <View style={inlineSelectionActionStyles.headerRow}>
+        <Text style={[styles.toolDetailLabel, inlineSelectionActionStyles.headerLabel]}>{label}</Text>
+        <InlineSelectionActions
+          text={detail.text}
+          isMarkdown={detail.format === 'markdown'}
+          monospace={detail.format !== 'markdown'}
+        />
+      </View>
       {detail.format === 'markdown'
-        ? <NativeMarkdown text={detail.text} compact />
-        : (
-          <Text
-            selectable
+        ? (
+          <TextSelectionScopeProvider rawText={detail.text} getPlainText={markdownPlainText}>
+            <NativeMarkdown text={detail.text} compact />
+          </TextSelectionScopeProvider>
+        )
+        : chunkedTokens !== null ? (
+          <View style={[styles.toolDetailCode, { backgroundColor: palette.background }]}>
+            {chunkedTokens.map((chunk, chunkIdx) => (
+              <Text
+                key={chunkIdx}
+                selectable
+                selectionColor={palette.selectionBg}
+                style={{
+                  fontFamily: styles.toolDetailCode.fontFamily,
+                  fontSize: styles.toolDetailCode.fontSize,
+                  lineHeight: styles.toolDetailCode.lineHeight,
+                  letterSpacing: styles.toolDetailCode.letterSpacing,
+                  color: palette.plain,
+                }}
+              >
+                {chunk.length === 0 ? ' ' : renderToolDetailTokens(chunk, palette)}
+              </Text>
+            ))}
+          </View>
+        ) : (
+          <SelectableText
+            selectionText={detail.text}
+            monospace
             selectionColor={palette.selectionBg}
             style={[styles.toolDetailCode, { backgroundColor: palette.background, color: palette.plain }]}
           >
-            {tokens.map((token, index) => (
-              token.kind === 'plain'
-                ? token.text
-                : <Text key={index} style={{ color: palette[token.kind] }}>{token.text}</Text>
-            ))}
-          </Text>
+            {renderToolDetailTokens(tokens, palette)}
+          </SelectableText>
         )}
       {detail.truncated && <Text style={styles.toolDetailTruncated}>{zhCN.chat.toolTruncated}</Text>}
     </View>
@@ -1776,7 +2004,8 @@ function compactActivityText(value: string | undefined): string | undefined {
   return compact.length === 0 ? undefined : compact
 }
 
-function ApprovalCard({ item, busy, onRespond }: {
+export function ApprovalCard({ item, busy, onRespond, dock }: {
+  dock?: { count: number; disabled: boolean; maxHeight: number }
   item: ApprovalActivity
   busy?: boolean
   onRespond: (itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string) => Promise<void>
@@ -1796,24 +2025,37 @@ function ApprovalCard({ item, busy, onRespond }: {
       </View>
     )
   }
-  return (
-    <View style={styles.permissionCard} accessibilityRole="alert">
+  const details = (
+    <>
       <View style={styles.permissionHeader}>
         <View style={styles.permissionIcon}><ShieldAlert size={18} color={colors.ink} strokeWidth={1.9} /></View>
         <View style={styles.permissionHeaderCopy}>
-          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}</Text>
+          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}{dock && dock.count > 1 ? ` (1/${dock.count})` : ''}</Text>
           <Text style={styles.permissionKind}>{zhCN.chat.hostOperation(item.toolName)}</Text>
         </View>
       </View>
       {item.reason !== undefined && item.reason.trim().length > 0 && (
         <View style={styles.permissionDetail}>
-          <Text selectable style={styles.permissionText}>{item.reason}</Text>
+          <SelectableText selectionText={item.reason} selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.permissionText}>{item.reason}</SelectableText>
         </View>
       )}
       <Text style={styles.permissionScope}>{zhCN.chat.permissionScope}</Text>
-      <View style={styles.permissionActions}>
-        <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} />
-        <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy} />
+    </>
+  )
+  return (
+    <View style={[styles.permissionCard, dock && styles.dockedPermissionCard]} accessibilityRole="alert">
+      {dock ? (
+        <ScrollView style={{ maxHeight: dock.maxHeight }} contentContainerStyle={styles.approvalDetails} keyboardShouldPersistTaps="handled">
+          {details}
+        </ScrollView>
+      ) : details}
+      <View style={dock ? styles.dockedPermissionActions : styles.permissionActions}>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} disabled={dock?.disabled} />
+        </View>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy || dock?.disabled} />
+        </View>
       </View>
     </View>
   )
@@ -1850,6 +2092,7 @@ function QuestionCard({ item, busy, onRespond }: {
   }
 
   const toggle = (questionId: string, label: string, multi: boolean) => {
+    triggerSelectionHaptic()
     const values = selected[questionId] ?? []
     const next = multi
       ? (values.includes(label) ? values.filter(value => value !== label) : [...values, label])
@@ -1877,7 +2120,7 @@ function QuestionCard({ item, busy, onRespond }: {
       {item.questions.map(question => (
         <View key={question.id} style={styles.questionBlock}>
           <Text style={styles.questionText}>{question.question}</Text>
-          {question.detail !== undefined && question.detail.trim().length > 0 && <Text selectable style={styles.questionDetail}>{question.detail}</Text>}
+          {question.detail !== undefined && question.detail.trim().length > 0 && <SelectableText selectionText={question.detail} selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.questionDetail}>{question.detail}</SelectableText>}
           {(question.options ?? []).map(option => {
             const chosen = (selected[question.id] ?? []).includes(option.label)
             return (
@@ -1922,9 +2165,11 @@ function QuestionCard({ item, busy, onRespond }: {
 }
 
 /** Compact DSH QueueDock mirror: queued prompts waiting for the next turn. */
-export function QueueDock({ items, onSteer, showSteer = true, disabled = false }: {
+export function QueueDock({ sessionId, items, onSteer, showSteer = true, disabled = false, collapsible = false }: {
+  sessionId: string
+  collapsible?: boolean
   items: { id?: string; rpcId?: string; preview: string }[]
-  onSteer?: (id: string, rpcId?: string) => Promise<void>
+  onSteer?: (id: string, rpcId?: string) => Promise<boolean>
   showSteer?: boolean
   disabled?: boolean
 }) {
@@ -1936,11 +2181,15 @@ export function QueueDock({ items, onSteer, showSteer = true, disabled = false }
   const handleQueueAction = async (itemId: string, action: 'steer' | 'remove', rpcId?: string) => {
     if (pendingIdsRef.current.has(itemId)) return
     pendingIdsRef.current.add(itemId)
-    triggerLightHaptic()
     setPendingById(current => ({ ...current, [itemId]: action }))
     try {
-      if (action === 'steer' && onSteer !== undefined) await onSteer(itemId, rpcId)
-      else await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      const applied = action === 'steer' && onSteer !== undefined
+        ? await onSteer(itemId, rpcId)
+        : await useAppStore.getState().updateQueueItem(itemId, action, rpcId)
+      if (applied && useAppStore.getState().selectedSession?.sessionId === sessionId) {
+        if (action === 'steer') triggerLightHaptic()
+        else triggerSelectionHaptic()
+      }
     } finally {
       pendingIdsRef.current.delete(itemId)
       setPendingById(current => {
@@ -1952,51 +2201,89 @@ export function QueueDock({ items, onSteer, showSteer = true, disabled = false }
     }
   }
 
+  const [expanded, setExpanded] = useState(false)
+  const title = zhCN.chat.queueTitle(items.length)
+  const SteerIcon = collapsible ? CornerDownRight : ArrowUp
+  const steerLabel = collapsible ? zhCN.settings.steerAction : zhCN.chat.queueSteer
+  const rows = () => items.map((item, index) => {
+    const preview = item.preview.trim() || zhCN.chat.queuePending
+    const itemId = item.id
+    const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
+    const actionDisabled = disabled || itemId === undefined || pendingAction !== undefined
+    return (
+      <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
+        {collapsible ? (
+          <Pressable
+            accessibilityRole="button"
+            style={{ flex: 1, minHeight: 44, justifyContent: 'center' }}
+            onPress={() => Alert.alert(title, preview)}
+          >
+            <Text style={styles.queueDockPreview} numberOfLines={1}>{index + 1}   {preview}</Text>
+          </Pressable>
+        ) : <Text style={styles.queueDockText} numberOfLines={1}>{preview}</Text>}
+        {showSteer && (onSteer === undefined || itemId !== undefined) && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={steerLabel}
+            accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
+            disabled={actionDisabled}
+            hitSlop={4}
+            onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
+            style={({ pressed }) => [
+              styles.queueDockSteerButton,
+              pressed && !actionDisabled && styles.queueDockSteerPressed,
+              actionDisabled && styles.queueDockSteerDisabled,
+            ]}
+          >
+            {pendingAction === 'steer'
+              ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
+              : <SteerIcon size={13} color={colors.ink} strokeWidth={2.4} />}
+            <Text style={styles.queueDockSteerText}>{steerLabel}</Text>
+          </Pressable>
+        )}
+        {itemId !== undefined && (
+          <IconButton
+            label={zhCN.chat.queueRemove}
+            icon={X}
+            dense
+            disabled={actionDisabled}
+            onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
+          />
+        )}
+      </View>
+    )
+  })
+
+  if (collapsible) {
+    const Chevron = expanded ? ChevronDown : ChevronUp
+    return (
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(value => !value)}
+          style={[styles.queueDockHeader, { minHeight: 36, paddingHorizontal: 8 }]}
+        >
+          <ListTree size={16} color={colors.muted} />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[styles.queueDockTitle, { flexShrink: 1 }]}>{title}</Text>
+          <Text style={styles.queueDockText} numberOfLines={1}>{expanded ? '' : items[0]?.preview}</Text>
+          <Chevron size={16} color={colors.muted} />
+        </Pressable>
+        {expanded && (
+          <ScrollView keyboardShouldPersistTaps="handled" nestedScrollEnabled style={{ maxHeight: 132, paddingHorizontal: 8 }}>
+            {rows()}
+          </ScrollView>
+        )}
+      </View>
+    )
+  }
   return (
-    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={zhCN.chat.queueTitle(items.length)}>
+    <View style={styles.queueDock} accessibilityRole="summary" accessibilityLabel={title}>
       <View style={styles.queueDockHeader}>
         <ListTree size={14} color={colors.muted} />
-        <Text style={styles.queueDockTitle}>{zhCN.chat.queueTitle(items.length)}</Text>
+        <Text style={styles.queueDockTitle}>{title}</Text>
       </View>
-      {items.map((item, index) => {
-        const itemId = item.id
-        const pendingAction = itemId === undefined ? undefined : pendingById[itemId]
-        const actionDisabled = disabled || itemId === undefined || pendingAction !== undefined
-        return (
-          <View key={itemId ?? `local:${index}`} style={styles.queueDockRow}>
-            <Text style={styles.queueDockText} numberOfLines={1}>{item.preview.trim().length > 0 ? item.preview.trim() : zhCN.chat.queuePending}</Text>
-            {showSteer && (onSteer === undefined || itemId !== undefined) && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={zhCN.chat.queueSteer}
-                accessibilityState={{ disabled: actionDisabled, busy: pendingAction === 'steer' }}
-                disabled={actionDisabled}
-                hitSlop={4}
-                onPress={() => { if (itemId !== undefined) void handleQueueAction(itemId, 'steer', item.rpcId) }}
-                style={({ pressed }) => [
-                  styles.queueDockSteerButton,
-                  pressed && !actionDisabled && styles.queueDockSteerPressed,
-                  actionDisabled && styles.queueDockSteerDisabled,
-                ]}
-              >
-                {pendingAction === 'steer'
-                  ? <ActivityIndicator size="small" color={colors.muted} style={{ transform: [{ scale: 0.7 }] }} />
-                  : <ArrowUp size={13} color={colors.ink} strokeWidth={2.4} />}
-                <Text style={styles.queueDockSteerText}>{zhCN.chat.queueSteer}</Text>
-              </Pressable>
-            )}
-            {itemId !== undefined && (
-              <IconButton
-                label={zhCN.chat.queueRemove}
-                icon={X}
-                dense
-                disabled={actionDisabled}
-                onPress={() => void handleQueueAction(itemId, 'remove', item.rpcId)}
-              />
-            )}
-          </View>
-        )
-      })}
+      {rows()}
     </View>
   )
 }

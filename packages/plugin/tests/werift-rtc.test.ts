@@ -22,6 +22,7 @@ import {
 } from '../src/native-rtc-helper.js'
 import {
   buildWeriftFactory,
+  detectBlockedHostAddresses,
   detectHostIpv4Candidates,
   shouldUseWeriftForLinuxLibc,
   loadNodeRtcFactory,
@@ -330,6 +331,50 @@ describe('werift RTC backend', () => {
     }, allowed)).toBe(true)
   })
 
+  it('keeps the Hyper-V external switch uplink and still filters its internal switches (#993)', () => {
+    expect(detectHostIpv4Candidates({
+      'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+      'vEthernet (WSL)': [ipv4('172.29.48.1')],
+      'vEthernet (WSL (Hyper-V firewall))': [ipv4('172.24.176.1')],
+      'vEthernet (Default Switch)': [ipv4('172.20.16.1')],
+    })).toEqual(['192.168.50.21'])
+
+    const blocked = detectBlockedHostAddresses({
+      'vEthernet (External Switch)': [ipv4('192.168.50.21')],
+      'vEthernet (WSL)': [ipv4('172.29.48.1')],
+    })
+    expect(blocked.has('192.168.50.21')).toBe(false)
+    expect(blocked.has('172.29.48.1')).toBe(true)
+
+    expect(detectHostIpv4Candidates({
+      veth0a1b2c3: [ipv4('10.88.0.2')],
+      vetha1b2c3d: [ipv4('10.89.0.2')],
+      eth0: [ipv4('192.168.50.10')],
+    })).toEqual(['192.168.50.10'])
+  })
+
+  it('requires a matching route for custom Hyper-V names without overriding internal switches', async () => {
+    const ip = '192.168.50.21'
+    const other = '192.168.50.22'
+    await runScenarios([
+      { name: 'Native LAN', routed: true, allowed: true },
+      { name: 'Lab', routed: false, allowed: false },
+      { name: 'Lab', routed: true, allowed: true },
+      { name: 'Internal Switch', routed: true, allowed: false },
+      { name: 'NAT', routed: true, allowed: false },
+      { name: 'WSL (Hyper-V firewall)', routed: true, allowed: false },
+      { name: 'Default Switch', routed: true, allowed: false },
+    ].map(({ name, routed, allowed }) => ({
+      name: `${name} routed=${routed}`,
+      run() {
+        const interfaces = { [`vEthernet (${name})`]: [ipv4(ip), ipv4(other)] }
+        const routes = routed ? [ip] : []
+        expect(detectHostIpv4Candidates(interfaces, routes)).toEqual(allowed ? [ip] : [])
+        expect(detectBlockedHostAddresses(interfaces, routes)).toEqual(new Set(allowed ? [other] : [ip, other]))
+      },
+    })))
+  })
+
   it('orders TURN urls for werift so TCP/TLS is not hidden behind UDP', () => {
     expect(orderIceServersForWerift([{
       urls: [
@@ -350,6 +395,38 @@ describe('werift RTC backend', () => {
       username: 'user',
       credential: 'secret',
     }])
+  })
+
+  it('passes empty and TURN-only iceServers to werift without injecting a default STUN server (#965)', () => {
+    CapturingWeriftPeerConnection.configs = []
+    const factory = buildWeriftFactory(
+      { RTCPeerConnection: CapturingWeriftPeerConnection },
+      { interfaces: { en7: [ipv4('192.168.50.10')] } },
+    )
+
+    factory.create({ iceServers: [] })
+    factory.create({
+      iceServers: [{
+        urls: 'turn:turn.example.test:3479?transport=udp',
+        username: 'user',
+        credential: 'secret',
+      }],
+    })
+
+    const configs = CapturingWeriftPeerConnection.configs as Array<{
+      iceServers?: Array<{ urls: string | string[] }>
+    }>
+    // The plugin layer must not add any STUN server of its own: an empty
+    // list stays empty (host candidates only) and a TURN-only list stays
+    // TURN-only. werift's built-in default STUN fallback is removed by
+    // patches/werift@0.26.0.patch; see #965.
+    expect(configs[0]?.iceServers).toEqual([])
+    expect(configs[1]?.iceServers).toEqual([{
+      urls: 'turn:turn.example.test:3479?transport=udp',
+      username: 'user',
+      credential: 'secret',
+    }])
+    expect(JSON.stringify(configs)).not.toContain('stun.l.google.com')
   })
 
   it('configures werift to let real interfaces race while blocking bad host pairs', () => {
@@ -475,6 +552,8 @@ describe('werift RTC backend', () => {
       'candidate:4 1 udp 2130706431 10.99.0.1 5003 typ host generation 0',
       'candidate:5 1 udp 2130706431 fd00:99::1 5004 typ host generation 0',
       'candidate:6 1 udp 2130706431 10.251.1.1 5005 typ host generation 0',
+      'candidate:17 1 udp 2130706431 192.168.50.22 5016 typ host generation 0',
+      'candidate:18 1 udp 2130706431 192.168.50.21 5017 typ host generation 0',
       'candidate:7 1 udp 2130706431 192.168.31.238 5006 typ host generation 0',
       'candidate:8 1 udp 2130706431 10.0.0.7 5007 typ host generation 0',
       'candidate:9 1 udp 2130706431 100.64.0.8 5008 typ host generation 0',
@@ -486,7 +565,7 @@ describe('werift RTC backend', () => {
       'candidate:15 1 udp 16777215 198.51.100.5 5014 typ relay raddr 0.0.0.0 rport 0',
       'candidate:16 1 udp 1853824767 203.0.113.9 5015 typ prflx raddr 10.99.0.1 rport 5003',
     ]
-    const expectedAllowed = candidateLines.slice(6)
+    const expectedAllowed = candidateLines.slice(7)
     const buildSdp = (lines: string[]) => [
       'v=0',
       'o=- 1 2 IN IP4 127.0.0.1',
@@ -529,7 +608,10 @@ describe('werift RTC backend', () => {
 
     const diagnostics: unknown[] = []
     const factory = wrapLocalCandidateFilterFactory(rawFactory, {
+      preferredHostIpv4Candidates: ['192.168.50.21'],
       interfaces: {
+        'vEthernet (Native LAN)': [ipv4('192.168.50.21')],
+        'vEthernet (Lab)': [ipv4('192.168.50.22')],
         Mihomo: [ipv4('10.99.0.1'), ipv4('198.18.0.1'), ipv6('fd00:99::1')],
         FlClash: [ipv4('198.18.0.2')],
         utun4: [ipv4('10.251.1.1')],
@@ -561,7 +643,7 @@ describe('werift RTC backend', () => {
       ...expectedAllowed.map(line => [{ candidate: { candidate: line, sdpMid: '0', sdpMLineIndex: 0 } }]),
       [{ candidate: null }],
     ])
-    expect(diagnostics.filter(event => (event as { type?: string }).type === 'local-candidate-filtered')).toHaveLength(18)
+    expect(diagnostics.filter(event => (event as { type?: string }).type === 'local-candidate-filtered')).toHaveLength(21)
     expect(diagnostics).toContainEqual({
       type: 'local-candidate-filtered',
       candidate: {

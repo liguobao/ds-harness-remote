@@ -1099,6 +1099,27 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
       }))
 
+    const saveHive = async (enabled: boolean): Promise<void> => {
+      if (busy || !writable) return
+      setBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        applyView(await props.control<PluginSettingsView>('settings.development.set', { hiveEnabled: enabled }))
+      } catch (reason) { reportError(reason) }
+      finally { setBusy(false) }
+    }
+
+    const hiveSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+      React.createElement('div', null,
+        React.createElement('strong', null, t('hiveTitle')),
+        React.createElement('p', null, t('hiveHint'))),
+      React.createElement('input', {
+        type: 'checkbox', role: 'switch', checked: settingsView?.config.hive?.enabled === true,
+        disabled: busy || !writable, 'aria-label': t('hiveTitle'),
+        onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
+      }))
+
     const acpEnabledCount = settingsView?.config.acp?.enabled === true
       ? acpBackends.filter(item => item.enabled && acpAvailability[item.id] === true).length
       : 0
@@ -1450,6 +1471,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               developmentSetting,
               sidebarEntrySetting,
               taskNotificationSetting,
+              hiveSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
@@ -1512,6 +1534,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               developmentSetting,
               sidebarEntrySetting,
               taskNotificationSetting,
+              hiveSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,

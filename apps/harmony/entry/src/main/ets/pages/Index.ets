@@ -261,6 +261,8 @@ struct Index {
   @State inSessionQuery: string = '';
   /** 被手工展开的长消息（item.id）。 */
   @State expandedMessages: string[] = [];
+  /** 被展开查看的思考过程（item.id）；默认折叠，像 Android/iOS 一样点开才看。 */
+  @State reasoningExpanded: string[] = [];
   @State workspacePathInput: string = '';
   @State workspaceNameDraft: string = '';
   @State promptDraftInput: string = '';
@@ -1608,6 +1610,19 @@ struct Index {
     return groups;
   }
 
+  /**
+   * 分组列表的 ForEach 键。ArkUI 对相同键会复用旧列表项（闭包里仍是旧的 SessionFolder），
+   * 所以键必须跟着分组的内容走：工作区快照晚到后会话从「默认」划走、工作区改名或树形层级变化，
+   * 都要让对应的分组重建，否则「默认」会一直显示旧成员表，直到切换页面重建列表才恢复。
+   */
+  private sessionFolderRenderKey(folder: SessionFolder): string {
+    const ids: string[] = [];
+    for (const session of folder.sessions) {
+      ids.push(session.sessionId);
+    }
+    return folder.key + '\u0000' + folder.title + '\u0000' + folder.depth + '\u0000' + ids.join(',');
+  }
+
   private sessionFolderExpanded(folder: SessionFolder): boolean {
     return !this.collapsedSessionGroups.includes(folder.key) &&
       (this.expandedSessionGroups.includes(folder.key) || folder.key === 'recent');
@@ -1651,6 +1666,28 @@ struct Index {
       return;
     }
     this.heartbeatExpanded = this.heartbeatExpanded.concat([item.id]);
+  }
+
+  private reasoningOpen(item: ChatItem): boolean {
+    return this.reasoningExpanded.includes(item.id);
+  }
+
+  private toggleReasoning(item: ChatItem): void {
+    if (this.reasoningOpen(item)) {
+      this.reasoningExpanded = this.reasoningExpanded.filter((id: string) => id !== item.id);
+      return;
+    }
+    this.reasoningExpanded = this.reasoningExpanded.concat([item.id]);
+  }
+
+  /** 还在等正文时，思考过程算“思考中”。 */
+  private reasoningActive(item: ChatItem): boolean {
+    return item.streaming && item.text.length === 0;
+  }
+
+  /** 折叠时的一行预览：压掉换行和多余空白。 */
+  private reasoningPreview(text: string): string {
+    return text.replace(/\s+/g, ' ').trim();
   }
 
   private messageImages(item: ChatItem): string[] {
@@ -5392,7 +5429,7 @@ struct Index {
               .borderRadius(22)
               .clip(true)
             }
-          }, (folder: SessionFolder) => folder.key)
+          }, (folder: SessionFolder) => this.sessionFolderRenderKey(folder))
         }
       }
       .layoutWeight(1)
@@ -7504,6 +7541,73 @@ struct Index {
     });
   }
 
+  /** 思考过程：默认折叠为一行卡片，点开才展开（对齐 Android/iOS 的 ReasoningDisclosure）。 */
+  @Builder
+  ReasoningCard(item: ChatItem) {
+    Column() {
+      Row({ space: 6 }) {
+        if (this.reasoningActive(item)) {
+          LoadingProgress()
+            .width(13)
+            .height(13)
+            .color(this.pal().primary)
+        } else {
+          Image($r('app.media.ic_zap'))
+            .width(13)
+            .height(13)
+            .fillColor(this.pal().text3)
+        }
+        Text(this.reasoningActive(item) ? this.tr('思考中') : this.tr('思考'))
+          .fontSize(this.fs(12))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.reasoningActive(item) ? this.pal().text : this.pal().text3)
+        if (!this.reasoningOpen(item)) {
+          Text('·')
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+          Text(this.reasoningPreview(item.reasoning))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+        } else {
+          Blank()
+        }
+        Image(this.reasoningOpen(item)
+          ? $r('app.media.ic_chevron_down') : $r('app.media.ic_chevron_right'))
+          .width(13)
+          .height(13)
+          .fillColor(this.pal().text3)
+      }
+      .width('100%')
+      .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+      .alignItems(VerticalAlign.Center)
+      .accessibilityText(this.reasoningOpen(item) ? this.tr('收起思考过程') : this.tr('展开思考过程'))
+      .onClick(() => {
+        this.toggleReasoning(item);
+      })
+      if (this.reasoningOpen(item)) {
+        Column() {
+          this.MarkdownText(item.reasoning, false, item.id)
+        }
+        .width('100%')
+        .margin({ left: 17 })
+        .padding({ left: 12, right: 10, top: 4, bottom: 10 })
+        .border({ width: { left: 1 }, color: this.pal().border })
+        .alignItems(HorizontalAlign.Start)
+      }
+    }
+    .width('100%')
+    .backgroundColor(this.reasoningActive(item) || this.reasoningOpen(item)
+      ? this.pal().chip : Color.Transparent)
+    .borderRadius(12)
+    .border({
+      width: this.reasoningActive(item) || this.reasoningOpen(item) ? 1 : 0,
+      color: this.pal().border
+    })
+  }
+
   @Builder
   AssistantRow(item: ChatItem) {
     Row() {
@@ -7518,17 +7622,7 @@ struct Index {
               .padding({ bottom: 5 })
           }
           if (item.reasoning.length > 0) {
-            Text(item.reasoning)
-              .fontSize(this.fs(12))
-              .fontColor(this.pal().text2)
-              .maxLines(8)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .textAlign(TextAlign.Start)
-              .copyOption(CopyOptions.LocalDevice)
-              .editMenuOptions(this.textEditMenuOptions(item.reasoning))
-              .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-                this.handleTextSelectionChange(item.id, selectionStart, selectionEnd);
-              })
+            this.ReasoningCard(item)
           }
           if (item.text.length > 0 && this.heartbeatBody(item).length > 0) {
             // 巡检心跳：默认只显示可读正文，标签原文折叠起来
@@ -9890,7 +9984,12 @@ function splitMdImages(body: string): MdSegment[] {
     if (urlEnd < 0) {
       break;
     }
-    const src: string = body.substring(labelEnd + 2, urlEnd).trim();
+    let src: string = body.substring(labelEnd + 2, urlEnd).trim();
+    // CommonMark 允许用尖括号包住地址（如 `![alt](<C:\path with spaces.png>)`）；
+    // 去掉尖括号，否则后续会把 `<...>` 整串当成主机路径去读。
+    if (src.startsWith('<') && src.endsWith('>')) {
+      src = src.substring(1, src.length - 1).trim();
+    }
     if (src.length === 0) {
       cursor = urlEnd + 1;
       continue;
@@ -9935,6 +10034,145 @@ function appendMarkdownTableRow(table: MdLine, cells: string[]): void {
 }
 
 /** 把 Markdown 拆成可渲染的行，并去掉会裸露的标记符号。 */
+/** CommonMark 允许 `[x](<path>)` / `![x](<path>)`：地址外层尖括号要去掉。 */
+function stripLinkBrackets(url: string): string {
+  const trimmed: string = url.trim();
+  if (trimmed.length > 2 && trimmed.startsWith('<') && trimmed.endsWith('>')) {
+    return trimmed.substring(1, trimmed.length - 1).trim();
+  }
+  return trimmed;
+}
+
+/** 正文里的裸本地文件路径：`<D:/x/a.html>` 或 `D:\x\a.html`（必须带扩展名）。 */
+class BarePathHit {
+  start: number = 0;
+  end: number = 0;
+  url: string = '';
+  name: string = '';
+}
+
+class LinkTextRange {
+  start: number = 0;
+  end: number = 0;
+}
+
+/** 已有 URL / Markdown 链接覆盖的文本范围：这些范围里的内容不能再当成裸本地路径。 */
+function protectedLinkRanges(text: string): LinkTextRange[] {
+  const ranges: LinkTextRange[] = [];
+  const markdown: RegExp = /\[[^\]]+\]\((<[^>\n]+>|[^)\s]+)\)/g;
+  let md: RegExpExecArray | null = markdown.exec(text);
+  while (md !== null) {
+    const range: LinkTextRange = new LinkTextRange();
+    range.start = md.index;
+    range.end = md.index + md[0].length;
+    ranges.push(range);
+    md = markdown.exec(text);
+  }
+  const url: RegExp = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"'`，。；、（）]+/g;
+  let u: RegExpExecArray | null = url.exec(text);
+  while (u !== null) {
+    const range: LinkTextRange = new LinkTextRange();
+    range.start = u.index;
+    range.end = u.index + u[0].length;
+    ranges.push(range);
+    u = url.exec(text);
+  }
+  return ranges;
+}
+
+function inProtectedLinkRange(ranges: LinkTextRange[], start: number, end: number): boolean {
+  for (const range of ranges) {
+    if (start < range.end && end > range.start) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findBareLocalPaths(text: string): BarePathHit[] {
+  const out: BarePathHit[] = [];
+  // 盘符左边界：URL 的 https://… 里最后一个 s 不能当成 S: 盘符。
+  const protectedRanges: LinkTextRange[] = protectedLinkRanges(text);
+  const pattern: RegExp = /<((?:[A-Za-z]:[\\/]|\/)[^<>\n]+)>|(?<![A-Za-z0-9])([A-Za-z]:[\\/][^\s，。；、（）()<>"'“”‘’]+)/g;
+  let match: RegExpExecArray | null = pattern.exec(text);
+  while (match !== null) {
+    const wrapped: boolean = match[1] !== undefined;
+    const url: string = wrapped ? match[1] : match[2];
+    if (inProtectedLinkRange(protectedRanges, match.index, match.index + match[0].length)) {
+      match = pattern.exec(text);
+      continue;
+    }
+    const barePath: string = url.replace(/:\d+(?::\d+)?$/, '');
+    const dot: number = barePath.lastIndexOf('.');
+    const slash: number = Math.max(barePath.lastIndexOf('/'), barePath.lastIndexOf('\\'));
+    const hasExt: boolean = dot > slash && /^[A-Za-z0-9]{1,10}$/.test(barePath.substring(dot + 1));
+    if (hasExt && parseLocalFileLink(url) !== undefined) {
+      let start: number = match.index;
+      let end: number = match.index + match[0].length;
+      // 连包裹它的括号一起去掉，避免留下空括号。
+      const before: string = start > 0 ? text.substring(start - 1, start) : '';
+      const after: string = end < text.length ? text.substring(end, end + 1) : '';
+      if ((before === '（' && after === '）') || (before === '(' && after === ')')) {
+        start -= 1;
+        end += 1;
+      }
+      const hit: BarePathHit = new BarePathHit();
+      hit.start = start;
+      hit.end = end;
+      hit.url = url;
+      hit.name = slash >= 0 ? barePath.substring(slash + 1) : barePath;
+      out.push(hit);
+    }
+    match = pattern.exec(text);
+  }
+  return out;
+}
+
+/** 行内代码（`...`）中的路径/链接是示例，不应当成可打开的文件。先替换成占位符，解析完再还原。 */
+class CodeSpanShield {
+  text: string = '';
+  values: string[] = [];
+}
+
+function protectCodeSpans(text: string): CodeSpanShield {
+  const shield: CodeSpanShield = new CodeSpanShield();
+  let result: string = '';
+  let cursor: number = 0;
+  let index: number = 0;
+  while (cursor < text.length) {
+    const open: number = text.indexOf('`', cursor);
+    if (open < 0) {
+      result += text.substring(cursor);
+      break;
+    }
+    const close: number = text.indexOf('`', open + 1);
+    if (close < 0) {
+      result += text.substring(cursor);
+      break;
+    }
+    result += text.substring(cursor, open);
+    shield.values.push(text.substring(open + 1, close));
+    result += '\uE000' + index + '\uE001';
+    index += 1;
+    cursor = close + 1;
+  }
+  shield.text = result;
+  return shield;
+}
+
+function restoreCodeSpans(lines: MdLine[], from: number, shield: CodeSpanShield): void {
+  if (shield.values.length === 0) {
+    return;
+  }
+  for (let i = from; i < lines.length; i++) {
+    let value: string = lines[i].text;
+    for (let j = 0; j < shield.values.length; j++) {
+      value = value.split('\uE000' + j + '\uE001').join(shield.values[j]);
+    }
+    lines[i].text = value;
+  }
+}
+
 function markdownLines(source: string, streaming: boolean = false): MdLine[] {
   const out: MdLine[] = [];
   const effectiveSource: string = streaming ? source + STREAMING_CURSOR : source;
@@ -9993,7 +10231,8 @@ function markdownLines(source: string, streaming: boolean = false): MdLine[] {
       entry.bullet = true;
       body = body.substring(2);
     }
-    body = body.split('`').join('');
+    const codeShield: CodeSpanShield = protectCodeSpans(body);
+    body = codeShield.text;
     body = body.split('**').join('');
     body = body.split('__').join('');
     // 图片单独出行：文字段沿用当前标记（标题/列表），图片段单独成行
@@ -10014,40 +10253,74 @@ function markdownLines(source: string, streaming: boolean = false): MdLine[] {
       textLine.heading = entry.heading;
       textLine.bullet = entry.bullet;
       // 本地文件链接渲染成文件卡片；普通链接保持「整行可点 / 行内降级」两种旧行为。
-      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)$/);
       if (wholeLink !== null) {
-        if (parseLocalFileLink(wholeLink[2]) !== undefined) {
+        const wholeUrl: string = stripLinkBrackets(wholeLink[2]);
+        if (parseLocalFileLink(wholeUrl) !== undefined) {
           const card: MdLine = new MdLine();
           card.fileCard = true;
-          card.linkUrl = wholeLink[2];
+          card.linkUrl = wholeUrl;
           card.text = wholeLink[1];
           out.push(card);
           continue;
         }
-        textLine.linkUrl = wholeLink[2];
+        textLine.linkUrl = wholeUrl;
         textLine.text = wholeLink[1];
       } else {
-        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\(([^)\s]+)\)/);
-        if (inlineLink !== null && parseLocalFileLink(inlineLink[2]) !== undefined) {
-          const before: string = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, '$1');
+        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/);
+        if (inlineLink !== null && parseLocalFileLink(stripLinkBrackets(inlineLink[2])) !== undefined) {
+          const before: string = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g, '$1');
           if (before.length > 0) {
             textLine.text = before;
             out.push(textLine);
           }
           const card: MdLine = new MdLine();
           card.fileCard = true;
-          card.linkUrl = inlineLink[2];
+          card.linkUrl = stripLinkBrackets(inlineLink[2]);
           card.text = inlineLink[1];
           out.push(card);
           continue;
         }
-        textLine.text = segment.text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,
+        // 正文里直接写出的本地路径（如「打开 HTML（<D:/x/index.html>）」）也识别成文件卡片。
+        const bareHits: BarePathHit[] = findBareLocalPaths(segment.text);
+        if (bareHits.length > 0) {
+          let cursor: number = 0;
+          let firstText: boolean = true;
+          for (const hit of bareHits) {
+            const beforeText: string = segment.text.substring(cursor, hit.start).trim();
+            if (beforeText.length > 0) {
+              const partLine: MdLine = new MdLine();
+              if (firstText) {
+                partLine.heading = entry.heading;
+                partLine.bullet = entry.bullet;
+              }
+              partLine.text = beforeText;
+              out.push(partLine);
+              firstText = false;
+            }
+            const card: MdLine = new MdLine();
+            card.fileCard = true;
+            card.linkUrl = hit.url;
+            card.text = hit.name;
+            out.push(card);
+            cursor = hit.end;
+          }
+          const tail: string = segment.text.substring(cursor).trim();
+          if (tail.length > 0) {
+            const tailLine: MdLine = new MdLine();
+            tailLine.text = tail;
+            out.push(tailLine);
+          }
+          continue;
+        }
+        textLine.text = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g,
           (match: string, label: string, url: string) => `${label}（${url}）`);
       }
       if (textLine.text.length > 0) {
         out.push(textLine);
       }
     }
+    restoreCodeSpans(out, pushedStart, codeShield);
     if (streaming && index === lastRawIndex && out.length > pushedStart) {
       out[out.length - 1].hasStreamingCursor = true;
     }

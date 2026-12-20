@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../../ui/copy-text'
 import type {
   WorkspaceGitFileEntry,
   WorkspaceGitTurnSummary,
@@ -14,7 +14,7 @@ import {
   type ParsedDiffHunk,
 } from '../../lib/unified-diff'
 import { strings as t } from '../../locales/i18n'
-import { triggerLightHaptic } from '../../ui/haptics'
+import { triggerLightHaptic, triggerSelectionHaptic } from '../../ui/haptics'
 import {
   EMPTY_COMMENTS,
   mapCommentsToHunks,
@@ -205,7 +205,7 @@ export function useChangesReviewState({
 
   const handleCopyPath = useCallback(async (filePath: string) => {
     try {
-      await Clipboard.setStringAsync(filePath)
+      await copyText(filePath)
       setCopiedPath(true)
       clearCopyTimer()
       copyTimerRef.current = setTimeout(() => {
@@ -218,7 +218,7 @@ export function useChangesReviewState({
   }, [clearCopyTimer])
 
   const handleToggleLine = useCallback((hunkIndex: number, lineIndex: number) => {
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     setSelection(current => {
       if (current === undefined || current.hunkIndex !== hunkIndex) {
         return { hunkIndex, anchorIndex: lineIndex, focusIndex: lineIndex }
@@ -260,7 +260,6 @@ export function useChangesReviewState({
   }, [])
 
   const openTurnDrawer = useCallback(() => {
-    triggerLightHaptic()
     setDraftDrawerOpen(false)
     setCommentDrawer(undefined)
     setTurnDrawerOpen(true)
@@ -302,7 +301,6 @@ export function useChangesReviewState({
     if (reviewComments.length === 0 || onSubmitReviewComments === undefined || submittingReview) return
     const prompt = formatDiffReviewPrompt(reviewComments, t.tools.changesReviewPromptHeader)
     if (prompt.length === 0) return
-    triggerLightHaptic()
     Keyboard.dismiss()
     setSubmittingReview(true)
     try {
@@ -334,7 +332,7 @@ export function useChangesReviewState({
   }, [])
 
   const toggleWrap = useCallback(() => {
-    triggerLightHaptic()
+    triggerSelectionHaptic()
     setWrap(current => !current)
   }, [])
 

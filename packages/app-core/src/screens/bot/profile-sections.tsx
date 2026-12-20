@@ -470,7 +470,7 @@ export function BotDetailSections({
             style={({ pressed }) => [
               styles.cardRow,
               pressed && styles.cardRowPressed,
-              (busy || Boolean(state.readOnly)) && { opacity: 0.45 },
+              (busy || Boolean(state.readOnly)) && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
             ]}
           >
             <Trash2 size={19} color={colors.danger} />
@@ -629,7 +629,7 @@ export function RoomDetailSections({
           style={({ pressed }) => [
             styles.cardRow,
             pressed && styles.cardRowPressed,
-            (busy || Boolean(state.readOnly)) && { opacity: 0.45 },
+            (busy || Boolean(state.readOnly)) && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 },
           ]}
         >
           <Trash2 size={19} color={colors.danger} />

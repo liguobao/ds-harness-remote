@@ -1,3 +1,4 @@
+import { heartbeatMessageBody } from '../ui/heartbeat-message'
 import type { ChatItem, ChatMessage, ToolActivity } from '../types'
 import { commandDescription, isCommandTool } from '../lib/command-description'
 import { hasVisibleMessageText } from '../state/event-reducer'
@@ -65,6 +66,30 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
     }
   }
   return segments
+}
+
+/** Use one visible process section so a user row always bounds the copied reply. */
+function turnResponses(items: readonly ChatItem[]): ChatMessage[] {
+  const parts: ChatMessage[] = []
+  for (const item of items) {
+    if (item.kind === 'message' && item.role === 'assistant' && hasVisibleMessageText(item.text)) {
+      parts.push(item)
+    }
+  }
+  return parts
+}
+
+export function turnResponseText(items: readonly ChatItem[]): string {
+  return turnResponses(items).map(item => item.text).join('\n\n')
+}
+
+/** Resolve lazily on long press. Rendered responses are copies of the stored messages. */
+export function turnSelectionParts(items: readonly ChatItem[], messageId: string) {
+  const responses = turnResponses(items)
+  return {
+    parts: responses.map(item => heartbeatMessageBody(item.text, 'assistant') ?? item.text),
+    index: responses.findIndex(item => item.id === messageId),
+  }
 }
 
 /**
@@ -197,6 +222,34 @@ export function aggregateTurnUsageByTurn(items: readonly ChatItem[]): Map<string
     if (usage !== undefined) aggregated.set(turn, usage)
   }
   return aggregated
+}
+
+/** Keep FlatList's render callback stable when only reply text changes. */
+export function createTurnUsageSelector() {
+  let previous: Pick<ChatMessage, 'turn' | 'usage'>[] = []
+  let totals = new Map<string, NonNullable<ChatMessage['usage']>>()
+  return (items: readonly ChatItem[]) => {
+    let index = 0
+    for (const item of items) {
+      if (item.kind !== 'message' || item.role !== 'assistant' || item.context || !item.usage) continue
+      const old = previous[index]
+      if (!old || (item.turn ?? item.replyGroup) !== old.turn || !sameUsage(item.usage, old.usage)) {
+        index = -1
+        break
+      }
+      index++
+    }
+    if (index !== previous.length) {
+      totals = aggregateTurnUsageByTurn(items)
+      previous = []
+      for (const item of items) {
+        if (item.kind === 'message' && item.role === 'assistant' && !item.context && item.usage) {
+          previous.push({ turn: item.turn ?? item.replyGroup, usage: item.usage })
+        }
+      }
+    }
+    return totals
+  }
 }
 
 export type ProcessActivity = 'thinking' | 'read' | 'readImage' | 'write' | 'search' | 'edit' | 'commands'

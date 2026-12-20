@@ -221,11 +221,11 @@ function Tasks({ tree, plan, view, select, choose }: Selection & {
     ListHeaderComponent={<View style={styles.section}>
       {view.trees.length > 1 && <Choices items={view.trees} selected={tree.id} choose={choose} revealSelected />}
       <View style={styles.line}>
-        <Text selectable style={styles.name}>{tree.title}</Text>
+        <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.name}>{tree.title}</Text>
         {plan?.measure && <Text style={styles.bold}>{percent(plan.measure.done)}</Text>}
       </View>
       {plan?.measure && <Meter flow measure={plan.measure} />}
-      {!!tree.description && <Text selectable style={styles.small}>{tree.description}</Text>}
+      {!!tree.description && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{tree.description}</Text>}
     </View>}
     ListEmptyComponent={<Text style={styles.hint}>{plan ? strings.timeline.noTasks : strings.timeline.unavailable}</Text>}
     ListFooterComponent={discussion.length ? <Discussion notes={discussion} /> : null}
@@ -289,6 +289,7 @@ function Reports({ rows, view, select }: Selection & { rows: Report[] }) {
 }
 
 function Discussion({ notes }: { notes: ReturnType<typeof readDiscussion> }) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const copy = strings.timeline
   // A single note + reply can contain 8,000 characters. Keep the embedded
@@ -304,8 +305,8 @@ function Discussion({ notes }: { notes: ReturnType<typeof readDiscussion> }) {
     <Choices items={pages} selected={String(start / pageSize)} choose={setPage} />
     {notes.slice(start, start + pageSize).map((note, index) => <View key={index} style={styles.section}>
       <Text style={styles.caption}>{stamp(note.at)}</Text>
-      <Text selectable style={styles.small}>{note.text}</Text>
-      {!!note.reply && <Text selectable style={styles.small}>{copy.reply} · {note.reply}</Text>}
+      <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{note.text}</Text>
+      {!!note.reply && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{copy.reply} · {note.reply}</Text>}
     </View>)}
   </View>
 }
@@ -313,6 +314,7 @@ function Discussion({ notes }: { notes: ReturnType<typeof readDiscussion> }) {
 function Details({ target, task, report, view }: {
   target: TimelineTarget; task?: TimelineTask; report?: Report; view: TimelineView
 }) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createStyles)
   const copy = strings.timeline
   const history = useMemo(() => readHistory(task?.history ?? []), [task])
@@ -325,17 +327,17 @@ function Details({ target, task, report, view }: {
   return <FlatList data={history} keyExtractor={(_, index) => String(index)}
     ListHeaderComponent={<View style={styles.section}>
       {task && <>
-        <Text selectable style={styles.bold}>{task.title}</Text>
+        <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.bold}>{task.title}</Text>
         <Text style={styles.caption}>{[task.priority, phase(task.status), task.measure && percent(task.measure.done),
           task.steps?.join('/')].filter(Boolean).join(' · ')}</Text>
         {task.measure && <Meter measure={task.measure} />}
         {[task.description, task.note, task.details].map((line, index) => line
-          ? <Text key={index} selectable style={styles.small}>{line}</Text> : null)}
+          ? <Text key={index} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{line}</Text> : null)}
       </>}
       {report && <Text style={styles.caption}>{period(report)}</Text>}
       {groups?.map(group => group.items?.length === 0 ? null : <View style={styles.section} key={group.title}>
         <Text style={styles.bold}>{group.title}</Text>
-        {group.items?.map((line, index) => <Text key={index} selectable style={styles.small}>{line}</Text>)
+        {group.items?.map((line, index) => <Text key={index} selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{line}</Text>)
           ?? <Text style={styles.hint}>{copy.unavailable}</Text>}
       </View>)}
       {!!discussion.length && <Discussion notes={discussion} />}
@@ -344,7 +346,7 @@ function Details({ target, task, report, view }: {
     </View>}
     renderItem={({ item }) => <View style={styles.section}>
       <Text style={styles.caption}>{[stamp(item.at), item.progress, phase(item.status)].filter(Boolean).join(' · ')}</Text>
-      <Text selectable style={styles.small}>{[item.title, item.note, item.details].filter(Boolean).join(' · ')}</Text>
+      <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.small}>{[item.title, item.note, item.details].filter(Boolean).join(' · ')}</Text>
     </View>}
   />
 }
@@ -354,10 +356,10 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   grow: { flex: 1, gap: spacing.xxs },
   pill: { backgroundColor: colors.surfaceMuted ?? colors.card, paddingHorizontal: spacing.sm,
     paddingVertical: 5, borderRadius: radius.pill, minHeight: 32, justifyContent: 'center',
-    borderColor: colors.separator, borderWidth: StyleSheet.hairlineWidth },
+    borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth },
   card: { backgroundColor: colors.card, borderRadius: radius.lg, borderWidth: colors.outlineWidth, borderColor: colors.outline, padding: spacing.sm, gap: spacing.xs },
   label: { ...font.caption, color: colors.ink, fontWeight: '600' },
-  pressed: { opacity: 0.65 },
+  pressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.65 },
   body: { flex: 1, gap: spacing.xs },
   sheet: { height: '82%' },
   heading: { ...font.heading, flex: 1, color: colors.ink },
@@ -370,7 +372,7 @@ const createStyles = (colors: ThemeColors) => StyleSheet.create({
   track: { height: 6, borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.border, flexDirection: 'row' },
   flow: { position: 'absolute', left: 0, top: 0, bottom: 0, overflow: 'hidden' },
   icon: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+  row: { flexDirection: 'row', alignItems: 'center', borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
   action: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.sm, gap: spacing.xs },
   entry: { flex: 1, gap: spacing.xs, paddingVertical: spacing.sm },
   tabs: { flexDirection: 'row', backgroundColor: colors.surfaceStrong, padding: spacing.xxs, borderRadius: radius.md },

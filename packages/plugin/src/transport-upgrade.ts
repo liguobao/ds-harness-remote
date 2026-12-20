@@ -19,6 +19,7 @@ import {
   type RtcPeerConnectionFactory,
 } from '@ds-harness-remote/webrtc'
 import type { SafeLogger } from './logging.js'
+import { warnIfNoStunIceServer } from './ice-servers.js'
 import { RpcError } from './safe-error.js'
 
 export { TRANSPORT_UPGRADE_CAPABILITY, wrapUpgradedTransportFrame, unwrapUpgradedTransportFrame, type TransportTier }
@@ -99,11 +100,19 @@ export class TransportUpgradeHost {
       throw new RpcError('CAPABILITY_NOT_SUPPORTED', 'WebRTC is unavailable on this Host.')
     }
     let iceServers: RtcIceServer[] = []
+    let iceFetchFailed = false
     try {
       iceServers = await this.options.fetchIceServers(this.options.connectionId)
     } catch {
+      iceFetchFailed = true
       iceServers = []
     }
+    // Empty / TURN-only lists must not silently fall back to a hardcoded
+    // public STUN server in the RTC backend (#965).
+    warnIfNoStunIceServer(this.options.logger, iceServers, {
+      attempt: 'transport-upgrade',
+      reason: iceFetchFailed ? 'fetch-failed' : undefined,
+    })
     if (this.closed || epoch !== this.offerEpoch) {
       throw new RpcError('REQUEST_CONFLICT', 'Transport upgrade offer was superseded.')
     }

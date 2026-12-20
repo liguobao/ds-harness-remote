@@ -85,7 +85,7 @@ export function ChangesControlsBar({
         accessibilityRole="tablist"
         style={[
           styles.modeCapsuleTrack,
-          { backgroundColor: colors.surfaceStrong, borderColor: colors.separator },
+          { backgroundColor: colors.surfaceStrong, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
         ]}
       >
         <Animated.View
@@ -94,7 +94,7 @@ export function ChangesControlsBar({
             styles.modeCapsuleIndicator,
             {
               backgroundColor: colors.card,
-              borderColor: colors.border,
+              borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               left: modeIndicatorX,
               width: modeIndicatorW,
             },
@@ -124,7 +124,7 @@ export function ChangesControlsBar({
               onPress={() => onModeChange(option.id)}
               style={({ pressed }) => [
                 styles.modeCapsuleOption,
-                pressed && !active && styles.pressed,
+                pressed && !active && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <Text
@@ -156,7 +156,7 @@ export function ChangesControlsBar({
               borderColor: turnDrawerOpen ? colors.primary : colors.border,
             },
             elevationStyle(colors, 1),
-            pressed && styles.pressed,
+            pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
           ]}
         >
           <Text

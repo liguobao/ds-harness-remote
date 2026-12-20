@@ -624,13 +624,34 @@ describe('useSessionRouting', () => {
     vi.clearAllMocks()
     const onlineDevice = makeDevice({ deviceId: 'host-online', online: true, trusted: true })
     routing.openDevice(onlineDevice)
-    expect(push).toHaveBeenCalledWith({ name: 'connecting', deviceId: 'host-online' })
+    expect(push).toHaveBeenCalledWith({ name: 'connecting', deviceId: 'host-online', manual: true })
 
     // 4. Untrusted device pushes device detail.
     vi.clearAllMocks()
     const untrusted = makeDevice({ deviceId: 'host-untrusted', online: true, trusted: false })
     routing.openDevice(untrusted)
     expect(push).toHaveBeenCalledWith({ name: 'device', deviceId: 'host-untrusted' })
+  })
+
+  it('marks attention-driven host switches as manual connections', () => {
+    const push = vi.fn()
+    const routing = hookHarness.flush(() =>
+      useSessionRouting({
+        push,
+        reset: vi.fn(),
+        goHomeChat: vi.fn(),
+        routeRef: { current: { name: 'chat' } as AppRoute },
+        setHostSwitcherOpen: vi.fn(),
+      }),
+    )
+    routing.handleSwitchAttentionHost(makeDevice({ deviceId: 'host-2', online: true, trusted: true }))
+    expect(push).toHaveBeenCalledWith({
+      name: 'connecting',
+      deviceId: 'host-2',
+      sheet: true,
+      manual: true,
+      openAttentionInbox: true,
+    })
   })
 
   it('guards openKnownSession against stale async revisions and supports bot/agent modes', async () => {

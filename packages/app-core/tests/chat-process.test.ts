@@ -3,16 +3,20 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import {
   aggregateTurnUsage,
   aggregateTurnUsageByTurn,
+  createTurnUsageSelector,
   processDetail,
   processSegments,
   processSummary,
   resolveUncachedInputTokens,
   shouldShowTurnResponseActions,
   toolActivity,
+  turnResponseText,
+  turnSelectionParts,
   type ProcessActivity,
 } from '../src/screens/chat-process'
 import enUS from '../src/locales/en-US'
 import { applyCursorFrame } from '../src/services/cursor'
+import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
 
@@ -50,6 +54,36 @@ function event(type: string, seq: number, data: Record<string, unknown>): { even
 }
 
 describe('chat process turn footer & usage aggregation', () => {
+  it('keeps the originating response index across tools and hidden reasoning while streaming', () => {
+    const items = [
+      assistant('first', { text: '**同一句话**' }),
+      tool('run'),
+      assistant('thinking', { reasoning: 'private' }),
+      assistant('middle', { text: '同一句话' }),
+      tool('finish'),
+      assistant('last', { text: '最后一段', streaming: true }),
+    ]
+    const { parts, index } = turnSelectionParts(items, 'middle')
+    expect(index).toBe(1)
+    expect(parts).toEqual(['**同一句话**', '同一句话', '最后一段'])
+    expect(parts.join('\n\n')).toBe(turnResponseText(items))
+  })
+
+  it('keeps Markdown intact and respects user boundaries even when a turn ID is reused', () => {
+    const code = '```ts\nconst n = 1\n```'
+    const sections = chatSections([
+      assistant('previous', { text: 'previous reply' }),
+      assistant('user', { role: 'user', text: 'question' }),
+      assistant('intro', { text: '**Example**' }),
+      tool('run'),
+      assistant('silent', { reasoning: 'private', text: '  ' }),
+      assistant('code', { text: code }),
+      assistant('end', { text: 'Done' }),
+    ])
+    expect(sections.flatMap(section => section.kind === 'process' ? [turnResponseText(section.items)] : []))
+      .toEqual(['previous reply', ['**Example**', code, 'Done'].join('\n\n')])
+  })
+
   it('shows turn actions only on the final response of a settled turn across multi-step scenarios', async () => {
     await runScenarios([
       {
@@ -67,6 +101,7 @@ describe('chat process turn footer & usage aggregation', () => {
               turnEnd: { reason: 'completed', time: 3000 },
             }),
           ]
+          expect(turnResponseText(items)).toBe('我查一下这个名字。\n\n查到了，这是最终结论。')
           const segments = processSegments(items)
           const lastResponseIndex = segments.map(s => s.kind).lastIndexOf('response')
           expect(segments.map(s => s.kind)).toEqual(['activity', 'response', 'activity', 'response'])
@@ -346,4 +381,18 @@ describe('chat process turn footer & usage aggregation', () => {
     expect(responseImages([response, { ...baseTool, images: [imageB] }])?.map(image => image.attachmentId))
       .toEqual(['image-b'])
   })
+})
+
+it('keeps turn totals stable through text deltas and invalidates on silent usage, reassignment and removal', () => {
+  const select = createTurnUsageSelector()
+  const usage = { inputTokens: 10, outputTokens: 1 }
+  const answer = assistant('a', { usage })
+  const first = select([answer])
+  expect(select([{ ...answer, text: 'next', usage: { ...usage } }])).toBe(first)
+  const silent = assistant('b', { usageOnly: true, usage })
+  expect(select([answer, silent]).get('1')?.inputTokens).toBe(20)
+  expect(select([answer, { ...silent, turn: '2' }]).get('2')).toEqual(usage)
+  expect(select([{ ...answer, usage: { ...usage, outputTokens: 3 } }]).get('1')?.outputTokens).toBe(3)
+  expect(select([]).size).toBe(0)
+  expect(first.get('1')).toEqual(usage)
 })

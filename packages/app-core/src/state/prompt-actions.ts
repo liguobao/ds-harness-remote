@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from '../ui/haptics'
 import { friendlyError, isApprovalNotFoundError, isQueueItemNotFoundError } from '../lib/errors'
 import { strings as zhCN } from '../locales/i18n'
 import { codexGoalFrame, codexThreadId, readCodexHistoryPage } from '../services/codex'
@@ -25,6 +25,10 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
   'sendMessage' | 'updateQueueItem' | 'retrySendMessage' | 'stopSession' | 'cancelCompaction' | 'respondApproval' | 'respondQuestion'> {
   const { get, set, runtime } = access
   let stopOperation = 0
+  const isCurrentHapticTarget = (sessionId: string, connectionGeneration: number, sessionLoadGeneration: number) =>
+    runtime.connectionGeneration === connectionGeneration
+    && runtime.sessionLoadGeneration === sessionLoadGeneration
+    && get().selectedSession?.sessionId === sessionId
   return {
     async sendMessage(input, images = [], reuseRpcId, files = []) {
       const target = validateSendPreconditions(access, input, images, files)
@@ -231,6 +235,8 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
     async respondApproval(itemId, outcome, sessionId) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
+      const connectionGeneration = runtime.connectionGeneration
+      const sessionLoadGeneration = runtime.sessionLoadGeneration
       set({ busyAction: `approval:${itemId}`, error: undefined })
       const item = get().messages[sessionId]?.find(value => value.kind === 'approval' && value.id === itemId)
       try {
@@ -254,9 +260,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
           messages: mapApprovalOutcome(state.messages, item.sessionId, itemId, outcome),
           busyAction: undefined,
         }))
-        await Haptics.notificationAsync(outcome === 'rejected'
-          ? Haptics.NotificationFeedbackType.Warning
-          : Haptics.NotificationFeedbackType.Success)
+        if (isCurrentHapticTarget(item.sessionId, connectionGeneration, sessionLoadGeneration)) triggerLightHaptic()
       } catch (error) {
         if (isApprovalNotFoundError(error)) {
           set(state => {
@@ -272,6 +276,8 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
     async respondQuestion(itemId, selected, custom) {
       runtime.flushPendingMuxFrames()
       runtime.flushPendingCursorFrames()
+      const connectionGeneration = runtime.connectionGeneration
+      const sessionLoadGeneration = runtime.sessionLoadGeneration
       set({ busyAction: `question:${itemId}`, error: undefined })
       try {
         const item = findQuestion(get().messages, itemId)
@@ -303,7 +309,7 @@ export function createPromptActions(access: SessionAccess): Pick<AppState,
             busyAction: undefined,
           }))
         }
-        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        if (isCurrentHapticTarget(item.sessionId, connectionGeneration, sessionLoadGeneration)) triggerLightHaptic()
       } catch (error) {
         set({ busyAction: undefined, error: friendlyError(error) })
       }
