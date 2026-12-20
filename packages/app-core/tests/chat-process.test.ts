@@ -10,10 +10,12 @@ import {
   resolveUncachedInputTokens,
   shouldShowTurnResponseActions,
   toolActivity,
+  turnResponseText,
   type ProcessActivity,
 } from '../src/screens/chat-process'
 import enUS from '../src/locales/en-US'
 import { applyCursorFrame } from '../src/services/cursor'
+import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
 import type { ChatItem, ChatMessage, NativeSessionEvent, ToolActivity } from '../src/types'
 
@@ -51,6 +53,21 @@ function event(type: string, seq: number, data: Record<string, unknown>): { even
 }
 
 describe('chat process turn footer & usage aggregation', () => {
+  it('keeps Markdown intact and respects user boundaries even when a turn ID is reused', () => {
+    const code = '```ts\nconst n = 1\n```'
+    const sections = chatSections([
+      assistant('previous', { text: 'previous reply' }),
+      assistant('user', { role: 'user', text: 'question' }),
+      assistant('intro', { text: '**Example**' }),
+      tool('run'),
+      assistant('silent', { reasoning: 'private', text: '  ' }),
+      assistant('code', { text: code }),
+      assistant('end', { text: 'Done' }),
+    ])
+    expect(sections.flatMap(section => section.kind === 'process' ? [turnResponseText(section.items)] : []))
+      .toEqual(['previous reply', ['**Example**', code, 'Done'].join('\n\n')])
+  })
+
   it('shows turn actions only on the final response of a settled turn across multi-step scenarios', async () => {
     await runScenarios([
       {
@@ -68,6 +85,7 @@ describe('chat process turn footer & usage aggregation', () => {
               turnEnd: { reason: 'completed', time: 3000 },
             }),
           ]
+          expect(turnResponseText(items)).toBe('我查一下这个名字。\n\n查到了，这是最终结论。')
           const segments = processSegments(items)
           const lastResponseIndex = segments.map(s => s.kind).lastIndexOf('response')
           expect(segments.map(s => s.kind)).toEqual(['activity', 'response', 'activity', 'response'])

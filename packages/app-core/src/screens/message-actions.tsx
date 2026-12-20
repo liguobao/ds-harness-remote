@@ -163,7 +163,11 @@ export function TurnUsageModal({
 /** Mutating icons only change after the official Host write has been read back. */
 export const BotMessageActionsContext = createContext(false)
 
-export const MessageActions = memo(function MessageActions({ item, hideTime }: { item: ChatMessage; hideTime?: boolean }) {
+export const MessageActions = memo(function MessageActions({ item, hideTime, actionText = item.text }: {
+  item: ChatMessage
+  hideTime?: boolean
+  actionText?: string
+}) {
   const { colors } = useTheme()
   const user = item.role === 'user'
   const botConversation = useContext(BotMessageActionsContext)
@@ -203,9 +207,9 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
   const report = () => Alert.alert(strings.messageActions.failed, useAppStore.getState().error ?? strings.messageActions.unavailable)
 
   const handleCopy = () => {
-    if (item.text.length === 0) return
+    if (actionText.length === 0) return
     if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current)
-    copyText(item.text)
+    copyText(actionText)
       .then(() => {
         Animated.sequence([
           Animated.timing(copyOpacity, { toValue: 0.3, duration: 80, useNativeDriver: true }),
@@ -235,25 +239,25 @@ export const MessageActions = memo(function MessageActions({ item, hideTime }: {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={copied ? strings.messageActions.copied : strings.messageActions.copy}
-      accessibilityState={{ disabled: item.text.length === 0 }}
-      disabled={item.text.length === 0}
+      accessibilityState={{ disabled: actionText.length === 0 }}
+      disabled={actionText.length === 0}
       pointerEvents="box-only"
       hitSlop={actionHitSlop}
-      style={({ pressed }) => [styles.actionBtn, (pressed || !item.text.length) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
+      style={({ pressed }) => [styles.actionBtn, (pressed || !actionText.length) && (highContrast ? { backgroundColor: colors.surfaceStrong } : styles.dimmed)]}
       onPress={handleCopy}
     >
       <Animated.View style={{ opacity: copyOpacity }}>
         {copied ? (
           <IconCheckOutline size={user ? 13 : 14} color={colors.muted} />
         ) : (
-          <IconCopyOutline size={user ? 13 : 14} color={highContrast && !item.text.length ? colors.disabled : user ? colors.subtle : colors.muted} />
+          <IconCopyOutline size={user ? 13 : 14} color={highContrast && !actionText.length ? colors.disabled : user ? colors.subtle : colors.muted} />
         )}
       </Animated.View>
     </Pressable>
   )
-  const selectionButton = item.text.length > 0 && (
+  const selectionButton = actionText.length > 0 && (
     <Pressable accessibilityRole="button" accessibilityLabel={strings.messageActions.selectText}
-      hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(item.text)}>
+      hitSlop={actionHitSlop} style={styles.selectionButton} onPress={() => setSelection(actionText)}>
       <TextSelect size={14} color={colors.muted} />
       <Text style={[styles.timeText, { color: colors.muted, marginLeft: 0 }]}>{strings.messageActions.selectText}</Text>
     </Pressable>

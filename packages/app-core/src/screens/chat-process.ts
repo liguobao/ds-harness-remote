@@ -67,6 +67,17 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
   return segments
 }
 
+/** Use one visible process section so a user row always bounds the copied reply. */
+export function turnResponseText(items: readonly ChatItem[]): string {
+  const parts: string[] = []
+  for (const item of items) {
+    if (item.kind === 'message' && item.role === 'assistant' && hasVisibleMessageText(item.text)) {
+      parts.push(item.text)
+    }
+  }
+  return parts.join('\n\n')
+}
+
 /**
  * Only the final response of a settled turn owns the turn footer (copy,
  * branch, turn usage, timestamp). Rendering it on intermediate preamble text
