@@ -17,6 +17,7 @@ import { useAppStore } from '../../state/store'
 import type { UiArtifact } from '../../state/ui-artifacts'
 import type { ChatItem, ToolActivity } from '../../types'
 import { NativeMarkdown } from '../../ui/markdown'
+import { useResponsiveLayout } from '../../ui/responsive'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatActivityGroup, ChatItemView } from '../chat/messages'
@@ -374,6 +375,12 @@ export function BotConversationList({
   const { colors } = useTheme()
   const styles = useThemedStyles(createBotStyles)
   const chatStyles = useThemedStyles(createChatStyles)
+  const { contentMaxWidth } = useResponsiveLayout()
+  // Same readable column as the chat page's jump-to-latest button (and this
+  // screen's composer): without width 100% the column shrink-wraps the
+  // button and the layer's alignItems centers it instead of pinning it to
+  // the column's right edge.
+  const readableColumn = { width: '100%' as const, maxWidth: contentMaxWidth, alignSelf: 'center' as const }
   const canLoadOlder = showLoadOlder && !olderLoading && !olderBusy && ready && connected
   const loadPreviousPage = () => {
     if (!canLoadOlder) return
@@ -527,7 +534,7 @@ export function BotConversationList({
       {conversationList}
       {scroll.awayFromEnd && (
         <View pointerEvents="box-none" style={chatStyles.latestTurnLayer}>
-          <View pointerEvents="box-none" style={chatStyles.latestTurnColumn}>
+          <View pointerEvents="box-none" style={[readableColumn, chatStyles.latestTurnColumn]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={s.chat.jumpToLatest}
