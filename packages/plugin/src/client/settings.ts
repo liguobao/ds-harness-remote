@@ -125,6 +125,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [resetBusy, setResetBusy] = React.useState(false)
     const [retryStartupBusy, setRetryStartupBusy] = React.useState(false)
     const [terminalBusy, setTerminalBusy] = React.useState(false)
+    const [hiveBusy, setHiveBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
     const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
     const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
@@ -1173,14 +1174,14 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       }))
 
     const saveHive = async (enabled: boolean): Promise<void> => {
-      if (busy || !writable) return
-      setBusy(true)
+      if (busy || hiveBusy || !writable) return
+      setHiveBusy(true)
       setError(undefined)
       setNotice(undefined)
       try {
         applyView(await props.control<PluginSettingsView>('settings.development.set', { hiveEnabled: enabled }))
       } catch (reason) { reportError(reason) }
-      finally { setBusy(false) }
+      finally { setHiveBusy(false) }
     }
 
     const hiveSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
@@ -1189,7 +1190,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         React.createElement('p', null, t('hiveHint'))),
       React.createElement('input', {
         type: 'checkbox', role: 'switch', checked: settingsView?.config.hive?.enabled === true,
-        disabled: busy || !writable, 'aria-label': t('hiveTitle'),
+        disabled: busy || hiveBusy || !writable, 'aria-label': t('hiveTitle'),
         onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
       }))
 
