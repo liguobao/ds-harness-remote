@@ -915,7 +915,7 @@ describe('Cordis plugin lifecycle', () => {
     vi.stubEnv('DSH_HOME', dshHome2)
     const volatileStorePath = join(dshHome2, 'ds-harness-remote', 'model-share.json')
     let volatileHostControl = true
-    let volatileAllowlist: string[] = []
+    let volatileAllowlist: string[] = ['dynamicCordisRunner/getClientCode']
     const llmChunk = { type: 'text', delta: 'hello' }
     let releaseStream!: () => void
     const streamGate = new Promise<void>(resolve => { releaseStream = resolve })
@@ -959,6 +959,7 @@ describe('Cordis plugin lifecycle', () => {
           drain: (deviceId: string, req: unknown) => Promise<{ done: boolean; finished?: { reason: string } }>
         } | undefined
       }
+      expect(hostRuntime.remoteRpcAllowlist?.size).toBe(0)
       const host = hostRuntime.modelShareFactory?.('peer-volatile')
       expect(host).toBeDefined()
       await vi.waitFor(async () => {
@@ -984,6 +985,10 @@ describe('Cordis plugin lifecycle', () => {
       ])
       expect(drained.done).toBe(true)
       expect(hostRuntime.remoteRpcAllowlist?.has('usageMonitor/getSettings')).toBe(true)
+      volatileAllowlist = ['usageMonitor/getSettings', 'account/logout']
+      ;(fiber.ctx as unknown as { emit: (thisArg: unknown, event: string, paths: unknown) => void })
+        .emit(selfFilter, 'loader/volatile-update', [['remoteRpcAllowlist']])
+      expect(hostRuntime.remoteRpcAllowlist?.size).toBe(0)
     } finally {
       releaseStream?.()
       await fiber.dispose()

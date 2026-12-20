@@ -3384,6 +3384,7 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       { name: 'missing ns', payload: { args: { patch: {} } }, code: 'INVALID_MESSAGE' },
       { name: 'empty ns', payload: { args: { ns: '', patch: {} } }, code: 'INVALID_MESSAGE' },
       { name: 'direct ds-harness-remote ns', payload: { args: { ns: 'ds-harness-remote', patch: {} } }, code: 'PERMISSION_DENIED' },
+      { name: 'direct ds-remote ns', payload: { args: { ns: 'ds-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
       { name: 'direct dsh-remote ns', payload: { args: { ns: 'dsh-remote', ops: [] } }, code: 'PERMISSION_DENIED' },
     ]
     await runScenarios(endpoints.flatMap(endpoint => cases.map(({ name, payload, code }) => ({
@@ -3731,6 +3732,7 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
       undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
       undefined, undefined, undefined, undefined, undefined, undefined,
       () => additional,
+      'custom-remote-profile',
     )
     await expect(bridge.call({ endpoint: 'usageMonitor/getSettings', payload: { args: { id: 1 } } }))
       .resolves.toEqual({ ok: true, value: { method: 'usageMonitor/getSettings' } })
@@ -3748,8 +3750,18 @@ describe('HarnessRemoteBridge strict Typert envelope validation', () => {
     bridge.appendTransfer({ transferId, index: 0, data: Buffer.from(transferBytes).toString('base64') })
     await expect(bridge.commitTransfer({ transferId })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     expect(dispatch).toHaveBeenCalledTimes(1)
+    await expect(bridge.call({ endpoint: 'usageMonitor/getSettings', payload: { args: {}, peer: {} } }))
+      .rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
     // A hand-edited reserved endpoint stays rejected even if it reaches the getter.
-    additional = new Set(['settings/unknown', 'session/unknown'])
+    additional = new Set(['settings/unknown', 'session/unknown', 'dynamicCordisRunner/getClientCode', 'account/login', 'pluginMarket/install'])
+    for (const endpoint of ['usageMonitor/getSettings', 'dynamicCordisRunner/getClientCode', 'account/login', 'pluginMarket/install']) {
+      await expect(bridge.call({ endpoint, payload: { args: {} } })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    }
+    for (const endpoint of ['settings/update', 'settings/replace', 'settings/mutate']) {
+      await expect(bridge.call({ endpoint, payload: { args: { ns: 'custom-remote-profile', patch: { remoteRpcAllowlist: ['other/run'] } } } }))
+        .rejects.toMatchObject({ code: 'PERMISSION_DENIED' })
+    }
+    expect(dispatch).toHaveBeenCalledTimes(1)
     await expect(bridge.call({ endpoint: 'settings/unknown', payload: { args: { ns: 'other' } } }))
       .rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
     await expect(bridge.call({ endpoint: 'session/unknown', payload: { args: {} } }))

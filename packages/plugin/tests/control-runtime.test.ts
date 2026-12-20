@@ -146,6 +146,23 @@ describe('PluginControlRuntime settings setup', () => {
     expect(await handler('status', {}, signal())).toMatchObject({ ok: true, value: { remoteToolsEnabled: true } })
   })
 
+  it('repairs stale policies locally, fails closed on invalid saves and never activates an uncommitted edit', async () => {
+    const settings = settingsBinding({ remoteRpcAllowlist: ['dynamicCordisRunner/getClientCode'], terminal: { enabled: false } })
+    const setRemoteRpcAllowlist = vi.fn()
+    const host = { hostStatus: () => ({}), setRemoteRpcAllowlist } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig({}), await temporaryDirectory(), settings, undefined, host))
+    const save = (remoteRpcAllowlist: string[]) => handler('settings.remoteRpcAllowlist.set', { remoteRpcAllowlist }, signal())
+    expect(await save(['account/login'])).toMatchObject({ ok: false, error: { details: { remoteCode: 'INVALID_MESSAGE' } } })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await save(['usageMonitor/getSettings'])).toMatchObject({ ok: false })
+    expect(setRemoteRpcAllowlist).not.toHaveBeenCalled()
+    expect(await save(['usageMonitor/getSettings'])).toMatchObject({ ok: true })
+    expect(settings.get()).toMatchObject({ terminal: { enabled: false }, remoteRpcAllowlist: ['usageMonitor/getSettings'] })
+    expect(setRemoteRpcAllowlist).toHaveBeenCalledWith(['usageMonitor/getSettings'])
+    expect(await save([])).toMatchObject({ ok: true })
+    expect(setRemoteRpcAllowlist).toHaveBeenLastCalledWith([])
+  })
+
   it('persists the Host-local additional RPC allowlist and forwards it to the Host runtime', async () => {
     const settings = settingsBinding({})
     const setRemoteRpcAllowlist = vi.fn()

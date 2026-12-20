@@ -146,6 +146,7 @@ export class HostPluginRuntime {
     // simply lends nothing instead of failing to start.
     private readonly modelShareFactory?: (deviceId: string, localHostId?: string) => ModelShareHost | undefined,
     readArchivedSessionIds?: ReadArchivedSessionIds,
+    remoteSettingsEntryId?: string,
   ) {
     this.terminalEnabled = config.terminal.enabled
     this.loopbackPorts = [...config.loopback.ports]
@@ -302,6 +303,7 @@ export class HostPluginRuntime {
             this.readArchivedSessionIds,
             undefined,
             () => this.remoteRpcAllowlist,
+            remoteSettingsEntryId,
           )
         : undefined
       if (codex && harnessRemote && peerGateway) {

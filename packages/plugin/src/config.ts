@@ -3,7 +3,7 @@ import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
-import { normalizeRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
+import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
@@ -147,7 +147,7 @@ export const entryConfigSchema: s<Config> = s.object({
   role: s.union(['host', 'client', 'both'] as const),
   serverUrl: s.string(),
   httpServerAllowlist: s.array(s.string()),
-  remoteRpcAllowlist: s.array(s.string()),
+  remoteRpcAllowlist: s.transform(s.any(), storedRemoteRpcAllowlist, true),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
   hive: s.object({ enabled: s.boolean() }),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { ALLOWED_HOST_CARRIER_DISPATCH_EXACT, ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES } from '../src/acp/virtual-rpc-router.js'
 import { HARNESS_REMOTE_ALLOWLIST } from '../src/harness-remote-bridge.js'
 import {
   isAdditionalRemoteRpcEndpointAllowed,
@@ -44,12 +45,27 @@ describe('remoteRpcAllowlist', () => {
   })
 
   it('hard-denies every built-in namespace and reserved prefix', () => {
-    const builtinNamespaces = new Set(HARNESS_REMOTE_ALLOWLIST.map(endpoint => endpoint.split('/')[0]!.toLowerCase()))
+    const builtinNamespaces = new Set([
+      ...HARNESS_REMOTE_ALLOWLIST,
+      ...ALLOWED_HOST_CARRIER_DISPATCH_PREFIXES,
+      ...ALLOWED_HOST_CARRIER_DISPATCH_EXACT,
+    ].map(endpoint => endpoint.split('/')[0]!.toLowerCase()))
     for (const namespace of builtinNamespaces) {
       expect(RESERVED_REMOTE_RPC_NAMESPACES.has(namespace), namespace).toBe(true)
     }
     for (const endpoint of [
       'settings/update',
+      'dynamicCordisRunner/getClientCode',
+      'DYNAMICCORDISRUNNER/inventory',
+      'pluginMarket/install',
+      'pluginRegistryProbe/probe',
+      'account/logout',
+      'connectorAccounts/configure',
+      'ds-remote/status',
+      'approval/allow',
+      'fs/write',
+      'desktop/open',
+      'shell/run',
       'Settings/mutate',
       'pluginManager/setPluginEnabled',
       'session/list',

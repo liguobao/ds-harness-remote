@@ -37,7 +37,7 @@ import {
 } from './model-share/settings-store.js'
 import type { BorrowerHostStatus } from './model-share/borrower.js'
 import type { LlmLike } from './model-share/host.js'
-import { normalizeRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
+import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 /** Everything the settings page needs for one view. */
 export interface ModelShareView {
@@ -684,9 +684,11 @@ export class PluginControlRuntime {
     } catch (error) {
       throw new ClientModeError('INVALID_MESSAGE', error instanceof Error ? error.message : 'The additional RPC allowlist is invalid.')
     }
-    const current = editableConfig(resolveConfig(this.settings.get()))
-    await this.settings.replace(editableConfig(resolveConfig({ ...current, remoteRpcAllowlist: allowlist })))
-    this.host?.setRemoteRpcAllowlist?.(allowlist)
+    // Replace the stale field before validating the rest of the profile. Only
+    // publish the committed policy, including when another save raced this one.
+    const next = resolveConfig({ ...this.settings.get(), remoteRpcAllowlist: allowlist })
+    await this.settings.replace(editableConfig(next))
+    this.host?.setRemoteRpcAllowlist?.(storedRemoteRpcAllowlist(this.settings.get().remoteRpcAllowlist))
     return this.settingsView()
   }
 
