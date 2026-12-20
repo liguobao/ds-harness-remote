@@ -39,7 +39,7 @@ export const en = {
   pairingRateLimited: "The Server received too many pairing requests. Wait a moment, then retry instead of generating codes in a loop.",
   pairingRequestRejected: "The Server rejected this pairing ({code}). Generate a new QR code; if it keeps failing, use account sign-in or check the Server address.",
 
-  featureSwitches: 'Feature switches',
+  featureSwitches: 'Remote control, tools, and alerts',
   featureSwitchesHint: 'Manage remote features and desktop alerts on this device.',
   remoteTools: 'Inject Remote Tools',
   remoteToolsHint: 'Load remote tools as needed. Restart the Host after changes.',
@@ -534,7 +534,7 @@ export const zh: Record<keyof typeof en, string> = {
   pairingRateLimited: "服务器收到的配对请求过多，请稍候再试，不要连续新建二维码。",
   pairingRequestRejected: "服务器拒绝了本次配对（{code}）。请重新生成二维码；若反复失败，请改用账号登录或检查服务器地址。",
 
-  featureSwitches: '功能开关',
+  featureSwitches: '远程控制、工具与提醒',
   featureSwitchesHint: '管理本机的远程功能和桌面提醒。',
   remoteTools: '注入 Remote Tools',
   remoteToolsHint: '按需加载远程工具，更改后需重启主机。',
@@ -1029,7 +1029,7 @@ export const ru: Record<keyof typeof en, string> = {
   pairingRateLimited: 'Сервер получает слишком много запросов на сопряжение. Подождите и повторите, не создавая новые коды подряд.',
   pairingRequestRejected: 'Сервер отклонил сопряжение ({code}). Создайте новый QR-код; если это повторяется, войдите через аккаунт или проверьте адрес сервера.',
 
-  featureSwitches: 'Переключатели функций',
+  featureSwitches: 'Удалённое управление, инструменты и уведомления',
   featureSwitchesHint: 'Управление удалёнными функциями и уведомлениями на этом компьютере.',
   remoteTools: 'Подключать Remote Tools',
   remoteToolsHint: 'Загружать инструменты по мере необходимости. После изменения перезапустите хост.',
@@ -1524,7 +1524,7 @@ export const uk: Record<keyof typeof en, string> = {
   pairingRateLimited: 'Сервер отримує забагато запитів на спарювання. Зачекайте й повторіть, не створюючи нові коди підряд.',
   pairingRequestRejected: 'Сервер відхилив спарювання ({code}). Створіть новий QR-код; якщо це повторюється, увійдіть через обліковий запис або перевірте адресу сервера.',
 
-  featureSwitches: 'Перемикачі функцій',
+  featureSwitches: 'Віддалене керування, інструменти й сповіщення',
   featureSwitchesHint: 'Керування віддаленими функціями й сповіщеннями на цьому комп’ютері.',
   remoteTools: 'Впроваджувати Remote Tools',
   remoteToolsHint: 'Завантажувати інструменти за потреби. Після зміни перезапустіть хост.',
