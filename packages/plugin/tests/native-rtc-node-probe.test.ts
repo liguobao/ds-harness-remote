@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RtcConnectError, RtcDataChannelTransport } from '@ds-harness-remote/webrtc'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { buildExternalNativeRtcFactory, isUsableExternalNode, type ExternalNativeCrashEvent } from '../src/native-rtc-helper.js'
 
@@ -56,6 +56,52 @@ it('probes external RTC runtimes without entering Electron GUI mode and rejects 
   } finally {
     rmSync(directory, { recursive: true, force: true })
     rmSync(missingDirectory, { recursive: true, force: true })
+  }
+})
+
+it('continues after a macOS addon load failure and caches only the probed helper result', async () => {
+  const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+  const bundled = join('/desktop', 'bin', 'node')
+  const brew = join('/opt/homebrew/opt', 'node@22', 'bin', 'node')
+  const fnm = join('/fnm', 'node-versions', 'v24.0.0', 'installation', 'bin', 'node')
+  vi.stubEnv('DSH_REMOTE_NODE', bundled)
+  vi.stubEnv('FNM_DIR', '/fnm')
+  const spawnSync = vi.fn()
+  vi.resetModules()
+  vi.doMock('node:child_process', () => ({ spawnSync }))
+  vi.doMock('node:fs', async importOriginal => ({
+    ...await importOriginal<typeof import('node:fs')>(),
+    statSync: (path: string) => ({ isFile: () => [bundled, brew, fnm].includes(path), mode: 0o755 }),
+    readdirSync: (root: string) => root === join('/opt/homebrew/opt') ? ['node@22', 'other']
+      : root === join('/fnm', 'node-versions') ? ['v24.0.0'] : [],
+  }))
+  try {
+    const { loadExternalNativeRtcFactory, resetExternalNativeRtcCacheForTests, externalNativeRtcFailureReason } =
+      await import('../src/native-rtc-helper.js')
+    await runScenarios([
+      { name: 'versioned Homebrew', usable: brew, expected: [bundled, brew] },
+      { name: 'fnm outside PATH', usable: fnm, expected: [bundled, brew, fnm] },
+      { name: 'no loadable addon', usable: undefined, expected: [bundled, brew, fnm] },
+    ].map(({ name, usable, expected }) => ({
+      name,
+      run: async () => {
+        resetExternalNativeRtcCacheForTests()
+        spawnSync.mockReset().mockImplementation(candidate => ({
+          status: 0, stdout: candidate === usable ? 'node:24.0.0' : 'addon-load-failed',
+        }))
+        const factory = await loadExternalNativeRtcFactory()
+        expect(factory !== undefined).toBe(usable !== undefined)
+        if (!usable) expect(externalNativeRtcFailureReason()).toBe('addon-load-failed')
+        expect(await loadExternalNativeRtcFactory()).toBe(factory)
+        expect(spawnSync.mock.calls.map(([path]) => path)).toEqual(expected)
+      },
+    })))
+  } finally {
+    vi.doUnmock('node:child_process')
+    vi.doUnmock('node:fs')
+    vi.resetModules()
+    vi.unstubAllEnvs()
+    platform.mockRestore()
   }
 })
 

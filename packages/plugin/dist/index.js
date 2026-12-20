@@ -78258,6 +78258,7 @@ var RtcDataChannelTransport = class {
   onDiagnostic;
   channel;
   remoteCandidates = [];
+  overlayHosts = { local: false, remote: false };
   remoteDescriptionSet = false;
   opening = false;
   opened = false;
@@ -78305,6 +78306,8 @@ var RtcDataChannelTransport = class {
     this.pc.onicecandidate = (event2) => {
       if (event2.candidate !== null && !this.closed) {
         const candidate = summarizeIceCandidate(event2.candidate);
+        if (isOverlayHost(candidate))
+          this.overlayHosts.local = true;
         recordCandidate(this.localCandidateTelemetry, candidate);
         this.emitDiagnostic({ type: "local-candidate", candidate, diagnostics: this.diagnostics() });
         this.onSignal({ type: "ice", candidate: event2.candidate });
@@ -78540,6 +78543,8 @@ var RtcDataChannelTransport = class {
     }
     try {
       await this.pc.addIceCandidate(candidate);
+      if (isOverlayHost(summary3))
+        this.overlayHosts.remote = true;
       recordCandidate(this.remoteCandidateTelemetry, summary3);
       this.emitDiagnostic({ type: "remote-candidate", candidate: summary3, action: "added", diagnostics: this.diagnostics() });
     } catch {
@@ -78551,6 +78556,8 @@ var RtcDataChannelTransport = class {
     for (const candidate of buffered) {
       try {
         await this.pc.addIceCandidate(candidate);
+        if (isOverlayHost(summarizeIceCandidate(candidate)))
+          this.overlayHosts.remote = true;
       } catch {
       }
     }
@@ -78727,7 +78734,7 @@ var RtcDataChannelTransport = class {
       return {};
     this.candidatePairTelemetry = inspectCandidatePairs(stats);
     this.candidatePairsCollected = true;
-    return inspectSelectedPath(stats, onGlobalIpv6Pair);
+    return inspectPathWithCandidates(stats, onGlobalIpv6Pair, { ...this.overlayHosts });
   }
   handlePeerDiagnostic(event2) {
     if (event2.type === "local-candidate-filtered") {
@@ -78772,7 +78779,10 @@ var RtcConnectError = class extends Error {
     this.code = code;
   }
 };
-function inspectSelectedPath(stats, onGlobalIpv6Pair) {
+function isOverlayHost(candidate) {
+  return candidate.candidateType === "host" && candidate.addressScope === "cgnat";
+}
+function inspectPathWithCandidates(stats, onGlobalIpv6Pair, overlayHosts) {
   const candidates = /* @__PURE__ */ new Map();
   const candidatePairs = /* @__PURE__ */ new Map();
   const selectedPairs = [];
@@ -78782,6 +78792,12 @@ function inspectSelectedPath(stats, onGlobalIpv6Pair) {
     if (entry2.type === "local-candidate" || entry2.type === "remote-candidate") {
       if (typeof entry2.candidateType === "string" && entry2.id !== void 0) {
         candidates.set(String(entry2.id), entry2);
+        if (entry2.candidateType === "host" && summarizeAddress(candidateAddressValue(entry2)).addressScope === "cgnat") {
+          if (entry2.type === "local-candidate")
+            overlayHosts.local = true;
+          else
+            overlayHosts.remote = true;
+        }
       }
     } else if (entry2.type === "candidate-pair") {
       const pair = { ...entry2, id: entry2.id ?? reportId };
@@ -78824,7 +78840,7 @@ function inspectSelectedPath(stats, onGlobalIpv6Pair) {
     const relayUrl = localType === "relay" ? stringStat(local, "url") : void 0;
     if (local === void 0 && remote === void 0)
       continue;
-    const lan = isLanCandidatePair(localType, remoteType, localAddressScope, remoteAddressScope);
+    const lan = isLanCandidatePair(localType, remoteType, localAddressScope, remoteAddressScope, overlayHosts);
     selected ??= { transport: lan ? "lan" : "p2p", mode: lan ? "LAN" : "P2P" };
     const currentRoundTripTime = numberStat(pair, "currentRoundTripTime");
     return {
@@ -78963,7 +78979,7 @@ function candidateAddressValue(candidate) {
 function isGlobalIpv6(address2) {
   return /^[23][0-9a-f]{3}:/i.test(address2);
 }
-function isLanCandidatePair(localType, remoteType, localScope, remoteScope) {
+function isLanCandidatePair(localType, remoteType, localScope, remoteScope, overlayHosts) {
   if (localType === "host" && remoteType === "host") {
     return !isExplicitlyNonLanScope(localScope) && !isExplicitlyNonLanScope(remoteScope);
   }
@@ -78972,7 +78988,7 @@ function isLanCandidatePair(localType, remoteType, localScope, remoteScope) {
     return false;
   if (isLocalNetworkScope(localScope) && isLocalNetworkScope(remoteScope))
     return true;
-  return localType === "host" && isLocalNetworkScope(localScope) && remoteType === "prflx" && remoteScope === "unknown" || remoteType === "host" && isLocalNetworkScope(remoteScope) && localType === "prflx" && localScope === "unknown";
+  return localType === "host" && isLocalNetworkScope(localScope) && remoteType === "prflx" && remoteScope === "unknown" && !(localScope === "private" && overlayHosts.remote) || remoteType === "host" && isLocalNetworkScope(remoteScope) && localType === "prflx" && localScope === "unknown" && !(remoteScope === "private" && overlayHosts.local);
 }
 function isLocalNetworkScope(scope3) {
   return scope3 === "private" || scope3 === "link-local" || scope3 === "loopback";
@@ -88421,7 +88437,7 @@ var ClientConnection = class {
       signal?.throwIfAborted();
       const credentials = await this.context.server.authenticate(identity3);
       signal?.throwIfAborted();
-      const rtcFactory = this.context.config.forceRelay ? void 0 : await this.context.rtcFactoryProvider({ routeTargets: [gatewayBaseUrl] }).catch(() => void 0);
+      const rtcFactory = this.context.config.forceRelay ? void 0 : await this.context.rtcFactoryProvider({ logger: this.context.logger, routeTargets: [gatewayBaseUrl] }).catch(() => void 0);
       if (!this.context.config.forceRelay && rtcFactory === void 0) {
         this.context.logger.warn("remote Harness WebRTC backend unavailable; using relay", {
           targetDeviceId: shortId(target3.deviceId)
@@ -95687,8 +95703,9 @@ import { networkInterfaces as networkInterfaces2 } from "node:os";
 
 // packages/plugin/src/native-rtc-helper.ts
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
-import { delimiter, dirname as dirname4, join as join5 } from "node:path";
+import { readdirSync, realpathSync, statSync } from "node:fs";
+import { homedir as nodeHomeDir } from "node:os";
+import { delimiter, dirname as dirname4, isAbsolute as isAbsolutePath, join as join5 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 var externalNativeDisabled = false;
 function isExternalNativeRtcDisabled() {
@@ -95700,8 +95717,10 @@ function disableExternalNativeRtc() {
 }
 var cachedExternalFactory;
 var cachedExternalFactoryResolved = false;
-var cachedNodeBinary;
-var cachedNodeBinaryResolved = false;
+var probeFailure = "unusable";
+function externalNativeRtcFailureReason() {
+  return externalNativeDisabled ? "helper-crashed" : probeFailure;
+}
 async function loadExternalNativeRtcFactory() {
   if (externalNativeDisabled) return void 0;
   if (cachedExternalFactory !== void 0) return cachedExternalFactory;
@@ -95728,16 +95747,12 @@ function resolveNativeRtcRequireFrom(moduleUrl = import.meta.url) {
   }
 }
 function resolveExternalNodeBinaryForRtc() {
-  if (cachedNodeBinaryResolved) return cachedNodeBinary;
-  cachedNodeBinaryResolved = true;
   const requireFrom = resolveNativeRtcRequireFrom();
   for (const candidate of nodeBinaryCandidates()) {
     const result = probeExternalNode(candidate, requireFrom);
-    if (result === "usable") {
-      cachedNodeBinary = candidate;
-      return candidate;
-    }
-    if (result === "missing-package") return void 0;
+    if (result === "usable") return candidate;
+    if (result !== "unusable") probeFailure = result;
+    if (result === "missing-package") break;
   }
   return void 0;
 }
@@ -95745,44 +95760,56 @@ function isElectronRuntime() {
   const versions = process.versions;
   return typeof versions.electron === "string" || process.env.ELECTRON_RUN_AS_NODE === "1";
 }
-function nodeBinaryCandidates() {
-  const candidates = [];
+function* nodeBinaryCandidates() {
+  const candidates = /* @__PURE__ */ new Set();
   const add3 = (value) => {
-    if (value === void 0 || value.trim() === "") return;
-    if (!candidates.includes(value)) candidates.push(value);
+    if (value?.trim()) candidates.add(value);
   };
+  const node2 = process.platform === "win32" ? "node.exe" : "node";
   add3(process.env.DSH_REMOTE_NODE);
   if (!isElectronRuntime()) add3(process.execPath);
-  addBundledPrimaryRuntimeNode(candidates, process.env.DSH_PRIMARY_RUNTIME);
-  addBundledPrimaryRuntimeNode(candidates, process.env.DSH_BUNDLED_PRIMARY_RUNTIME);
+  for (const runtime of [process.env.DSH_PRIMARY_RUNTIME, process.env.DSH_BUNDLED_PRIMARY_RUNTIME]) {
+    if (runtime?.trim()) add3(join5(runtime, "dependencies", "node", "bin", node2));
+  }
   add3(process.env.NODE);
   add3(process.execPath);
-  for (const part of (process.env.PATH ?? "").split(delimiter)) add3(join5(part, process.platform === "win32" ? "node.exe" : "node"));
+  for (const part of (process.env.PATH ?? "").split(delimiter)) {
+    if (isAbsolutePath(part)) add3(join5(part, node2));
+  }
   add3("/opt/homebrew/bin/node");
   add3("/usr/local/bin/node");
   add3("/usr/bin/node");
-  add3(join5(process.env.HOME ?? "", ".volta", "bin", process.platform === "win32" ? "node.exe" : "node"));
-  add3(join5(process.env.HOME ?? "", ".asdf", "shims", process.platform === "win32" ? "node.exe" : "node"));
-  add3(join5(process.env.HOME ?? "", ".local", "bin", process.platform === "win32" ? "node.exe" : "node"));
-  for (const nvmNode of nvmNodeCandidates()) add3(nvmNode);
-  return candidates;
-}
-function addBundledPrimaryRuntimeNode(candidates, runtime) {
-  if (runtime === void 0 || runtime.trim() === "") return;
-  addCandidate(candidates, join5(runtime, "dependencies", "node", "bin", process.platform === "win32" ? "node.exe" : "node"));
-}
-function addCandidate(candidates, value) {
-  if (value === void 0 || value.trim() === "" || candidates.includes(value)) return;
-  candidates.push(value);
-}
-function nvmNodeCandidates() {
-  const root2 = join5(process.env.HOME ?? "", ".nvm", "versions", "node");
-  if (root2 === "" || !existsSync(root2)) return [];
-  try {
-    return readdirSync(root2).map((version3) => join5(root2, version3, "bin", process.platform === "win32" ? "node.exe" : "node")).sort((left, right) => right.localeCompare(left, "en", { numeric: true }));
-  } catch {
-    return [];
+  const home = nodeHomeDir();
+  add3(join5(home, ".volta", "bin", node2));
+  add3(join5(home, ".asdf", "shims", node2));
+  add3(join5(home, ".local", "bin", node2));
+  yield* candidates;
+  function* versions(root2, pattern2, ...suffix) {
+    let entries;
+    try {
+      entries = readdirSync(root2);
+    } catch {
+      return;
+    }
+    const matching = entries.filter((name2) => pattern2.test(name2));
+    for (const entry2 of matching.sort((a, b) => b.localeCompare(a, "en", { numeric: true }))) {
+      const candidate = join5(root2, entry2, ...suffix, "bin", node2);
+      if (candidates.has(candidate)) continue;
+      candidates.add(candidate);
+      yield candidate;
+    }
   }
+  const version3 = /^v?\d+\.\d+\.\d+$/;
+  const { NVM_DIR, FNM_DIR } = process.env;
+  if (NVM_DIR && isAbsolutePath(NVM_DIR)) yield* versions(join5(NVM_DIR, "versions", "node"), version3);
+  yield* versions(join5(home, ".nvm", "versions", "node"), version3);
+  if (process.platform !== "darwin") return;
+  for (const prefix of ["/opt/homebrew", "/usr/local"]) {
+    yield* versions(join5(prefix, "opt"), /^node@\d+$/);
+  }
+  if (FNM_DIR && isAbsolutePath(FNM_DIR)) yield* versions(join5(FNM_DIR, "node-versions"), version3, "installation");
+  yield* versions(join5(home, "Library", "Application Support", "fnm", "node-versions"), version3, "installation");
+  yield* versions(join5(home, ".local", "share", "fnm", "node-versions"), version3, "installation");
 }
 function probeExternalNode(candidate, requireFrom) {
   if (!isExecutableFile(candidate)) return "unusable";
@@ -95801,10 +95828,12 @@ function probeExternalNode(candidate, requireFrom) {
       "  else throw error;",
       "}",
       "if (resolved) {",
-      "  const wrtc = require('@roamhq/wrtc');",
-      "  const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
-      "  if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
-      "  console.log(`node:${process.versions.node}`);",
+      "  try {",
+      "    const wrtc = require('@roamhq/wrtc');",
+      "    const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection;",
+      "    if (typeof RTCPeerConnection !== 'function') throw new Error('missing-rtc');",
+      "    console.log(`node:${process.versions.node}`);",
+      "  } catch { console.log('addon-load-failed'); }",
       "}"
     ].join("")
   ], {
@@ -95816,6 +95845,7 @@ function probeExternalNode(candidate, requireFrom) {
   });
   if (probe.status === 0 && probe.stdout.startsWith("node:")) return "usable";
   if (probe.status === 0 && probe.stdout.startsWith("missing-package:")) return "missing-package";
+  if (probe.status === 0 && probe.stdout.trim() === "addon-load-failed") return "addon-load-failed";
   return "unusable";
 }
 function isExecutableFile(candidate) {
@@ -95835,7 +95865,7 @@ var ExternalNativePeerConnection = class {
     this.onUnexpectedCrash = onUnexpectedCrash;
     this.child = spawn(this.nodeBinary, ["--input-type=module", "--eval", HELPER_SOURCE], {
       cwd: dirname4(this.requireFrom),
-      env: { ...process.env, DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", DSH_REMOTE_RTC_HELPER_REQUIRE_FROM: this.requireFrom },
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true
     });
@@ -96074,6 +96104,7 @@ var HELPER_SOURCE = String.raw`
 import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 
+if (process.versions.electron) throw new Error('electron-node')
 const require = createRequire(process.env.DSH_REMOTE_RTC_HELPER_REQUIRE_FROM || (process.cwd() + '/package.json'))
 const wrtc = require('@roamhq/wrtc')
 const RTCPeerConnection = wrtc.RTCPeerConnection ?? wrtc.default?.RTCPeerConnection
@@ -96275,13 +96306,25 @@ var cachedNativeFactory;
 async function loadNodeRtcFactory(options = {}) {
   const backend = process.env.DSH_REMOTE_WEBRTC_BACKEND?.trim().toLowerCase();
   const inProcess = backend === "native-inprocess" && !isElectronRuntime2();
-  const nativeFactory = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion()) ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
+  const useWerift = backend === "werift" || shouldUseWeriftForLinuxLibc(process.platform, linuxGlibcVersion());
+  const nativeFactory = useWerift ? void 0 : inProcess ? await loadNativeRtcFactory().catch(() => void 0) : await loadExternalNativeRtcFactory().catch(() => void 0);
   if (options.preferredHostIpv4Candidates === void 0 && options.routeTargets?.length && (process.platform === "win32" || options.interfaces !== void 0) && Object.keys(options.interfaces ?? networkInterfaces2()).some((name2) => HYPERV_SWITCH.test(name2))) {
     const preferredHostIpv4Candidates = await detectRouteHostIpv4Candidates(options.routeTargets, options.routeProbeTimeoutMs);
     options = { ...options, preferredHostIpv4Candidates };
   }
   const factory = nativeFactory === void 0 ? await loadWeriftFactory(options) : inProcess ? nativeFactory : wrapNativeRuntimeFallbackFactory(nativeFactory, options);
+  if (!useWerift && !inProcess && nativeFactory === void 0 && factory !== void 0) warnNativeFallback(options.logger);
   return factory === void 0 ? void 0 : wrapLocalCandidateFilterFactory(factory, options);
+}
+var warnedFallback = /* @__PURE__ */ new WeakSet();
+function warnNativeFallback(logger2) {
+  if (logger2 === void 0 || warnedFallback.has(logger2)) return;
+  warnedFallback.add(logger2);
+  logger2.warn("native WebRTC helper unavailable; falling back to werift", {
+    reason: externalNativeRtcFailureReason(),
+    platform: process.platform,
+    arch: process.arch
+  });
 }
 function shouldUseWeriftForLinuxLibc(platform3, glibcVersion) {
   return platform3 === "linux" && glibcVersion === void 0;
@@ -96424,6 +96467,7 @@ function wrapNativeRuntimeFallbackFactory(nativeFactory, options = {}, loadFallb
   const warmFallback = () => {
     pending ??= loadFallbackFactory().then((factory) => {
       resolved = factory;
+      if (factory !== void 0) warnNativeFallback(options.logger);
       return factory;
     });
     return pending;
@@ -106914,7 +106958,7 @@ function isRecord13(value) {
 
 // packages/plugin/src/acp/backend-installer.ts
 import { execFile as execFile3, execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync2, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
+import { existsSync, constants as constants2, accessSync, statSync as statSync2 } from "node:fs";
 import { access, stat as stat5 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { dirname as dirname7, join as join9, posix as posix2, win32 as win323 } from "node:path";
@@ -110989,7 +111033,7 @@ var CodexApprovalTurnCoordinator = class {
 };
 
 // packages/plugin/src/codex/binary-discovery.ts
-import { accessSync as accessSync2, constants as constants3, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync, statSync as statSync3 } from "node:fs";
+import { accessSync as accessSync2, constants as constants3, existsSync as existsSync2, readdirSync as readdirSync2, readFileSync, statSync as statSync3 } from "node:fs";
 import { access as access2, readdir as readdir3, readFile as readFile8, stat as stat6 } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import { isAbsolute as isAbsolute5, join as join10 } from "node:path";
@@ -139894,7 +139938,7 @@ var HostPluginRuntime = class {
       this.connections,
       this.logger,
       void 0,
-      this.config.forceRelay ? void 0 : () => loadNodeRtcFactory({ routeTargets: this.config.serverUrl === void 0 ? [] : [this.config.serverUrl] }),
+      this.config.forceRelay ? void 0 : () => loadNodeRtcFactory({ logger: this.logger, routeTargets: this.config.serverUrl === void 0 ? [] : [this.config.serverUrl] }),
       () => this.hostCapabilities(),
       this.harnessVersion,
       () => this.attention.publishCurrentDigestIfActive()

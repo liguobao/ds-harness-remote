@@ -329,6 +329,37 @@ describe('stunOnlyIceServers', () => {
 })
 
 describe('RtcDataChannelTransport initiator', () => {
+  it('avoids inferring LAN for a hidden peer that offered an overlay path', async () => {
+    await runScenarios([
+      { name: 'trickled CGNAT host', stats: hiddenPeerReflexiveLanStats(), address: '100.64.1.2', mode: 'P2P' },
+      { name: 'visible private pair wins', stats: privatePeerReflexiveLanStats(), address: '100.64.1.2', mode: 'LAN' },
+      { name: 'mDNS peer', stats: hiddenPeerReflexiveLanStats(), address: 'peer.local', mode: 'LAN' },
+      {
+        name: 'overlay in native stats only',
+        stats: [...hiddenPeerReflexiveLanStats(),
+          { type: 'remote-candidate', candidateType: 'host', address: 'fd7a:115c:a1e0::1', id: 'overlay' }],
+        mode: 'P2P',
+      },
+    ].map(({ name, stats, address, mode }) => ({
+      name,
+      run: async () => {
+        const pc = new FakePeerConnection()
+        pc.stats = stats
+        const transport = new RtcDataChannelTransport({ role: 'initiator', factory: factoryFor(pc), onSignal: () => undefined })
+        const connecting = transport.connect()
+        await flush()
+        if (address) transport.handleSignal({ type: 'ice', candidate: { candidate: `candidate:1 1 udp 1 ${address} 5000 typ host` } })
+        transport.handleSignal({ type: 'answer', sdp: 'v=0 answer' })
+        await flush()
+        pc.channels[0]!.open()
+        await connecting
+        expect(transport.selectedPathMode()).toBe(mode)
+        await expect(transport.connectionDetails()).resolves.toMatchObject({ mode })
+        await transport.close()
+      },
+    })))
+  })
+
   it('reports LAN for a private host-to-host data path', async () => {
     const pc = new FakePeerConnection()
     pc.stats = lanStats()
