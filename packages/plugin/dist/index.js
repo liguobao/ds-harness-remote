@@ -75885,9 +75885,11 @@ var DEFAULT_SIDEBAR_ENTRY = "compact";
 // packages/plugin/src/typert-gateway-contract.ts
 var LOCAL_ONLY_NAMESPACES = /* @__PURE__ */ new Set(["dynamicCordisRunner"]);
 
-// packages/plugin/src/remote-rpc-allowlist.ts
+// packages/plugin/src/remote-rpc-limits.ts
 var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS = 64;
 var MAX_ADDITIONAL_REMOTE_RPC_ENDPOINT_LENGTH = 128;
+
+// packages/plugin/src/remote-rpc-allowlist.ts
 var ENDPOINT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 var PROTOTYPE_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
 var RESERVED_REMOTE_RPC_NAMESPACES = /* @__PURE__ */ new Set([
