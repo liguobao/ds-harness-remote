@@ -55,14 +55,6 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     return { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
   }
 
-  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-    if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && inlineSelection != null) {
-      if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) inlineSelection?.close()
-      return true
-    }
-    return super.dispatchKeyEvent(event)
-  }
-
   private var sheetBackTrapCallback: androidx.activity.OnBackPressedCallback? = null
 
   // Registered right after super.onCreate, i.e. after RN registers its own
@@ -305,6 +297,10 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   }
 
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && inlineSelection != null) {
+      if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) inlineSelection?.close()
+      return true
+    }
     if (RemoteHardwareEnterModule.handleDispatchKeyEvent(event, currentFocus)) {
       return true
     }
