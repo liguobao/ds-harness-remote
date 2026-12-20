@@ -19,10 +19,10 @@ const KEY_TEXT_SCALE = 'dshremote.textScale.v1';
 const KEY_HOST_PINS = 'dshremote.hostPins.v1';
 const LEGACY_PROFILES = 'dshremote.hostPins.v1.profiles';
 const LEGACY_PROFILE_OWNERS = 'dshremote.legacyProfileOwners';
-/** 会话输入草稿：{ sessionId: 文本 }，切会话/重开 App 都能接着写。 */
-const KEY_DRAFTS = 'dshremote.drafts.v1';
-/** 会话待发送引用：{ sessionId: string[] }，与草稿同步持久化。 */
-const KEY_DRAFT_QUOTES = 'dshremote.draftQuotes.v1';
+// v1 used bare session IDs. Never infer an owner from the first account to log in
+// after an upgrade. Keep those records separate until the user clears local data.
+const KEY_DRAFTS = 'dshremote.drafts.v2';
+const KEY_DRAFT_QUOTES = 'dshremote.draftQuotes.v2';
 /** 本地提示词库（纯本地，不上报任何东西）。 */
 const KEY_PROMPTS = 'dshremote.prompts.v1';
 /** 会话收藏与最近访问：{ favorites: string[], recents: string[] }。 */
@@ -761,7 +761,12 @@ export class SecureStore {
   }
 
 
-  /** 会话草稿：按 sessionId 存，纯文本，不含任何凭据。 */
+  clearLegacyDrafts(): void {
+    this.deleteSyncKey('dshremote.drafts.v1');
+    this.deleteSyncKey('dshremote.draftQuotes.v1');
+  }
+
+  /** 会话草稿：按完整归属键存储。 */
   loadDrafts(): Record<string, string> {
     const raw: string = this.getSync(KEY_DRAFTS, '');
     if (raw.length === 0) {
@@ -790,7 +795,7 @@ export class SecureStore {
     }
   }
 
-  /** 会话待发送引用：按 sessionId 存，不含任何凭据。 */
+  /** 会话待发送引用：按完整归属键存储。 */
   loadDraftQuotes(): Record<string, string[]> {
     const raw: string = this.getSync(KEY_DRAFT_QUOTES, '');
     if (raw.length === 0) {

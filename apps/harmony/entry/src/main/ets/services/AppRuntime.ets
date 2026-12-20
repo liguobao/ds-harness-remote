@@ -30,7 +30,7 @@ import { logInfo, logWarn, logError } from '../util/Log';
 import { isVisibleSession } from '../util/SessionVisibility';
 import { keepModelSelection } from '../util/ModelSelection';
 import { keepQueuedUnlessHostSaysIn } from '../util/QueuedPrompts';
-import { SessionDraftStore } from '../util/ComposerQuotes';
+import { ComposerTarget, SessionDraftStore } from '../util/ComposerQuotes';
 import { setEnglish, resolveEnglish, systemEnglish, english, t } from './I18n';
 import { RtcBridge } from './RtcBridge';
 import { ConnectAttemptGuard } from './ConnectAttemptGuard';
@@ -238,6 +238,7 @@ export class AppRuntime {
   private sessionsSnapshotHost: string = '';
   /** 在会话页里重连时记下当前会话，连上后直接回到它，不从列表重新挑。 */
   private pendingResumeSessionId: string = '';
+  private pendingResumeKey: string = '';
   private hostFeatures: RemoteHostFeatures | undefined = undefined;
   private reconnectAttempt: number = 0;
   private reconnectTimer: number = -1;
@@ -410,6 +411,11 @@ export class AppRuntime {
   drafts: Record<string, string> = {};
   draftQuotes: Record<string, string[]> = {};
   draftRevision: number = 0;
+  private connectedHostIdentity: string = '';
+  private composerTarget: ComposerTarget = new ComposerTarget();
+  private botTargets: Map<string, BotCatalogRow> = new Map<string, BotCatalogRow>();
+  private botCatalog: BotCatalog | undefined = undefined;
+  private botCatalogRequest: number = 0;
   private draftStore: SessionDraftStore = new SessionDraftStore();
   /** 本地提示词库。 */
   prompts: string[] = [];
@@ -1235,6 +1241,7 @@ export class AppRuntime {
       // list is loaded afterwards so a slow host never keeps the user locked out.
       this.connectedHostName = host.name.length > 0 ? host.name : '远程主机';
       this.connectedDeviceId = host.deviceId;
+      this.connectedHostIdentity = host.identityKey;
       this.transportLabel = this.transportLabelFor(relay);
       LinkLog.write('conn', '已连接 · ' + this.transportLabel);
       logInfo('connected to host ' + host.deviceId + ' transport=' + this.transportLabel);
@@ -1812,6 +1819,8 @@ export class AppRuntime {
     this.drafts = {};
     this.draftQuotes = {};
     this.draftRevision += 1;
+    this.composerTarget = new ComposerTarget();
+    this.store.clearLegacyDrafts();
     this.prompts = [];
     this.favoriteSessions = [];
     this.recentSessions = [];
@@ -1898,30 +1907,55 @@ export class AppRuntime {
     this.store.saveSessionMeta(this.favoriteSessions, this.recentSessions);
   }
 
-  /** 读某会话的草稿（没有就空串）。 */
+  private sessionKey(sessionId: string): string {
+    const config = this.config;
+    if (!config || !config.baseUrl || !config.email || !this.connectedDeviceId
+      || !this.connectedHostIdentity || !sessionId) return '';
+    return JSON.stringify([config.baseUrl, config.email, this.connectedDeviceId,
+      this.connectedHostIdentity, sessionId]);
+  }
+
+  private draftKey(sessionId: string): string {
+    const key = this.sessionKey(sessionId);
+    const bot = this.botTargets.get(key);
+    return bot === undefined ? key : JSON.stringify([key, bot.room ? 'room' : 'bot', bot.id]);
+  }
+
+  currentComposer(): ComposerTarget {
+    const key = this.draftKey(this.currentSessionId);
+    if (key !== this.composerTarget.key) this.composerTarget = new ComposerTarget(key);
+    return this.composerTarget;
+  }
+
+  isCurrentComposer(target: ComposerTarget): boolean {
+    return this.phase === PHASE_CHAT && !this.reconnecting && target.key.length > 0
+      && target === this.currentComposer();
+  }
+
   draftOf(sessionId: string): string {
-    return this.draftStore.textOf(sessionId);
+    return this.draftStore.textOf(this.draftKey(sessionId));
   }
 
-  /** 读某会话的待发送引用列表（浅拷贝，避免外部直接改内部数组）。 */
   draftQuotesOf(sessionId: string): string[] {
-    return this.draftStore.quotesOf(sessionId);
+    return this.draftStore.quotesOf(this.draftKey(sessionId));
   }
 
-  /** 某会话是否有文本草稿或待发送引用。 */
   hasDraft(sessionId: string): boolean {
-    return this.draftStore.hasDraft(sessionId);
+    return this.draftStore.hasDraft(this.draftKey(sessionId));
   }
 
-  /** 记一条草稿（可选同步保存待发送引用）；空文本/空列表即删除，避免脏数据堆积。 */
   saveDraft(sessionId: string, text: string, quotes?: string[]): void {
-    if (sessionId.length === 0) {
-      return;
-    }
-    this.drafts = this.draftStore.saveText(sessionId, text);
+    this.saveComposerDraft(new ComposerTarget(this.draftKey(sessionId)), text, quotes);
+  }
+
+  // On navigation the runtime may already own another connection. Flush the
+  // previous screen's draft using only the key it captured when it was opened.
+  saveComposerDraft(target: ComposerTarget, text: string, quotes?: string[]): void {
+    if (target.key.length === 0) return;
+    this.drafts = this.draftStore.saveText(target.key, text);
     this.store.saveDrafts(this.drafts);
     if (quotes !== undefined) {
-      this.draftQuotes = this.draftStore.saveQuotes(sessionId, quotes);
+      this.draftQuotes = this.draftStore.saveQuotes(target.key, quotes);
       this.store.saveDraftQuotes(this.draftQuotes);
     }
   }
@@ -2095,6 +2129,7 @@ export class AppRuntime {
       return;
     }
     this.pendingResumeSessionId = sessionId.length > 0 ? sessionId : this.currentSessionId;
+    this.pendingResumeKey = this.sessionKey(this.pendingResumeSessionId);
     NetTrace.streamReopen();
     this.reconnecting = true;
     this.errorMsg = '';
@@ -2205,7 +2240,45 @@ export class AppRuntime {
   }
 
   async loadBotCatalog(): Promise<BotCatalog> {
-    return parseBotCatalog(await this.botRoute('state', null));
+    const request = ++this.botCatalogRequest;
+    this.botCatalog = undefined;
+    const catalog = parseBotCatalog(await this.botRoute('state', null));
+    if (request !== this.botCatalogRequest) throw new Error('BOT_DISCONNECTED');
+    this.botCatalog = catalog;
+    return catalog;
+  }
+
+  // A drawer is navigation only. Remember which route owns a selected Bot
+  // session, even when the drawer closes or the same Host reconnects.
+  openBotSession(row: BotCatalogRow): void {
+    const key = this.sessionKey(row.sessionId);
+    const match = this.botCatalog?.rows.find(candidate => candidate.id === row.id
+      && candidate.sessionId === row.sessionId && candidate.room === row.room);
+    if (!key || this.reconnecting || this.phase !== PHASE_CHAT || match === undefined) return;
+    const target = new BotCatalogRow();
+    target.id = match.id;
+    target.name = match.name;
+    target.room = match.room;
+    target.sessionId = match.sessionId;
+    this.botTargets.set(key, target);
+    if (row.sessionId === this.currentSessionId) this.notify();
+    else this.openSession(row.sessionId);
+  }
+
+  currentBot(): BotCatalogRow | undefined {
+    return this.botTargets.get(this.sessionKey(this.currentSessionId));
+  }
+
+  botIsReadOnly(): boolean {
+    return this.botCatalog !== undefined && this.botCatalog.readOnly.length > 0;
+  }
+
+  canSendBotMessage(row: BotCatalogRow): boolean {
+    const catalog = this.botCatalog;
+    return !this.reconnecting && this.phase === PHASE_CHAT && this.currentBot() === row
+      && catalog !== undefined && catalog.readOnly.length === 0
+      && catalog.rows.some(candidate => candidate.id === row.id && candidate.room === row.room
+        && candidate.sessionId === row.sessionId);
   }
 
   /**
@@ -2215,7 +2288,7 @@ export class AppRuntime {
    */
   async sendBotMessage(row: BotCatalogRow, text: string): Promise<void> {
     const trimmed: string = text.trim();
-    if (row.id.length === 0 || trimmed.length === 0) {
+    if (!this.canSendBotMessage(row) || row.id.length === 0 || trimmed.length === 0) {
       return;
     }
     const harness = this.harness;
@@ -3361,7 +3434,7 @@ export class AppRuntime {
 
   async sendPrompt(text: string, images: PromptImagePart[] = []): Promise<void> {
     const trimmed: string = text.trim();
-    if (trimmed.length === 0 && images.length === 0) {
+    if (this.currentBot() !== undefined || (trimmed.length === 0 && images.length === 0)) {
       return;
     }
     const harness: HarnessAlphaClient | undefined = this.harness;
@@ -3385,6 +3458,12 @@ export class AppRuntime {
       }
       item.images = previews;
     }
+    // 以 / 开头且未生成中的单行输入，先按斜杠命令交给主机执行。
+    if (images.length === 0 && trimmed.startsWith('/') && !trimmed.includes('\n') && !this.generating) {
+      this.messages = this.messages.concat([item]);
+      await this.executeSlashCommand(harness, sessionId, trimmed);
+      return;
+    }
     // 本轮还在跑、又是排队模式：这条只是排进主机队列，尚未送出去。
     // 判据不能只看本地的 generating：上一轮刚结束时它可能已经回落，而主机那边
     // 还在收尾。会话自己的 running 才是权威。
@@ -3396,19 +3475,13 @@ export class AppRuntime {
       }
     }
     item.queued = !this.steerMode && sessionRunning;
-    // 以 / 开头且未生成中的单行输入，先按斜杠命令交给主机执行。
-    if (images.length === 0 && trimmed.startsWith('/') && !trimmed.includes('\n') && !this.generating) {
-      this.messages = this.messages.concat([item]);
-      await this.executeSlashCommand(harness, sessionId, trimmed);
-      return;
-    }
     await this.submitPrompt(harness, item, images, this.steerMode ? 'steer' : 'queue');
   }
 
   private async submitPrompt(harness: HarnessAlphaClient, item: ChatItem, images: PromptImagePart[],
     mode: string): Promise<void> {
     const current = (): boolean => this.harness === harness && this.currentSessionId === item.sessionId;
-    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting) return;
+    if (!current() || this.phase !== PHASE_CHAT || this.reconnecting || this.currentBot() !== undefined) return;
     // 回执可能晚于会话事件到达。已在历史中确认的请求不再提供重试。
     const confirmed = (): boolean => this.messages.some((row: ChatItem) =>
       row.requestRpcId === item.requestRpcId && row.id !== item.id);
@@ -4382,10 +4455,17 @@ export class AppRuntime {
     }
   }
 
+  private takePendingResume(): string {
+    const sessionId = this.pendingResumeSessionId;
+    const key = this.pendingResumeKey;
+    this.pendingResumeSessionId = '';
+    this.pendingResumeKey = '';
+    return key.length > 0 && key === this.sessionKey(sessionId) ? sessionId : '';
+  }
+
   private async pickInitialSession(): Promise<void> {
     // 断线重连回来的：直接回原来那个会话，别按更新时间另挑一个
-    const resume: string = this.pendingResumeSessionId;
-    this.pendingResumeSessionId = '';
+    const resume = this.takePendingResume();
     if (resume.length > 0) {
       for (const session of this.sessions) {
         if (session.sessionId === resume) {
@@ -4478,8 +4558,7 @@ export class AppRuntime {
     // 重连回来的场景已经知道要回哪个会话：不要先干等会话列表
     // （中继下实测 session/list 要 9 秒，而 session/follow 打开只要 0.3 秒）。
     // 两件事并行跑：内容先出来，侧栏列表随后补上。
-    const resume: string = this.pendingResumeSessionId;
-    this.pendingResumeSessionId = '';
+    const resume = this.takePendingResume();
     let earlyResume: Promise<void> | undefined = undefined;
     if (resume.length > 0) {
       const resumeTitle: string = this.currentSessionTitle.length > 0
@@ -4688,7 +4767,7 @@ export class AppRuntime {
     this.messages = cached !== undefined ? cached.slice() : [];
     this.notify();
     const page: HistoryPage = await harness.sessionHistory(sessionId, -1, INITIAL_HISTORY_COUNT);
-    if (this.currentSessionId !== sessionId) {
+    if (this.harness !== harness || this.currentSessionId !== sessionId) {
       return;
     }
     this.messages = foldHistory(page.entries);
@@ -4765,6 +4844,12 @@ export class AppRuntime {
     this.currentModelSessionId = '';
     this.connectedHostName = '';
     this.connectedDeviceId = '';
+    this.connectedHostIdentity = '';
+    this.composerTarget = new ComposerTarget();
+    this.botCatalog = undefined;
+    this.botCatalogRequest++;
+    this.historyCache.clear();
+    this.historyOrder = [];
     this.keepAliveDeviceId = '';
     this.transportLabel = '';
     this.currentSessionId = '';
@@ -4822,6 +4907,8 @@ export class AppRuntime {
       + (silenceNow >= 0 ? ' · 断开前静默 ' + silenceNow + 'ms' : '')
       + ' transport=' + (this.transportLabel.length > 0 ? this.transportLabel : '—')
       + ' attempt=' + this.reconnectAttempt);
+    const resume = this.currentSessionId;
+    const resumeKey = this.sessionKey(resume);
     this.teardownConnection();
     const target: string = this.lastDeviceId;
     if (verdict !== undefined && verdict.reason === 'link-silent') {
@@ -4835,8 +4922,9 @@ export class AppRuntime {
       // 短抖动不把用户踢回设备列表：留在会话页，消息和滚动位置都还在，
       // 连上后直接回到这个会话（pendingResumeSessionId）。
       this.reconnecting = true;
-      if (this.currentSessionId.length > 0) {
-        this.pendingResumeSessionId = this.currentSessionId;
+      if (resume.length > 0) {
+        this.pendingResumeSessionId = resume;
+        this.pendingResumeKey = resumeKey;
       }
       const cause: string = verdict !== undefined && verdict.message.length > 0
         ? verdict.message : '与主机的连接已断开';

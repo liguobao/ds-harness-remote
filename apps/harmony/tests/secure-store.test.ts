@@ -118,6 +118,7 @@ interface StoreModule {
     loadConfig(): Promise<typeof activeConfig | undefined>
     loadTransportPreference(): number
     saveTransportPreference(value: number): void
+    loadDrafts(): Record<string, string>
     loadDraftQuotes(): Record<string, string[]>
     saveDraftQuotes(draftQuotes: Record<string, string[]>): void
   }
@@ -132,6 +133,8 @@ interface StoreModule {
     qrUrl: string
     startQrLogin(baseUrl: string): Promise<void>
     selectServer(baseUrl: string): Promise<string | undefined>
+    connectedDeviceId: string
+    connectedHostIdentity: string
     draftRevision: number
     draftOf(sessionId: string): string
     draftQuotesOf(sessionId: string): string[]
@@ -528,19 +531,19 @@ describe('draft quotes persistence', () => {
   it('recovers cleanly from malformed, array, primitive, or non-array draft quote payloads', async () => {
     const store = new mod.SecureStore()
     await store.init({})
-    prefs().set('dshremote.draftQuotes.v1', '{not-valid-json')
+    prefs().set('dshremote.draftQuotes.v2', '{not-valid-json')
     expect(store.loadDraftQuotes()).toEqual({})
 
-    prefs().set('dshremote.draftQuotes.v1', JSON.stringify([['array-entry']]))
+    prefs().set('dshremote.draftQuotes.v2', JSON.stringify([['array-entry']]))
     expect(store.loadDraftQuotes()).toEqual({})
 
-    prefs().set('dshremote.draftQuotes.v1', 'null')
+    prefs().set('dshremote.draftQuotes.v2', 'null')
     expect(store.loadDraftQuotes()).toEqual({})
 
-    prefs().set('dshremote.draftQuotes.v1', JSON.stringify('plain-string'))
+    prefs().set('dshremote.draftQuotes.v2', JSON.stringify('plain-string'))
     expect(store.loadDraftQuotes()).toEqual({})
 
-    prefs().set('dshremote.draftQuotes.v1', JSON.stringify({
+    prefs().set('dshremote.draftQuotes.v2', JSON.stringify({
       bad: 'not-an-array',
       mixed: [123, '', 'valid quote', null],
     }))
@@ -549,10 +552,38 @@ describe('draft quotes persistence', () => {
     })
   })
 
+  it('does not adopt legacy drafts without an owner, even for a crafted session ID', async () => {
+    const runtime = new mod.AppRuntime()
+    await runtime.store.init({})
+    const key = JSON.stringify([activeConfig.baseUrl, activeConfig.email, 'host', 'host-key', 's'])
+    const legacy = JSON.stringify({ s: 'old', [key]: 'other' })
+    prefs().set('dshremote.drafts.v1', legacy)
+    prefs().set('dshremote.draftQuotes.v1', JSON.stringify({ s: ['old'], [key]: ['other'] }))
+    runtime.saveDraft('s', 'without a host', ['no owner'])
+    expect(runtime.store.loadDrafts()).toEqual({})
+    expect(runtime.store.loadDraftQuotes()).toEqual({})
+    runtime.config = activeConfig
+    runtime.connectedDeviceId = 'host'
+    runtime.connectedHostIdentity = 'host-key'
+    runtime.saveDraft('s', 'new', ['new'])
+    expect(prefs().get('dshremote.drafts.v1')).toBe(legacy)
+    const restarted = new mod.SecureStore()
+    await restarted.init({})
+    expect(restarted.loadDrafts()).toEqual({ [key]: 'new' })
+    expect(restarted.loadDraftQuotes()).toEqual({ [key]: ['new'] })
+    runtime.clearLocalPreferences()
+    expect(prefs().has('dshremote.drafts.v1')).toBe(false)
+    expect(prefs().has('dshremote.draftQuotes.v1')).toBe(false)
+    expect(runtime.store.loadDrafts()).toEqual({})
+  })
+
   it('persists and clears session text and quote drafts through AppRuntime', async () => {
     const runtime = new mod.AppRuntime()
     await runtime.store.init({})
 
+    runtime.config = activeConfig
+    runtime.connectedDeviceId = 'host'
+    runtime.connectedHostIdentity = 'host-key'
     runtime.saveDraft('sess-1', 'follow-up question', ['quoted snippet'])
     runtime.saveDraft('sess-2', '', ['quote-only snippet'])
 
@@ -561,8 +592,8 @@ describe('draft quotes persistence', () => {
     expect(runtime.hasDraft('sess-1')).toBe(true)
     expect(runtime.hasDraft('sess-2')).toBe(true)
     expect(runtime.store.loadDraftQuotes()).toEqual({
-      'sess-1': ['quoted snippet'],
-      'sess-2': ['quote-only snippet'],
+      [JSON.stringify([activeConfig.baseUrl, activeConfig.email, 'host', 'host-key', 'sess-1'])]: ['quoted snippet'],
+      [JSON.stringify([activeConfig.baseUrl, activeConfig.email, 'host', 'host-key', 'sess-2'])]: ['quote-only snippet'],
     })
 
     // Updating only text without passing quotes preserves existing pending quotes
