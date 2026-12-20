@@ -229,7 +229,7 @@ describe('chat scroll follow intent', () => {
 
   function setup(sessionId: string, platform: 'android' | 'ios' = 'android', count = 12) {
     ;(Platform as { OS: string }).OS = platform
-    const session = makeSession(sessionId)
+    let session = makeSession(sessionId)
     let messages = makeMessages(session.sessionId, count)
     let visibleSections: DisplayChatSection[] = chatSections(messages)
     const setTrajectory = vi.fn()
@@ -283,6 +283,12 @@ describe('chat scroll follow intent', () => {
       get state() { return state },
       loadOlder,
       read: () => settle(render),
+      switchSession: (id: string) => {
+        session = makeSession(id)
+        messages = makeMessages(id, count)
+        visibleSections = chatSections(messages)
+        return settle(render)
+      },
       render,
       appendMessage,
       scrollCalls,
@@ -460,6 +466,58 @@ describe('chat scroll follow intent', () => {
     test.appendMessage()
     flushScroll(test.render)
     expect(test.scrollCalls()).toBeGreaterThan(0)
+  })
+
+  it('keeps the recycled Android boundary row mounted after a pinned height drop', () => {
+    const test = setup('shrink', 'android', 2)
+    for (let i = 0; i < 7; i++) test.appendMessage()
+    const list = test.read()
+    list.onListContentSizeChange(400, 4170)
+    list.onListScroll(scrollEvent(3370, 0, 4170))
+    flushScroll(test.render)
+    expect(test.read().windowSize).toBe(3)
+
+    // A 540 dp collapse above the viewport leaves a row ending at 1700.
+    // Recycling it puts a stale spacer in its place and drops another 540 dp.
+    list.onListContentSizeChange(400, 3630)
+    list.onListScroll(scrollEvent(2830, 0, 3630))
+    flushScroll(test.render)
+    const settled = test.read()
+    const renderStart = 2830 - (settled.windowSize - 1) / 2 * VIEWPORT_HEIGHT
+    expect(renderStart).toBeLessThan(1700)
+    expect(settled.displaySections).toEqual(list.displaySections)
+    expect(settled.maintainVisibleContentPosition).toBeUndefined()
+
+    test.clearScrollCalls()
+    settled.onListContentSizeChange(400, 3642)
+    flushScroll(test.render)
+    expect(test.scrollCalls()).toBeGreaterThan(0)
+    expect(test.read().windowSize).toBe(settled.windowSize)
+    expect(test.switchSession('other').windowSize).toBe(3)
+  })
+
+  it('does not widen the render window or scroll during an Android drag', () => {
+    const test = setup('drag-shrink')
+    const list = test.appendMessage()
+    flushScroll(test.render)
+    test.clearScrollCalls()
+    list.onScrollBeginDrag(scrollEvent(MAX_OFFSET))
+    list.onListContentSizeChange(400, CONTENT_HEIGHT - 400)
+    flushScroll(test.render)
+    expect(test.read().windowSize).toBe(3)
+    expect(test.scrollCalls()).toBe(0)
+  })
+
+  it.each(['android', 'ios'] as const)('bounds repeated pinned remeasurements on %s', platform => {
+    const test = setup('repeated-shrink', platform)
+    const list = test.appendMessage()
+    for (let i = 0; i < 6; i++) {
+      list.onListContentSizeChange(400, 8800)
+      list.onListContentSizeChange(400, 8200)
+      flushScroll(test.render)
+    }
+    expect(test.read().windowSize).toBe(platform === 'android' ? 9 : 3)
+    expect(test.read().awayFromLatest).toBe(false)
   })
 
   it('bounds bottom-settle retries and only the real end refills the budget', () => {

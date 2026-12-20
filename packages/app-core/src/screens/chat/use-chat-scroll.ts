@@ -27,6 +27,8 @@ type Options = {
 const MAINTAIN_VISIBLE_POSITION = { minIndexForVisible: 0 } as const
 export const TAIL_WINDOW_SIZE = 2
 export const TAIL_EXPAND_STEP = 4
+const DEFAULT_WINDOW_SIZE = 3
+const MAX_WINDOW_SIZE = 9
 const TOP_EDGE_EXPAND_PX = 480
 const SHORT_TAIL_FILL_MARGIN_PX = 160
 const SHORT_TAIL_FILL_DELAY_MS = 180
@@ -136,6 +138,7 @@ export function useChatScroll({
     tailLimit: number | undefined
     /** First mounted section key while sliced so appending new turns never evicts read rows. */
     firstKey: string | undefined
+    windowSize?: number
     anchorEnabled: boolean
     coldPending: boolean
   }>(() => {
@@ -188,6 +191,7 @@ export function useChatScroll({
     [visibleSections, effectiveTailLimit],
   )
   const maintainVisibleContentPosition = effectiveAnchorEnabled ? MAINTAIN_VISIBLE_POSITION : undefined
+  const windowSize = deriveFreshWindow ? DEFAULT_WINDOW_SIZE : windowState.windowSize ?? DEFAULT_WINDOW_SIZE
   // Keep both the incoming and previous batch mounted during anchoring.
   // Otherwise FlatList can substitute estimated spacers for tall Markdown
   // blocks or temporarily drop the old tail and clamp the scroll offset.
@@ -420,7 +424,7 @@ export function useChatScroll({
       ))
       return
     }
-    const advanceLimit = (prev: { key: string; tailLimit: number | undefined; firstKey: string | undefined; anchorEnabled: boolean; coldPending: boolean }) => {
+    const advanceLimit = (prev: typeof windowState) => {
       if (prev.key !== activeKey || prev.tailLimit === undefined) return prev
       const sections = visibleSectionsRef.current
       const total = sections.length
@@ -628,6 +632,7 @@ export function useChatScroll({
         ? prev
         : {
             key: activeKey,
+            windowSize: prev.key === activeKey ? prev.windowSize : undefined,
             tailLimit: prev.key === activeKey ? prev.tailLimit : undefined,
             firstKey: prev.key === activeKey ? prev.firstKey : undefined,
             anchorEnabled: true,
@@ -743,7 +748,25 @@ export function useChatScroll({
     if (drawerOpenRef?.current) dirtyWhileDrawerOpenRef.current = true
     syncLatestTurnIndicator(height - listViewportRef.current.height - listOffsetRef.current)
     scheduleShortTailFill()
-    if (!isAutoScrollAllowed() || (!pinToBottomRef.current && !initialPinRef.current)) return
+    if (!isAutoScrollAllowed() || !pinned || userScrollingRef.current) return
+    // Android clamps the offset immediately when a tall row shrinks. If a
+    // recycled row straddles the new render boundary, FlatList can alternate
+    // between a stale spacer and its measured height on every scrollToEnd.
+    // Keep an extra viewport mounted on either side through subsequent
+    // growth, so the same row cannot immediately restart the cycle.
+    const viewport = listViewportRef.current.height
+    if (Platform.OS === 'android' && sameSession && previous.width === width
+      && previous.height - height > LATEST_EDGE_PX && viewport > 0
+      && displaySectionsLengthRef.current > TAIL_WINDOW_SIZE) {
+      const key = memoryKeyRef.current
+      setWindowState(prev => {
+        const size = prev.windowSize ?? DEFAULT_WINDOW_SIZE
+        // At the end only the leading half of the overscan can contain rows.
+        const mountedHeight = viewport * (size + 1) / 2
+        if (prev.key !== key || size >= MAX_WINDOW_SIZE || previous.height <= mountedHeight) return prev
+        return { ...prev, windowSize: size + 2 }
+      })
+    }
     scheduleScrollToBottom()
   }, [drawerOpenRef, isAutoScrollAllowed, scheduleScrollToBottom, scheduleShortTailFill, syncLatestTurnIndicator])
 
@@ -1179,7 +1202,7 @@ export function useChatScroll({
     momentumStartOffsetRef.current = listOffsetRef.current
   }, [cancelPendingScroll])
   return {
-    listRef, displaySections, initialNumToRender, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
+    listRef, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent,
     jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll, onListLayout, onListContentSizeChange, onListScroll,
     onListDragEnd, onListMomentumEnd, onScrollBeginDrag, onMomentumScrollBegin,
   }
