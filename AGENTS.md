@@ -13,7 +13,9 @@
 
 ## 范围与构建陷阱
 
-- 不硬编码版本或构建号，以各包 manifest 与 lockfile 为准；禁实现多账号 Server、Remote Web 会话 UI 与 Admin，[docs/server.md](docs/server.md) 仅作完整站点设计。
+- 自部署 Server（`apps/server`）支持[多设备扫码配对](docs/device-pairing-v1.md)，**每个实例仅支持一个 Web 登录账号**。每次配对确认仅授权对应的 Host 与 Client 建立连接，`device_only` 内部账号不能登录 Web。
+- 禁实现 Remote Web 会话 UI 与 Admin。[docs/server.md](docs/server.md) 仅作完整站点设计。
+- 不硬编码版本或构建号，以各包 manifest 与 lockfile 为准。
 - `pnpm --filter` 对 `packages/plugin`、`packages/tui`、`packages/tui-plugin` 须用路径（与根包或彼此重名）。
 - Fresh clone 或改共享包后先跑 `pnpm --filter './packages/**' -r build`；全仓生产构建必加 `--workspace-concurrency=1`；改插件或共享包后同步重编并提交 `packages/plugin/dist/{index,client.github}.js`。
 - npm 发布仅在 `packages/plugin` 执行，禁根目录 `npm publish`；外部原生 WebRTC 探测必带 `ELECTRON_RUN_AS_NODE=1` 并拒 Electron。
@@ -23,7 +25,7 @@
 - **加密与零明文**：线协议以 [docs/protocol.md](docs/protocol.md)、`packages/protocol` 与 `packages/protocol/fixtures/` 为准，变更同步 schema、`packages/protocol/fixtures/` 与消费端。业务仅经 `Noise_IK_25519_ChaChaPoly_SHA256` 传输；明文、未知 `connection`、错 target、重放与 identity 不匹配均 fail-closed，Server membership 与 Host 本地 trusted peer 须同时成立。
 - **Server 盲转发**：`apps/server` 零解密盲转发，refresh 丢响应恢复不落明文 bearer、拒祖先且不撤现凭据。
 - **禁重放与脱敏**：`AdaptiveTransport` 仅重试精确 `4001 / CONNECTION_FAILED` 并重握 Noise；Client GET 遇 `401` 至多刷新一次，严禁重放 mutation、Prompt、审批或终端输入；`/compact` 遇 `unconfirmed` 与 `remote_download_file` 遇 `unknown` 禁重提。Token、私钥、配对码、二维码、Prompt、源码、隐私路径与工具/终端输出禁写日志。
-- **身份隔离与锁**：凭据按 Server origin 与 Host/Client 角色隔离，迁移禁静默覆盖或另建身份；V2 硬链接刷新锁不按时间抢锁（升/降级前停全部 Harness）；`4003` 停抢占；DSH-Go 配对限 Host `inbound-only` 禁建 Client。
+- **身份隔离与锁**：凭据按 Server origin 与 Host/Client 角色隔离，迁移禁静默覆盖或另建身份；V2 硬链接刷新锁不按时间抢锁（升/降级前停全部 Harness）；`4003` 停抢占。DSH-Go 扫码配对新建的 Host 仅限 `inbound-only`，禁止在该 Host 安装实例中创建 Client 身份。
 - **监听与自身保护**：Plugin 禁公网监听，仅受限 loopback / RFC1918 / 同链路 IPv6 临时监听，凭一次性票据并随父连接回收；出站预览禁公网、CONNECT 与通用 TCP 转发。Host 控制路由限 loopback `/ds-harness-remote`；远程通道严禁修改、停用、卸载或更新 Remote 自身及所属 bundle，启动禁误禁他人 `dsh-remote`。
 - **数据面与受限写入**：Harness 仅用官方 `TypertGateway`（禁重开 ApiProxy），`harness.transport.describe` 仅认 `gateway/arguments-invalid`；审批限单次允许/拒绝（禁 `allow_session` / `allow-always`）。禁通用 fs 写与远程桌面 RPC（仅登记的七类受限写入）。CodeX/ACP 保持独立数据面与纯内存投影，禁写 DSH `SessionStore`/Workspace/Harness 日志，禁猜 adapter 或降级；共享终端受 `terminal.enabled` 控制并绑设备归属与单连接输入权。
 
