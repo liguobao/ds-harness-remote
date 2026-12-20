@@ -127,7 +127,7 @@ const BACKEND_AVAILABILITY_TTL_MS = 30_000
 
 /** Loopback-only control plane shared by Local/Remote switching and plugin setup. */
 export class PluginControlRuntime {
-  private logoutFlight?: Promise<PluginSettingsView>
+  private logoutFlight?: { task: Promise<PluginSettingsView>; joinable: boolean }
   private serverSwitchFlight?: Promise<PluginSettingsView>
   private profileChanges: Promise<void> = Promise.resolve()
   private savingRpcPolicy = false
@@ -237,18 +237,36 @@ export class PluginControlRuntime {
     return result
   }
 
+  private changeAuthorization<T>(operation: () => Promise<T>): Promise<T> {
+    // A later sign-out must clear this grant, even when the previous sign-out
+    // is still pending. Adjacent sign-outs can share the same cleanup.
+    if (this.logoutFlight) this.logoutFlight.joinable = false
+    return this.changeProfile(operation)
+  }
+
+  private queueRuntimeChange(operation: () => Promise<PluginSettingsView>): Promise<PluginSettingsView> {
+    // The writer queue recovers from errors, but a switch requested during sign-out
+    // must see that sign-out's failure. Never wait on a later writer from the queue.
+    const pendingLogout = this.logoutFlight?.task
+    return this.changeProfile(async () => {
+      await pendingLogout
+      return operation()
+    })
+  }
+
   private async handle(endpoint: string, payload: unknown, signal: AbortSignal): Promise<ControlResult<unknown>> {
     // A request arriving during replacement must use the new Server runtime.
     if (this.serverSwitchFlight && endpoint !== 'settings.server.set' && endpoint !== 'settings.identity.reset'
       && endpoint !== 'settings.startup.retry' && endpoint !== 'settings.legacyStorage.skip') {
       try { await this.serverSwitchFlight } catch (error) { return fail(error) }
     }
-    // These operations can update hostControl after an async authorization.
-    // Keep the authorization and the saved policy on the same Server runtime.
+    // Keep credential changes (including automatic Host enrollment from a Client
+    // login), live policy and sign-out ordered on the same Server runtime.
     const dispatch = () => this.dispatch(endpoint, payload, signal)
     if (endpoint.startsWith('host.pairing.') || endpoint === 'host.authorization.set' || endpoint === 'host.reconnect'
-      || endpoint === 'host.account.login' || endpoint === 'host.registration-code.submit') {
-      return this.changeProfile(dispatch)
+      || endpoint === 'host.account.login' || endpoint === 'host.registration-code.submit'
+      || endpoint === 'client.account.login' || endpoint === 'client.account.qr.poll') {
+      return this.changeAuthorization(dispatch)
     }
     return dispatch()
   }
@@ -269,7 +287,7 @@ export class PluginControlRuntime {
           await this.persistHostControlEnabled(true, { onlyIfChanged: true })
           if (this.host.hostStatus().pairingHostOnly) await this.client?.handleControl('mode.set', { mode: 'local' }, signal)
         }
-        if (action !== 'status') this.invalidateSettingsView()
+        if (action !== 'status' || view?.localSaved) this.invalidateSettingsView()
         return ok(view)
       }
       if (endpoint === 'settings.hive.list' || endpoint === 'settings.hive.remove' || endpoint === 'settings.hive.mode') {
@@ -291,11 +309,11 @@ export class PluginControlRuntime {
       if (endpoint === 'settings.appearance.set') return ok(await this.changeProfile(() => this.setAppearance(payload)))
       if (endpoint === 'settings.notifications.set') return ok(await this.changeProfile(() => this.setNotifications(payload)))
       if (endpoint === 'settings.get') return ok(await this.settingsView())
-      if (endpoint === 'settings.configure') return ok(await this.changeProfile(() => this.configure(payload)))
+      if (endpoint === 'settings.configure') return ok(await this.changeAuthorization(() => this.configure(payload)))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
       if (endpoint === 'settings.startup.retry') return ok(await this.retryStartup())
       if (endpoint === 'settings.legacyStorage.skip') return ok(await this.skipLegacyStorage())
-      if (endpoint === 'settings.role.set') return ok(await this.changeProfile(() => this.setRole(payload)))
+      if (endpoint === 'settings.role.set') return ok(await this.changeAuthorization(() => this.setRole(payload)))
       if (endpoint === 'settings.codex.set') return ok(await this.changeProfile(() => this.setCodex(payload)))
       if (endpoint === 'settings.cursor.set') return ok(await this.changeProfile(() => this.setCursor(payload)))
       if (endpoint === 'settings.acp.set') return ok(await this.changeProfile(() => this.setAcp(payload)))
@@ -493,7 +511,7 @@ export class PluginControlRuntime {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.changeProfile(() => this.applyServer(payload))
+    const flight = this.queueRuntimeChange(() => this.applyServer(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -511,8 +529,7 @@ export class PluginControlRuntime {
     if (switchServer === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'Remote startup retry is unavailable in this profile.')
     }
-    const flight = this.changeProfile(async () => {
-      await this.logoutFlight
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
         const runtimes = await switchServer(targetConfig)
@@ -539,8 +556,7 @@ export class PluginControlRuntime {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
     if (this.startupFailure === undefined) return this.settingsView()
-    const flight = this.changeProfile(async () => {
-      await this.logoutFlight
+    const flight = this.queueRuntimeChange(async () => {
       try {
         const targetConfig = this.settings === undefined ? this.config : resolveConfig(this.settings.get())
         const role = targetConfig.role === 'client' ? 'client' : 'host'
@@ -574,7 +590,6 @@ export class PluginControlRuntime {
   }
 
   private async applyServer(payload: unknown): Promise<PluginSettingsView> {
-    await this.logoutFlight
     if (this.settings === undefined) {
       throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     }
@@ -607,7 +622,7 @@ export class PluginControlRuntime {
     if (this.serverSwitchFlight !== undefined) {
       throw new ClientModeError('SERVER_SWITCH_BUSY', 'A Server switch is already in progress.')
     }
-    const flight = this.changeProfile(() => this.applyResetIdentity(payload))
+    const flight = this.queueRuntimeChange(() => this.applyResetIdentity(payload))
     this.serverSwitchFlight = flight
     try {
       return await flight
@@ -617,7 +632,6 @@ export class PluginControlRuntime {
   }
 
   private async applyResetIdentity(payload: unknown): Promise<PluginSettingsView> {
-    await this.logoutFlight
     const value = payload === undefined ? {} : record(payload)
     const roleArg = value.role === undefined ? 'all' : value.role
     if (roleArg !== 'host' && roleArg !== 'client' && roleArg !== 'all') {
@@ -987,11 +1001,11 @@ export class PluginControlRuntime {
   }
 
   private logout(): Promise<PluginSettingsView> {
-    if (this.logoutFlight !== undefined) return this.logoutFlight
-    const task = this.clearAuthorization()
-    this.logoutFlight = task
+    if (this.logoutFlight?.joinable) return this.logoutFlight.task
+    const task = this.changeProfile(() => this.clearAuthorization())
+    this.logoutFlight = { task, joinable: true }
     void task.finally(() => {
-      if (this.logoutFlight === task) this.logoutFlight = undefined
+      if (this.logoutFlight?.task === task) this.logoutFlight = undefined
     }).catch(() => undefined)
     return task
   }

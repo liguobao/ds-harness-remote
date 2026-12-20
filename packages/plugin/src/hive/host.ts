@@ -146,8 +146,14 @@ class Session {
     this.feed = feeds.id + '/s/' + this.instanceId
   }
 
+  get canBypass() {
+    // An adapter without a native picker has a local 'default' to return to.
+    // Otherwise bypass must always have a confirmed mode to restore mid-turn.
+    return this.agent.id === 'dsh' || (!!this.agent.acp && (!this.options.length || this.nativeMode !== undefined))
+  }
+
   private get modeOptions() {
-    return this.agent.acp || this.agent.id === 'dsh' ? goOptions(this.options) : this.options
+    return this.canBypass ? goOptions(this.options) : this.options
   }
 
   get settingsModes() {
@@ -369,6 +375,11 @@ export class HiveHost {
       const busy = session.busy
       const mode = session.mode
       session.acpFrame(data.frame.method, record(data.frame.params))
+      if (session.syntheticBypass && !session.canBypass) {
+        this.changeBypass(session, false)
+        return true
+      }
+      if (mode !== session.mode && session.modeChange === 'idle') session.room?.recordMode(session)
       if (session.syntheticBypass && session.eligible.size) void this.settleTools(session)
       if (mode !== session.mode || busy !== session.busy || pending !== session.approvals.size) this.publish()
     } else this.forget(session)
@@ -481,7 +492,8 @@ export class HiveHost {
   private async setMode(session: Session, mode: DirectMode) {
     if (this.closed || this.streams.get(session.streamId) !== session) throw new Error('closed')
     if (!acceptsMode(session.agent, mode)) throw new ModeUnavailable()
-    if ((session.agent.acp || session.native) && mode === bypass) {
+    if (mode === bypass) {
+      if (!session.canBypass) throw new ModeUnavailable()
       if (session.modeChange !== 'idle') throw new Error('busy')
       this.changeBypass(session, true)
       await this.settleTools(session)

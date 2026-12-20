@@ -602,6 +602,136 @@ describe('PluginControlRuntime settings setup', () => {
     await expect(handler('settings.configure', { role: 'client', serverUrl: 'https://dsh.r2049.cn', email: 'test@example.test', password: 'password' }, signal())).resolves.toMatchObject({ ok: false })
   })
 
+  it('reads the newly paired Host after a status poll overtakes a settings probe', async () => {
+    const directory = await temporaryDirectory()
+    const serverUrl = 'https://pair.example.com'
+    const command = join(directory, 'slow-probe')
+    const settings = settingsBinding({ serverUrl, hostControl: { enabled: true },
+      acp: { enabled: true, backends: [{ id: 'slow', command, enabled: true }] } })
+    const replace = vi.spyOn(settings, 'replace')
+    const hostDir = serverStorageDirectory(directory, serverUrl, 'host')
+    const { deviceId } = await new IdentityStore({ directory: hostDir, role: 'host' }).loadOrCreate('Host')
+    const host = {
+      hostStatus: () => ({ pairingHostOnly: true }),
+      pairingControl: async () => {
+        await new ServerCredentialStore(hostDir).save({
+          serverUrl, deviceId, authorizationMethod: 'device_pairing', pairingRestricted: true, inboundOnly: true, ...tokens(),
+        })
+        return { state: 'completed', localSaved: true }
+      },
+    } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, host))
+    const check = vi.mocked(defaultCheckExecutableAsync)
+    const original = check.getMockImplementation()
+    let release!: (available: boolean) => void
+    const gate = new Promise<boolean>(resolve => { release = resolve })
+    check.mockImplementation(async candidate => candidate === command ? gate : false)
+    try {
+      const stale = handler('settings.get', {}, signal())
+      await vi.waitFor(() => expect(check).toHaveBeenCalledWith(command))
+      expect(await handler('host.pairing.status', {}, signal())).toMatchObject({ ok: true, value: { localSaved: true } })
+      const fresh = handler('settings.get', {}, signal())
+      release(false)
+      expect(await stale).toMatchObject({ ok: true, value: { associations: {} } })
+      expect(await fresh).toMatchObject({ ok: true, value: { associations: { host: { method: 'device_pairing' } } } })
+      expect(replace).not.toHaveBeenCalled()
+    } finally {
+      release(false)
+      if (original) check.mockImplementation(original)
+      else check.mockReset()
+    }
+  })
+
+  it('clears credentials even when account setup was queued behind a slow settings write before logout', async () => {
+    const directory = await temporaryDirectory()
+    const serverUrl = 'https://login.example.com'
+    const settings = settingsBinding({ serverUrl, role: 'host' })
+    const replace = settings.replace
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const write = vi.spyOn(settings, 'replace').mockImplementationOnce(async section => {
+      await gate
+      await replace(section)
+    })
+    vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+      if (String(input).endsWith('/auth/login')) return json({
+        token: 'web-account-token-value', expiresAt: Date.now() + 600_000, account: 'host@example.com', isAdmin: false,
+      })
+      if (String(input).endsWith('/devices/register')) return json(tokens())
+      throw new Error('unexpected request')
+    })
+    const clearHostAuthorization = vi.fn(async () => {})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined,
+      { clearHostAuthorization } as unknown as HostAuthorizationControl))
+    const blocked = handler('settings.notifications.set', { enabled: true }, signal())
+    await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+    const login = handler('settings.configure', { role: 'host', serverUrl, email: 'host@example.com', password: 'password' }, signal())
+    const logout = handler('settings.logout', {}, signal())
+    const shared = handler('settings.logout', {}, signal())
+    // If cleanup overtook the queued login, let it finish before that login can read its generation.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (clearHostAuthorization.mock.calls.length > 0) await logout
+    release()
+    const [updated, signedIn, signedOut, duplicate] = await Promise.all([blocked, login, logout, shared])
+    expect(updated).toMatchObject({ ok: true })
+    expect(signedIn).toMatchObject({ ok: true, value: { status: 'authorized' } })
+    for (const result of [signedOut, duplicate]) expect(result).toMatchObject({ ok: true })
+    expect(clearHostAuthorization).toHaveBeenCalledOnce()
+    const current = await handler('settings.get', {}, signal())
+    expect(current.ok && (current.value as { associations: unknown }).associations).toEqual({})
+    const hostDir = serverStorageDirectory(directory, serverUrl, 'host')
+    const host = await new IdentityStore({ directory: hostDir, role: 'host' }).loadExisting()
+    expect(host).toBeDefined()
+    expect(await new ServerCredentialStore(hostDir).load(serverUrl, host!.deviceId)).toBeUndefined()
+  })
+
+  it('shares concurrent sign-outs only until another authorization is queued', async () => {
+    await runScenarios(['client.account.login', 'client.account.qr.poll', 'host.account.login'].map(endpoint => ({
+      name: endpoint,
+      run: async () => {
+        const settings = settingsBinding({ serverUrl: 'https://login.example.com' })
+        const events: string[] = []
+        const client = {
+          clearClientAuthorization: async () => { events.push('logout') },
+          handleControl: async () => { events.push('login'); return { ok: true, value: { status: 'complete' } } },
+        } as unknown as ClientModeRuntime
+        const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, client, undefined))
+        const logout = () => handler('settings.logout', {}, signal())
+        const results = await Promise.all([logout(), logout(), handler(endpoint, {}, signal()), logout(), logout()])
+        expect(results.every(result => result.ok)).toBe(true)
+        expect(events).toEqual(['logout', 'login', 'logout'])
+      },
+    })))
+  })
+
+  it('waits for sign-out before switching Server and propagates a failed revocation to the waiting switch', async () => {
+    await runScenarios([false, true].map(fails => ({ name: fails ? 'revocation fails' : 'revocation succeeds', run: async () => {
+      const settings = settingsBinding({ serverUrl: 'https://old.example.com' })
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const clearHostAuthorization = vi.fn(async () => {
+        await gate
+        if (fails) throw new Error('revocation failed')
+      })
+      const switchServer = vi.fn(async () => ({ client: undefined, host: {} as HostAuthorizationControl }))
+      const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined,
+        { clearHostAuthorization } as unknown as HostAuthorizationControl, switchServer))
+      const logout = handler('settings.logout', {}, signal())
+      const change = () => handler('settings.server.set', { serverUrl: 'https://new.example.com' }, signal())
+      const pending = change()
+      await vi.waitFor(() => expect(clearHostAuthorization).toHaveBeenCalledOnce())
+      expect(switchServer).not.toHaveBeenCalled()
+      release()
+      expect(await logout).toMatchObject({ ok: !fails })
+      expect(await pending).toMatchObject({ ok: !fails })
+      if (fails) {
+        expect(settings.get().serverUrl).toBe('https://old.example.com')
+        expect(await change()).toMatchObject({ ok: true })
+      }
+      expect(switchServer).toHaveBeenCalledOnce()
+    } })))
+  })
+
   it('holds login discovery until Server replacement settles and rejects overlapping saves', async () => {
     await runScenarios([false, true].map(fails => ({ name: fails ? 'replacement fails' : 'replacement succeeds', run: async () => {
       const directory = await temporaryDirectory()
