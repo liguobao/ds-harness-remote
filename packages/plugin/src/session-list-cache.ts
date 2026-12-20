@@ -260,17 +260,15 @@ function stripArchivedSessionProjections(session: unknown): unknown {
   if (!isRecord(session)) return session
   const title = extractArchivedTitle(session)
   const hasTitle = typeof session.title === 'string' && session.title !== ''
-  const hasProjections = isRecord(session.projections)
-  if (!hasProjections && (hasTitle || title === undefined)) return session
+  const hasProjectionValues = isRecord(session.projections) && isRecord(session.projections.values)
+  if (!hasProjectionValues && (hasTitle || title === undefined)) return session
   return {
     ...session,
     ...(!hasTitle && title !== undefined ? { title } : {}),
-    ...(hasProjections
+    ...(hasProjectionValues
       ? {
           projections: {
-            ...((session.projections as Record<string, unknown>).asOfSeq === undefined
-              ? {}
-              : { asOfSeq: (session.projections as Record<string, unknown>).asOfSeq }),
+            ...(session.projections as Record<string, unknown>),
             values: title === undefined ? {} : { title },
           },
         }
