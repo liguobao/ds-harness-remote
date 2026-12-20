@@ -8,6 +8,7 @@ import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { resolveConfig, type Config } from '../src/config.js'
 import { CONTROL_RPC_PREFIX } from '../src/control-route.js'
 import { PluginControlRuntime, type PluginSettingsBinding } from '../src/control-runtime.js'
+import { defaultCheckExecutableAsync } from '../src/acp/backend-installer.js'
 import { IdentityInvalidError, IdentityStore, prepareDefaultIdentityDirectory, serverStorageDirectory } from '../src/identity-store.js'
 import { HostLogStore } from '../src/host-log-store.js'
 import { SafeLogger } from '../src/logging.js'
@@ -15,6 +16,14 @@ import { ClientServerApi } from '../src/server-api.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
 import { HostPluginRuntime } from '../src/service.js'
 import type { TypertGatewayLike } from '../src/typert-gateway-contract.js'
+
+vi.mock('../src/acp/backend-installer.js', async importOriginal => {
+  const actual = await importOriginal<typeof import('../src/acp/backend-installer.js')>()
+  return {
+    ...actual,
+    defaultCheckExecutableAsync: vi.fn((command: string) => actual.defaultCheckExecutableAsync(command)),
+  }
+})
 
 const directories: string[] = []
 
@@ -235,6 +244,55 @@ describe('PluginControlRuntime settings setup', () => {
       ok: true,
       value: { acpAvailability: { recovered: true } },
     })
+  })
+
+  it('keeps a newer manual ACP result when an older probe resolves later', async () => {
+    const directory = await temporaryDirectory()
+    const command = join(directory, 'raced-acp')
+    const settings = settingsBinding({
+      acp: {
+        enabled: true,
+        backends: [{ id: 'raced', command, enabled: true, args: [] }],
+      },
+    })
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined, undefined))
+    const checkExecutable = vi.mocked(defaultCheckExecutableAsync)
+    const original = checkExecutable.getMockImplementation()
+    let releaseOld!: (value: boolean) => void
+    const oldProbe = new Promise<boolean>(resolve => { releaseOld = resolve })
+    let oldStarted = false
+    let manualStarted = false
+    checkExecutable.mockImplementation(async candidate => {
+      if (candidate !== command) return false
+      if (!oldStarted) {
+        oldStarted = true
+        return oldProbe
+      }
+      if (!manualStarted) {
+        manualStarted = true
+        return true
+      }
+      return false
+    })
+    try {
+      const initial = handler('settings.get', {}, signal())
+      await vi.waitFor(() => expect(oldStarted).toBe(true))
+      expect(await handler('settings.acp.check', { backend: 'raced' }, signal())).toMatchObject({
+        ok: true,
+        value: { acpAvailability: { raced: true } },
+      })
+      releaseOld(false)
+      expect(await initial).toMatchObject({
+        ok: true,
+        value: { acpAvailability: { raced: false } },
+      })
+      expect(await handler('settings.get', {}, signal())).toMatchObject({
+        ok: true,
+        value: { acpAvailability: { raced: true } },
+      })
+    } finally {
+      if (original !== undefined) checkExecutable.mockImplementation(original)
+    }
   })
 
   it('keeps pairing on local Host control and refuses Host-only role escalation', async () => {
