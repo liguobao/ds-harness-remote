@@ -56,13 +56,13 @@ export function useAppLifecycle({
   const membershipLinkHiddenUntil = useAppStore(state => state.membershipLinkHiddenUntil)
   const reauthRequired = useAppStore(state => state.reauthRequired)
   const bootstrap = useAppStore(state => state.bootstrap)
-  const reconnect = useAppStore(state => state.reconnect)
   const setOffline = useAppStore(state => state.setOffline)
 
   const [bootstrapComplete, setBootstrapComplete] = useState(false)
   const [initialRouteChosen, setInitialRouteChosen] = useState(false)
   const didChooseInitialRoute = useRef(false)
   const backgrounded = useRef(AppState.currentState === 'background')
+  const resumeBotGeneration = useRef<number | undefined>(undefined)
   const recoveryRef = useRef<ForegroundConnectionRecovery | undefined>(undefined)
   const networkDown = useRef<NetInfoState | undefined>(undefined)
   const networkRoute = useRef<NetworkRoute | undefined>(undefined)
@@ -165,7 +165,19 @@ export function useAppLifecycle({
   useEffect(() => {
     const recovery = new ForegroundConnectionRecovery(
       useAppStore.getState,
-      options => useAppStore.getState().reconnect(options),
+      async options => {
+        const app = useAppStore.getState()
+        const refreshBots = resumeBotGeneration.current === getConnectionGeneration()
+        resumeBotGeneration.current = undefined
+        const flight = app.reconnect(options)
+        const generation = getConnectionGeneration()
+        const restored = await flight
+        if (refreshBots && !backgrounded.current && generation === getConnectionGeneration()
+          && useAppStore.getState().connection.phase === 'connected' && useBotTeamStore.getState().state !== undefined) {
+          void useBotTeamStore.getState().refreshLive({ forceFull: true })
+        }
+        return restored
+      },
       () => {
         void stopConnectionRecovery()
       },
@@ -227,21 +239,20 @@ export function useAppLifecycle({
         return
       }
       if (state.isConnected !== true) return
-      const restored = networkDown.current !== undefined
       networkDown.current = undefined
-      recoveryRef.current?.setNetworkAvailable(true)
       const interrupted = pending !== undefined && getConnectionGeneration() === interruptedGeneration
       clearTimeout(pending)
       pending = undefined
       const nextRoute = networkRouteForNativeType(state.type)
       const previousRoute = networkRoute.current
       if (nextRoute !== 'unknown') networkRoute.current = nextRoute
+      // Let the retry owner spread simultaneous network returns. A direct
+      // reconnect here would bypass its delay and leave the first slot unused.
+      const routeChanged = shouldProbeForNetworkRoute(previousRoute, nextRoute)
+      recoveryRef.current?.setNetworkAvailable(true, routeChanged)
       if (backgrounded.current || app.selectedDevice === undefined || app.reauthRequired) return
-      if (app.connection.phase === 'offline' && app.connection.retryable !== false
-        && (restored || shouldProbeForNetworkRoute(previousRoute, nextRoute))) {
-        void reconnect()
-      } else if (app.connection.phase === 'connected') {
-        if (shouldProbeForNetworkRoute(previousRoute, nextRoute)) {
+      if (app.connection.phase === 'connected') {
+        if (routeChanged) {
           // Coalesce route flaps. The encrypted round trip decides whether
           // this carrier actually needs replacing after the handoff.
           clearTimeout(settle)
@@ -263,7 +274,7 @@ export function useAppLifecycle({
       clearTimeout(settle)
       unsubscribe()
     }
-  }, [reconnect, setOffline])
+  }, [setOffline])
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
@@ -273,6 +284,11 @@ export function useAppLifecycle({
       }
       if (state !== 'active' || !backgrounded.current) return
       backgrounded.current = false
+      const returning = useAppStore.getState()
+      // Preserve the foreground Bot refresh when the offline dial is delayed.
+      resumeBotGeneration.current = returning.connection.phase === 'offline' && !returning.reauthRequired
+        && returning.connection.retryable !== false && useBotTeamStore.getState().state !== undefined
+        ? getConnectionGeneration() : undefined
       // NetInfo can miss a network return during suspension. Refresh its
       // listeners before spending an offline retry on a known missing route.
       const offlineSnapshot = networkDown.current
@@ -286,12 +302,14 @@ export function useAppLifecycle({
             || backgrounded.current || !recoveryRef.current) return
           networkDown.current = undefined
           recoveryRef.current.setNetworkAvailable(true)
-          if (getConnectionGeneration() === generation) void useAppStore.getState().resumeConnection()
+          const app = useAppStore.getState()
+          if (getConnectionGeneration() === generation && app.connection.phase === 'connected') void app.resumeConnection()
         })
         return
       }
       // Keep healthy carriers, but verify an encrypted round trip before
       // trusting a socket that merely remained locally "open" while asleep.
+      if (useAppStore.getState().connection.phase !== 'connected') return
       void useAppStore.getState().resumeConnection().then(() => {
         if (useAppStore.getState().connection.phase === 'connected' && useBotTeamStore.getState().state !== undefined) {
           void useBotTeamStore.getState().refreshLive({ forceFull: true })

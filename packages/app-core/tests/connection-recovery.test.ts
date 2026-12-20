@@ -27,10 +27,135 @@ function offline() {
   recovery.update()
 }
 
-beforeEach(prepare)
-afterEach(() => { recovery.setActive(false); vi.useRealTimers() })
+beforeEach(() => {
+  prepare()
+  vi.spyOn(Math, 'random').mockReturnValue(0.5)
+})
+afterEach(() => { recovery.setActive(false); vi.restoreAllMocks(); vi.useRealTimers() })
 
 describe('foreground carrier recovery', () => {
+  it('keeps simultaneous gateway failures and suspended wakeups spread across seconds', async () => {
+    await runScenarios(['foreground', 'frozen'].map(mode => ({ name: mode, run: async () => {
+      let seed = 5154
+      vi.mocked(Math.random).mockImplementation(() => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 2 ** 32
+      })
+      const buckets = new Map<number, number>()
+      const start = Date.now()
+      const timers = vi.spyOn(globalThis, 'setTimeout')
+      const clients = Array.from({ length: 256 }, () => {
+        const device: RecoveryState = { ...state, connection: { phase: 'connected', stats: { mode: 'Relay' } } }
+        const client = new ForegroundConnectionRecovery(() => device, async () => {
+          const second = Math.floor((Date.now() - start) / 1_000)
+          buckets.set(second, (buckets.get(second) ?? 0) + 1)
+          return false
+        })
+        client.setActive(true)
+        client.setBackground(mode === 'frozen')
+        device.connection = { phase: 'offline', stats: { mode: 'Disconnected' }, errorCode: 'CONNECTION_FAILED' }
+        client.update()
+        return client
+      })
+      const firstCallbacks = timers.mock.calls.map(([callback]) => callback)
+      timers.mockRestore()
+      // Deliver all first timers at the same instant, like a thawed JS queue.
+      if (mode === 'frozen') {
+        vi.clearAllTimers()
+        vi.setSystemTime(start + 180_000)
+        for (const callback of firstCallbacks) callback()
+        expect(buckets.size).toBe(0)
+      }
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect([...buckets.values()].reduce((total, count) => total + count, 0)).toBeGreaterThanOrEqual(clients.length)
+      expect(Math.max(...buckets.values())).toBeLessThan(clients.length / 3)
+      for (const client of clients) client.setActive(false)
+    } })), prepare)
+  })
+
+  it('does not refill the Android budget on short connections or repeated connected updates', async () => {
+    recovery.setBackground(true)
+    const start = Date.now()
+    const dials: number[] = []
+    reconnect.mockImplementation(async () => {
+      dials.push(Date.now() - start)
+      state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+      recovery.update()
+      setTimeout(() => recovery.update(), 500)
+      setTimeout(offline, 1_000)
+      return true
+    })
+    offline()
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(dials).toEqual([12_500, 90_000, 200_000])
+    expect(exhausted).toHaveBeenCalledOnce()
+  })
+
+  it('only refills after 30 continuous seconds, retaining the original deadline across flaps', async () => {
+    await runScenarios([29_999, 30_000].map(duration => ({ name: String(duration), run: async () => {
+      recovery.setBackground(true)
+      offline()
+      recovery.setNetworkAvailable(false)
+      await vi.advanceTimersByTimeAsync(195_000)
+      recovery.setNetworkAvailable(true)
+      reconnect.mockImplementationOnce(async () => {
+        state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
+        recovery.update()
+        return true
+      })
+      await vi.advanceTimersByTimeAsync(5_500)
+      await vi.advanceTimersByTimeAsync(duration)
+      offline()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(reconnect).toHaveBeenCalledTimes(duration === 30_000 ? 2 : 1)
+      expect(exhausted).toHaveBeenCalledTimes(duration === 30_000 ? 0 : 1)
+    } })), prepare)
+  })
+
+  it('spreads overdue background callbacks without using slots or extending the deadline', async () => {
+    await runScenarios([180_000, 238_000, 255_000].map(wake => ({ name: String(wake), run: async () => {
+      recovery.setBackground(true)
+      offline()
+      // Jump wall time without running timers, then deliver the overdue callback.
+      vi.setSystemTime(Date.now() + wake - 12_500)
+      await vi.advanceTimersByTimeAsync(12_500)
+      expect(reconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(5_499)
+      expect(reconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledTimes(wake === 180_000 ? 1 : 0)
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(reconnect).toHaveBeenCalledTimes(wake === 180_000 ? 3 : 0)
+      expect(exhausted).toHaveBeenCalledOnce()
+    } })), prepare)
+  })
+
+  it('jitters foreground gateway loss, fast failures and network returns while keeping the ladder', async () => {
+    await runScenarios([0, 0.5, 0.9999].map(draw => ({ name: String(draw), run: async () => {
+      vi.mocked(Math.random).mockReturnValue(draw)
+      state.connection = { phase: 'offline', stats: { mode: 'Disconnected' }, errorCode: 'CONNECTION_FAILED' }
+      recovery.update()
+      const first = Math.round(1_000 + 8_000 * draw)
+      const second = Math.round(4_000 + 10_000 * draw)
+      await vi.advanceTimersByTimeAsync(first - 1)
+      expect(reconnect).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(second - 1)
+      expect(reconnect).toHaveBeenCalledOnce()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledTimes(2)
+      recovery.setNetworkAvailable(false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      recovery.setNetworkAvailable(true)
+      await vi.advanceTimersByTimeAsync(first - 1)
+      recovery.setNetworkAvailable(true)
+      expect(reconnect).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(reconnect).toHaveBeenCalledTimes(3)
+    } })), prepare)
+  })
+
   it('spreads three Android attempts across maintenance and stops after the Host returns', async () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
     try {
@@ -125,11 +250,11 @@ describe('foreground carrier recovery', () => {
       // relay without a fixed startup delay.
       await vi.advanceTimersByTimeAsync(0)
       expect(reconnect).toHaveBeenCalledTimes(1)
-      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(9_000)
       expect(reconnect).toHaveBeenCalledTimes(2)
-      await vi.advanceTimersByTimeAsync(3_000)
+      await vi.advanceTimersByTimeAsync(11_000)
       expect(reconnect).toHaveBeenCalledTimes(3)
-      await vi.advanceTimersByTimeAsync(8_000)
+      await vi.advanceTimersByTimeAsync(16_000)
       expect(reconnect).toHaveBeenCalledTimes(4)
       await vi.advanceTimersByTimeAsync(15_000 + 30_000 + 30_000 + 60_000)
       expect(reconnect).toHaveBeenCalledTimes(8)
@@ -160,9 +285,10 @@ describe('foreground carrier recovery', () => {
         if (action === 'manual-connect') state.connection.phase = 'connecting'
         recovery.update()
         if (action === 'never-connected') {
-          // A first attempt that never established retries twice immediately
-          // over Relay and then gives up instead of hanging.
-          await vi.advanceTimersByTimeAsync(0)
+          // A cold dial receives two bounded retries, with a spread first slot.
+          await vi.advanceTimersByTimeAsync(4_999)
+          expect(reconnect).not.toHaveBeenCalled()
+          await vi.advanceTimersByTimeAsync(1)
           expect(reconnect).toHaveBeenCalledTimes(1)
           expect(reconnect).toHaveBeenLastCalledWith({ forceRelay: true })
           await vi.advanceTimersByTimeAsync(1_000)
@@ -189,20 +315,19 @@ describe('foreground carrier recovery', () => {
     state.connection = { phase: 'connected', stats: { mode: 'Relay' } }
     recovery.update()
     finish(true)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(30_000)
     offline()
     reconnect.mockImplementationOnce(async () => { throw new Error('unavailable') })
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(5_000)
     expect(reconnect).toHaveBeenLastCalledWith({})
-    await vi.advanceTimersByTimeAsync(1_000)
+    await vi.advanceTimersByTimeAsync(9_000)
     expect(reconnect).toHaveBeenLastCalledWith({ forceRelay: true })
     recovery.setActive(false)
     await vi.advanceTimersByTimeAsync(30_000)
     expect(reconnect).toHaveBeenCalledTimes(3)
-    // Returning to the foreground re-arms immediately, even after the
-    // previous cycle was on its way through the backoff ladder.
+    // Foreground re-arms the jittered first slot even during backoff.
     recovery.setActive(true)
-    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(5_000)
     expect(reconnect).toHaveBeenCalledTimes(4)
   })
 

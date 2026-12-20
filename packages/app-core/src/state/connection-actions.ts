@@ -243,6 +243,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
                 set({
                   harnessTimeline: undefined,
                   connection: { phase: 'offline', stats: { mode: 'Disconnected', connected: false }, error: zhCN.runtime.hostClosed,
+                    // Only a confirmed data-leg loss may skip gateway jitter.
+                    ...(!learnedTransport || learnedTransport === 'relay' || closeOptions?.rediscoverGateway
+                      ? { errorCode: 'CONNECTION_FAILED' } : {}),
                     retryable: closeOptions?.retryable !== false },
                   connectionStage: undefined,
                   hostSessionEvents: false,
@@ -322,7 +325,8 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
           advertisedSupported: runtime.connection.hasAttentionInbox?.() === true,
           client: runtime.connection.getAttentionClient?.(),
         })
-        await saveLastConnectedDeviceId(device.deviceId)
+        // A storage failure must not retire an authenticated, usable carrier.
+        try { await saveLastConnectedDeviceId(device.deviceId) } catch { /* best-effort preference */ }
         if (generation !== runtime.connectionGeneration || get().connection.phase !== 'connected') return false
         if (!recovering) {
           const selected = get().selectedSession
@@ -396,7 +400,9 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         if (!await get().connectDevice(device, options)) return false
         if (get().selectedDevice?.deviceId !== device.deviceId || get().connection.phase !== 'connected') return false
         const session = get().selectedSession
-        if (options.restoreSession !== false && session !== undefined) return get().openSession(session, { fillCompletedTurn: false })
+        if (options.restoreSession !== false && session !== undefined) {
+          return get().openSession(session, { fillCompletedTurn: false, recoveryAttempt: 0 })
+        }
         return true
       })()
       runtime.reconnectFlight = task
@@ -419,20 +425,11 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
       const report = (outcome: 'kept' | 'reconnect', attempt: number) => connectionLog('carrier-check', {
         reason, outcome, attempt, transport: connection.stats.mode, durationMs: Math.max(0, Date.now() - started),
       })
-      // Both probes may race onClose, explicit disconnect or Host replacement.
-      const canContinueAfterProbe = async () => {
-        const current = get()
-        if (sequence !== resumeSequence || current.reauthRequired || current.selectedDevice?.deviceId !== selectedDevice.deviceId) return false
-        // onClose can invalidate the generation while confirming a retryable
-        // offline carrier. Recover it before rejecting stale probe results.
-        if (current.connection.phase === 'offline') {
-          if (current.connection.retryable !== false) await get().reconnect()
-          return false
-        }
-        return generation === runtime.connectionGeneration && current.connection.phase === 'connected'
-      }
+      // onClose hands an offline carrier to the jittered recovery owner. A
+      // late health result must not compete with it or bypass its budget.
       const stillCurrent = () => sequence === resumeSequence && generation === runtime.connectionGeneration
-        && !get().reauthRequired && get().connection.phase === 'connected'
+        && !get().reauthRequired && get().selectedDevice?.deviceId === selectedDevice.deviceId
+        && get().connection.phase === 'connected'
       const restoreHealthySessionState = async () => {
         await get().refreshConnectionNetworkDetails()
         if (!stillCurrent()) return
@@ -484,10 +481,10 @@ export function createConnectionActions({ get, set, runtime }: SessionAccess): P
         }
       }
       const healthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS, { fresh: reason !== 'foreground' }).catch(() => false)
-      if (!await canContinueAfterProbe()) return
+      if (!stillCurrent()) return
       if (!healthy) {
         const retryHealthy = await runtime.connection.checkHealth(RESUME_HEALTH_TIMEOUT_MS, { confirm: true }).catch(() => false)
-        if (!await canContinueAfterProbe()) return
+        if (!stillCurrent()) return
         if (!retryHealthy) {
           report('reconnect', 2)
           await get().reconnect()
