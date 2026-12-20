@@ -7,6 +7,7 @@ import {
   IdentityStore,
   prepareDefaultIdentityDirectory,
   resetDefaultIdentityRoles,
+  resolveExistingDefaultIdentityDirectory,
   serverStorageDirectory,
   type HostIdentity,
   type IdentityStoreOptions,
@@ -55,7 +56,6 @@ interface CliHostApi {
     recoverIdentity?: (reset: AuthorizationReset) => Promise<HostIdentity>,
   ): Promise<OAuthQrPollResult>
   bindIdentity(identity: HostIdentity): void
-  authenticate(identity?: HostIdentity): Promise<ServerCredentials>
   revokeCurrentDevice(): Promise<void>
   authorizeHostWithCode(identity: HostIdentity, code: string): Promise<DeviceAuthorization>
   reauthorizeWithAccount(identity: HostIdentity, email: string, password: string, verification?: AccountVerification): Promise<DeviceAuthorization>
@@ -296,23 +296,25 @@ async function login(args: readonly string[], runtime: CliRuntime): Promise<numb
 async function status(args: readonly string[], runtime: CliRuntime): Promise<number> {
   if (args.length !== 0) throw new CliUsageError('Usage: ds-harness-remote status')
   const serverUrl = selectedServer(runtime.env)
-  const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
+  const root = await resolveExistingDefaultIdentityDirectory({ env: runtime.env })
   const directory = serverStorageDirectory(root, serverUrl, 'host')
   const lines = [
     'Remote Host status',
     `Server: ${serverUrl}`,
-    'Host control: enabled',
+    'Host control: not exposed by this CLI (configured in the Harness plugin settings)',
   ]
 
-  if (!await exists(join(directory, 'device.json'))) {
+  // Status is a diagnostic command: read the existing identity without creating,
+  // repairing or renaming device.json when the current hostname or
+  // DSH_REMOTE_DEVICE_NAME differs from the stored device name.
+  const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: 'host' })
+  const identity = await identities.loadExisting()
+  if (identity === undefined) {
     lines.push('Device: not initialized', 'Authorization: logged out', 'Credential: unavailable')
     write(runtime.stdout, `${lines.join('\n')}\n\nRun "ds-harness-remote login" to authorize this Host.\n`)
     return 0
   }
 
-  const identities = runtime.createIdentityStore({ directory, env: runtime.env, role: 'host' })
-  const deviceName = runtime.env.DSH_REMOTE_DEVICE_NAME ?? hostname()
-  const identity = await identities.loadOrCreate(deviceName)
   const store = new ServerCredentialStore(directory)
   const stored = await store.load(serverUrl, identity.deviceId)
   lines.push(`Device: ${identity.name} (${identity.deviceId})`)
@@ -324,19 +326,23 @@ async function status(args: readonly string[], runtime: CliRuntime): Promise<num
 
   lines.push(`Authorization: logged in (${authorizationLabel(stored.authorizationMethod)})`)
   if (stored.account !== undefined) lines.push(`Account: ${stored.account}`)
-  const api = runtime.createHostApi(serverUrl, store)
-  api.bindIdentity(identity)
-  try {
-    await api.authenticate(identity)
-    lines.push('Credential: ready')
-    lines.push('Presence: published while the Harness process is running')
-    write(runtime.stdout, `${lines.join('\n')}\n`)
-    return 0
-  } catch (error) {
-    lines.push(`Credential: unavailable (${statusErrorCode(error)})`)
+  // Report the locally stored credential only. Refreshing here would rotate
+  // the refresh token and rewrite server-credentials.json while a running Host
+  // owns that refresh-lock lifecycle; only authenticate() may refresh.
+  const now = runtime.now()
+  if (stored.refreshTokenExpiresAt <= now) {
+    lines.push(`Credential: unavailable (refresh token expired at ${formatInstant(stored.refreshTokenExpiresAt)})`)
     write(runtime.stdout, `${lines.join('\n')}\n`)
     return 1
   }
+  if (stored.accessTokenExpiresAt <= now) {
+    lines.push(`Credential: refresh due (access token expired at ${formatInstant(stored.accessTokenExpiresAt)}; refresh token valid until ${formatInstant(stored.refreshTokenExpiresAt)})`)
+  } else {
+    lines.push(`Credential: ready (access token valid until ${formatInstant(stored.accessTokenExpiresAt)})`)
+  }
+  lines.push('Presence: published while the Harness process is running')
+  write(runtime.stdout, `${lines.join('\n')}\n`)
+  return 0
 }
 
 async function logout(args: readonly string[], runtime: CliRuntime): Promise<number> {
@@ -650,8 +656,9 @@ function authorizationLabel(method: ServerCredentials['authorizationMethod']): s
   return 'account'
 }
 
-function statusErrorCode(error: unknown): string {
-  return error instanceof ServerApiError ? error.code : 'CONNECTION_FAILED'
+function formatInstant(value: number): string {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? `invalid timestamp (${value})` : date.toISOString()
 }
 
 function cliErrorMessage(error: unknown): string {
