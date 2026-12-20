@@ -167,7 +167,7 @@ import { FileViewerModal } from './workspace-file-viewer'
 
 import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
-import { TextSelectionAskAgentContext } from '../ui/selectable-text'
+import { hasInlineSelection, TextSelectionAskAgentContext } from '../ui/selectable-text'
 const EMPTY_QUOTES: string[] = []
 const EMPTY_IMAGES: PromptImage[] = []
 const EMPTY_CHAT_ITEMS: ChatItem[] = []
@@ -192,16 +192,16 @@ function useEdgeSwipeOpen(
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return
           if (shouldConfirmSwipeRightOpen({ dx: g.dx, dy: g.dy, x0: g.x0, vx: g.vx })) {
             openSessionsDrawer()
           }
@@ -219,7 +219,7 @@ function useEdgeSwipeOpen(
       onTouchEnd: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
         const start = swipeStartRef.current
         swipeStartRef.current = undefined
-        if (start === undefined || splitNav || drawerOpenRef.current || isAnySheetVisible()) return
+        if (start === undefined || splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return
         const dx = e.nativeEvent.pageX - start.x0
         const dy = e.nativeEvent.pageY - start.y0
         const dt = Math.max(16, Date.now() - start.t0)
