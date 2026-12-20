@@ -28,6 +28,8 @@ export interface Config {
   terminal?: { enabled?: boolean }
   hive?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
+  /** Project authorized Remote Hosts into the local Session and Workspace lists instead of replacing the UI. */
+  sessionAggregation?: { enabled?: boolean }
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
   sidebar?: { entry?: SidebarEntryStyle }
   /** Desktop completion and failure alerts while a Remote Host stays connected. */
@@ -119,6 +121,7 @@ export interface ResolvedConfig {
   terminal: { enabled: boolean }
   hive?: { enabled: boolean }
   remoteTools?: { enabled: boolean }
+  sessionAggregation?: { enabled: boolean }
   sidebar: { entry: SidebarEntryStyle }
   notifications?: { enabled: boolean }
   hostControl?: { enabled: boolean }
@@ -156,6 +159,7 @@ export const entryConfigSchema: s<Config> = s.object({
   terminal: s.object({ enabled: s.boolean() }),
   hive: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
+  sessionAggregation: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
   notifications: s.object({ enabled: s.boolean() }),
   hostControl: s.object({ enabled: s.boolean() }),
@@ -221,6 +225,7 @@ const configSchema = z.object({
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  sessionAggregation: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
   notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -283,6 +288,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
     hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
+    sessionAggregation: { enabled: parsed.sessionAggregation?.enabled ?? false },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
     notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },

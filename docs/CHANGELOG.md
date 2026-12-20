@@ -2,6 +2,26 @@
 
 版本条目保留发布时的功能和验证范围；当前使用方式与限制见[文档入口](README.md)和[版本兼容](compatibility.zh.md)。
 
+## 0.6.13 — 待发布
+
+### 中文
+
+- **本地会话聚合** · 开启 `sessionAggregation` 后，远端 Host 的 DSH 工作区及其会话可并入本地「远端会话」侧栏，而不替换当前窗口。会话仍使用原生聊天、归档、置顶与上下文菜单；项目分组支持折叠，悬停显示工作目录、来源、设备与运行状态。
+- **可选并入 Codex/ACP 工作区** · 原有 DSH、Codex、Copilot、Cursor、Antigravity、Pi、OpenCode、Claude、Hermes、Kimi 及自定义 ACP 工作区列表行首新增勾选框。DSH 默认全选并可取消；其他工作区默认不勾选。修改勾选只更新本地选择，不立即连接或刷新，点击底部「同步所选工作区」后一次应用整份选择。
+- **准确的工作区归属** · 远端会话按原始 Workspace 成员关系分组，`cwd` 不再把远端「未分组」会话误计入某个项目；DSH 首次拉取会话列表前先加载工作区归属。每个 Codex/ACP 虚拟源只投影启动时选中的工作区，避免多选后会话重复。
+- **生命周期与连接** · Codex/ACP 工作区使用独立虚拟 Harness，保留到取消勾选、断开远端或关闭 DSH。取消全部选择会清理该 Host 的聚合来源并释放租约；远端 Host 版本仍按兼容性规则校验。
+- **文档与测试** · 新增中英文聚合使用说明，以及虚拟 Harness 生命周期、批量选择、工作区子集、未分组归属和虚拟源去重测试。
+- **版本** · 本地版本号从 0.6.12 升至 0.6.13。
+
+### English
+
+- **Local session aggregation** · With `sessionAggregation` enabled, remote Host DSH Workspaces and their Sessions join the local **Remote sessions** sidebar without replacing the current window. Sessions use native chat, archive, pin and context-menu actions; project groups collapse, while hover shows cwd, source, device and running state.
+- **Optional Codex/ACP Workspaces** · Every original DSH, Codex, Copilot, Cursor, Antigravity, Pi, OpenCode, Claude, Hermes, Kimi and custom ACP workspace row now starts with a checkbox. DSH is selected by default and can be unchecked; other workspaces start unchecked. Toggling only edits a local draft: nothing connects or reloads until the bottom **Sync selected workspaces** action applies the whole set once.
+- **Accurate Workspace ownership** · Remote Sessions group by original Workspace membership, so cwd no longer folds remote **Ungrouped** Sessions into a project. DSH Workspace membership is loaded before its first Session list. Each Codex/ACP virtual source is scoped to the Workspace selected at startup, preventing duplicated Sessions when several Workspaces are checked.
+- **Lifecycle and transport** · Codex/ACP Workspaces use a dedicated virtual Harness held until unchecked, remotely disconnected or DSH closes. Clearing every selection removes the Host's aggregated sources and releases leases; remote Host compatibility checks still apply.
+- **Docs and tests** · Added bilingual aggregation usage docs and coverage for virtual Harness lifecycle, batched selection, Workspace subsets, Ungrouped ownership and virtual-source deduplication.
+- **Version** · Local version bumped from 0.6.12 to 0.6.13.
+
 ## 0.6.12 — 待发布
 
 Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionCode **1000231**

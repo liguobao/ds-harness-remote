@@ -28,6 +28,7 @@ import type {
   WorkspacesClientServiceLike,
 } from './client/types.js'
 import { createRemoteWorkspaceAction } from './client/workspaces.js'
+import { createFederatedSessionSection } from './client/federated-session-section.js'
 import { CONTROL_RPC_PREFIX, STATUS_STREAM_PATH } from './control-route.js'
 import { createPluginRouteCatalogGuard, createPluginRouteFetch } from './plugin-route-client.js'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
@@ -129,6 +130,7 @@ window.__ModuleLoader__.load({
       }, label)
     }
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
+    const FederatedSessionSection = createFederatedSessionSection(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
     const inject = [
@@ -680,6 +682,42 @@ window.__ModuleLoader__.load({
           portal,
         }),
       }, RemoteWorkspaceAction))
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action',
+        id: 'ds-harness-remote-federated-sessions',
+        order: -1000,
+        locale: localeNamespace,
+        inject: () => ({
+          statusFeed,
+          sessions: ctx.sessions,
+          workspaces: ctx.workspaces,
+          openSession: (sessionId: string) => {
+            const navigation = ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace')
+            if (navigation !== undefined) navigation.openSession(sessionId)
+            else if (typeof ctx.workspaces.openSession === 'function') ctx.workspaces.openSession(sessionId)
+            else if (typeof ctx.sessions.open === 'function') ctx.sessions.open(sessionId)
+          },
+          archiveSession: async (sessionId: string) => {
+            const navigation = ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace')
+            if (typeof navigation?.archiveSession !== 'function') throw new Error('Session archiving is unavailable.')
+            await navigation.archiveSession(sessionId)
+          },
+          setPinned: async (sessionId: string, pinned: boolean) => {
+            const navigation = ctx.get<UiWorkspaceClientServiceLike>('uiWorkspace')
+            if (typeof navigation?.pinSession !== 'function' || typeof navigation.unpinSession !== 'function') {
+              throw new Error('Session pinning is unavailable.')
+            }
+            await (pinned ? navigation.pinSession(sessionId) : navigation.unpinSession(sessionId))
+          },
+          openSessionMenu: (
+            target: { kind: 'session'; value: { sessionId: string; displayTitle: string } },
+            point: { x: number; y: number },
+          ) => {
+            ctx.get<{ open?(target: unknown, point: { x: number; y: number }): void }>('contextMenus')
+              ?.open?.(target, point)
+          },
+        }),
+      }, FederatedSessionSection))
       // rc.1 Plugins-page configuration surfaces. `plugins.item` is reserved
       // for the official settings companion packages (the Plugins page renders
       // its registrants inside the Official group, so a third-party card there

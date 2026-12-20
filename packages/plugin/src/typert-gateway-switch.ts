@@ -2,6 +2,7 @@ import { WORKSPACE_BINARY_ENDPOINTS } from './remote-typert-gateway.js'
 import { openRemoteTerminal } from './terminal-carrier-compat.js'
 import { remoteUnaryEndpoint } from './typert-unary-compat.js'
 import { LOCAL_ONLY_NAMESPACES } from './typert-gateway-contract.js'
+import type { FederatedSessions } from './federated-sessions.js'
 import type {
   LegacyWireStreamOpen,
   LocalTypertGateway,
@@ -63,6 +64,7 @@ export class TypertGatewaySwitch {
   private installed = false
   /** Lazily-created owner Peer supplied when a local open carries none. */
   private readonly fallbackPeer?: () => unknown
+  private federation?: FederatedSessions
 
   /**
    * @param gateway - official Typert Gateway service.
@@ -129,6 +131,11 @@ export class TypertGatewaySwitch {
     return this.localDispatch !== undefined && this.localOpen !== undefined
   }
 
+  /** Install the additive multi-Host projection used when no single Remote target is selected. */
+  setFederation(federation: FederatedSessions | undefined): void {
+    this.federation = federation
+  }
+
   status(): { mode: 'local' | 'remote'; target?: { deviceId: string; name: string } } {
     return this.remoteInvoke === undefined
       ? { mode: 'local' }
@@ -139,35 +146,64 @@ export class TypertGatewaySwitch {
     if (this.installed) return
     this.runtime.invoke = request => this.selectInvoke(request)
     if (this.originalStream !== undefined) {
-      this.runtime.stream = request => this.remoteTarget === undefined || isLocalOnlyEndpoint(endpointOf(request))
-        ? this.localStream!(request)
-        : this.openRemote(endpointOf(request), { args: request.args }, request.signal ?? new AbortController().signal, request.uplink)
+      this.runtime.stream = async request => {
+        const endpoint = endpointOf(request)
+        if (this.remoteTarget !== undefined && !isLocalOnlyEndpoint(endpoint)) {
+          return await this.openRemote(endpoint, { args: request.args }, request.signal ?? new AbortController().signal, request.uplink)
+        }
+        if (this.federation?.active === true && !isLocalOnlyEndpoint(endpoint)) {
+          const routed = await this.federation.open(
+            endpoint,
+            { args: request.args },
+            request.signal ?? new AbortController().signal,
+            async () => await this.localStream!(request),
+          )
+          if (routed !== undefined) return routed
+        }
+        return await this.localStream!(request)
+      }
     }
     if (this.originalDispatch !== undefined) {
-      this.runtime.dispatchRpc = (...args) => {
+      this.runtime.dispatchRpc = async (...args) => {
         const [endpoint, payload, signal] = args
         // The local Gateway owns the caller's Peer and its lifetime. Preserve
         // every carrier argument; Peer objects never cross the Remote tunnel.
-        return this.remoteTarget === undefined || isLocalOnlyEndpoint(endpoint)
-          ? this.localDispatch!(...args)
-          : this.remoteTarget.dispatch(remoteUnaryEndpoint(endpoint), payload, signal).then(
+        if (this.remoteTarget !== undefined && !isLocalOnlyEndpoint(endpoint)) {
+          return await this.remoteTarget.dispatch(remoteUnaryEndpoint(endpoint), payload, signal).then(
             result => workspaceConnectionResult(endpoint, result),
             error => ({ ok: false, error: this.failure(error) }),
           )
+        }
+        if (this.federation?.active === true && !isLocalOnlyEndpoint(endpoint)) {
+          const routed = await this.federation.dispatch(endpoint, payload, signal, async () => await this.localDispatch!(...args))
+          if (routed !== undefined) return routed
+        }
+        return await this.localDispatch!(...args)
       }
     }
     if (this.originalOpen !== undefined) {
       const open = this.originalOpen
       const rc1 = usesRc1Arity(open)
-      this.runtime.openWireStream = (...callArgs: unknown[]) => {
+      this.runtime.openWireStream = async (...callArgs: unknown[]) => {
         const endpoint = callArgs[0] as string
-        if (this.remoteTarget === undefined || isLocalOnlyEndpoint(endpoint)) {
-          return rc1
+        const openLocal = async (): Promise<AsyncIterable<unknown>> => rc1
             ? Reflect.apply(open, this.runtime, callArgs) as Promise<AsyncIterable<unknown>>
             : (open as CarrierOpen).call(this.runtime, endpoint, callArgs[1], callArgs[2] as AbortSignal)
+        if (this.remoteTarget !== undefined && !isLocalOnlyEndpoint(endpoint)) {
+          const signal = (rc1 ? callArgs[4] : callArgs[2]) as AbortSignal | undefined
+          return await this.openRemote(endpoint, callArgs[1], signal ?? new AbortController().signal, rc1 ? callArgs[2] as AsyncIterable<unknown> : undefined)
         }
-        const signal = (rc1 ? callArgs[4] : callArgs[2]) as AbortSignal | undefined
-        return this.openRemote(endpoint, callArgs[1], signal ?? new AbortController().signal, rc1 ? callArgs[2] as AsyncIterable<unknown> : undefined)
+        if (this.federation?.active === true && !isLocalOnlyEndpoint(endpoint)) {
+          const signal = (rc1 ? callArgs[4] : callArgs[2]) as AbortSignal | undefined
+          const routed = await this.federation.open(
+            endpoint,
+            callArgs[1],
+            signal ?? new AbortController().signal,
+            openLocal,
+          )
+          if (routed !== undefined) return routed
+        }
+        return await openLocal()
       }
     }
     this.installed = true
@@ -231,6 +267,29 @@ export class TypertGatewaySwitch {
       const remoteEndpoint = remoteUnaryEndpoint(endpoint)
       if (remoteEndpoint === endpoint) {
         return this.remoteTarget.invoke(request).then(value => normalizeTerminalEnvironment(endpoint, value))
+      }
+      const [namespace, method] = remoteEndpoint.split('/')
+      return this.remoteTarget.invoke({ ...request, namespace: namespace!, method: method! })
+    }
+    if (request.namespace !== 'commands' || !isRemoteCommandMethod(request.method) || this.remoteInvoke === undefined) {
+      if (this.federation?.active === true) {
+        return this.federation.invoke(request, this.localInvoke).then(async routed => {
+          if (routed.handled) return routed.value
+          return await this.commandAwareLocalInvoke(request)
+        })
+      }
+      return this.commandAwareLocalInvoke(request)
+    }
+    if (this.remoteSupport[request.method]) return this.remoteInvoke(request)
+    if (request.method === 'list') return Promise.resolve([])
+    return this.localInvoke(request)
+  }
+
+  private commandAwareLocalInvoke(request: TypertGatewayRequest): Promise<unknown> {
+    if (this.remoteTarget !== undefined) {
+      const remoteEndpoint = remoteUnaryEndpoint(endpointOf(request))
+      if (remoteEndpoint === endpointOf(request)) {
+        return this.remoteTarget.invoke(request).then(value => normalizeTerminalEnvironment(endpointOf(request), value))
       }
       const [namespace, method] = remoteEndpoint.split('/')
       return this.remoteTarget.invoke({ ...request, namespace: namespace!, method: method! })

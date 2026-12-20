@@ -14,6 +14,7 @@ Use **direct P2P connections** to continue using DeepSeek Harness on your work c
 - Multiple clients can use the same host at once. Each connection has its own RPC calls and data streams.
 - **Direct P2P connections first**: devices exchange data directly, with no relay server carrying session data once connected; no public IP or inbound port required on the host.
 - **End-to-end encryption throughout**: automatically fall back to TURN or Relay when a direct connection is unavailable. Relay servers cannot decrypt session content.
+- **Local Session list aggregation**: with `sessionAggregation.enabled: true`, choosing a remote Workspace keeps this window on the local Host and adds the remote Host's native DSH Workspaces and Sessions to the local sidebar. Checkboxes on the original Workspace rows can also add Codex, Copilot or other ACP Workspaces; DSH is checked by default, other sources start unchecked, and **Sync selected workspaces** applies the whole selection at once. Open Remote again and choose **Disconnect remote Sessions** to remove them.
 
 ## Get started
 

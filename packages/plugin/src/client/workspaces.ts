@@ -159,6 +159,12 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(false)
     const [showAllCopilotWorkspaces, setShowAllCopilotWorkspaces] = React.useState(false)
     const [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState<Record<string, boolean>>({})
+    const [draftDshWorkspaceIds, setDraftDshWorkspaceIds] = React.useState<string[] | undefined>(undefined)
+    const [draftOptionalWorkspaceKeys, setDraftOptionalWorkspaceKeys] = React.useState<string[] | undefined>(undefined)
+    React.useEffect(() => {
+      setDraftDshWorkspaceIds(undefined)
+      setDraftOptionalWorkspaceKeys(undefined)
+    }, [selectedHost?.deviceId])
     const workspaceListId = 'dsh-remote-workspace-list'
     const codexWorkspaceHeadingId = 'dsh-remote-codex-workspace-heading'
     const codexWorkspaceListId = 'dsh-remote-codex-workspace-list'
@@ -1183,6 +1189,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
 
     const openWorkspace = async (selection?:
       | { backend: string; path: string; workspaceId?: string }): Promise<void> => {
+      // Aggregated Host edits are staged by the checkbox table and applied by
+      // its single confirm action; legacy single-workspace shortcuts do not
+      // connect immediately. Creating a new Workspace keeps the legacy path.
+      if (status?.sessionAggregation === true && !addingWorkspace) return
       const targetBackend = selection?.backend ?? workspaceBackend
       const targetPath = (selection?.path ?? path).trim()
       const targetCodexWorkspaceId = selection?.backend === 'codex'
@@ -1292,6 +1302,76 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     const copilotAvailable = status?.remoteFeatures?.copilot === true
     const customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? [])
       .filter(wt => wt.available && !['harness', 'codex', 'cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'].includes(wt.id))
+    const federationEditing = selectedHost !== undefined && status?.sessionAggregation === true
+    const connectedDshSelection = selectedHost === undefined ? undefined : status?.federatedDshWorkspaces?.[selectedHost.deviceId]
+    const hostFederated = selectedHost !== undefined && (status?.federatedHosts ?? []).some(host => host.deviceId === selectedHost.deviceId)
+    const initialDshSelection = hostFederated ? connectedDshSelection ?? workspaces.map(workspace => workspace.workspaceId) : workspaces.map(workspace => workspace.workspaceId)
+    const initialOptionalSelection = (status?.federatedWorkspaces ?? [])
+      .filter(workspace => workspace.targetDeviceId === selectedHost?.deviceId && workspace.backend !== 'harness')
+      .map(workspace => `${workspace.backend}\u0000${workspace.workspaceId}`)
+    const selectedDshWorkspaceIds = draftDshWorkspaceIds ?? initialDshSelection
+    const selectedOptionalWorkspaceKeys = draftOptionalWorkspaceKeys ?? initialOptionalSelection
+    const selectedDshSet = new Set(selectedDshWorkspaceIds)
+    const selectedOptionalSet = new Set(selectedOptionalWorkspaceKeys)
+    const toggleFederatedWorkspace = (backend: string, workspaceId: string): void => {
+      if (selectedHost === undefined || busy) return
+      if (backend === 'harness') {
+        const next = new Set(selectedDshWorkspaceIds)
+        if (next.has(workspaceId)) next.delete(workspaceId)
+        else next.add(workspaceId)
+        setDraftDshWorkspaceIds([...next])
+        return
+      }
+      const key = `${backend}\u0000${workspaceId}`
+      const next = new Set(selectedOptionalWorkspaceKeys)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      setDraftOptionalWorkspaceKeys([...next])
+    }
+    const federationChoiceProps = (backend: string, workspaceId: string): Record<string, string> => {
+      if (!federationEditing) return {}
+      return {
+        'data-federation-backend': backend,
+        'data-federation-workspace': workspaceId,
+        'data-federation-checked': String(backend === 'harness'
+          ? selectedDshSet.has(workspaceId)
+          : selectedOptionalSet.has(`${backend}\u0000${workspaceId}`)),
+      }
+    }
+    const handleFederationChoiceClick = (event: {
+      target: EventTarget
+      preventDefault(): void
+      stopPropagation(): void
+    }): void => {
+      if (!federationEditing) return
+      const target = event.target as Element | null
+      const button = target?.closest?.('button[data-federation-backend]') as HTMLElement | null | undefined
+      if (button === null || button === undefined) return
+      event.preventDefault()
+      event.stopPropagation()
+      toggleFederatedWorkspace(button.dataset.federationBackend ?? '', button.dataset.federationWorkspace ?? '')
+    }
+    const applyFederationSelection = (): void => {
+      if (!federationEditing || selectedHost === undefined || busy) return
+      setBusy(true)
+      setError(undefined)
+      const workspacesToSync = selectedOptionalWorkspaceKeys.map(key => {
+        const separator = key.indexOf('\u0000')
+        return { backend: key.slice(0, separator), workspaceId: key.slice(separator + 1) }
+      })
+      void props.control<RemoteStatus>('federation.applySelection', {
+        targetDeviceId: selectedHost.deviceId,
+        dshWorkspaceIds: selectedDshWorkspaceIds,
+        workspaces: workspacesToSync,
+      }).then(nextStatus => {
+        setStatus(nextStatus)
+        window.location.reload()
+      }).catch((reason: unknown) => {
+        setError(messageOf(reason, t))
+        setBusy(false)
+      })
+    }
+
     // The status payload crosses the loopback SSE wire; a malformed update
     // field reads as "no update info" rather than feeding render-time parsing.
     const rawUpdate = status?.update
@@ -1702,6 +1782,26 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     }, React.createElement('path', { d: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4L16.5 3.5Z' })))))) : null,
             needsAuthorization !== false ? null : React.createElement(React.Fragment, null,
               selectedHost === undefined ? React.createElement('section', { className: 'dshRemoteHosts', 'aria-label': t('chooseHost') },
+                status?.federatedHosts !== undefined && status.federatedHosts.length > 0 ? React.createElement('div', { className: 'dshRemoteFederation' },
+                  React.createElement('div', { className: 'dshRemoteFederationText' },
+                    React.createElement('strong', null, t('federatedHosts')),
+                    React.createElement('p', null, t('federatedHostsHint')),
+                    React.createElement('small', null, [...new Set(status.federatedHosts.map(host => host.name))].join(' · '))),
+                  React.createElement('button', {
+                    type: 'button',
+                    disabled: busy,
+                    onClick: () => {
+                      setBusy(true)
+                      setError(undefined)
+                      void props.control<RemoteStatus>('federation.clear').then(nextStatus => {
+                        setStatus(nextStatus)
+                        window.location.reload()
+                      }).catch((reason: unknown) => {
+                        setError(messageOf(reason, t))
+                        setBusy(false)
+                      })
+                    },
+                  }, t('federatedClear'))) : null,
                 status?.hostAuthorizationAvailable && status.host?.accountRequired
                   ? React.createElement('section', { className: 'dshRemoteHostAccount' },
                     React.createElement('strong', null, t('thisMachineHost')),
@@ -1906,14 +2006,15 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               type: 'button', key: entry.path, disabled: busy, onClick: () => void browseDirectory(entry.path),
                             }, React.createElement('span', { 'aria-hidden': true }, '▱'), React.createElement('span', null, entry.name)))),
                           directory.truncated ? React.createElement('small', null, t('directoryTruncated')) : null))
-                    : React.createElement('div', { className: 'dshRemoteWorkspaceLists' },
+                    : React.createElement('div', { className: 'dshRemoteWorkspaceLists', onClickCapture: handleFederationChoiceClick },
                       React.createElement(React.Fragment, null,
                         React.createElement('div', { id: workspaceListId, className: 'dshRemoteDirectoryList' }, workspaces.length === 0
                           ? React.createElement('p', null, t('noRemoteWorkspaces'))
                           : visibleWorkspaces.map(workspace => React.createElement('button', {
                             type: 'button', key: workspace.workspaceId, disabled: busy,
-                            className: workspaceBackend === 'harness' && path === workspace.path ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'harness' && path === workspace.path,
+                            className: !federationEditing && workspaceBackend === 'harness' && path === workspace.path ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'harness' && path === workspace.path,
+                            ...federationChoiceProps('harness', workspace.workspaceId),
                             onClick: () => { setWorkspaceBackend('harness'); setCodexWorkspaceId(undefined); setCursorWorkspaceId(undefined); setPath(workspace.path) },
                             onDoubleClick: () => void openWorkspace({ backend: 'harness', path: workspace.path }),
                           }, React.createElement('img', { className: 'dshRemoteWorkspaceIcon', src: deepSeekWorkspaceIcon, alt: '', 'aria-hidden': true }),
@@ -1952,8 +2053,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'codex' && codexWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'codex' && codexWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'codex' && codexWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'codex' && codexWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('codex', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('codex')
                               setCodexWorkspaceId(workspace.workspaceId)
@@ -2002,8 +2104,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'cursor' && cursorWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'cursor' && cursorWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'cursor' && cursorWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'cursor' && cursorWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('cursor', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('cursor')
                               setCursorWorkspaceId(workspace.workspaceId)
@@ -2059,8 +2162,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'antigravity' && antigravityWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'antigravity' && antigravityWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'antigravity' && antigravityWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'antigravity' && antigravityWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('antigravity', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('antigravity')
                               setAntigravityWorkspaceId(workspace.workspaceId)
@@ -2116,8 +2220,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'pi' && piWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'pi' && piWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'pi' && piWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'pi' && piWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('pi', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('pi')
                               setPiWorkspaceId(workspace.workspaceId)
@@ -2168,8 +2273,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'opencode' && opencodeWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'opencode' && opencodeWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'opencode' && opencodeWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'opencode' && opencodeWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('opencode', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('opencode')
                               setOpencodeWorkspaceId(workspace.workspaceId)
@@ -2225,8 +2331,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'hermes' && hermesWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'hermes' && hermesWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'hermes' && hermesWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'hermes' && hermesWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('hermes', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('hermes')
                               setClaudeWorkspaceId(undefined)
@@ -2282,8 +2389,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'kimi' && kimiWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'kimi' && kimiWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'kimi' && kimiWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'kimi' && kimiWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('kimi', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('kimi')
                               setClaudeWorkspaceId(undefined)
@@ -2339,8 +2447,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'copilot' && copilotWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'copilot' && copilotWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'copilot' && copilotWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'copilot' && copilotWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('copilot', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('copilot')
                               setClaudeWorkspaceId(undefined)
@@ -2396,8 +2505,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                             type: 'button',
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === 'claude' && claudeWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
-                            'aria-pressed': workspaceBackend === 'claude' && claudeWorkspaceId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === 'claude' && claudeWorkspaceId === workspace.workspaceId ? 'isSelected' : '',
+                            'aria-pressed': !federationEditing && workspaceBackend === 'claude' && claudeWorkspaceId === workspace.workspaceId,
+                            ...federationChoiceProps('claude', workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend('claude')
                               setClaudeWorkspaceId(workspace.workspaceId)
@@ -2457,8 +2567,9 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                               type: 'button',
                               key: workspace.workspaceId,
                               disabled: busy,
-                              className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? 'isSelected' : '',
-                              'aria-pressed': workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                              className: !federationEditing && workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? 'isSelected' : '',
+                              'aria-pressed': !federationEditing && workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                              ...federationChoiceProps(customBackend.id, workspace.workspaceId),
                               onClick: () => {
                                 setWorkspaceBackend(customBackend.id)
                                 setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId })
@@ -2493,18 +2604,20 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     React.createElement('div', null, React.createElement('span', null, t('currentDirectory')), React.createElement('strong', null, path || '—')),
                     React.createElement('button', {
                       type: 'button',
-                      disabled: busy || path.trim() === ''
-                        || !addingWorkspace && workspaceBackend === 'codex' && codexWorkspaceId === undefined
-                        || !addingWorkspace && workspaceBackend === 'cursor' && cursorWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'antigravity' && antigravityWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'pi' && piWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'opencode' && opencodeWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'claude' && claudeWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'hermes' && hermesWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'kimi' && kimiWorkspaceId === undefined && path === ''
-                        || !addingWorkspace && workspaceBackend === 'copilot' && copilotWorkspaceId === undefined && path === '',
-                      onClick: () => void openWorkspace(),
-                    }, t(busy ? 'openingWorkspace' : addingWorkspace ? 'confirmAddWorkspace' : 'openWorkspace')))))),
+                      disabled: busy || (federationEditing
+                        ? selectedDshWorkspaceIds.length + selectedOptionalWorkspaceKeys.length === 0
+                        : path.trim() === ''
+                          || !addingWorkspace && workspaceBackend === 'codex' && codexWorkspaceId === undefined
+                          || !addingWorkspace && workspaceBackend === 'cursor' && cursorWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'antigravity' && antigravityWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'pi' && piWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'opencode' && opencodeWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'claude' && claudeWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'hermes' && hermesWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'kimi' && kimiWorkspaceId === undefined && path === ''
+                          || !addingWorkspace && workspaceBackend === 'copilot' && copilotWorkspaceId === undefined && path === ''),
+                      onClick: () => { if (federationEditing) applyFederationSelection(); else void openWorkspace() },
+                    }, t(busy ? 'openingWorkspace' : addingWorkspace ? 'confirmAddWorkspace' : federationEditing ? 'federationApply' : 'openWorkspace')))))),
           notice === undefined ? null : React.createElement('p', { className: 'dshRemoteNotice', role: 'status' }, notice),
               error === undefined || (serverUnavailable && error === t('serverUnavailableError')) ? null : React.createElement('p', { className: 'dshRemoteError', role: 'alert' }, error))))))
   }

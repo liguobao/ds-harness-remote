@@ -9,3 +9,8 @@
         enabled: true
         role: host
         serverUrl: https://dsh.r2049.cn
+        sessionAggregation:
+          enabled: true
+        codex:
+          enabled: true
+          binary: codex

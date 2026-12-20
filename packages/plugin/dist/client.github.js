@@ -1881,6 +1881,23 @@ If a code was sent, recover the original submission without changing it.`,
     taskNotifyOpen: "Open",
     taskNotifyOpenFailed: "Could not open this session. Try again.",
     taskNotifyDismiss: "Dismiss",
+    federatedHosts: "Remote Sessions in this window",
+    federatedHostsHint: "Their Sessions and Workspaces are shown alongside local ones, without replacing this window.",
+    federatedClear: "Disconnect remote Sessions",
+    federatedSectionTitle: "Remote sessions",
+    federatedSectionCount: "{count} sessions",
+    federatedSectionEmpty: "No remote conversations yet.",
+    federatedUnknownWorkspace: "Remote workspace",
+    federatedUngrouped: "Ungrouped",
+    federatedMoreActions: "More actions",
+    federatedArchiveSession: "Archive session",
+    federatedPinSession: "Pin session",
+    federatedUnpinSession: "Unpin session",
+    federatedIdle: "Idle",
+    federatedRunning: "Running",
+    federatedOptionalTitle: "Workspaces to sync",
+    federatedOptionalHint: "DSH workspaces are checked by default. Check any other workspace to include it too. Selections take effect only when you confirm at the bottom.",
+    federationApply: "Sync selected workspaces",
     hostReferenceName: "Name",
     hostReferenceSystem: "System",
     hostReferenceDeviceId: "Device ID",
@@ -2392,6 +2409,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyOpen: "\u6253\u5F00",
     taskNotifyOpenFailed: "\u65E0\u6CD5\u6253\u5F00\u8BE5\u4F1A\u8BDD\uFF0C\u8BF7\u91CD\u8BD5\u3002",
     taskNotifyDismiss: "\u5173\u95ED",
+    federatedHosts: "\u5DF2\u5E76\u5165\u5F53\u524D\u7A97\u53E3\u7684\u8FDC\u7AEF\u4F1A\u8BDD",
+    federatedHostsHint: "\u8FD9\u4E9B Host \u7684\u4F1A\u8BDD\u548C\u5DE5\u4F5C\u533A\u5DF2\u4E0E\u672C\u5730\u5185\u5BB9\u4E00\u8D77\u663E\u793A\uFF0C\u4E0D\u4F1A\u66FF\u6362\u5F53\u524D\u754C\u9762\u3002",
+    federatedClear: "\u65AD\u5F00\u8FDC\u7AEF\u4F1A\u8BDD",
+    federatedSectionTitle: "\u8FDC\u7AEF\u4F1A\u8BDD",
+    federatedSectionCount: "{count} \u4E2A\u4F1A\u8BDD",
+    federatedSectionEmpty: "\u6682\u65E0\u8FDC\u7AEF\u4F1A\u8BDD",
+    federatedUnknownWorkspace: "\u8FDC\u7AEF\u5DE5\u4F5C\u533A",
+    federatedUngrouped: "\u672A\u5206\u7EC4",
+    federatedMoreActions: "\u66F4\u591A\u64CD\u4F5C",
+    federatedArchiveSession: "\u5F52\u6863\u4F1A\u8BDD",
+    federatedPinSession: "\u7F6E\u9876\u4F1A\u8BDD",
+    federatedUnpinSession: "\u53D6\u6D88\u7F6E\u9876",
+    federatedIdle: "\u7A7A\u95F2",
+    federatedRunning: "\u8FD0\u884C\u4E2D",
+    federatedOptionalTitle: "\u540C\u6B65\u7684\u5DE5\u4F5C\u533A",
+    federatedOptionalHint: "DSH \u5DE5\u4F5C\u533A\u9ED8\u8BA4\u5168\u90E8\u52FE\u9009\u3002\u4E5F\u53EF\u4EE5\u52FE\u9009 Codex \u7B49\u5176\u4ED6\u5DE5\u4F5C\u533A\uFF1B\u52FE\u9009\u4E0D\u4F1A\u7ACB\u5373\u8FDE\u63A5\uFF0C\u70B9\u51FB\u5E95\u90E8\u6309\u94AE\u540E\u7EDF\u4E00\u540C\u6B65\u3002",
+    federationApply: "\u540C\u6B65\u6240\u9009\u5DE5\u4F5C\u533A",
     hostReferenceName: "\u540D\u79F0",
     hostReferenceSystem: "\u7CFB\u7EDF",
     hostReferenceDeviceId: "\u8BBE\u5907 ID",
@@ -2903,6 +2937,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C",
     taskNotifyOpenFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0435\u0430\u043D\u0441. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
+    federatedHosts: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u0435\u0430\u043D\u0441\u044B \u0432 \u044D\u0442\u043E\u043C \u043E\u043A\u043D\u0435",
+    federatedHostsHint: "\u0418\u0445 \u0441\u0435\u0430\u043D\u0441\u044B \u0438 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u044B \u0432\u043C\u0435\u0441\u0442\u0435 \u0441 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u044B\u043C\u0438 \u0438 \u043D\u0435 \u0437\u0430\u043C\u0435\u043D\u044F\u044E\u0442 \u044D\u0442\u043E \u043E\u043A\u043D\u043E.",
+    federatedClear: "\u041E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0443\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u0435\u0430\u043D\u0441\u044B",
+    federatedSectionTitle: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0435 \u0441\u0435\u0430\u043D\u0441\u044B",
+    federatedSectionCount: "\u0421\u0435\u0430\u043D\u0441\u044B: {count}",
+    federatedSectionEmpty: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u044B\u0445 \u0434\u0438\u0430\u043B\u043E\u0433\u043E\u0432 \u043F\u043E\u043A\u0430 \u043D\u0435\u0442.",
+    federatedUnknownWorkspace: "\u0423\u0434\u0430\u043B\u0451\u043D\u043D\u0430\u044F \u0440\u0430\u0431\u043E\u0447\u0430\u044F \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    federatedUngrouped: "\u0411\u0435\u0437 \u0433\u0440\u0443\u043F\u043F\u044B",
+    federatedMoreActions: "\u0414\u0440\u0443\u0433\u0438\u0435 \u0434\u0435\u0439\u0441\u0442\u0432\u0438\u044F",
+    federatedArchiveSession: "\u0410\u0440\u0445\u0438\u0432\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0441\u0435\u0430\u043D\u0441",
+    federatedPinSession: "\u0417\u0430\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0441\u0435\u0430\u043D\u0441",
+    federatedUnpinSession: "\u041E\u0442\u043A\u0440\u0435\u043F\u0438\u0442\u044C \u0441\u0435\u0430\u043D\u0441",
+    federatedIdle: "\u0421\u0432\u043E\u0431\u043E\u0434\u0435\u043D",
+    federatedRunning: "\u0412\u044B\u043F\u043E\u043B\u043D\u044F\u0435\u0442\u0441\u044F",
+    federatedOptionalTitle: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u0443\u0435\u043C\u044B\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
+    federatedOptionalHint: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438 DSH \u043E\u0442\u043C\u0435\u0447\u0435\u043D\u044B \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E. \u041E\u0442\u043C\u0435\u0442\u044C\u0442\u0435 \u0434\u0440\u0443\u0433\u0438\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438, \u0447\u0442\u043E\u0431\u044B \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u044C \u0438\u0445. \u0418\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043F\u0440\u0438\u043C\u0435\u043D\u044F\u044E\u0442\u0441\u044F \u043F\u043E\u0441\u043B\u0435 \u043D\u0430\u0436\u0430\u0442\u0438\u044F \u043A\u043D\u043E\u043F\u043A\u0438 \u0432\u043D\u0438\u0437\u0443.",
+    federationApply: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0438\u0437\u0438\u0440\u043E\u0432\u0430\u0442\u044C \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0435 \u0440\u0430\u0431\u043E\u0447\u0438\u0435 \u043E\u0431\u043B\u0430\u0441\u0442\u0438",
     hostReferenceName: "\u0418\u043C\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430",
@@ -3414,6 +3465,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyOpen: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438",
     taskNotifyOpenFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438",
+    federatedHosts: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0441\u0435\u0430\u043D\u0441\u0438 \u0432 \u0446\u044C\u043E\u043C\u0443 \u0432\u0456\u043A\u043D\u0456",
+    federatedHostsHint: "\u0407\u0445\u043D\u0456 \u0441\u0435\u0430\u043D\u0441\u0438 \u0439 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 \u043F\u043E\u043A\u0430\u0437\u0430\u043D\u043E \u043F\u043E\u0440\u0443\u0447 \u0456\u0437 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u0438\u043C\u0438; \u0432\u043E\u043D\u0438 \u043D\u0435 \u0437\u0430\u043C\u0456\u043D\u044E\u044E\u0442\u044C \u0446\u0435 \u0432\u0456\u043A\u043D\u043E.",
+    federatedClear: "\u0412\u0456\u0434\u2019\u0454\u0434\u043D\u0430\u0442\u0438 \u0432\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0441\u0435\u0430\u043D\u0441\u0438",
+    federatedSectionTitle: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0456 \u0441\u0435\u0430\u043D\u0441\u0438",
+    federatedSectionCount: "\u0421\u0435\u0430\u043D\u0441\u0438: {count}",
+    federatedSectionEmpty: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0438\u0445 \u0440\u043E\u0437\u043C\u043E\u0432 \u0449\u0435 \u043D\u0435\u043C\u0430\u0454.",
+    federatedUnknownWorkspace: "\u0412\u0456\u0434\u0434\u0430\u043B\u0435\u043D\u0430 \u0440\u043E\u0431\u043E\u0447\u0430 \u043E\u0431\u043B\u0430\u0441\u0442\u044C",
+    federatedUngrouped: "\u0411\u0435\u0437 \u0433\u0440\u0443\u043F\u0438",
+    federatedMoreActions: "\u0406\u043D\u0448\u0456 \u0434\u0456\u0457",
+    federatedArchiveSession: "\u0410\u0440\u0445\u0456\u0432\u0443\u0432\u0430\u0442\u0438 \u0441\u0435\u0430\u043D\u0441",
+    federatedPinSession: "\u0417\u0430\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441",
+    federatedUnpinSession: "\u0412\u0456\u0434\u043A\u0440\u0456\u043F\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441",
+    federatedIdle: "\u0412\u0456\u043B\u044C\u043D\u0438\u0439",
+    federatedRunning: "\u0412\u0438\u043A\u043E\u043D\u0443\u0454\u0442\u044C\u0441\u044F",
+    federatedOptionalTitle: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u043E\u0432\u0430\u043D\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
+    federatedOptionalHint: "\u0420\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456 DSH \u043F\u043E\u0437\u043D\u0430\u0447\u0435\u043D\u0456 \u0437\u0430 \u0437\u0430\u043C\u043E\u0432\u0447\u0443\u0432\u0430\u043D\u043D\u044F\u043C. \u041F\u043E\u0437\u043D\u0430\u0447\u0442\u0435 \u0456\u043D\u0448\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456, \u0449\u043E\u0431 \u0432\u043A\u043B\u044E\u0447\u0438\u0442\u0438 \u0457\u0445. \u0417\u043C\u0456\u043D\u0438 \u0437\u0430\u0441\u0442\u043E\u0441\u043E\u0432\u0443\u044E\u0442\u044C\u0441\u044F \u043F\u0456\u0441\u043B\u044F \u043D\u0430\u0442\u0438\u0441\u043A\u0430\u043D\u043D\u044F \u043A\u043D\u043E\u043F\u043A\u0438 \u0432\u043D\u0438\u0437\u0443.",
+    federationApply: "\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u0443\u0432\u0430\u0442\u0438 \u0432\u0438\u0431\u0440\u0430\u043D\u0456 \u0440\u043E\u0431\u043E\u0447\u0456 \u043E\u0431\u043B\u0430\u0441\u0442\u0456",
     hostReferenceName: "\u0406\u043C\u02BC\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
     hostReferenceDeviceId: "ID \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044E",
@@ -7651,6 +7719,58 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       .dshRemoteModelShareList { gap: 16px; }
     }`,
       ".dshRemoteCancelWorkspace{min-height:36px;border:0;background:transparent;color:var(--dsw-alias-label-secondary);padding:6px 0;cursor:pointer}.dshRemoteCancelWorkspace:hover:not(:disabled){color:var(--dsw-alias-label-primary);text-decoration:underline}.dshRemoteCancelWorkspace:disabled{opacity:.5;cursor:default}",
+      ".dshRemoteHostLoading{display:flex;align-items:center;justify-content:center;gap:8px;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;color:var(--dsw-alias-label-secondary)}",
+      ".dshRemoteHostList[aria-busy=true]>p{visibility:hidden}",
+      ".dshRemoteFederation{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 14px;padding:12px 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}.dshRemoteFederationText{min-width:0;display:flex;flex-direction:column;gap:3px}.dshRemoteFederationText>strong{font-size:13px;font-weight:500}.dshRemoteFederationText>p{margin:0;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.45}.dshRemoteFederationText>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-tertiary);font-size:11px}.dshRemoteFederation>button{flex:0 0 auto;min-height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);padding:6px 10px;font:inherit;font-size:12px;cursor:pointer}.dshRemoteFederation>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteFederation>button:disabled{opacity:.5;cursor:default}",
+      // Native remote Workspace folders stay in the Workspace model so the
+      // composer can select them, but the sidebar presents only the flat
+      // remote-Session section below.
+      '[data-sidebar-list-area] [data-row-key^="workspace:remote~"],[data-sidebar-list-area] [data-row-key^="session:remote~"]{display:none!important}',
+      ".dshRemoteFederatedSessions{margin:0 0 8px;padding:2px 8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1,var(--dsw-alias-border-l2));flex:none}",
+      ".dshRemoteFederatedSessionsHeader{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:30px;padding:0 8px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px;font-weight:500}",
+      ".dshRemoteFederatedSessionsCount{color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font-weight:400;font-variant-numeric:tabular-nums}",
+      ".dshRemoteFederatedSessionsEmpty{margin:2px 8px 4px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font-size:12px;line-height:1.5}",
+      ".dshRemoteFederatedSessionList{display:flex;flex-direction:column;gap:2px;max-height:min(42vh,360px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}",
+      ".dshRemoteFederatedProject{display:flex;flex-direction:column;gap:1px}",
+      ".dshRemoteFederatedProjectHeader{box-sizing:border-box;display:flex;align-items:center;gap:5px;width:100%;height:30px;min-height:30px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:20px;text-align:left;cursor:pointer}",
+      ".dshRemoteFederatedProjectHeader:hover,.dshRemoteFederatedProjectHeader:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}",
+      ".dshRemoteFederatedProjectHeader:focus-visible{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}",
+      ".dshRemoteFederatedProjectChevron{display:inline-flex;align-items:center;justify-content:center;flex:0 0 10px;width:10px;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary))}",
+      ".dshRemoteFederatedProjectFolder{display:inline-flex;align-items:center;justify-content:center;flex:0 0 16px;width:16px;color:var(--dsw-alias-label-secondary)}",
+      ".dshRemoteFederatedProjectTitle{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}",
+      ".dshRemoteFederatedProjectCount{flex:0 0 auto;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));font-size:11px;font-variant-numeric:tabular-nums}",
+      ".dshRemoteFederatedProjectSessions{display:flex;flex-direction:column;gap:1px;padding-left:16px}",
+      ".dshRemoteFederatedSessionRow{box-sizing:border-box;display:flex;align-items:center;gap:8px;width:100%;height:34px;min-height:34px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;text-align:left;cursor:pointer}",
+      ".dshRemoteFederatedSessionRow:hover,.dshRemoteFederatedSessionRow:focus-visible{background:var(--dsw-alias-interactive-bg-hover);outline:none}",
+      ".dshRemoteFederatedSessionRow:focus-visible{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}",
+      ".dshRemoteFederatedSessionTitle{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".dshRemoteFederatedSessionDevice{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;color:var(--dsw-alias-brand-primary,#4d6bfe)}",
+      ".dshRemoteFederatedSessionDevice svg{display:block}",
+      ".dshRemoteFederatedRowActions{display:none;align-items:center;gap:1px;flex:0 0 auto}",
+      ".dshRemoteFederatedSessionRow:hover .dshRemoteFederatedRowActions,.dshRemoteFederatedSessionRow:focus-within .dshRemoteFederatedRowActions{display:inline-flex}",
+      ".dshRemoteFederatedSessionRow:hover>.dshRemoteFederatedSessionDevice,.dshRemoteFederatedSessionRow:focus-within>.dshRemoteFederatedSessionDevice{display:none}",
+      ".dshRemoteFederatedRowAction{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-tertiary,var(--dsw-alias-label-secondary));cursor:pointer}",
+      ".dshRemoteFederatedRowAction:hover,.dshRemoteFederatedRowAction:focus-visible{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary);outline:none}",
+      ".dshRemoteFederatedRowAction:focus-visible{box-shadow:inset 0 0 0 1px var(--dsw-alias-brand-primary)}",
+      ".dshRemoteFederatedRowAction.isPinned{color:var(--dsw-alias-brand-primary)}",
+      "@media(hover:none){.dshRemoteFederatedSessionRow .dshRemoteFederatedRowActions{display:inline-flex}.dshRemoteFederatedSessionRow>.dshRemoteFederatedSessionDevice{display:none}}",
+      ".dshRemoteFederatedSessionHoverCard{width:300px;max-width:calc(100vw - 16px);box-sizing:border-box;z-index:1000;padding:14px 16px 13px;border:1px solid rgba(255,255,255,.08);border-radius:16px;background:#202020;color:#f5f5f5;box-shadow:0 12px 32px rgba(0,0,0,.24);pointer-events:none;font-size:13px;line-height:1.45}",
+      ".dshRemoteFederatedSessionHoverTitle{display:block;font-size:15px;font-weight:600;color:#f5f5f5;overflow-wrap:anywhere}",
+      ".dshRemoteFederatedSessionHoverPath{margin-top:5px;color:#bcbcbc;font-size:12px;line-height:18px;overflow-wrap:anywhere}",
+      ".dshRemoteFederatedSessionHoverMeta{display:flex;align-items:center;gap:9px;margin-top:9px;color:#a6a6a6;font-size:12px;line-height:18px}",
+      ".dshRemoteFederatedSessionHoverStatus{display:inline-flex;align-items:center;gap:6px;color:#b6b6b6}",
+      ".dshRemoteFederatedSessionHoverDot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#b8b8b8}",
+      ".dshRemoteFederatedSessionHoverDot.isRunning{background:#58c879}",
+      ".dshRemoteFederatedSessionSource{display:flex;align-items:center;gap:7px;min-height:24px;color:#b8b8b8;font-size:12px;line-height:19px}",
+      ".dshRemoteFederatedSessionSource>svg{flex:0 0 15px;color:#a8a8a8}",
+      ".dshRemoteFederatedSessionSource .dshRemoteFederatedSessionDevice{color:#9f9f9f}",
+      ".dshRemoteDirectoryList>button[data-federation-backend]{position:relative;padding-left:32px}",
+      '.dshRemoteDirectoryList>button[data-federation-backend]::before{content:"";position:absolute;left:7px;top:50%;box-sizing:border-box;width:16px;height:16px;margin-top:-8px;border:1.5px solid var(--dsw-alias-border-l2);border-radius:4px;background:var(--dsw-alias-bg-layer-1,#fff);pointer-events:none}',
+      '.dshRemoteDirectoryList>button[data-federation-backend][data-federation-checked="true"]::before{border-color:var(--dsw-alias-brand-primary,#4d6bfe);background:var(--dsw-alias-brand-primary,#4d6bfe)}',
+      '.dshRemoteDirectoryList>button[data-federation-backend]::after{content:"";display:none;position:absolute;left:11px;top:50%;width:4px;height:8px;margin-top:-5px;border:solid #fff;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);pointer-events:none}',
+      '.dshRemoteDirectoryList>button[data-federation-backend][data-federation-checked="true"]::after{display:block}',
+      ".dshRemoteFederatedSessionSource>.dshRemoteFederatedSessionDevice{width:15px;height:15px}",
+      '.dshRemoteHostList{display:flex;flex-direction:column;border-top:1px solid var(--dsw-alias-border-l2);max-height:296px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}.dshRemoteHostList.isCollapsed{max-height:none;overflow-y:visible}.dshRemoteHostList>button{min-height:58px;flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l2);background:transparent;padding:10px 20px 10px 4px;cursor:pointer}.dshRemoteHostList>button:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteHostList>button:disabled{opacity:.5;cursor:default}.dshRemoteHostList>button[aria-current="true"]{background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteHostList>button>span{min-width:0;display:flex;flex-direction:column;gap:3px}.dshRemoteHostList>button strong{font-size:14px;font-weight:500}.dshRemoteHostList small{color:var(--dsw-alias-label-secondary);font-size:12px}',
       '.dshRemoteConnectedMenu{position:relative;flex:0 0 auto;margin-right:4px}.dshRemoteConnectedCount{appearance:none;display:inline-flex;align-items:center;justify-content:center;height:22px;border:0;border-radius:999px;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);box-shadow:0 1px 2px rgba(0,0,0,.18),0 0 0 1px rgba(255,255,255,.04) inset;padding:0 10px;font:inherit;font-size:11px;font-weight:500;line-height:17px;white-space:nowrap;cursor:default}.dshRemoteConnectedCount.isOnline{color:var(--dsw-alias-state-success-primary)}.dshRemoteConnectedCount.isInteractive{cursor:pointer}.dshRemoteConnectedCount.isInteractive:hover{filter:brightness(1.08)}.dshRemoteConnectedCount:disabled{opacity:1;cursor:default}.dshRemoteConnectedCount:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}.dshRemoteConnectedPanel{position:absolute;top:calc(100% + 8px);right:0;z-index:4;width:min(320px,calc(100vw - 48px));max-height:min(280px,40vh);overflow:auto;border:1px solid var(--dsw-alias-border-l2);border-radius:12px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 10px 28px rgba(0,0,0,.28);padding:10px 12px}.dshRemoteConnectedPanelTitle{display:block;margin:0 0 6px;color:var(--dsw-alias-label-primary);font-size:12px;font-weight:600}.dshRemoteClientList{display:flex;flex-direction:column}.dshRemoteClientRow{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--dsw-alias-border-l2)}.dshRemoteClientRow:last-child{border-bottom:0}.dshRemoteClientRow>span{min-width:0;display:flex;flex-direction:column;gap:2px}.dshRemoteClientRow strong{font-size:13px;font-weight:500}.dshRemoteClientRow small{color:var(--dsw-alias-label-secondary);font-size:11px}.dshRemoteClientOnline{display:inline-flex;align-items:center;gap:6px;color:var(--dsw-alias-state-success-primary)!important}.dshRemoteClientOnline::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}',
       ".dshRemoteConnectedCount{height:auto;border-radius:0;background:transparent;box-shadow:none;padding:0 4px;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent);text-underline-offset:3px}.dshRemoteConnectedCount.isInteractive:hover{filter:none;text-decoration-color:currentColor}.dshRemoteConnectedCount:focus-visible{outline-offset:3px;border-radius:3px}",
       ".dshRemoteProgressStatus{display:inline-flex;align-items:center;gap:8px}",
@@ -8139,7 +8259,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           if (typeof code == "string") return connectionErrorMessage(code, translate);
         }
         return messageOf(reason, translate);
-      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [copilotWorkspaces, setCopilotWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [copilotWorkspaceId, setCopilotWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCopilotWorkspaces, setShowAllCopilotWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", copilotWorkspaceHeadingId = "dsh-remote-copilot-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", copilotWorkspaceListId = "dsh-remote-copilot-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), restorePageFocusRef = React.useRef(!0), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
+      }, [open, setOpen] = React.useState(!1), [status, setStatus] = React.useState(void 0), [devices, setDevices] = React.useState([]), [discoveryUnavailable, setDiscoveryUnavailable] = React.useState(!1), [selectedHost, setSelectedHost] = React.useState(void 0), [connectingHost, setConnectingHost] = React.useState(void 0), [workspaces, setWorkspaces] = React.useState([]), [codexWorkspaces, setCodexWorkspaces] = React.useState([]), [cursorWorkspaces, setCursorWorkspaces] = React.useState([]), [antigravityWorkspaces, setAntigravityWorkspaces] = React.useState([]), [piWorkspaces, setPiWorkspaces] = React.useState([]), [opencodeWorkspaces, setOpencodeWorkspaces] = React.useState([]), [claudeWorkspaces, setClaudeWorkspaces] = React.useState([]), [hermesWorkspaces, setHermesWorkspaces] = React.useState([]), [kimiWorkspaces, setKimiWorkspaces] = React.useState([]), [copilotWorkspaces, setCopilotWorkspaces] = React.useState([]), [customAcpWorkspaces, setCustomAcpWorkspaces] = React.useState({}), [workspaceBackend, setWorkspaceBackend] = React.useState("harness"), [codexWorkspaceId, setCodexWorkspaceId] = React.useState(void 0), [cursorWorkspaceId, setCursorWorkspaceId] = React.useState(void 0), [antigravityWorkspaceId, setAntigravityWorkspaceId] = React.useState(void 0), [piWorkspaceId, setPiWorkspaceId] = React.useState(void 0), [opencodeWorkspaceId, setOpencodeWorkspaceId] = React.useState(void 0), [claudeWorkspaceId, setClaudeWorkspaceId] = React.useState(void 0), [hermesWorkspaceId, setHermesWorkspaceId] = React.useState(void 0), [kimiWorkspaceId, setKimiWorkspaceId] = React.useState(void 0), [copilotWorkspaceId, setCopilotWorkspaceId] = React.useState(void 0), [customAcpWorkspaceIds, setCustomAcpWorkspaceIds] = React.useState({}), [directory, setDirectory] = React.useState(void 0), [path, setPath] = React.useState(""), [previewPath, setPreviewPath] = React.useState(void 0), [addingWorkspace, setAddingWorkspace] = React.useState(!1), [showAllWorkspaces, setShowAllWorkspaces] = React.useState(!1), [showAllCodexWorkspaces, setShowAllCodexWorkspaces] = React.useState(!1), [devicesOpen, setDevicesOpen] = React.useState(!1), [upgradePhase, setUpgradePhase] = React.useState("idle"), [upgradeError, setUpgradeError] = React.useState(void 0), [showAllCursorWorkspaces, setShowAllCursorWorkspaces] = React.useState(!1), [showAllAntigravityWorkspaces, setShowAllAntigravityWorkspaces] = React.useState(!1), [showAllPiWorkspaces, setShowAllPiWorkspaces] = React.useState(!1), [showAllOpencodeWorkspaces, setShowAllOpencodeWorkspaces] = React.useState(!1), [showAllClaudeWorkspaces, setShowAllClaudeWorkspaces] = React.useState(!1), [showAllHermesWorkspaces, setShowAllHermesWorkspaces] = React.useState(!1), [showAllKimiWorkspaces, setShowAllKimiWorkspaces] = React.useState(!1), [showAllCopilotWorkspaces, setShowAllCopilotWorkspaces] = React.useState(!1), [showAllCustomAcpWorkspaces, setShowAllCustomAcpWorkspaces] = React.useState({}), [draftDshWorkspaceIds, setDraftDshWorkspaceIds] = React.useState(void 0), [draftOptionalWorkspaceKeys, setDraftOptionalWorkspaceKeys] = React.useState(void 0);
+      React.useEffect(() => {
+        setDraftDshWorkspaceIds(void 0), setDraftOptionalWorkspaceKeys(void 0);
+      }, [selectedHost?.deviceId]);
+      let workspaceListId = "dsh-remote-workspace-list", codexWorkspaceHeadingId = "dsh-remote-codex-workspace-heading", codexWorkspaceListId = "dsh-remote-codex-workspace-list", cursorWorkspaceHeadingId = "dsh-remote-cursor-workspace-heading", cursorWorkspaceListId = "dsh-remote-cursor-workspace-list", antigravityWorkspaceHeadingId = "dsh-remote-antigravity-workspace-heading", piWorkspaceHeadingId = "dsh-remote-pi-workspace-heading", opencodeWorkspaceHeadingId = "dsh-remote-opencode-workspace-heading", claudeWorkspaceHeadingId = "dsh-remote-claude-workspace-heading", hermesWorkspaceHeadingId = "dsh-remote-hermes-workspace-heading", kimiWorkspaceHeadingId = "dsh-remote-kimi-workspace-heading", copilotWorkspaceHeadingId = "dsh-remote-copilot-workspace-heading", antigravityWorkspaceListId = "dsh-remote-antigravity-workspace-list", piWorkspaceListId = "dsh-remote-pi-workspace-list", opencodeWorkspaceListId = "dsh-remote-opencode-workspace-list", claudeWorkspaceListId = "dsh-remote-claude-workspace-list", hermesWorkspaceListId = "dsh-remote-hermes-workspace-list", kimiWorkspaceListId = "dsh-remote-kimi-workspace-list", copilotWorkspaceListId = "dsh-remote-copilot-workspace-list", [busy, setBusy] = React.useState(!1), [refreshingHosts, setRefreshingHosts] = React.useState(!1), [needsAuthorization, setNeedsAuthorization] = React.useState(void 0), [email, setEmail] = React.useState(""), [password, setPassword] = React.useState(""), [loginServerUrl, setLoginServerUrl] = React.useState(hostedServerUrl), [editingServer, setEditingServer] = React.useState(!1), [savingServer, setSavingServer] = React.useState(!1), serverDirty = loginServerUrl.trim() !== (status?.serverUrl ?? ""), [loginMethod, setLoginMethod] = React.useState("password"), loginMethodManuallySelected = React.useRef(!1), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), pairingAvailable = pairingServerUrl !== void 0 && pairingServerUrl === status?.serverUrl, [providerReload, setProviderReload] = React.useState(0), providerRequestRun = React.useRef(0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [hostEmail, setHostEmail] = React.useState(""), [hostPassword, setHostPassword] = React.useState(""), [hostRegistrationCode, setHostRegistrationCode] = React.useState(""), [progress, setProgress] = React.useState(void 0), progressRun = React.useRef(0), qrFlowRun = React.useRef(0), pageRef = React.useRef(null), restorePageFocusRef = React.useRef(!0), [notice, setNotice] = React.useState(void 0), [error, setError] = React.useState(void 0), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry.read());
       React.useEffect(
         () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
         [props.sidebarEntry]
@@ -8520,6 +8644,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           setBusy(!1);
         }
       }, openWorkspace = async (selection) => {
+        if (status?.sessionAggregation === !0 && !addingWorkspace) return;
         let targetBackend = selection?.backend ?? workspaceBackend, targetPath = (selection?.path ?? path).trim(), targetCodexWorkspaceId = selection?.backend === "codex" ? selection.workspaceId : selection === void 0 ? codexWorkspaceId : void 0, targetCursorWorkspaceId = selection?.backend === "cursor" ? selection.workspaceId : selection === void 0 ? cursorWorkspaceId : void 0, targetAntigravityWorkspaceId = selection?.backend === "antigravity" ? selection.workspaceId : selection === void 0 ? antigravityWorkspaceId : void 0, targetPiWorkspaceId = selection?.backend === "pi" ? selection.workspaceId : selection === void 0 ? piWorkspaceId : void 0, targetOpencodeWorkspaceId = selection?.backend === "opencode" ? selection.workspaceId : selection === void 0 ? opencodeWorkspaceId : void 0, targetClaudeWorkspaceId = selection?.backend === "claude" ? selection.workspaceId : selection === void 0 ? claudeWorkspaceId : void 0, targetHermesWorkspaceId = selection?.backend === "hermes" ? selection.workspaceId : selection === void 0 ? hermesWorkspaceId : void 0, targetKimiWorkspaceId = selection?.backend === "kimi" ? selection.workspaceId : selection === void 0 ? kimiWorkspaceId : void 0, targetCopilotWorkspaceId = selection?.backend === "copilot" ? selection.workspaceId : selection === void 0 ? copilotWorkspaceId : void 0, createWorkspace = selection === void 0 && addingWorkspace;
         if (!(selectedHost === void 0 || targetPath === "" || !createWorkspace && targetBackend === "codex" && targetCodexWorkspaceId === void 0 || !createWorkspace && targetBackend === "cursor" && targetCursorWorkspaceId === void 0 && targetPath === "" || !createWorkspace && targetBackend === "antigravity" && targetAntigravityWorkspaceId === void 0 && targetPath === "")) {
           setBusy(!0), setError(void 0);
@@ -8551,7 +8676,40 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setError(messageOf(reason, t)), setBusy(!1);
           }
         }
-      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
+      }, reauth = status?.clientAuthRequired === !0, remoteLabel = reauth ? t("clientSignInAgain") : status?.mode === "remote" ? t("activeRemote", { name: status.target?.name ?? t("host") }) : t("remoteEntry"), remoteActionLabel = !reauth && status?.mode === "remote" ? `${remoteLabel} \xB7 ${t("exitRemote")}` : remoteLabel, visibleWorkspaces = showAllWorkspaces ? workspaces : workspaces.slice(0, 3), visibleCodexWorkspaces = showAllCodexWorkspaces ? codexWorkspaces : codexWorkspaces.slice(0, 3), visibleCursorWorkspaces = showAllCursorWorkspaces ? cursorWorkspaces : cursorWorkspaces.slice(0, 3), visibleAntigravityWorkspaces = showAllAntigravityWorkspaces ? antigravityWorkspaces : antigravityWorkspaces.slice(0, 3), visiblePiWorkspaces = showAllPiWorkspaces ? piWorkspaces : piWorkspaces.slice(0, 3), visibleOpencodeWorkspaces = showAllOpencodeWorkspaces ? opencodeWorkspaces : opencodeWorkspaces.slice(0, 3), visibleClaudeWorkspaces = showAllClaudeWorkspaces ? claudeWorkspaces : claudeWorkspaces.slice(0, 3), visibleHermesWorkspaces = showAllHermesWorkspaces ? hermesWorkspaces : hermesWorkspaces.slice(0, 3), visibleKimiWorkspaces = showAllKimiWorkspaces ? kimiWorkspaces : kimiWorkspaces.slice(0, 3), visibleCopilotWorkspaces = showAllCopilotWorkspaces ? copilotWorkspaces : copilotWorkspaces.slice(0, 3), codexAvailable = status?.remoteFeatures?.codex === !0, cursorAvailable = status?.remoteFeatures?.cursor === !0, antigravityAvailable = status?.remoteFeatures?.antigravity === !0, piAvailable = status?.remoteFeatures?.pi === !0, opencodeAvailable = status?.remoteFeatures?.opencode === !0, claudeAvailable = status?.remoteFeatures?.claude === !0, hermesAvailable = status?.remoteFeatures?.hermes === !0, kimiAvailable = status?.remoteFeatures?.kimi === !0, copilotAvailable = status?.remoteFeatures?.copilot === !0, customAcpBackends = (status?.remoteFeatures?.workspaceTypes ?? []).filter((wt) => wt.available && !["harness", "codex", "cursor", "antigravity", "pi", "opencode", "claude", "hermes", "kimi", "copilot"].includes(wt.id)), federationEditing = selectedHost !== void 0 && status?.sessionAggregation === !0, connectedDshSelection = selectedHost === void 0 ? void 0 : status?.federatedDshWorkspaces?.[selectedHost.deviceId], initialDshSelection = selectedHost !== void 0 && (status?.federatedHosts ?? []).some((host) => host.deviceId === selectedHost.deviceId) ? connectedDshSelection ?? workspaces.map((workspace) => workspace.workspaceId) : workspaces.map((workspace) => workspace.workspaceId), initialOptionalSelection = (status?.federatedWorkspaces ?? []).filter((workspace) => workspace.targetDeviceId === selectedHost?.deviceId && workspace.backend !== "harness").map((workspace) => `${workspace.backend}\0${workspace.workspaceId}`), selectedDshWorkspaceIds = draftDshWorkspaceIds ?? initialDshSelection, selectedOptionalWorkspaceKeys = draftOptionalWorkspaceKeys ?? initialOptionalSelection, selectedDshSet = new Set(selectedDshWorkspaceIds), selectedOptionalSet = new Set(selectedOptionalWorkspaceKeys), toggleFederatedWorkspace = (backend, workspaceId) => {
+        if (selectedHost === void 0 || busy) return;
+        if (backend === "harness") {
+          let next2 = new Set(selectedDshWorkspaceIds);
+          next2.has(workspaceId) ? next2.delete(workspaceId) : next2.add(workspaceId), setDraftDshWorkspaceIds([...next2]);
+          return;
+        }
+        let key = `${backend}\0${workspaceId}`, next = new Set(selectedOptionalWorkspaceKeys);
+        next.has(key) ? next.delete(key) : next.add(key), setDraftOptionalWorkspaceKeys([...next]);
+      }, federationChoiceProps = (backend, workspaceId) => federationEditing ? {
+        "data-federation-backend": backend,
+        "data-federation-workspace": workspaceId,
+        "data-federation-checked": String(backend === "harness" ? selectedDshSet.has(workspaceId) : selectedOptionalSet.has(`${backend}\0${workspaceId}`))
+      } : {}, handleFederationChoiceClick = (event) => {
+        if (!federationEditing) return;
+        let button = event.target?.closest?.("button[data-federation-backend]");
+        button != null && (event.preventDefault(), event.stopPropagation(), toggleFederatedWorkspace(button.dataset.federationBackend ?? "", button.dataset.federationWorkspace ?? ""));
+      }, applyFederationSelection = () => {
+        if (!federationEditing || selectedHost === void 0 || busy) return;
+        setBusy(!0), setError(void 0);
+        let workspacesToSync = selectedOptionalWorkspaceKeys.map((key) => {
+          let separator = key.indexOf("\0");
+          return { backend: key.slice(0, separator), workspaceId: key.slice(separator + 1) };
+        });
+        props.control("federation.applySelection", {
+          targetDeviceId: selectedHost.deviceId,
+          dshWorkspaceIds: selectedDshWorkspaceIds,
+          workspaces: workspacesToSync
+        }).then((nextStatus) => {
+          setStatus(nextStatus), page.location.reload();
+        }).catch((reason) => {
+          setError(messageOf(reason, t)), setBusy(!1);
+        });
+      }, rawUpdate = status?.update, updateInfo = rawUpdate !== void 0 && typeof rawUpdate.currentVersion == "string" && typeof rawUpdate.latestVersion == "string" ? rawUpdate : void 0, localUpdateAvailable = updateInfo !== void 0 && compareVersions(updateInfo.currentVersion, updateInfo.latestVersion) < 0, updateNotice = updateInfo !== void 0 && localUpdateAvailable ? t("updateAvailable", { latest: updateInfo.latestVersion, current: updateInfo.currentVersion }) : void 0, releasesUrl = "https://github.com/liguobao/ds-harness-remote/releases", canUpgradeInPlace = updateInfo?.upgrade === "ready", startLocalUpgrade = async () => {
         if (!(!canUpgradeInPlace || updateInfo === void 0)) {
           setUpgradePhase("running"), setUpgradeError(void 0);
           try {
@@ -8649,7 +8807,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             ))
           )
         ) : null
-      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], selectedHostStatus = selectedHost === void 0 ? void 0 : status !== void 0 && status.connected === !0 && (status.connectedTargetDeviceId ?? status.target?.deviceId) === selectedHost.deviceId ? { className: "isOnline", label: t("connected") } : serverUnavailable ? { className: "isUnavailable", label: t("unavailable") } : selectedHost.online ? { className: "isOnline", label: t("online") } : { className: "isOffline", label: t("offline") }, computerIcon = React.createElement(
+      ) : null, serverUnavailable = discoveryUnavailable || status?.host?.online === !1 && status.host.reconnecting && (status.host.lastActiveAt !== void 0 || status.host.error === "CONNECTION_FAILED"), listedHosts = status?.host?.pairingHostOnly ? [] : connectingHost === void 0 ? devices : [connectingHost], selectedHostStatus = selectedHost === void 0 ? void 0 : status !== void 0 && status.connected === !0 && (status.connectedTargetDeviceId ?? status.target?.deviceId) === selectedHost.deviceId ? { className: "isOnline", label: t("connected") } : serverUnavailable ? { className: "isUnavailable", label: t("unavailable") } : selectedHost.online ? { className: "isOnline", label: t("online") } : { className: "isOffline", label: t("offline") }, computerIcon2 = React.createElement(
         "svg",
         {
           className: "dshRemoteComputerIcon",
@@ -8684,7 +8842,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             className: "dshRemoteModeButton",
             title: entryLabelled ? remoteLabel : remoteActionLabel,
             "aria-label": entryLabelled ? remoteLabel : remoteActionLabel
-          }, computerIcon, entryLabelled ? React.createElement("span", { className: "dshRemoteSidebarLabel" }, remoteLabel) : null, entryLabelled ? updateSuffix : updateDot),
+          }, computerIcon2, entryLabelled ? React.createElement("span", { className: "dshRemoteSidebarLabel" }, remoteLabel) : null, entryLabelled ? updateSuffix : updateDot),
           remoteActive && entryLabelled ? React.createElement("button", {
             type: "button",
             className: "dshRemoteExitLink",
@@ -8702,7 +8860,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           title: remoteActionLabel,
           "aria-label": remoteActionLabel,
           onClick: () => void (remoteActive && !reauth ? openLocalWorkspaces() : show())
-        }, computerIcon, updateDot)
+        }, computerIcon2, updateDot)
       ), compact = sidebarEntry === "compact" && props.wide && props.portal !== void 0;
       return React.createElement(
         React.Fragment,
@@ -9031,6 +9189,28 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                 selectedHost === void 0 ? React.createElement(
                   "section",
                   { className: "dshRemoteHosts", "aria-label": t("chooseHost") },
+                  status?.federatedHosts !== void 0 && status.federatedHosts.length > 0 ? React.createElement(
+                    "div",
+                    { className: "dshRemoteFederation" },
+                    React.createElement(
+                      "div",
+                      { className: "dshRemoteFederationText" },
+                      React.createElement("strong", null, t("federatedHosts")),
+                      React.createElement("p", null, t("federatedHostsHint")),
+                      React.createElement("small", null, [...new Set(status.federatedHosts.map((host) => host.name))].join(" \xB7 "))
+                    ),
+                    React.createElement("button", {
+                      type: "button",
+                      disabled: busy,
+                      onClick: () => {
+                        setBusy(!0), setError(void 0), props.control("federation.clear").then((nextStatus) => {
+                          setStatus(nextStatus), page.location.reload();
+                        }).catch((reason) => {
+                          setError(messageOf(reason, t)), setBusy(!1);
+                        });
+                      }
+                    }, t("federatedClear"))
+                  ) : null,
                   status?.hostAuthorizationAvailable && status.host?.accountRequired ? React.createElement(
                     "section",
                     { className: "dshRemoteHostAccount" },
@@ -9292,7 +9472,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     )
                   ) : React.createElement(
                     "div",
-                    { className: "dshRemoteWorkspaceLists" },
+                    { className: "dshRemoteWorkspaceLists", onClickCapture: handleFederationChoiceClick },
                     React.createElement(
                       React.Fragment,
                       null,
@@ -9305,8 +9485,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             type: "button",
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === "harness" && path === workspace.path ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === "harness" && path === workspace.path,
+                            className: !federationEditing && workspaceBackend === "harness" && path === workspace.path ? "isSelected" : "",
+                            "aria-pressed": !federationEditing && workspaceBackend === "harness" && path === workspace.path,
+                            ...federationChoiceProps("harness", workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend("harness"), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                             },
@@ -9364,8 +9545,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "codex" && codexWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("codex", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("codex"), setCodexWorkspaceId(workspace.workspaceId), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9426,8 +9608,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "cursor" && cursorWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("cursor", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("cursor"), setCursorWorkspaceId(workspace.workspaceId), setCodexWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9488,8 +9671,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "antigravity" && antigravityWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("antigravity", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("antigravity"), setAntigravityWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9550,8 +9734,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "pi" && piWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("pi", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("pi"), setPiWorkspaceId(workspace.workspaceId), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9608,8 +9793,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "opencode" && opencodeWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("opencode", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("opencode"), setOpencodeWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9666,8 +9852,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "hermes" && hermesWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("hermes", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("hermes"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(workspace.workspaceId), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9724,8 +9911,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "kimi" && kimiWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("kimi", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("kimi"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(workspace.workspaceId), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9782,8 +9970,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "copilot" && copilotWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("copilot", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("copilot"), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(workspace.workspaceId), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9840,8 +10029,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                           type: "button",
                           key: workspace.workspaceId,
                           disabled: busy,
-                          className: workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
-                          "aria-pressed": workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                          className: !federationEditing && workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId ? "isSelected" : "",
+                          "aria-pressed": !federationEditing && workspaceBackend === "claude" && claudeWorkspaceId === workspace.workspaceId,
+                          ...federationChoiceProps("claude", workspace.workspaceId),
                           onClick: () => {
                             setWorkspaceBackend("claude"), setClaudeWorkspaceId(workspace.workspaceId), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                           },
@@ -9897,8 +10087,9 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                             type: "button",
                             key: workspace.workspaceId,
                             disabled: busy,
-                            className: workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
-                            "aria-pressed": workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                            className: !federationEditing && workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId ? "isSelected" : "",
+                            "aria-pressed": !federationEditing && workspaceBackend === customBackend.id && selectedCustomId === workspace.workspaceId,
+                            ...federationChoiceProps(customBackend.id, workspace.workspaceId),
                             onClick: () => {
                               setWorkspaceBackend(customBackend.id), setCustomAcpWorkspaceIds({ [customBackend.id]: workspace.workspaceId }), setClaudeWorkspaceId(void 0), setHermesWorkspaceId(void 0), setKimiWorkspaceId(void 0), setCopilotWorkspaceId(void 0), setPiWorkspaceId(void 0), setOpencodeWorkspaceId(void 0), setAntigravityWorkspaceId(void 0), setCodexWorkspaceId(void 0), setCursorWorkspaceId(void 0), setPath(workspace.path);
                             },
@@ -9928,9 +10119,11 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
                     React.createElement("div", null, React.createElement("span", null, t("currentDirectory")), React.createElement("strong", null, path || "\u2014")),
                     React.createElement("button", {
                       type: "button",
-                      disabled: busy || path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "copilot" && copilotWorkspaceId === void 0 && path === "",
-                      onClick: () => void openWorkspace()
-                    }, t(busy ? "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : "openWorkspace"))
+                      disabled: busy || (federationEditing ? selectedDshWorkspaceIds.length + selectedOptionalWorkspaceKeys.length === 0 : path.trim() === "" || !addingWorkspace && workspaceBackend === "codex" && codexWorkspaceId === void 0 || !addingWorkspace && workspaceBackend === "cursor" && cursorWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "antigravity" && antigravityWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "pi" && piWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "opencode" && opencodeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "claude" && claudeWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "hermes" && hermesWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "kimi" && kimiWorkspaceId === void 0 && path === "" || !addingWorkspace && workspaceBackend === "copilot" && copilotWorkspaceId === void 0 && path === ""),
+                      onClick: () => {
+                        federationEditing ? applyFederationSelection() : openWorkspace();
+                      }
+                    }, t(busy ? "openingWorkspace" : addingWorkspace ? "confirmAddWorkspace" : federationEditing ? "federationApply" : "openWorkspace"))
                   )
                 )
               )
@@ -9942,6 +10135,376 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       );
     }
     return RemoteWorkspaceAction;
+  }
+
+  // packages/plugin/src/client/federated-session-section.ts
+  init_page_globals();
+  var FEDERATED_PREFIX = "remote~";
+  function workspacePathKey(path) {
+    let normalized = path.replace(/\\/g, "/").replace(/\/+$/, "");
+    return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized;
+  }
+  function parseFederatedSessionId(sessionId) {
+    if (!sessionId.startsWith(FEDERATED_PREFIX)) return;
+    let end = sessionId.indexOf("~", FEDERATED_PREFIX.length);
+    if (!(end < 0 || end === sessionId.length - 1))
+      try {
+        return { hostId: decodeURIComponent(sessionId.slice(FEDERATED_PREFIX.length, end)), nativeId: sessionId.slice(end + 1) };
+      } catch {
+        return;
+      }
+  }
+  function selectFederatedSessionRows(sessions, workspaces, hosts) {
+    let hostNames = new Map(hosts.map((host) => [host.deviceId, host.name])), virtualHosts = new Set(hosts.filter((host) => host.virtual === !0).map((host) => host.deviceId)), archived = new Set(workspaces.archivedSessionIds ?? []), remoteWorkspaces = workspaces.items.filter((workspace) => workspace.workspaceId.startsWith(FEDERATED_PREFIX)), workspacesByPath = new Map(remoteWorkspaces.map((workspace) => [workspacePathKey(workspace.path), workspace])), workspacesBySession = /* @__PURE__ */ new Map();
+    for (let workspace of remoteWorkspaces)
+      for (let sessionId of workspace.sourceSessionIds ?? workspace.sessionIds)
+        workspacesBySession.has(sessionId) || workspacesBySession.set(sessionId, workspace);
+    let rows = [];
+    for (let sessionId of sessions.ids) {
+      let parsed = parseFederatedSessionId(sessionId);
+      if (parsed === void 0 || archived.has(sessionId)) continue;
+      let summary = sessions.byId[sessionId];
+      if (summary === void 0 || summary.blank === !0 || summary.origin === "subagent" || summary.origin === "side") continue;
+      let hostName = hostNames.get(parsed.hostId);
+      if (hostName === void 0) continue;
+      let cwdKey = summary.cwd === void 0 ? void 0 : workspacePathKey(summary.cwd), workspace = workspacesBySession.get(sessionId);
+      workspace === void 0 && virtualHosts.has(parsed.hostId) && cwdKey !== void 0 && (workspace = workspacesByPath.get(cwdKey) ?? (() => {
+        let folder = cwdKey.split("/").pop(), hostPrefix = `${FEDERATED_PREFIX}${encodeURIComponent(parsed.hostId)}~`, candidates = remoteWorkspaces.filter((item) => item.workspaceId.startsWith(hostPrefix) && workspacePathKey(item.path).split("/").pop() === folder);
+        return candidates.length === 1 ? candidates[0] : void 0;
+      })());
+      let prefix = `${hostName} \xB7 `, workspaceTitle = workspace === void 0 ? "" : workspace.title.startsWith(prefix) ? workspace.title.slice(prefix.length) : workspace.title;
+      rows.push({
+        sessionId,
+        title: summary.title?.trim() || summary.displayTitle?.trim() || sessionId,
+        updatedAt: summary.updatedAt,
+        hostId: parsed.hostId,
+        hostName,
+        workspaceTitle,
+        ...workspace === void 0 ? { ungrouped: !0 } : {},
+        running: summary.running === !0,
+        workspaceKey: workspace?.workspaceId ?? `ungrouped:${parsed.hostId}`,
+        ...summary.cwd === void 0 ? {} : { cwd: summary.cwd }
+      });
+    }
+    return rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+  function groupFederatedSessionRows(rows) {
+    let groups = /* @__PURE__ */ new Map();
+    for (let row of [...rows].sort((left, right) => right.updatedAt - left.updatedAt)) {
+      let key = row.workspaceKey, existing = groups.get(key);
+      if (existing !== void 0) {
+        existing.rows.push(row);
+        continue;
+      }
+      groups.set(key, {
+        key,
+        title: row.workspaceTitle,
+        hostName: row.hostName,
+        rows: [row],
+        ...row.ungrouped === !0 ? { ungrouped: !0 } : {}
+      });
+    }
+    return [...groups.values()];
+  }
+  function relativeTime(timestamp, now, locale) {
+    let seconds = Math.round((timestamp - now) / 1e3), formatter = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+    if (Math.abs(seconds) < 60) return formatter.format(seconds, "second");
+    let minutes = Math.round(seconds / 60);
+    if (Math.abs(minutes) < 60) return formatter.format(minutes, "minute");
+    let hours = Math.round(minutes / 60);
+    return Math.abs(hours) < 24 ? formatter.format(hours, "hour") : formatter.format(Math.round(hours / 24), "day");
+  }
+  function computerIcon(React, size) {
+    return React.createElement(
+      "svg",
+      {
+        width: size,
+        height: size,
+        viewBox: "0 0 16 16",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.1,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": !0
+      },
+      React.createElement("rect", { x: 1.5, y: 2.5, width: 13, height: 9, rx: 1.5 }),
+      React.createElement("path", { d: "M5 14h6M8 11.5v2.5" })
+    );
+  }
+  function folderIcon(React) {
+    return React.createElement("svg", {
+      width: 15,
+      height: 15,
+      viewBox: "0 0 16 16",
+      fill: "none",
+      stroke: "currentColor",
+      strokeWidth: 1.1,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": !0
+    }, React.createElement("path", { d: "M1.8 4.2c0-.6.5-1 1-1h3l1.4 1.6h5c.6 0 1 .4 1 1v6c0 .6-.4 1-1 1H2.8c-.5 0-1-.4-1-1V4.2Z" }));
+  }
+  function moreIcon(React) {
+    return React.createElement(
+      "svg",
+      { width: 15, height: 15, viewBox: "0 0 16 16", fill: "currentColor", "aria-hidden": !0 },
+      React.createElement("circle", { cx: 3.2, cy: 8, r: 1.2 }),
+      React.createElement("circle", { cx: 8, cy: 8, r: 1.2 }),
+      React.createElement("circle", { cx: 12.8, cy: 8, r: 1.2 })
+    );
+  }
+  function archiveIcon(React) {
+    return React.createElement(
+      "svg",
+      {
+        width: 15,
+        height: 15,
+        viewBox: "0 0 16 16",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: 1.15,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+        "aria-hidden": !0
+      },
+      React.createElement("rect", { x: 2, y: 2.3, width: 12, height: 3.1, rx: 0.8 }),
+      React.createElement("path", { d: "M3.2 5.4v7.1c0 .6.4 1 1 1h7.6c.6 0 1-.4 1-1V5.4M6.2 8.4h3.6" })
+    );
+  }
+  function pinIcon(React, pinned) {
+    return React.createElement("svg", {
+      width: 15,
+      height: 15,
+      viewBox: "0 0 16 16",
+      fill: pinned ? "currentColor" : "none",
+      stroke: "currentColor",
+      strokeWidth: 1.15,
+      strokeLinecap: "round",
+      strokeLinejoin: "round",
+      "aria-hidden": !0
+    }, React.createElement("path", { d: "M9.2 1.8 14.2 6.8l-1.3 1.3-1.5-.5-2.1 2.1.5 1.9-1.2 1.2-2.7-2.7-3.1 3.1-.9-.9 3.1-3.1L2.3 6.5 3.5 5.3l1.9.5 2.1-2.1-.5-1.5 1.2-1.2Z" }));
+  }
+  function chevronIcon(React, expanded) {
+    return React.createElement("svg", {
+      width: 10,
+      height: 10,
+      viewBox: "0 0 10 10",
+      fill: "currentColor",
+      "aria-hidden": !0,
+      style: { transform: expanded ? "rotate(90deg)" : void 0, transition: "transform .12s ease" }
+    }, React.createElement("path", { d: "M2.5 1.2 7.7 5 2.5 8.8Z" }));
+  }
+  var COLLAPSED_GROUPS_KEY = "ds-harness-remote.federated.collapsed-groups";
+  function readCollapsedGroups() {
+    try {
+      let parsed = JSON.parse(page.localStorage.getItem(COLLAPSED_GROUPS_KEY) ?? "{}");
+      return typeof parsed != "object" || parsed === null || Array.isArray(parsed) ? {} : Object.fromEntries(Object.entries(parsed).filter((entry) => typeof entry[1] == "boolean"));
+    } catch {
+      return {};
+    }
+  }
+  function createFederatedSessionSection(React, portal) {
+    return function(props) {
+      let [anchor, setAnchor] = React.useState(null), [hovered, setHovered] = React.useState(void 0), [collapsed, setCollapsed] = React.useState(() => readCollapsedGroups()), status = React.useSyncExternalStore(
+        (listener) => props.statusFeed.subscribe(() => listener()),
+        () => props.statusFeed.getSnapshot()
+      ), sessions = React.useSyncExternalStore(
+        (listener) => props.sessions.list.subscribe(listener),
+        () => props.sessions.list.getSnapshot()
+      ), workspaces = React.useSyncExternalStore(
+        (listener) => props.workspaces.list.subscribe(listener),
+        () => props.workspaces.list.getSnapshot()
+      );
+      if (React.useEffect(() => {
+        if (typeof pageDocument > "u") return;
+        let host, observer, resize, observedRegion, attempts = 0, timer, hideWhenRail = (layout) => {
+          host !== void 0 && (host.style.display = layout.clientWidth < 150 ? "none" : "", resize === void 0 && typeof ResizeObserver == "function" && (resize = new ResizeObserver(() => {
+            host !== void 0 && (host.style.display = layout.clientWidth < 150 ? "none" : "");
+          }), resize.observe(layout), observedRegion = layout));
+        }, detach = () => {
+          host?.remove(), resize?.disconnect(), resize = void 0, observedRegion = void 0, setAnchor((current) => current === null ? current : null);
+        }, sync = () => {
+          timer !== void 0 && (page.clearTimeout(timer), timer = void 0);
+          let header = pageDocument.querySelector("[data-sidebar-workspace-header]"), list = pageDocument.querySelector("[data-sidebar-list-area]"), browser = header?.parentElement, region = browser?.parentElement, scroll = region?.parentElement;
+          if (header === null || list === null || browser === null || browser === void 0 || region === null || region === void 0 || scroll === null || scroll === void 0 || !browser.contains(list) || region.parentElement !== scroll) {
+            detach(), attempts < 80 && (attempts += 1, timer = page.setTimeout(sync, 100));
+            return;
+          }
+          attempts = 0, host === void 0 && (host = pageDocument.createElement("div"), host.className = "dshRemoteFederatedSessionsHost", host.setAttribute("data-dsh-remote-session-section", "")), (!host.isConnected || host.parentElement !== region.parentElement || host.nextElementSibling !== region) && region.parentElement?.insertBefore(host, region), hideWhenRail(scroll), resize !== void 0 && observedRegion !== scroll && (resize.disconnect(), resize = void 0, hideWhenRail(scroll)), setAnchor((current) => current === host ? current : host ?? null);
+        };
+        return sync(), observer = new MutationObserver(() => sync()), observer.observe(pageDocument.body, { childList: !0, subtree: !0 }), () => {
+          timer !== void 0 && page.clearTimeout(timer), observer?.disconnect(), resize?.disconnect(), host?.remove();
+        };
+      }, []), portal === void 0 || anchor === null) return null;
+      let hosts = status?.federatedHosts ?? [];
+      if (hosts.length === 0) return null;
+      let rows = selectFederatedSessionRows(sessions, workspaces, hosts), groups = groupFederatedSessionRows(rows), pinned = new Set(workspaces.pinnedSessionIds ?? []), locale = typeof pageDocument < "u" && pageDocument.documentElement.lang || "en", t = props.t, open = (row) => {
+        setHovered(void 0), props.openSession(row.sessionId);
+      }, toggleGroup = (key) => {
+        setHovered(void 0), setCollapsed((current) => {
+          let next = { ...current, [key]: current[key] !== !0 };
+          try {
+            page.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(next));
+          } catch {
+          }
+          return next;
+        });
+      }, hoverProps = (row) => ({
+        onContextMenu: (event) => {
+          event.preventDefault(), props.openSessionMenu?.({
+            kind: "session",
+            value: { sessionId: row.sessionId, displayTitle: row.title }
+          }, { x: event.clientX, y: event.clientY });
+        },
+        onMouseEnter: (event) => {
+          let rect = event.currentTarget.getBoundingClientRect();
+          setHovered({
+            row,
+            left: Math.min(rect.right + 10, page.innerWidth - 326),
+            top: Math.min(rect.top - 8, page.innerHeight - 170)
+          });
+        },
+        onMouseLeave: () => setHovered((current) => current?.row.sessionId === row.sessionId ? void 0 : current),
+        onFocus: (event) => {
+          let rect = event.currentTarget.getBoundingClientRect();
+          setHovered({
+            row,
+            left: Math.min(rect.right + 10, page.innerWidth - 326),
+            top: Math.min(rect.top - 8, page.innerHeight - 170)
+          });
+        },
+        onBlur: () => setHovered(void 0)
+      }), runAction = (action) => {
+        action !== void 0 && Promise.resolve().then(action).catch((reason) => {
+          console.warn("ds-harness-remote: remote Session action failed:", reason);
+        });
+      }, renderRow = (row) => React.createElement(
+        "div",
+        {
+          key: row.sessionId,
+          role: "listitem",
+          tabIndex: 0,
+          className: "dshRemoteFederatedSessionRow",
+          onClick: () => open(row),
+          onKeyDown: (event) => {
+            event.target !== event.currentTarget || event.key !== "Enter" && event.key !== " " || (event.preventDefault(), open(row));
+          },
+          ...hoverProps(row)
+        },
+        React.createElement("span", { className: "dshRemoteFederatedSessionTitle" }, row.title),
+        React.createElement("span", { className: "dshRemoteFederatedSessionDevice" }, computerIcon(React, 16)),
+        React.createElement(
+          "span",
+          { className: "dshRemoteFederatedRowActions" },
+          React.createElement("button", {
+            type: "button",
+            className: "dshRemoteFederatedRowAction",
+            title: t("federatedMoreActions"),
+            "aria-label": t("federatedMoreActions"),
+            onClick: (event) => {
+              event.stopPropagation();
+              let rect = event.currentTarget.getBoundingClientRect();
+              props.openSessionMenu?.({
+                kind: "session",
+                value: { sessionId: row.sessionId, displayTitle: row.title }
+              }, { x: rect.left, y: rect.bottom + 4 });
+            }
+          }, moreIcon(React)),
+          React.createElement("button", {
+            type: "button",
+            className: "dshRemoteFederatedRowAction",
+            title: t("federatedArchiveSession"),
+            "aria-label": t("federatedArchiveSession"),
+            onClick: (event) => {
+              event.stopPropagation(), runAction(() => props.archiveSession?.(row.sessionId));
+            }
+          }, archiveIcon(React)),
+          React.createElement("button", {
+            type: "button",
+            className: `dshRemoteFederatedRowAction${pinned.has(row.sessionId) ? " isPinned" : ""}`,
+            title: t(pinned.has(row.sessionId) ? "federatedUnpinSession" : "federatedPinSession"),
+            "aria-label": t(pinned.has(row.sessionId) ? "federatedUnpinSession" : "federatedPinSession"),
+            "aria-pressed": pinned.has(row.sessionId),
+            onClick: (event) => {
+              event.stopPropagation();
+              let next = !pinned.has(row.sessionId);
+              runAction(() => props.setPinned?.(row.sessionId, next));
+            }
+          }, pinIcon(React, pinned.has(row.sessionId)))
+        )
+      ), renderGroup = (group) => {
+        let expanded = collapsed[group.key] !== !0, groupTitle = group.ungrouped === !0 ? t("federatedUngrouped") : group.title || t("federatedUnknownWorkspace");
+        return React.createElement(
+          "div",
+          { key: group.key, className: "dshRemoteFederatedProject" },
+          React.createElement(
+            "button",
+            {
+              type: "button",
+              className: "dshRemoteFederatedProjectHeader",
+              "aria-expanded": expanded,
+              title: group.hostName,
+              onClick: () => toggleGroup(group.key)
+            },
+            React.createElement("span", { className: "dshRemoteFederatedProjectChevron" }, chevronIcon(React, expanded)),
+            React.createElement("span", { className: "dshRemoteFederatedProjectFolder" }, folderIcon(React)),
+            React.createElement("span", { className: "dshRemoteFederatedProjectTitle" }, groupTitle),
+            React.createElement("span", { className: "dshRemoteFederatedProjectCount" }, String(group.rows.length))
+          ),
+          expanded ? React.createElement("div", { className: "dshRemoteFederatedProjectSessions", role: "list" }, ...group.rows.map(renderRow)) : null
+        );
+      }, section = React.createElement(
+        "section",
+        {
+          className: "dshRemoteFederatedSessions",
+          "aria-label": t("federatedSectionTitle")
+        },
+        React.createElement(
+          "div",
+          { className: "dshRemoteFederatedSessionsHeader" },
+          React.createElement("span", null, t("federatedSectionTitle")),
+          React.createElement("span", { className: "dshRemoteFederatedSessionsCount" }, t("federatedSectionCount", { count: String(rows.length) }))
+        ),
+        rows.length === 0 ? React.createElement("p", { className: "dshRemoteFederatedSessionsEmpty" }, t("federatedSectionEmpty")) : React.createElement("div", { className: "dshRemoteFederatedSessionList" }, ...groups.map(renderGroup))
+      ), hoverCard = hovered === void 0 ? void 0 : portal(React.createElement(
+        "div",
+        {
+          className: "dshRemoteFederatedSessionHoverCard",
+          role: "tooltip",
+          style: { position: "fixed", left: `${hovered.left}px`, top: `${hovered.top}px` }
+        },
+        React.createElement("strong", { className: "dshRemoteFederatedSessionHoverTitle" }, hovered.row.title),
+        hovered.row.cwd === void 0 ? null : React.createElement("div", { className: "dshRemoteFederatedSessionHoverPath" }, hovered.row.cwd),
+        React.createElement(
+          "div",
+          { className: "dshRemoteFederatedSessionSource" },
+          folderIcon(React),
+          React.createElement("span", null, hovered.row.ungrouped === !0 ? t("federatedUngrouped") : hovered.row.workspaceTitle || t("federatedUnknownWorkspace"))
+        ),
+        React.createElement(
+          "div",
+          { className: "dshRemoteFederatedSessionSource" },
+          React.createElement("span", { className: "dshRemoteFederatedSessionDevice" }, computerIcon(React, 15)),
+          React.createElement("span", null, hovered.row.hostName)
+        ),
+        React.createElement(
+          "div",
+          { className: "dshRemoteFederatedSessionHoverMeta" },
+          React.createElement("span", null, relativeTime(hovered.row.updatedAt, Date.now(), locale)),
+          React.createElement(
+            "span",
+            { className: "dshRemoteFederatedSessionHoverStatus" },
+            React.createElement("span", {
+              className: `dshRemoteFederatedSessionHoverDot${hovered.row.running ? " isRunning" : ""}`,
+              "aria-hidden": !0
+            }),
+            t(hovered.row.running ? "federatedRunning" : "federatedIdle")
+          )
+        )
+      ), pageDocument.body);
+      return React.createElement(React.Fragment, null, portal(section, anchor), hoverCard ?? null);
+    };
   }
 
   // packages/plugin/src/plugin-route-client.ts
@@ -10444,7 +11007,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }
         }, label);
       }
-      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
+      let RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal), FederatedSessionSection = createFederatedSessionSection(React, portal), RemoteProgressView = createRemoteProgressView(React), RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal), inject = [
         "connection",
         "slots",
         "locale",
@@ -10845,7 +11408,35 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             sidebarEntry,
             portal
           })
-        }, RemoteWorkspaceAction)), ctx.slots.inject("plugins.row.config", () => ctx.slots.register({
+        }, RemoteWorkspaceAction)), ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({
+          name: "sidebar.footer.action",
+          id: "ds-harness-remote-federated-sessions",
+          order: -1e3,
+          locale: localeNamespace,
+          inject: () => ({
+            statusFeed,
+            sessions: ctx.sessions,
+            workspaces: ctx.workspaces,
+            openSession: (sessionId) => {
+              let navigation = ctx.get("uiWorkspace");
+              navigation !== void 0 ? navigation.openSession(sessionId) : typeof ctx.workspaces.openSession == "function" ? ctx.workspaces.openSession(sessionId) : typeof ctx.sessions.open == "function" && ctx.sessions.open(sessionId);
+            },
+            archiveSession: async (sessionId) => {
+              let navigation = ctx.get("uiWorkspace");
+              if (typeof navigation?.archiveSession != "function") throw new Error2("Session archiving is unavailable.");
+              await navigation.archiveSession(sessionId);
+            },
+            setPinned: async (sessionId, pinned) => {
+              let navigation = ctx.get("uiWorkspace");
+              if (typeof navigation?.pinSession != "function" || typeof navigation.unpinSession != "function")
+                throw new Error2("Session pinning is unavailable.");
+              await (pinned ? navigation.pinSession(sessionId) : navigation.unpinSession(sessionId));
+            },
+            openSessionMenu: (target, point) => {
+              ctx.get("contextMenus")?.open?.(target, point);
+            }
+          })
+        }, FederatedSessionSection)), ctx.slots.inject("plugins.row.config", () => ctx.slots.register({
           name: "plugins.row.config",
           key: "ds-harness-remote#ds-harness-remote",
           locale: localeNamespace,

@@ -50,6 +50,14 @@ export interface ClientControlContext {
   readonly host: HostAuthorizationControl | undefined
   readonly setHostAuthorization: (enabled: boolean) => Promise<unknown>
   readonly setMode: (mode: HarnessMode, targetDeviceId?: string, signal?: AbortSignal) => Promise<Record<string, unknown>>
+  readonly clearFederatedHosts?: () => Record<string, unknown>
+  readonly removeFederatedWorkspace?: (targetDeviceId: string, backend: string, workspaceId: string) => Record<string, unknown>
+  readonly applyFederatedSelection?: (
+    targetDeviceId: string,
+    dshWorkspaceIds: readonly string[],
+    workspaces: ReadonlyArray<{ backend: string; workspaceId: string }>,
+    signal?: AbortSignal,
+  ) => Promise<void>
 }
 
 type ControlEndpointHandler = (payload: unknown, signal: AbortSignal) => Promise<unknown> | unknown
@@ -83,6 +91,31 @@ async function probeRemoteCodexSupport(context: ClientControlContext, local: boo
 function buildAccountAndStatusHandlers(context: ClientControlContext): readonly ControlEndpointEntry[] {
   return [
     ['status', () => context.detailedStatus()],
+    ['federation.clear', () => context.clearFederatedHosts?.() ?? { federatedHosts: [] }],
+    ['federation.removeWorkspace', (payload) => {
+      const value = record(payload)
+      if (typeof value.targetDeviceId !== 'string' || typeof value.backend !== 'string' || typeof value.workspaceId !== 'string') {
+        throw new ClientModeError('INVALID_MESSAGE', 'A target Host, backend and Workspace are required.')
+      }
+      return context.removeFederatedWorkspace?.(value.targetDeviceId, value.backend, value.workspaceId)
+        ?? context.detailedStatus()
+    }],
+    ['federation.applySelection', async (payload, signal) => {
+      const value = record(payload)
+      if (typeof value.targetDeviceId !== 'string' || !Array.isArray(value.dshWorkspaceIds)
+        || value.dshWorkspaceIds.some(id => typeof id !== 'string') || !Array.isArray(value.workspaces)) {
+        throw new ClientModeError('INVALID_MESSAGE', 'A target Host and selected Workspaces are required.')
+      }
+      const workspaces = value.workspaces.map(item => {
+        const row = record(item)
+        if (typeof row.backend !== 'string' || typeof row.workspaceId !== 'string') {
+          throw new ClientModeError('INVALID_MESSAGE', 'Each selected Workspace needs a backend and id.')
+        }
+        return { backend: row.backend, workspaceId: row.workspaceId }
+      })
+      await context.applyFederatedSelection?.(value.targetDeviceId, value.dshWorkspaceIds, workspaces, signal)
+      return context.detailedStatus()
+    }],
     ['client.authorization.status', async () => ({
       hasCredentials: await context.server.hasStoredAuthorization(),
     })],

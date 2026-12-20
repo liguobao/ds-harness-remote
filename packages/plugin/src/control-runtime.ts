@@ -1471,6 +1471,7 @@ function editableConfig(config: ResolvedConfig): Config {
     terminal: config.terminal,
     hive: config.hive,
     remoteTools: config.remoteTools,
+    sessionAggregation: config.sessionAggregation,
     sidebar: config.sidebar,
     notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
