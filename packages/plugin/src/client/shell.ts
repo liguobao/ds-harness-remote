@@ -427,13 +427,14 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteAccountFooter .dshRemoteServerNotice{font-size:11px}
     .dshRemoteHostLoading{position:static;transform:none;align-self:flex-start}
     .dshRemoteAccountActions{flex-direction:column;align-items:stretch;gap:8px;margin-inline-start:0}
-    .dshRemoteAccountSettings{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:100%;height:34px;padding:0 12px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500}
+    .dshRemoteAccountSettings{display:inline-flex;align-items:center;justify-content:center;gap:7px;width:auto;align-self:flex-start;height:34px;padding:0 14px;border:1px solid var(--dsw-alias-border-l2);border-radius:9px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500}
     .dshRemoteAccountSettings:hover{border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover);text-decoration:none}
     .dshRemoteSettingsIcon{width:15px;height:15px;flex:0 0 auto}
-    .dshRemoteAccountFooter .dshRemoteAccountUpdate{display:inline-flex;align-items:center;justify-content:center;min-width:0;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-brand-primary);padding:6px 10px;font-weight:500;text-align:center;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
+    .dshRemoteAccountFooter .dshRemoteAccountUpdate{display:inline-flex;align-items:center;justify-content:center;align-self:flex-start;min-width:0;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 35%,transparent);border-radius:9px;background:color-mix(in srgb,var(--dsw-alias-brand-primary) 8%,transparent);color:var(--dsw-alias-brand-primary);padding:6px 10px;font-weight:500;text-align:center;text-decoration:none;white-space:normal;overflow-wrap:anywhere}
     .dshRemoteAccountFooter .dshRemoteAccountUpdate:hover{border-color:var(--dsw-alias-brand-primary);text-decoration:none}
-    .dshRemoteAccountExit{width:100%;margin-top:2px;padding:8px 0 2px;border-top:1px solid var(--dsw-alias-border-l3);border-radius:0;text-align:center}
-    .dshRemoteAccountExit:hover:not(:disabled){color:var(--dsw-alias-state-error-primary);text-decoration:none}
+    .dshRemoteAccountExit{display:inline-flex;align-items:center;justify-content:center;width:auto;align-self:flex-start;height:34px;margin-top:2px;padding:0 14px;border:1px solid var(--dsw-alias-state-error-primary);border-radius:9px;background:var(--dsw-alias-state-error-primary);color:#fff;font-size:13px;font-weight:500;text-align:center}
+    .dshRemoteAccountExit:hover:not(:disabled){color:#fff;filter:brightness(1.08);text-decoration:none}
+    .dshRemoteAccountExit:disabled{opacity:.45;cursor:default}
     .dshRemoteAccountPlanHint{font-size:11px}
     .dshRemoteHostList{border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);max-height:348px;scrollbar-gutter:auto}
     .dshRemoteHostList>button{min-height:64px;padding:12px 14px;gap:12px;border-bottom:1px solid var(--dsw-alias-border-l3)}
