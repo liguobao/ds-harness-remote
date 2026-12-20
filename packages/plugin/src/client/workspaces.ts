@@ -97,6 +97,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     portal?: PortalRenderer
     t: Translate
     openSettings?: () => void
+    pluginNavigation?: {
+      available: () => boolean
+      subscribe: (listener: () => void) => () => void
+    }
   }): unknown {
     const { t } = props
     const [attachEntry, entryForm] = useFooterLane(props.wide)
@@ -214,6 +218,13 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
     React.useEffect(
       () => props.sidebarEntry.subscribe(() => setSidebarEntry(props.sidebarEntry.read())),
       [props.sidebarEntry],
+    )
+    const [pluginNavigationAvailable, setPluginNavigationAvailable] = React.useState(
+      () => props.pluginNavigation?.available() ?? false,
+    )
+    React.useEffect(
+      () => props.pluginNavigation?.subscribe(() => setPluginNavigationAvailable(props.pluginNavigation?.available() ?? false)),
+      [props.pluginNavigation],
     )
     React.useEffect(() => {
       void props.control<PluginSettingsView>('settings.get')
@@ -1690,7 +1701,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       device.clientVersion === undefined ? undefined : t('pluginVersion', { version: device.clientVersion }),
                       deviceUpdateAvailable(device) ? t('updateAvailableTag') : undefined,
                     ].filter(Boolean).join(' · '))),
-                    React.createElement('small', null, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
+                    React.createElement('small', { className: serverUnavailable ? 'isUnavailable' : device.online ? 'isOnline' : 'isOffline' }, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
               React.createElement(RemoteProgressView, { progress, t }),
               selectedHost === undefined
                 ? (connectingHost === undefined ? React.createElement(React.Fragment, null,
@@ -1735,9 +1746,12 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         rel: 'noreferrer',
                         title: updateNotice,
                       }, t('updateAvailableShort', { version: updateInfo?.latestVersion ?? '' })),
-                    props.openSettings === undefined ? null : React.createElement('button', {
+                    props.openSettings === undefined || !pluginNavigationAvailable ? null : React.createElement('button', {
                       type: 'button', className: 'dshRemoteAccountSettings',
-                      onClick: props.openSettings,
+                      onClick: () => {
+                        setOpen(false)
+                        props.openSettings?.()
+                      },
                       'aria-label': t('settings'), title: t('settings'),
                     }, t('settings')),
                     React.createElement('div', { className: 'dshRemoteAccountActions' },

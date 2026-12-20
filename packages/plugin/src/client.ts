@@ -131,11 +131,6 @@ window.__ModuleLoader__.load({
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
-    let openHarnessSettings: ((page?: string) => void) | undefined
-    function RemoteSettingsLauncher(props: { openSettings?: (page?: string) => void }): unknown {
-      openHarnessSettings = props.openSettings
-      return null
-    }
     const inject = [
       'connection', 'slots', 'locale', 'workspaces', 'sessions',
     ]
@@ -414,6 +409,22 @@ window.__ModuleLoader__.load({
           for (const listener of [...remoteToolsListeners]) listener()
         },
       }
+      // Cross-plugin navigation to this bundle's configuration page exists
+      // only while the current Peer may use the Plugins page, so the popup
+      // gates its settings entry on live presence instead of dead-clicking.
+      let pluginNavigationAvailable = false
+      const pluginNavigationListeners = new Set<() => void>()
+      const setPluginNavigationAvailable = (available: boolean): void => {
+        if (pluginNavigationAvailable === available) return
+        pluginNavigationAvailable = available
+        for (const listener of [...pluginNavigationListeners]) listener()
+      }
+      ctx.inject(['pluginNavigation'], navigationContext => {
+        navigationContext.effect(() => {
+          setPluginNavigationAvailable(true)
+          return () => setPluginNavigationAvailable(false)
+        }, 'ds-harness-remote: plugin navigation presence')
+      })
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
@@ -641,7 +652,16 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           subscribeOpen,
-          openSettings: undefined,
+          openSettings: () => {
+            ctx.get<{ openBundle?: (packageName: string) => void }>('pluginNavigation')?.openBundle?.('ds-harness-remote')
+          },
+          pluginNavigation: {
+            available: () => pluginNavigationAvailable,
+            subscribe: (listener: () => void) => {
+              pluginNavigationListeners.add(listener)
+              return () => { pluginNavigationListeners.delete(listener) }
+            },
+          },
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           portal,
