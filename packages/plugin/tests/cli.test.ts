@@ -1,8 +1,9 @@
 import { readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runCli } from '../src/cli.js'
+import { defaultPrompt, runCli } from '../src/cli.js'
 import { IdentityStore, serverStorageDirectory } from '../src/identity-store.js'
 import { HostServerApi } from '../src/server-api.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
@@ -548,7 +549,79 @@ describe('Remote CLI', () => {
       accessToken: 'access-token-value',
     })
   })
+
+  it('hides password and two-factor input when stdin is a TTY and stdout is redirected', async () => {
+    const input = ttyInput()
+    const output = writer(false)
+    const first = defaultPrompt('Account password: ', { secret: true }, {
+      input: input as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })
+    input.emit('data', 'correct horse\r')
+    await expect(first).resolves.toBe('correct horse')
+    const second = defaultPrompt('Two-factor code: ', { secret: true }, {
+      input: input as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })
+    input.emit('data', '123456\n')
+    await expect(second).resolves.toBe('123456')
+    expect(output.text).toContain('Account password: ')
+    expect(output.text).toContain('Two-factor code: ')
+    expect(output.text).not.toContain('correct horse')
+    expect(output.text).not.toContain('123456')
+    expect(input.rawModes).toEqual([true, false, true, false])
+    expect(input.listenerCount('data')).toBe(0)
+  })
+
+  it('restores terminal state when hidden input aborts, errors, or cannot disable echo', async () => {
+    const output = writer(false)
+    const aborted = ttyInput()
+    const abortedPrompt = defaultPrompt('Password: ', { secret: true }, {
+      input: aborted as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })
+    aborted.emit('data', '\u0003')
+    await expect(abortedPrompt).rejects.toThrow('Aborted.')
+    expect(aborted.isRaw).toBe(false)
+    expect(aborted.rawModes).toEqual([true, false])
+    expect(aborted.listenerCount('data')).toBe(0)
+
+    const failed = ttyInput()
+    const failedPrompt = defaultPrompt('Code: ', { secret: true }, {
+      input: failed as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })
+    failed.emit('error', new Error('tty failed'))
+    await expect(failedPrompt).rejects.toThrow('tty failed')
+    expect(failed.isRaw).toBe(false)
+    expect(failed.rawModes).toEqual([true, false])
+    expect(failed.listenerCount('data')).toBe(0)
+
+    const noRaw = ttyInput()
+    noRaw.setRawMode = undefined
+    await expect(defaultPrompt('Password: ', { secret: true }, {
+      input: noRaw as unknown as NodeJS.ReadStream,
+      output: output as unknown as NodeJS.WriteStream,
+    })).rejects.toThrow('cannot disable echo')
+  })
 })
+
+function ttyInput() {
+  const input = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    isRaw: false,
+    rawModes: [] as boolean[],
+    setRawMode: undefined as ((mode: boolean) => void) | undefined,
+    resume() {},
+    pause() {},
+    setEncoding() {},
+  })
+  input.setRawMode = (mode: boolean) => {
+    input.rawModes.push(mode)
+    input.isRaw = mode
+  }
+  return input
+}
 
 function writer(isTTY = false): { text: string; isTTY: boolean; write(value: string): void } {
   return {

@@ -506,14 +506,18 @@ function resolveDependencies(input: RemoteCliDependencies): CliRuntime {
   }
 }
 
-async function defaultPrompt(question: string, options?: { secret?: boolean }): Promise<string> {
-  const input = process.stdin
-  const output = process.stdout
-  if (options?.secret === true && input.isTTY && output.isTTY) {
-    return await readSecretFromTty(question)
+export async function defaultPrompt(
+  question: string,
+  options?: { secret?: boolean },
+  streams?: { input?: NodeJS.ReadStream; output?: NodeJS.WriteStream },
+): Promise<string> {
+  const input = streams?.input ?? process.stdin
+  const output = streams?.output ?? process.stdout
+  if (options?.secret === true && input.isTTY === true) {
+    return await readSecretFromTty(question, input, output)
   }
   const { createInterface } = await import('node:readline/promises')
-  const rl = createInterface({ input, output, terminal: input.isTTY && output.isTTY })
+  const rl = createInterface({ input, output, terminal: input.isTTY === true && output.isTTY === true })
   try {
     const answer = await rl.question(question)
     if (!input.isTTY || !output.isTTY) output.write('\n')
@@ -523,20 +527,52 @@ async function defaultPrompt(question: string, options?: { secret?: boolean }): 
   }
 }
 
-async function readSecretFromTty(question: string): Promise<string> {
-  const input = process.stdin
-  const output = process.stdout
+async function readSecretFromTty(question: string, input: NodeJS.ReadStream, output: NodeJS.WriteStream): Promise<string> {
+  if (typeof input.setRawMode !== 'function') {
+    throw new Error('Hidden input is unavailable because the terminal cannot disable echo.')
+  }
+  const previousRaw = input.isRaw === true
   output.write(question)
-  const previousRaw = input.isRaw
-  input.setRawMode(true)
-  input.resume()
-  input.setEncoding('utf8')
+  try {
+    input.setRawMode(true)
+  } catch {
+    throw new Error('Hidden input is unavailable because the terminal cannot disable echo.')
+  }
+  try {
+    input.resume()
+    input.setEncoding('utf8')
+  } catch (error) {
+    try {
+      input.setRawMode(previousRaw)
+    } catch {}
+    throw error
+  }
   return await new Promise<string>((resolve, reject) => {
     let value = ''
-    const finish = (error?: Error): void => {
+    let settled = false
+    const restore = (): void => {
+      try {
+        input.setRawMode(previousRaw)
+      } catch {}
+      try {
+        input.pause()
+      } catch {}
+    }
+    const onProcessExit = (): void => {
+      restore()
+    }
+    const cleanup = (): void => {
       input.off('data', onData)
-      input.setRawMode(Boolean(previousRaw))
-      input.pause()
+      input.off('error', onError)
+      input.off('end', onEnd)
+      input.off('close', onClose)
+      process.off('exit', onProcessExit)
+    }
+    const finish = (error?: Error): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      restore()
       output.write('\n')
       if (error === undefined) resolve(value)
       else reject(error)
@@ -563,7 +599,20 @@ async function readSecretFromTty(question: string): Promise<string> {
         output.write('*')
       }
     }
+    const onError = (error: Error): void => {
+      finish(error)
+    }
+    const onEnd = (): void => {
+      finish(new Error('Input ended before the secret was provided.'))
+    }
+    const onClose = (): void => {
+      finish(new Error('Input closed before the secret was provided.'))
+    }
     input.on('data', onData)
+    input.on('error', onError)
+    input.on('end', onEnd)
+    input.on('close', onClose)
+    process.once('exit', onProcessExit)
   })
 }
 
