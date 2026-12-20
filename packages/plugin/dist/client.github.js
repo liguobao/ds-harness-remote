@@ -6984,7 +6984,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteAccountExit{width:100%;margin-top:2px;padding:8px 0 2px;border-top:1px solid var(--dsw-alias-border-l3);border-radius:0;text-align:center}
     .dshRemoteAccountExit:hover:not(:disabled){color:var(--dsw-alias-state-error-primary);text-decoration:none}
     .dshRemoteAccountPlanHint{font-size:11px}
-    .dshRemoteHostList{border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);max-height:348px}
+    .dshRemoteHostList{border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);max-height:348px;scrollbar-gutter:auto}
     .dshRemoteHostList>button{min-height:64px;padding:12px 14px;gap:12px;border-bottom:1px solid var(--dsw-alias-border-l3)}
     .dshRemoteHostList>button:last-child{border-bottom:0}
     .dshRemoteHostList>button>.dshRemoteHostTile{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border-radius:10px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);transition:background .16s,color .16s}
