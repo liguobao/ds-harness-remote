@@ -86,6 +86,10 @@ assert.equal(
 assert.equal(pluginManifest.bin?.remote, undefined, 'npm package must not install a standalone remote executable')
 assert.equal(manifest.exports?.['./client'], './packages/plugin/dist/client.github.js', 'root package must export the GitHub-root browser client entry')
 
+assert.ok(
+  manifest.files?.includes('packages/plugin/package.json'),
+  'root package files allowlist must include packages/plugin/package.json for the bundled runtime version lookup',
+)
 assert.ok(Array.isArray(pluginManifest.files), 'npm plugin package must declare an explicit files allowlist')
 const normalizedPluginFiles = pluginManifest.files.map(entry => entry.replace(/^\.\//, ''))
 assert.ok(normalizedPluginFiles.includes('dist/index.js'), 'npm plugin files allowlist must include dist/index.js')

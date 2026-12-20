@@ -138,7 +138,7 @@ LAN 不是另一套业务协议，而是 WebRTC 最终选中的 candidate pair �
 
 ### P2P
 
-P2P 使用 ICE/STUN 尝试让 Client 与 Host 直接交换 DataChannel 流量。它通常延迟更低，也减少 Server 带宽，但能否成功取决于 NAT 类型、防火墙、IPv4/IPv6、企业网络策略和运行时 WebRTC 支持。
+P2P 使用 ICE/STUN 尝试让 Client 与 Host 直接交换 DataChannel 流量。它通常延迟更低，也减少 Server 带宽，但能否成功取决于 NAT 类型、防火墙、IPv4/IPv6、企业网络策略和运行时 WebRTC 支持。Server 未下发 STUN（凭据获取失败、返回空列表或仅 TURN）时，插件会显式记录 WARN；此时预期语义是仅收集 Host 候选（有 TURN 时另加 relay 候选），插件层不会注入写死的公网 STUN 地址。
 
 使用 werift 时，已识别的 Tailscale 网卡可提供 `100.64.0.0/10` IPv4 候选。macOS 的 `utun` 网卡通过同一接口上的 Tailscale IPv6 前缀识别。选中这条路径时显示为 P2P。
 

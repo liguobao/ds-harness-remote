@@ -1,0 +1,28 @@
+name: Comment security watch
+
+on:
+  issue_comment:
+    types: [created, edited]
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: read
+
+jobs:
+  inspect:
+    if: github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Never check out the commenting user's PR or run code from a review event.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - run: python3 .github/scripts/comment_watch.py
+        env:
+          GH_TOKEN: ${{ github.token }}

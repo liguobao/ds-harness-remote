@@ -840,10 +840,54 @@ function patchWelcomeDescribe(value: Record<string, unknown>): Record<string, un
   return { ...value, namespaces }
 }
 
-/** Older Hosts return the exact projection cut without RC.1's discriminator. */
+/**
+ * Older Hosts return projection blocks without the `kind` discriminator, and
+ * v0.6.11 Hosts stripped `kind` from archived `session/list` rows. Restore the
+ * discriminator so newer Desktop clients do not reject `kind: undefined`.
+ */
 function normalizeProjectionResult(endpoint: string, value: unknown): unknown {
-  if (endpoint !== 'session/projections' || !isRecord(value) || value.kind !== undefined) return value
-  return Number.isSafeInteger(value.asOfSeq) && isRecord(value.values) ? { ...value, kind: 'sequenced' } : value
+  if (endpoint === 'session/projections') {
+    if (!isRecord(value) || value.kind !== undefined) return value
+    return Number.isSafeInteger(value.asOfSeq) && isRecord(value.values) ? { ...value, kind: 'sequenced' } : value
+  }
+  if (endpoint === 'session/list') {
+    if (Array.isArray(value)) {
+      const normalized = value.map(normalizeSessionListRowProjections)
+      return normalized.some((row, index) => row !== value[index]) ? normalized : value
+    }
+    if (!isRecord(value)) return value
+    let changed = false
+    const updated: Record<string, unknown> = { ...value }
+    if (Array.isArray(value.items)) {
+      const items = value.items.map(normalizeSessionListRowProjections)
+      if (items.some((row, index) => row !== (value.items as unknown[])[index])) {
+        updated.items = items
+        changed = true
+      }
+    }
+    if (Array.isArray(value.sessions)) {
+      const sessions = value.sessions.map(normalizeSessionListRowProjections)
+      if (sessions.some((row, index) => row !== (value.sessions as unknown[])[index])) {
+        updated.sessions = sessions
+        changed = true
+      }
+    }
+    return changed ? updated : value
+  }
+  return value
+}
+
+function normalizeSessionListRowProjections(row: unknown): unknown {
+  if (!isRecord(row) || !isRecord(row.projections) || row.projections.kind !== undefined) return row
+  if (!Number.isSafeInteger(row.projections.asOfSeq) || !isRecord(row.projections.values)) return row
+  // Only attached live Sessions (`agentAvailable === true`) carry a `sequenced`
+  // watermark comparable with live frames; detached or unknown rows default to
+  // `cached` so stored cache watermarks are never compared with live frames.
+  const kind = row.agentAvailable === true ? 'sequenced' : 'cached'
+  return {
+    ...row,
+    projections: { ...row.projections, kind },
+  }
 }
 
 /**

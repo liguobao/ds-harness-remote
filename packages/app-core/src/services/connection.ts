@@ -387,7 +387,7 @@ export class AndroidRemoteConnection {
         void alpha.resumeCompactions().catch(() => undefined)
         this.proxy = alpha
         this.closeMux = async (notifyRemote = true) => { await alpha.close(notifyRemote) }
-      } else {
+      } else if (!features.agentsOnly || features.apiProxy) {
         throw new Error('The remote Host exposes no supported Harness transport.')
       }
       this.scheduleHealthCheck(core)
@@ -455,6 +455,8 @@ export class AndroidRemoteConnection {
       this.cursorCore = undefined
     }
   }
+
+  get agentsOnly(): boolean { return this.core !== undefined && this.proxy === undefined }
 
   /** Harness business client; only available while connected. */
   requireProxy(): RemoteHarnessClient {

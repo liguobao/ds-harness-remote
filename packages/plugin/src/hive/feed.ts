@@ -19,7 +19,7 @@ interface Feed {
   epoch: string
   head: number
   bytes: number
-  entries: { entry: Entry; size: number }[]
+  entries: { entry: Entry; size: number; publicEntry?: Entry }[]
 }
 interface Reader {
   name: string
@@ -31,9 +31,17 @@ interface Reader {
 interface Link {
   peers: HiveNeighbours
   node: string
+  hiveOnly: boolean
+  denied: unknown[]
   readers: Map<number, Reader>
   wake?: () => void
   signal: AbortSignal
+}
+
+function allowedHiveOnlyFeed(id: string, name: string): boolean {
+  if (!name.startsWith(id + '/')) return false
+  const own = name.slice(id.length + 1)
+  return own === 'hive' || own === 'talk' || own.startsWith('t/') || own.startsWith('to/')
 }
 
 // One authenticated connection owns the node and all of its readers. Never resolve
@@ -43,6 +51,9 @@ export class HiveFeeds {
   private readonly boot = hiveId()
   private readonly feeds = new Map<string, Feed>()
   private readonly links = new Map<string, Link>()
+  // A connection has one direct subscriber. Forwarded node names are not
+  // identities, and cannot promote themselves by omitting the restriction.
+  private directNode?: string | null
   private sequence = 0
 
   constructor(
@@ -56,7 +67,7 @@ export class HiveFeeds {
     return matches[0]!
   }
 
-  append(name: string, body: unknown, key?: string): void {
+  append(name: string, body: unknown, key?: string, publicBody?: unknown): void {
     const feed = this.feeds.get(name) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] }
     const entry: Entry = [++feed.head, body, { b: this.boot, ...(key ? { k: key, x: key } : {}) }]
     const size = Buffer.byteLength(JSON.stringify(entry))
@@ -65,7 +76,7 @@ export class HiveFeeds {
       if (old >= 0) feed.bytes -= feed.entries.splice(old, 1)[0]!.size
     }
     feed.bytes += size
-    feed.entries.push({ entry, size })
+    feed.entries.push({ entry, size, publicEntry: publicBody === undefined ? undefined : [entry[0], publicBody, entry[2]] })
     while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
       feed.bytes -= feed.entries.shift()!.size
     }
@@ -107,8 +118,12 @@ export class HiveFeeds {
       }
       const ch = frame[1]
       if (frame[0] === 'open') {
-        if (link.readers.size >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
+        if (link.readers.size + link.denied.length >= 64 || link.readers.has(ch)) throw new Error('invalid-channel')
         const [, , name, from] = frame
+        if (link.hiveOnly && !allowedHiveOnlyFeed(this.id, name)) {
+          link.denied.push(['data', ch, null])
+          continue
+        }
         const feed = this.feeds.get(name)
         const resume = feed && feed.epoch === from.epoch && (!from.mark || from.mark === this.boot) && (from.after ?? 0) <= feed.head
         link.readers.set(ch, { name, sent: resume ? from.after ?? 0 : -1, first: true, waiting: false })
@@ -121,9 +136,18 @@ export class HiveFeeds {
     link.wake?.()
   }
 
-  watch(node: string, signal: AbortSignal): AsyncIterable<unknown> {
+  watch(node: string, signal: AbortSignal, options: { hiveOnly?: boolean } = {}): AsyncIterable<unknown> {
     if (this.links.has(node) || this.links.size >= 8 || node === this.id) throw new Error('already-linked')
-    const link: Link = { node, signal, readers: new Map(), peers: new HiveNeighbours(this.id, this.invited, this.result) }
+    if (this.directNode === undefined) this.directNode = node
+    if (node === this.directNode && options.hiveOnly) this.directNode = null
+    const link: Link = {
+      node,
+      hiveOnly: node !== this.directNode,
+      denied: [],
+      signal,
+      readers: new Map(),
+      peers: new HiveNeighbours(this.id, this.invited, this.result),
+    }
     this.links.set(node, link)
     const close = () => {
       if (this.links.get(node) === link) this.links.delete(node)
@@ -138,7 +162,7 @@ export class HiveFeeds {
       yield { v: 1, node: this.id }
       yield { frames: [['node', this.id, ++this.sequence, [link.node], this.boot]] }
       while (!link.signal.aborted) {
-        const frames: unknown[] = link.peers.drain()
+        const frames: unknown[] = [...link.denied.splice(0), ...link.peers.drain()]
         for (const [ch, reader] of link.readers) {
           const feed = this.feeds.get(reader.name)
           if (!feed) {
@@ -151,10 +175,10 @@ export class HiveFeeds {
           const reset = reader.sent < floor
           const entries: Entry[] = []
           let bytes = 0
-          for (const { entry, size } of feed.entries) {
+          for (const { entry, size, publicEntry } of feed.entries) {
             if (entry[0] <= reader.sent) continue
             if (bytes && bytes + size > 48 * 1024) break
-            entries.push(entry)
+            entries.push(link.hiveOnly && publicEntry ? publicEntry : entry)
             bytes += size
           }
           frames.push(['data', ch, entries, { head: feed.head, ...(reset ? { epoch: feed.epoch, floor } : {}) }])

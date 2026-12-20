@@ -12,6 +12,18 @@
 
 设备列表可改动设备名称，也可撤销不再使用的设备（`DELETE /api/v1/account/devices/:id`，需 Web 登录会话）。撤销后该设备立即从列表消失、原有 access/refresh 凭据全部失效，设备记录保留为已撤销状态（同一 `deviceId` 不能再用原密钥或新密钥重新登记）；设备侧收到 `DEVICE_REVOKED` 后会清除本地凭据，重新登录即轮换新身份重新登记。
 
+## 扫码配对与升级
+
+[扫码配对](../../docs/device-pairing-v1.md)默认开启。需要关闭时在 `.env` 中设置 `DSH_SERVER_DEVICE_PAIRING_ENABLED=0` 并重新创建容器。关闭后会清除配对恢复记录，已授权设备仍需单独解绑。
+
+每个实例只有一个 Web 登录账号（`DSH_SERVER_ACCOUNT`），可以配对多台设备。扫码时，Host 和手机至少有一台已在该账号下登记且未被撤销。如果两台都是新设备，请先在任一端登录该账号并登记设备，再扫码。每次确认只授权本次配对的两台设备。单独解绑后须重新扫码确认，普通登录不会恢复关系。
+
+自部署 Server 不再创建独立的 `device_only` 账号。升级后保留这类旧设备的身份记录，但旧凭据不能继续使用，设备也不会自动转入部署者账号。
+
+**升级前停服并备份数据卷。** 首次启动自动将状态文件升级至 v2，旧版 Server 无法读取。回滚需停服并恢复升级前备份。不要手工修改版本号。恢复备份会还原当时的授权和撤销状态。
+
+单进程 Server 将短期配对记录加密保存在状态文件中，密钥由配置密码独立派生。保持账号和密码不变时，重启后可在原有期限内继续配对或取回同一份凭据。换密码会清除恢复记录并使原设备令牌失效。
+
 ## 刷新响应丢失恢复
 
 刷新成功但响应丢失时，重试旧 refresh token 会返回同一组后继凭据，Server 重启后也可恢复。恢复持续到后继再次轮换、撤销或过期，不延长任何 token 的生命周期。若恢复的 access token 已过期，可用恢复的 refresh token 再次轮换。更早的旧 token 会被拒绝，但不撤销当前有效凭据。
@@ -126,6 +138,7 @@ node --env-file=.env dist/main.js
 | `DSH_SERVER_TURN_PASSWORD` | 静态 TURN 密码；必须与 `DSH_SERVER_TURN_USERNAME` 同时配置 |
 | `DSH_SERVER_TURN_TTL_SECONDS` | TURN credential 有效期秒数，60–3600，默认 `300`（仅对短期凭据生效） |
 | `DSH_SERVER_ATTENTION_WEBHOOK_URL` | 可选，零明文盲唤醒 Webhook 地址；留空（默认）关闭。仅允许 `https:` 或本机回环 `http://127.0.0.1` / `http://localhost` / `http://[::1]`，禁止内嵌用户名/密码且不跟随 HTTP 重定向 |
+| `DSH_SERVER_DEVICE_PAIRING_ENABLED` | 设备扫码配对（`dsh-pairing-v1` / `fragment-ticket-v1`），默认 `1`。设为 `0` 时关闭 `/api/v1/device-pairing/*` 并不在 `/api/v1/auth/oauth/providers` 中声明配对能力 |
 
 公网使用 HTTPS 反向代理，并将 `DSH_SERVER_PUBLIC_URL` 设为实际域名；代理需支持 `/ws/v1/connect` 的 WebSocket Upgrade，空闲超时大于 75 秒。
 

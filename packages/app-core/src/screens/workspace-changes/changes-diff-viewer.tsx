@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, Animated, Pressable, ScrollView, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
@@ -9,6 +9,7 @@ import {
   MessageSquarePlus,
   MoveHorizontal,
   Pencil,
+  TextSelect,
   TextWrap,
 } from 'lucide-react-native'
 import type {
@@ -28,6 +29,8 @@ import { Button } from '../../ui/components'
 import { triggerSelectionHaptic } from '../../ui/haptics'
 import { elevationStyle } from '../../ui/platform-style'
 import { useResponsiveLayout } from '../../ui/responsive'
+import { TextSelectionSheet } from '../../ui/selectable-text'
+import { projectDiffHunkSelectableText } from '../../ui/selection-helpers'
 import { spacing } from '../../ui/theme'
 import { useTheme } from '../../ui/theme-context'
 import {
@@ -94,6 +97,7 @@ export function ChangesDiffViewer({
   const { width } = useResponsiveLayout()
   const insets = useSafeAreaInsets()
   const narrow = width < 520
+  const [hunkSelection, setHunkSelection] = useState<{ codeText: string; diffText: string }>()
   const canvasBg = scheme === 'dark' ? colors.background : colors.grouped
   const codeSurfaceColor = colors.codeSurface ?? colors.surface
   const codeHeaderColor = colors.codeHeader ?? colors.surfaceStrong
@@ -399,13 +403,13 @@ export function ChangesDiffViewer({
                           </Text>
                         )}
                       </View>
-                      {onQuoteToComposer !== undefined && (
+                      <View style={styles.hunkHeaderActions}>
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={t.tools.changesQuoteModify}
+                          accessibilityLabel={t.messageActions.selectText}
                           onPress={() => {
                             triggerSelectionHaptic()
-                            onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
+                            setHunkSelection(projectDiffHunkSelectableText(hunk, isSelectedDeleted))
                           }}
                           style={({ pressed }) => [
                             styles.hunkQuoteButton,
@@ -413,12 +417,29 @@ export function ChangesDiffViewer({
                             pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                           ]}
                         >
-                          <MessageSquarePlus size={12} color={colors.primary} />
-                          <Text style={[styles.hunkQuoteText, { color: colors.ink }]} numberOfLines={1}>
-                            {t.tools.changesQuoteShort}
-                          </Text>
+                          <TextSelect size={12} color={colors.muted} />
                         </Pressable>
-                      )}
+                        {onQuoteToComposer !== undefined && (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={t.tools.changesQuoteModify}
+                            onPress={() => {
+                              triggerSelectionHaptic()
+                              onQuoteToComposer(formatDiffReference(selectedFile.path, hunkRange))
+                            }}
+                            style={({ pressed }) => [
+                              styles.hunkQuoteButton,
+                              { backgroundColor: colors.surface, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
+                              pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
+                            ]}
+                          >
+                            <MessageSquarePlus size={12} color={colors.primary} />
+                            <Text style={[styles.hunkQuoteText, { color: colors.ink }]} numberOfLines={1}>
+                              {t.tools.changesQuoteShort}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
                     </View>
 
                     {segments.map((segment, segIdx) => {
@@ -459,6 +480,15 @@ export function ChangesDiffViewer({
             </Animated.View>
           )}
         </ScrollView>
+      )}
+      {hunkSelection !== undefined && (
+        <TextSelectionSheet
+          text={hunkSelection.codeText}
+          alternateText={hunkSelection.diffText}
+          modeLabels={{ primary: t.tools.selectionModeCode, alternate: t.tools.selectionModeDiff }}
+          monospace
+          onClosed={() => setHunkSelection(undefined)}
+        />
       )}
     </View>
   )

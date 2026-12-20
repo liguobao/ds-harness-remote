@@ -47,6 +47,7 @@
     "packages/plugin/bin/ds-harness-remote.js",
     "packages/plugin/public.d.ts",
     "packages/plugin/LICENSE",
+    "packages/plugin/package.json",
     "dsh-plugin.json",
     "cordis.patch.yml",
     "locale/",
@@ -88,7 +89,8 @@
       "react-native-webview@13.16.1": "patches/react-native-webview@13.16.1.patch",
       "react-native-safe-area-context@5.7.0": "patches/react-native-safe-area-context@5.7.0.patch",
       "expo-localization@57.0.1": "patches/expo-localization@57.0.1.patch",
-      "expo-modules-autolinking@57.0.10": "patches/expo-modules-autolinking@57.0.10.patch"
+      "expo-modules-autolinking@57.0.10": "patches/expo-modules-autolinking@57.0.10.patch",
+      "werift@0.26.0": "patches/werift@0.26.0.patch"
     }
   },
   "dependencies": {

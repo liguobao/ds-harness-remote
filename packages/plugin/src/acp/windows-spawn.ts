@@ -35,6 +35,7 @@ export interface NpmCmdShimResolution {
 }
 
 export interface WindowsResolveHooks {
+  arch?: NodeJS.Architecture
   platform?: NodeJS.Platform
   readFileSync?: (path: string, encoding: 'utf8') => string
   isFile?: (path: string) => boolean
@@ -45,6 +46,7 @@ export interface WindowsResolveHooks {
 }
 
 export interface WindowsResolveAsyncHooks {
+  arch?: NodeJS.Architecture
   platform?: NodeJS.Platform
   readFile?: (path: string, encoding: 'utf8') => Promise<string>
   isFile?: (path: string) => Promise<boolean> | boolean
@@ -198,13 +200,34 @@ export function escapeCmdBatchArgument(arg: string): string {
   return quoted
 }
 
+// The official npm launcher spawns codex.exe without windowsHide. Only bypass
+// that specific entry point, and keep resolution local to its installation.
+function nativeCodexTargets(script: string, arch: NodeJS.Architecture = process.arch): NpmCmdShimResolution[] {
+  if (!/\\node_modules\\@openai\\codex\\bin\\codex\.js$/i.test(script)) return []
+  if (arch !== 'x64' && arch !== 'arm64') return []
+
+  const root = win32.dirname(win32.dirname(script))
+  const platformPackage = `codex-win32-${arch}`
+  const target = arch === 'x64' ? 'x86_64-pc-windows-msvc' : 'aarch64-pc-windows-msvc'
+  const roots = [
+    win32.join(root, 'node_modules', '@openai', platformPackage),
+    win32.join(win32.dirname(root), platformPackage),
+    root,
+  ]
+  return roots.map(dir => ({
+    file: win32.join(dir, 'vendor', target, 'bin', 'codex.exe'),
+    argsPrefix: [],
+    envPatch: { CODEX_MANAGED_BY_NPM: '1', CODEX_MANAGED_PACKAGE_ROOT: root },
+  }))
+}
+
 /**
  * Parse a standard npm/pnpm `.cmd` shim and resolve its Node JS entry script so it can be spawned
  * directly via `process.execPath` without `cmd.exe`. Returns `undefined` for non-standard batch scripts.
  */
 export function resolveNpmCmdShim(
   cmdPath: string,
-  hooks: Pick<WindowsResolveHooks, 'readFileSync' | 'isFile' | 'nodeExecPath' | 'isElectron'> = {},
+  hooks: Pick<WindowsResolveHooks, 'arch' | 'readFileSync' | 'isFile' | 'nodeExecPath' | 'isElectron'> = {},
 ): NpmCmdShimResolution | undefined {
   if (!isWindowsBatchFile(cmdPath)) return undefined
   const read = hooks.readFileSync ?? ((path: string, encoding: 'utf8') => readFileSync(path, encoding))
@@ -218,6 +241,9 @@ export function resolveNpmCmdShim(
   }
   const resolvedScript = parseNpmCmdShimTarget(cmdPath, content)
   if (resolvedScript === undefined || !isFile(resolvedScript)) return undefined
+
+  const native = nativeCodexTargets(resolvedScript, hooks.arch).find(candidate => isFile(candidate.file))
+  if (native) return native
 
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron)
   return {
@@ -233,7 +259,7 @@ export function resolveNpmCmdShim(
  */
 export async function resolveNpmCmdShimAsync(
   cmdPath: string,
-  hooks: Pick<WindowsResolveAsyncHooks, 'readFile' | 'isFile' | 'nodeExecPath' | 'isElectron' | 'signal'> = {},
+  hooks: Pick<WindowsResolveAsyncHooks, 'arch' | 'readFile' | 'isFile' | 'nodeExecPath' | 'isElectron' | 'signal'> = {},
 ): Promise<NpmCmdShimResolution | undefined> {
   hooks.signal?.throwIfAborted()
   if (!isWindowsBatchFile(cmdPath)) return undefined
@@ -256,6 +282,12 @@ export async function resolveNpmCmdShimAsync(
   const targetExists = await isFile(resolvedScript)
   hooks.signal?.throwIfAborted()
   if (!targetExists) return undefined
+
+  for (const candidate of nativeCodexTargets(resolvedScript, hooks.arch)) {
+    const exists = await isFile(candidate.file)
+    hooks.signal?.throwIfAborted()
+    if (exists) return candidate
+  }
 
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron)
   return {

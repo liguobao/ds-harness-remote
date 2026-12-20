@@ -745,10 +745,13 @@ export class HostServerApi {
       if (error instanceof ServerApiError && error.status === 404 &&
           (['METHOD_NOT_FOUND', 'NOT_FOUND', 'REQUEST_FAILED'].includes(error.code) ||
            error.reason === 'invalid_json' || error.reason === 'invalid_error_envelope')) return undefined
+      if (error instanceof ServerApiError && error.phase === undefined) {
+        throw new ServerApiError(error.code, error.message, error.retryable, error.status, 'gateway_discovery', error.reason)
+      }
       throw error
     }
     const gateway = parseGatewayRoute(this.baseUrl, route)
-    if (!gateway) throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false)
+    if (!gateway) throw new ServerApiError('INVALID_MESSAGE', 'Unexpected Host gateway endpoint.', false, undefined, 'gateway_discovery')
     return gateway
   }
 
@@ -1028,7 +1031,7 @@ export class ServerApiError extends SafeCodedError {
     message: string,
     readonly retryable: boolean,
     readonly status?: number,
-    readonly phase?: 'credential_lookup' | 'credential_refresh',
+    readonly phase?: 'credential_lookup' | 'credential_refresh' | 'gateway_discovery',
     readonly reason?: CredentialLookupFailure | 'refresh_token_expired' | 'http_error' | 'invalid_json' | 'invalid_error_envelope' | 'timeout' | 'network_error',
   ) { super(code, message) }
 }
