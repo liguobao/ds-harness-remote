@@ -1166,6 +1166,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const composerAnchorRef = useRef<View>(null)
   const [referenceChatOpen, setReferenceChatOpen] = useState(false)
   const [stagedReferences, setStagedReferences] = useState<ReferenceChatCandidate[]>([])
+  // A cleared or replaced draft can be submitted even while /compact polls.
+  // Keep the guard across unrelated renders to reject duplicate taps.
+  useLayoutEffect(() => {
+    submittingRef.current = undefined
+  }, [memoryKey, draft, quotes, images, stagedFiles, stagedReferences, pendingHandoff])
+
   const [modePickerOpen, setModePickerOpen] = useState(false)
   const [headerPopoverView, setHeaderPopoverView] = useState<HeaderPopoverView | null>(null)
   const [searchOpen, setSearchOpen] = useState(false)
@@ -1905,12 +1911,6 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
-  // Guard duplicate taps on the same composer snapshot, not the lifetime of
-  // the RPC. In particular /compact can keep polling after the draft clears.
-  useLayoutEffect(() => {
-    submittingRef.current = undefined
-  }, [memoryKey, draft, quotes, images, stagedFiles, stagedReferences, pendingHandoff])
-
   const submit = async () => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
@@ -2059,26 +2059,24 @@ const ChatConversationPane = memo(function ChatConversationPane({
       restoreScrollAfterRejectedSend()
       // Nothing was persisted (command failure): restore the draft without
       // clobbering input typed while the send was in flight.
-      if (sessionGenerationRef.current === sendSessionGen && useAppStore.getState().selectedSession?.sessionId === targetSessionId) {
-        const inFlight = useBrowseMemory.getState().entries[memoryKey]?.draft ?? ''
-        setDraft(inFlight.length === 0 ? submittedDraft : `${submittedDraft}\n${inFlight}`)
-        setQuotes(previous => previous.length === 0 ? submittedQuotes : [...submittedQuotes, ...previous])
-        setImages(previous => previous.length === 0 ? submittedImages : [...submittedImages, ...previous])
-        setStagedReferences(previous => previous.length === 0 ? submittedReferences : [...submittedReferences, ...previous])
-        if (submittedHandoff !== undefined && useBrowseMemory.getState().entries[memoryKey]?.handoff === undefined) {
-          setPendingHandoff(submittedHandoff)
-        }
-        setStagedFiles(current => {
-          const seen = new Set<string>()
-          const restored: StagedFile[] = []
-          for (const f of [...submittedFiles, ...current]) {
-            if (seen.has(f.id)) continue
-            seen.add(f.id)
-            restored.push(f)
-          }
-          return restored
-        })
+      const inFlight = useBrowseMemory.getState().entries[memoryKey]?.draft ?? ''
+      setDraft(inFlight.length === 0 ? submittedDraft : `${submittedDraft}\n${inFlight}`)
+      setQuotes(previous => previous.length === 0 ? submittedQuotes : [...submittedQuotes, ...previous])
+      setImages(previous => previous.length === 0 ? submittedImages : [...submittedImages, ...previous])
+      setStagedReferences(previous => previous.length === 0 ? submittedReferences : [...submittedReferences, ...previous])
+      if (submittedHandoff !== undefined && useBrowseMemory.getState().entries[memoryKey]?.handoff === undefined) {
+        setPendingHandoff(submittedHandoff)
       }
+      setStagedFiles(current => {
+        const seen = new Set<string>()
+        const restored: StagedFile[] = []
+        for (const f of [...submittedFiles, ...current]) {
+          if (seen.has(f.id)) continue
+          seen.add(f.id)
+          restored.push(f)
+        }
+        return restored
+      })
       Alert.alert(strings.messageActions.failed, useAppStore.getState().error ?? strings.messageActions.unavailable)
     } else if (outcome === 'sent') {
       const result = useAppStore.getState().commandResult
