@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ConnectionController } from '../src/connection-controller.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
-import type { SafeLogger } from '../src/logging.js'
+import { SafeLogger } from '../src/logging.js'
 import { ServerApiError, HostServerApi } from '../src/server-api.js'
 import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs, ServerNoiseChannel } from '../src/server-connection.js'
 import { filterSessionListProjections } from '../src/session-list-cache.js'
@@ -3688,7 +3688,7 @@ describe('HostServerConnection close and failure observability', () => {
         },
       },
       {
-        name: '4002 close after successful credential refresh logs closed event with credentialsRefreshed before immediate retry',
+        name: '4002 close after successful credential refresh logs closed event with authRefreshed before immediate retry',
         code: 4002,
         rawReason: 'TOKEN_EXPIRED',
         expectScheduled: false,
@@ -3699,7 +3699,7 @@ describe('HostServerConnection close and failure observability', () => {
           connectionSessionId: 'sess-obs-1',
           uptimeMs: 42_000,
           retainOnClose: false,
-          credentialsRefreshed: true,
+          authRefreshed: true,
         },
       },
     ].map(scenario => ({
@@ -3751,6 +3751,10 @@ describe('HostServerConnection close and failure observability', () => {
             await vi.advanceTimersByTimeAsync(0)
 
             expect(logs.info).toHaveBeenCalledWith('server control connection closed', scenario.expected)
+            const sinkLines: string[] = []
+            new SafeLogger({ debug: () => {}, info: line => sinkLines.push(line), warn: () => {}, error: () => {} }, 'info')
+              .info('server control connection closed', scenario.expected)
+            expect(sinkLines[0]).not.toContain('[REDACTED]')
             if (scenario.expectScheduled) {
               expect(logs.debug).toHaveBeenCalledWith('server control reconnect scheduled', { delayMs: expect.any(Number) })
             } else {

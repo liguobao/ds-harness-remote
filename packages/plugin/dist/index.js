@@ -131972,7 +131972,7 @@ var HostServerConnection = class {
                 ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
                 ...onlineAt === void 0 ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) },
                 retainOnClose,
-                credentialsRefreshed: true
+                authRefreshed: true
               });
             }
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry hello with refreshed credentials."));

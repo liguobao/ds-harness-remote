@@ -500,7 +500,7 @@ export class HostServerConnection {
                 ...(sessionId === undefined ? {} : { connectionSessionId: sessionId }),
                 ...(onlineAt === undefined ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) }),
                 retainOnClose,
-                credentialsRefreshed: true,
+                authRefreshed: true,
               })
             }
             finish(new ControlConnectionError('CREDENTIALS_REFRESHED', 'Retry hello with refreshed credentials.'))
