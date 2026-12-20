@@ -11,6 +11,9 @@ import { photoAccessHelper } from '@kit.MediaLibraryKit';
 import { image } from '@kit.ImageKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { cameraPicker } from '@kit.CameraKit';
+import { camera } from '@kit.CameraKit';
+import { common } from '@kit.AbilityKit';
 import { logInfo, logWarn } from '../util/Log';
 
 /** 一条待发送的图片。base64 是标准字母表（协议要求 canonical base64）。 */
@@ -44,6 +47,25 @@ export async function pickImages(maxCount: number): Promise<PickedImage[]> {
     }
   }
   return out;
+}
+
+/**
+ * 调用系统相机拍一张。相机由系统相机应用提供，不需要 CAMERA 权限；
+ * 用户取消返回空数组。
+ */
+export async function takePhoto(context: common.Context): Promise<PickedImage[]> {
+  const profile: cameraPicker.PickerProfile = { cameraPosition: camera.CameraPosition.CAMERA_POSITION_BACK };
+  const result: cameraPicker.PickerResult =
+    await cameraPicker.pick(context, [cameraPicker.PickerMediaType.PHOTO], profile);
+  if (result.resultCode !== 0 || result.resultUri.length === 0) {
+    return [];
+  }
+  try {
+    return [await loadAndCompress(result.resultUri)];
+  } catch (error) {
+    logWarn('camera: 读取失败');
+    return [];
+  }
 }
 
 /** 读本地 URI → 解码 → 等比缩到 MAX_EDGE → JPEG → base64。 */

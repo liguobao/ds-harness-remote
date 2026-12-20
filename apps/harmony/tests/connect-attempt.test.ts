@@ -15,6 +15,8 @@ let Relay: any
 let Core: any
 let Harness: any
 let ImageLoad: any
+let MarkdownImageCache: any
+let parseHostImage: any
 let parseLocalFileLink: any
 let notifications: any
 
@@ -24,6 +26,7 @@ beforeAll(async () => {
   const result = await build({
     stdin: {
       contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { MarkdownImageCache, parseHostImage } from "../entry/src/main/ets/util/MarkdownImage.ets";
         export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
         export { notificationManager } from "@kit.NotificationKit";
         export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
@@ -68,6 +71,8 @@ beforeAll(async () => {
   writeFileSync(output, result.outputFiles[0].text)
   const mod = await import(pathToFileURL(output).href)
   ImageLoad = mod.ImageLoad
+  MarkdownImageCache = mod.MarkdownImageCache
+  parseHostImage = mod.parseHostImage
   parseLocalFileLink = mod.parseLocalFileLink
   notifications = mod.notificationManager
   Runtime = mod.AppRuntime
@@ -620,6 +625,32 @@ describe('AppRuntime 连接尝试边界', () => {
 })
 
 describe('Harmony chat resources', () => {
+  it('only accepts explicit loopback hosts and application ports for Host image reads', () => {
+    expect(parseHostImage('http://127.0.0.1:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    expect(parseHostImage('http://localhost:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    for (const src of ['http://127.0.0.1:80/a', 'http://localhost:65536/a', 'https://example.org/a',
+      'http://localhost.example.org:8080/a', 'http://localhost@other:8080/a']) {
+      expect(parseHostImage(src)).toBeUndefined()
+    }
+  })
+
+  it('limits automatic image load churn and discards cached and pending images on a context change', () => {
+    const cache = new MarkdownImageCache()
+    const cancel = vi.fn()
+    cache.markPending('pending', { cancel })
+    for (let i = 0; i < 19; i++) cache.put(String(i), { i })
+    expect(cache.defer('new')).toBe(true)
+    cache.put('new', {})
+    cache.put('latest', {})
+    expect(cache.has('0')).toBe(false)
+    expect(cache.defer('0')).toBe(true)
+    cache.fail('bad', 'error')
+    cache.clear()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(cache.has('new')).toBe(false)
+    expect(cache.defer('bad')).toBe(false)
+  })
+
   it('normalizes local links without treating remote URLs as Host files', async () => {
     await runScenarios([
       { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },
@@ -701,5 +732,72 @@ describe('Harmony chat resources', () => {
     finish()
     await Promise.all(app.noticeOperations.values())
     expect(notifications.cancel.mock.calls).toEqual([[first.id]])
+  })
+})
+
+describe('Harmony queue reconciliation', () => {
+  function conversation() {
+    const app = new Runtime()
+    app.harness = { updateQueue: vi.fn().mockResolvedValue(undefined) }
+    app.notify = vi.fn()
+    app.refreshSessionsSoon = vi.fn()
+    app.currentSessionId = 's'
+    app.sessions = [{ sessionId: 's', hasQueueSnapshot: true, queued: [] }]
+    app.messages = []
+    return app
+  }
+
+  it('requires the Host occurrence ID and settles a successful mutation before the next snapshot', async () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', sessionId: 's', id: 'local:r', queued: true, queueItemId: '', requestRpcId: 'r' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).not.toHaveBeenCalled()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'occurrence', rpcId: '', preview: 'scheduled' }]
+    await app.removeQueued(app.queuedPrompts()[0])
+    expect(app.harness.updateQueue).toHaveBeenCalledWith('s', 'occurrence', 'remove')
+    expect(app.sessions[0].queued).toEqual([])
+    expect(app.messages).toHaveLength(1)
+  })
+
+  it('preserves unacknowledged rows but removes a dropped occurrence after Host adoption', () => {
+    const app = conversation()
+    app.messages = [{ kind: 'user', id: 'local:r', queued: true, requestRpcId: 'r', queueItemId: '',
+      questions: [], files: [], images: [], imageRefs: [], imageAttachmentIds: [], rev: 0 }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    app.sessions[0].queued = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(1)
+    expect(app.queuedPrompts()[0].queueItemId).toBe('q')
+    app.sessions[0].queued = []
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toHaveLength(0)
+  })
+
+  it('keeps executed messages out of the queue even when a stale snapshot arrives', () => {
+    const app = conversation()
+    const snapshot = [{ id: 'q', rpcId: 'r', preview: 'x' }]
+    app.sessions[0].queued = snapshot
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user', rpcId: 'r' }, content: [{ type: 'text', text: 'x' }],
+    } })
+    expect(app.sessions[0].queued).toHaveLength(0)
+    app.sessions[0].queued = snapshot
+    app.reconcileQueuedWithInbox()
+    expect(app.queuedPrompts()).toHaveLength(0)
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'x', queued: false }])
+  })
+
+  it('lets only the Host event insert the Bot user message', async () => {
+    const app = conversation()
+    app.botRoute = vi.fn().mockResolvedValue({ status: 200, json: { ok: true } })
+    await app.sendBotMessage({ id: 'bot', sessionId: 's' }, 'hello')
+    expect(app.messages).toHaveLength(0)
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }],
+    } })
+    expect(app.messages).toMatchObject([{ id: 'message', text: 'hello' }])
   })
 })

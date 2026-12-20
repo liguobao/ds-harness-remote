@@ -23,3 +23,4 @@
 .*-stub.ts
 .build-profile.tracked.json5
 /entry/src/main/resources/rawfile/terminal.html
+/.sign/

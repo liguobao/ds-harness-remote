@@ -1,3 +1,4 @@
+import { HostImageTarget, isRemoteImage, MarkdownImageCache, parseHostImage } from '../util/MarkdownImage';
 import { ImageLoad } from '../util/ImageLoad';
 import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
@@ -14,6 +15,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { deviceInfo, pasteboard } from '@kit.BasicServicesKit';
 import { systemShare } from '@kit.ShareKit';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
+import { fileIo, picker, ReadOptions } from '@kit.CoreFileKit';
 import { AppRuntime, ChatItem, ChatQuestion, DEFAULT_SERVER_URL, PHASE_BOOT, PHASE_CHAT,
   PHASE_CONNECTING, PHASE_DEVICES, PHASE_SETUP, ModelOption, SlashCommand,
   getAppRuntime, errorMessage, maskSecrets } from '../services/AppRuntime';
@@ -27,11 +29,13 @@ import {
   Breakpoint, FoldState, breakpointOf, contentColumnWidth, deviceColumns, foldStateOf,
   isCompactWidth, isExpandedWidth
 } from '../services/Adaptive';
-import { PickedImage, compressPixelMap, pickImages } from '../services/ImagePicker';
+import { PickedImage, compressPixelMap, pickImages, takePhoto } from '../services/ImagePicker';
 import { PromptImagePart } from '../net/HarnessClient';
 import { RtcBridge } from '../services/RtcBridge';
 import { heartbeatBodyOf } from '../services/Heartbeat';
 import { isVisibleSession } from '../util/SessionVisibility';
+import { rankSlashCandidates, slashQuery } from '../util/SlashMatches';
+import { lastNameOfUri, sanitizeUploadName } from '../util/UploadName';
 import {
   STREAMING_CURSOR, appendPendingQuote, canSendComposer, composePromptWithQuotes, extractSelectedQuote,
   formatQuoteSummary, pendingQuoteCardKey, removeExpandedQuoteIndex, removePendingQuoteAt,
@@ -42,6 +46,10 @@ import { util } from '@kit.ArkTS';
 import { ServerSetupScreen } from '../ui/ServerSetupScreen';
 import { ConnectionScreen } from '../ui/ConnectionScreen';
 import { ResponseActions } from '../ui/ResponseActions';
+import { MarkdownView } from '../ui/MarkdownView';
+import { BotAvatar } from '../ui/BotAvatar';
+import { initBotAvatars } from '../services/BotAvatar';
+import { MdSpan } from '../util/Markdown';
 import { WorkspaceToolbar } from '../ui/WorkspaceToolbar';
 import { ChatHeader } from '../ui/ChatHeader';
 import { RemoteHostRow } from '../ui/RemoteHostRow';
@@ -54,6 +62,29 @@ const RELEASES_URL: string = 'https://github.com/liguobao/ds-harness-remote/rele
 const ASK_AGENT_MENU_ID: string = 'dsh_ask_agent';
 const COMPOSER_INPUT_ID: string = 'composer_prompt_input';
 const EXPANDED_COMPOSER_INPUT_ID: string = 'expanded_composer_prompt_input';
+
+/** 轨迹分类 tab，顺序与 Android chat-trajectory 的 CATEGORIES 一致。 */
+const TRAJECTORY_FILTERS: string[] = ['all', 'system', 'user', 'context', 'assistant', 'tool'];
+
+/**
+ * 条目归类：非 message 一律算 tool；消息按角色分。
+ * `context` 那一档要求消息带 context 标志（系统/开发者注入的模型上下文），
+ * 鸿蒙目前折叠历史时直接丢弃了这些非人类消息，所以这一档暂时是空的——
+ * 保留 tab 是为了和 Android 的分类一一对应，等数据层补上就有内容，
+ * 不做假数据。
+ */
+function trajectoryCategory(item: ChatItem): string {
+  if (item.kind !== 'assistant' && item.kind !== 'user') {
+    return 'tool';
+  }
+  if (item.role === 'system') {
+    return 'system';
+  }
+  if (item.role === 'user') {
+    return 'user';
+  }
+  return 'assistant';
+}
 
 class SessionFolder {
   key: string;
@@ -143,8 +174,12 @@ struct Index {
   @State connectedTransport: string = '';
   /** 已选好、还没发出去的图片。 */
   @State pendingImages: PickedImage[] = [];
+  /** 排队中的消息。存成 @State 而不是在 @Builder 里现算，避免每次重绘都新建数组。 */
+  @State queuedRows: ChatItem[] = [];
   /** 正在取图/压缩。 */
   @State pickingImages: boolean = false;
+  /** 正在上传文件到会话工作区。 */
+  @State uploadingFile: boolean = false;
   @State connectStage: string = '';
   @State connectStageIndex: number = 0;
   /** 诊断用：设备型号（读不到就给 unknown）。 */
@@ -197,6 +232,11 @@ struct Index {
   @State promptPanelOpen: boolean = false;
   /** 执行轨迹面板：把本次会话里的工具调用按顺序列成时间线。 */
   @State trajectoryOpen: boolean = false;
+  /** 轨迹分类：all | system | user | context | assistant | tool（对齐 Android）。 */
+  @State trajectoryFilter: string = 'all';
+  @State trajectoryQuery: string = '';
+  /** 轨迹里已展开全文的条目 id。 */
+  @State trajectoryExpanded: string[] = [];
   /** 新建会话时选择工作区。 */
   @State newSessionSheetOpen: boolean = false;
   /** 新建工作区面板。 */
@@ -319,6 +359,9 @@ struct Index {
   @State botCatalogLoading: boolean = false;
   @State botCatalogError: string = '';
   @State botDetail: BotCatalogRow | undefined = undefined;
+  /** 当前正在对话的 Bot/房间：发送走 bot `send` 路由，而不是普通 prompt。 */
+  @State botTarget: BotCatalogRow | undefined = undefined;
+  @State botReadOnly: string = '';
   private botCatalogRequest: number = 0;
   @State loginServerEditor: boolean = false;
   @State serverInput: string = '';
@@ -328,6 +371,8 @@ struct Index {
   private passwordChallengeServer: string = '';
   @State attachmentMenuOpen: boolean = false;
   @State promptInput: string = '';
+  /** 斜杠候选的排好序结果：输入变化时算一次，别在 @Builder 里每帧重算两遍。 */
+  @State slashMatches: SlashCommand[] = [];
   @State pendingQuotes: string[] = [];
   @State expandedQuoteIndices: number[] = [];
   private activeSelectionMessageId: string = '';
@@ -390,6 +435,8 @@ struct Index {
     this.watchFoldStatus();
     // 键盘避让用 resize：pan 会把整个页面往上推，顶栏整条被顶出屏幕
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
+    // Bot 头像的角色数据在 rawfile 里，先喂给渲染层再启动运行时。
+    initBotAvatars(getContext(this));
     this.runtime.bootstrap(getContext(this));
   }
 
@@ -567,6 +614,10 @@ struct Index {
       this.closeDrawer();
       return true;
     }
+    if (this.botTarget !== undefined) {
+      this.closeBotConversation();
+      return true;
+    }
     if (this.phase === PHASE_CHAT && !this.isLandscape) {
       this.openDrawer();
       return true;
@@ -682,8 +733,38 @@ struct Index {
     this.openBrowserLink(url);
   }
 
+  /**
+   * 点消息里的链接。分类在解析时已经做过（util/Markdown.ets classifyLink），
+   * 这里只按类别分派，绝不把未校验的字符串交给 openLink。
+   */
+  private openMdLink(span: MdSpan): void {
+    if (span.linkKind === 'external' || span.linkKind === 'mailto') {
+      this.openBrowserLink(span.linkHref);
+      return;
+    }
+    if (span.linkKind === 'session') {
+      const sessionId: string = decodeSessionLink(span.linkHref);
+      if (sessionId.length > 0) {
+        this.botTarget = undefined;
+        this.botTabOpen = false;
+        this.closeDrawer();
+        this.runtime.openSession(sessionId);
+      } else {
+        promptAction.showToast({ message: this.tr('无法打开这个会话链接') });
+      }
+      return;
+    }
+    if (span.linkKind === 'file') {
+      const local: LocalFileLink | undefined = parseLocalFileLink(span.linkHref);
+      if (local !== undefined) {
+        this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
+        this.filePreviewOpen = true;
+      }
+    }
+  }
+
   private openBrowserLink(url: string): void {
-    if (!/^https?:\/\//i.test(url)) {
+    if (!/^(https?:\/\/|mailto:)/i.test(url)) {
       return;
     }
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
@@ -754,8 +835,18 @@ struct Index {
       this.messages = this.runtime.messages.slice();
     }
     this.generating = this.runtime.generating;
-    if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
-      this.images.cancelPending();
+    this.queuedRows = this.runtime.queuedPrompts();
+    if ((this.phase !== PHASE_CHAT && this.phase !== previousPhase)
+      || this.connectedDeviceId !== this.runtime.connectedDeviceId
+      || this.currentSessionId !== this.runtime.currentSessionId) {
+      this.images.clear();
+      this.previewActive = false;
+      this.previewSrc = '';
+      this.imageVersion++;
+    }
+    if (this.runtime.currentSessionId !== this.currentSessionId && this.botTarget !== undefined
+      && this.runtime.currentSessionId !== this.botTarget.sessionId) {
+      this.botTarget = undefined;
     }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
@@ -788,6 +879,8 @@ struct Index {
       }
     }
     this.slashCommands = this.runtime.slashCommands;
+    // 命令/技能是异步到达的，到手后要按当前草稿重排一次，否则先敲 `/` 再等清单会看到空列表。
+    this.refreshSlashMatches();
     this.modelOptions = this.runtime.modelOptions;
     this.currentModelLabel = this.runtime.currentModelLabel;
     this.currentModelProvider = this.runtime.currentModelProvider;
@@ -862,6 +955,9 @@ struct Index {
     if (this.reconnecting || this.connectedDeviceId !== this.runtime.connectedDeviceId) {
       this.dshWebOpen = false;
       this.botDetail = undefined;
+      // 换主机后旧 Bot 名册作废，别再往已经不存在的目标发。
+      this.botTarget = undefined;
+      this.botReadOnly = '';
       this.botCatalog = [];
       this.botCatalogLoading = false;
       this.botCatalogRequest += 1;
@@ -1140,6 +1236,33 @@ struct Index {
       return;
     }
     const outgoing: string = composePromptWithQuotes(quotes, text);
+    // Bot 会话只收文字：图片走普通 prompt 会绕过 Bot 的工作流。
+    // 只有当前会话就是那个 Bot 的会话时才走 bot 发送：中途新建/切换会话后
+    // botTarget 会留在旧值上，照它发会把消息送进另一个对话。
+    const bot: BotCatalogRow | undefined = this.botTarget;
+    // 用 runtime 的当前会话判断，别用页面上的副本：bot 会话刚打开时页面状态
+    // 可能还慢一拍，那会让 bot 消息被当成普通 prompt 发出去。
+    const activeSessionId: string = this.runtime.currentSessionId;
+    if (bot !== undefined) {
+      if (bot.sessionId !== activeSessionId || this.reconnecting) {
+        return;
+      }
+      if (picked.length > 0) {
+        promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
+        return;
+      }
+      if (this.botReadOnly.length > 0) {
+        promptAction.showToast({ message: this.tr('此主机上的 DS-Bot 为只读') });
+        return;
+      }
+      this.cancelDraftSaveTimer();
+      this.promptInput = '';
+      this.pendingQuotes = [];
+      this.expandedQuoteIndices = [];
+      this.runtime.saveDraft(activeSessionId, '', []);
+      this.runtime.sendBotMessage(bot, outgoing);
+      return;
+    }
     this.cancelDraftSaveTimer();
     this.promptInput = '';
     this.pendingQuotes = [];
@@ -1229,6 +1352,152 @@ struct Index {
     const next: PickedImage[] = this.pendingImages.slice();
     next.splice(index, 1);
     this.pendingImages = next;
+  }
+
+  /** 拍照：相机由系统相机应用提供，走和相册一样的压缩与预检。 */
+  private attachPhoto(): Promise<void> {
+    if (this.pickingImages) {
+      return Promise.resolve();
+    }
+    this.pickingImages = true;
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    return takePhoto(context).then((picked: PickedImage[]) => {
+      this.pickingImages = false;
+      this.acceptPickedImages(picked);
+    }).catch((error: Error) => {
+      this.pickingImages = false;
+      this.errorMsg = this.tr('图片读取失败：') + error.message;
+    });
+  }
+
+  /** 单张超过 3.5MB 就会顶到协议单条上限，先挡下来并说明原因。 */
+  private acceptPickedImages(picked: PickedImage[]): void {
+    if (picked.length === 0) {
+      return;
+    }
+    const limit: number = 3500000;
+    const accepted: PickedImage[] = [];
+    let rejected: number = 0;
+    for (const image of picked) {
+      if (image.base64.length > limit) {
+        rejected++;
+      } else {
+        accepted.push(image);
+      }
+    }
+    if (rejected > 0) {
+      promptAction.showToast({
+        message: this.tr('有 ') + rejected + this.tr(' 张图片过大已跳过（单张上限约 3.5MB）')
+      });
+    }
+    if (accepted.length > 0) {
+      this.pendingImages = this.pendingImages.concat(accepted);
+    }
+  }
+
+  /**
+   * 选普通文件并上传到会话工作区。
+   *
+   * 以前这里只把文件名塞进输入框，主机上根本没有这个文件——agent 自然读不到，
+   * 用户看到的就是「传不上去、电脑端搜不到」。现在走主机唯一允许的
+   * `workspace.upload.*` 通道，传完再把 `@路径` 拼进提示词让 agent 去读。
+   */
+  private attachFile(): Promise<void> {
+    if (this.uploadingFile) {
+      return Promise.resolve();
+    }
+    const sessionId: string = this.runtime.currentSessionId;
+    const deviceId: string = this.runtime.connectedDeviceId;
+    const isCurrent = (): boolean => this.runtime.currentSessionId === sessionId
+      && this.runtime.connectedDeviceId === deviceId && !this.runtime.reconnecting;
+    const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
+    options.maxSelectNumber = 4;
+    const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
+    return documentPicker.select(options).then(async (uris: string[]) => {
+      if (uris.length === 0) {
+        return;
+      }
+      if (!isCurrent()) return;
+      if (sessionId.length === 0 || !this.runtime.supportsWorkspaceUpload()) {
+        promptAction.showToast({ message: this.tr('当前主机不支持文件上传') });
+        return;
+      }
+      this.uploadingFile = true;
+      const paths: string[] = [];
+      try {
+        for (const uri of uris) {
+          if (!isCurrent()) return;
+          const path: string = await this.uploadPickedFile(sessionId, uri);
+          paths.push(path);
+        }
+      } catch (error) {
+        promptAction.showToast({ message: this.tr('文件上传失败：') + errorMessage(error) });
+        return;
+      } finally {
+        this.uploadingFile = false;
+      }
+      if (!isCurrent() || paths.length === 0) {
+        return;
+      }
+      const refs: string[] = [];
+      for (const path of paths) {
+        const clean: string = path.startsWith('./') ? path.substring(2) : path;
+        refs.push(/[\s"]/u.test(clean) ? '@"' + clean + '"' : '@' + clean);
+      }
+      const note: string = this.tr('请读取这些文件：') + refs.join(' ');
+      this.promptInput = this.promptInput.length > 0 ? this.promptInput + '\n' + note : note;
+    }).catch(() => {
+      promptAction.showToast({ message: this.tr('无法读取所选文件') });
+    });
+  }
+
+  /** 单个文件：边读边传，别把整个文件读进内存再切块。 */
+  private async uploadPickedFile(sessionId: string, uri: string): Promise<string> {
+    const name: string = sanitizeUploadName(lastNameOfUri(uri));
+    const file: fileIo.File = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+    try {
+      const total: number = fileIo.statSync(file.fd).size;
+      const read = (offset: number, length: number): Uint8Array => {
+        // readSync 的 offset 是「文件指针 + offset」而不是绝对位置，指针又会随读取前移，
+        // 所以每块都先显式 seek 到绝对位置，否则多块文件会跳着读。
+        fileIo.lseek(file.fd, offset, fileIo.WhenceType.SEEK_SET);
+        const buffer: ArrayBuffer = new ArrayBuffer(length);
+        const readOptions: ReadOptions = { length: length };
+        const readBytes: number = fileIo.readSync(file.fd, buffer, readOptions);
+        return new Uint8Array(buffer).subarray(0, readBytes);
+      };
+      return await this.runtime.uploadWorkspaceFile(sessionId, name, read, total);
+    } finally {
+      fileIo.closeSync(file);
+    }
+  }
+
+  /** 引用对话：把当前会话最近一条回复填成 `> ` 引用块。 */
+  private quoteFromChat(): void {
+    const messages: ChatItem[] = this.messages;
+    for (let i: number = messages.length - 1; i >= 0; i--) {
+      const item: ChatItem = messages[i];
+      if (item.kind === 'assistant' && item.text.trim().length > 0) {
+        const quoted: string = item.text.trim().split('\n').map((line: string) => '> ' + line).join('\n');
+        this.promptInput = this.promptInput.length > 0 ? quoted + '\n\n' + this.promptInput : quoted + '\n\n';
+        promptAction.showToast({ message: this.tr('已引用上一条回复') });
+        return;
+      }
+    }
+    promptAction.showToast({ message: this.tr('当前会话还没有可引用的回复') });
+  }
+
+  private workspacePickerLabel(): string {
+    return this.tr('会话列表');
+  }
+
+  private permissionShortLabel(): string {
+    const preset: string = this.permissionPreset;
+    return preset.length > 0 ? this.permissionChoiceLabel(preset) : '';
+  }
+
+  private openToolsPanel(): void {
+    this.trajectoryOpen = true;
   }
 
   /** Display name of a host device: user alias wins over the server-registered name. */
@@ -1354,7 +1623,21 @@ struct Index {
     if (lines.length <= 18) {
       return text;
     }
-    return lines.slice(0, 18).join('\n') + '\n\n…';
+    const head: string[] = lines.slice(0, 18);
+    // 折叠线可能落在代码块中间。留个未闭合的围栏会让解析器把「…」和后面
+    // 所有内容都当成代码，整条消息变成一个巨大的代码块；这里把围栏补齐。
+    let fence: string = '';
+    for (const line of head) {
+      const match = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+      if (match === null) continue;
+      if (fence.length === 0) {
+        fence = match[1];
+      } else if (match[1].startsWith(fence) && match[2].trim().length === 0) {
+        fence = '';
+      }
+    }
+    const tail: string = fence.length > 0 ? '\n' + fence + '\n\n…' : '\n\n…';
+    return head.join('\n') + tail;
   }
 
   private deviceDetail(): RemoteHostDevice | undefined {
@@ -1448,6 +1731,32 @@ struct Index {
     return this.pinnedIds.includes(sessionId);
   }
 
+  /**
+   * 重算输入框下方那条斜杠候选（对齐 Android 的 `/` 菜单）。
+   * 只在草稿或命令清单真的变化时调用，结果存进 slashMatches。
+   */
+  private refreshSlashMatches(): void {
+    const query: string | undefined = slashQuery(this.promptInput);
+    if (query === undefined) {
+      if (this.slashMatches.length > 0) {
+        this.slashMatches = [];
+      }
+      return;
+    }
+    const names: string[] = [];
+    const descriptions: string[] = [];
+    for (const command of this.slashCommands) {
+      names.push(command.name);
+      descriptions.push(command.description);
+    }
+    const ranked: number[] = rankSlashCandidates(names, descriptions, query);
+    const out: SlashCommand[] = [];
+    for (const index of ranked) {
+      out.push(this.slashCommands[index]);
+    }
+    this.slashMatches = out;
+  }
+
   private visibleSessions(): HarnessRemoteSession[] {
     const query: string = this.sessionSearchActive ? this.sessionSearchInput.trim() : '';
     let base: HarnessRemoteSession[] = this.sessions;
@@ -1494,6 +1803,15 @@ struct Index {
     for (const workspace of this.workspaces) {
       if (workspace.sessionIds.includes(session.sessionId)) {
         return 'workspace:' + workspace.workspaceId;
+      }
+    }
+    // `sessionIds` 是拉列表时的快照。桌面上刚建的会话还没进快照，但它按同一个
+    // cwd 创建——不按目录兜底的话，新会话会一直落在「默认」里，看起来像没归位。
+    if (session.cwd.length > 0) {
+      for (const workspace of this.workspaces) {
+        if (workspace.path.length > 0 && sameWorkspacePath(workspace.path, session.cwd)) {
+          return 'workspace:' + workspace.workspaceId;
+        }
       }
     }
     return 'default';
@@ -1691,21 +2009,28 @@ struct Index {
   }
 
   private messageImages(item: ChatItem): string[] {
-    const out: string[] = [];
-    for (const body of item.images) {
-      if (body.length > 0) {
-        out.push(body);
-      }
-    }
-    for (const attachmentId of item.imageAttachmentIds) {
-      const body: string = this.runtime.imageFor(attachmentId);
-      if (body.length > 0) {
-        if (!item.images.includes(body)) {
-          out.push(body);
+    // 一条消息只有一份来源：主机认下来的按 attachmentId 查缓存，还没认的用本地那份 base64。
+    // 两路合并会把同一张图显示两次——主机存的字节是重编码过的，和本地 q80 的 base64 不相等，
+    // 原来的 includes 去重挡不住。
+    const cached: string[] = [];
+    if (item.imageAttachmentIds.length > 0) {
+      for (const attachmentId of item.imageAttachmentIds) {
+        const body: string = this.runtime.imageFor(attachmentId);
+        if (body.length > 0) {
+          cached.push(body);
         }
       }
+      if (cached.length === item.imageAttachmentIds.length) {
+        return cached;
+      }
     }
-    return out;
+    const local: string[] = [];
+    for (const body of item.images) {
+      if (body.length > 0) {
+        local.push(body);
+      }
+    }
+    return local.length > 0 ? local : cached;
   }
 
   /** 会话区内容最大宽度：窗口越宽放越宽，不再固定 880。 */
@@ -2049,11 +2374,22 @@ struct Index {
 
   /** 连续工具调用折叠：同段 ≥2 条收成一行「N 步」，点开再逐条看。 */
   private chatRows(): ChatItem[] {
-    const source: ChatItem[] = this.messages;
-    const key: string = `${this.languageMode}|${this.expandedRuns.join(',')}`;
-    if (source === this.chatRowsSource && key === this.chatRowsKey) {
+    // 排队中的消息不进会话流：它们还没发出去，混在已发送的消息里就分不清了。
+    // 队列由输入框上方的队列条单独呈现。
+    const all: ChatItem[] = this.messages;
+    let queuedCount: number = 0;
+    for (const item of all) {
+      if (item.queued) {
+        queuedCount++;
+      }
+    }
+    const key: string = `${this.languageMode}|${this.expandedRuns.join(',')}|${queuedCount}`;
+    // 缓存要按「有排队项」区分：全量 messages 不变但排队标记变化时也得重建，
+    // 而 filter 每次都产新数组会让身份比较永远失败、缓存彻底失效。
+    if (queuedCount === 0 && all === this.chatRowsSource && key === this.chatRowsKey) {
       return this.chatRowsCache;
     }
+    const source: ChatItem[] = queuedCount === 0 ? all : all.filter((item: ChatItem) => !item.queued);
     const rows: ChatItem[] = [];
     let index: number = 0;
     while (index < source.length) {
@@ -2084,7 +2420,8 @@ struct Index {
       index = end;
     }
     const merged: ChatItem[] = this.mergeAssistantRows(rows);
-    this.chatRowsSource = source;
+    // 存全量 messages 作为身份标记：source 在有排队项时是新数组，拿它比较永远不等。
+    this.chatRowsSource = all;
     this.chatRowsKey = key;
     this.chatRowsCache = merged;
     return merged;
@@ -3346,6 +3683,31 @@ struct Index {
   }
 
   /**
+   * 路径行：目录得能看全，所以值单独占一行、放不下就换行，不做省略号截断。
+   * 长按可整条复制，方便核对到底是哪个目录。
+   */
+  @Builder
+  PathRow(title: string, value: string) {
+    Column({ space: 4 }) {
+      Text(title)
+        .fontSize(16)
+        .fontColor(this.pal().text)
+        .width('100%')
+      Text(value)
+        .fontSize(this.fs(13))
+        .fontColor(this.pal().text3)
+        .fontFamily('monospace')
+        .width('100%')
+        .wordBreak(WordBreak.BREAK_ALL)
+        .copyOption(CopyOptions.LocalDevice)
+    }
+    .width('100%')
+    .padding({ top: 12, bottom: 12, left: 16, right: 16 })
+    .border({ width: { bottom: 0.5 }, color: this.pal().border })
+    .alignItems(HorizontalAlign.Start)
+  }
+
+  /**
    * 值会随 @State 变化的设置行。
    *
    * `SettingsRow` 的 value 是值传递参数，@Builder 不会为它注册状态依赖：
@@ -4190,7 +4552,10 @@ struct Index {
       Column({ space: this.foldState === 'half' ? this.hingeGapVp() : 0 }) {
       ChatHeader({
         palette: this.pal(),
-        title: this.currentSessionTitle.length > 0 ? this.currentSessionTitle : this.tr('新对话'),
+        // bot 模式下标题用 Bot 名，返回键回 Bot 列表，而不是去翻 Agent 会话。
+        title: this.botTarget !== undefined
+          ? this.botTarget.name
+          : (this.currentSessionTitle.length > 0 ? this.currentSessionTitle : this.tr('新对话')),
         subtitle: this.currentSessionId.length === 0 ? '' :
           (this.currentModelLabel.length > 0 ? this.chatModelLabel() : this.tr('更换模型')),
         drawerInline: this.isLandscape,
@@ -4199,6 +4564,11 @@ struct Index {
         titleSize: this.fs(15.5),
         subtitleSize: this.fs(12),
         onDrawer: () => {
+          // bot 模式里左上角是「返回 Bot 列表」，不是打开 Agent 会话抽屉。
+          if (this.botTarget !== undefined) {
+            this.closeBotConversation();
+            return;
+          }
           this.openDrawer();
           this.runtime.loadWorkspaces();
         },
@@ -4489,27 +4859,35 @@ struct Index {
 
       if (!this.stickToBottom) {
         Row() {
-          Row({ space: 4 }) {
-            Image($r('app.media.ic_arrow_down')).width(14).height(14).fillColor(this.pal().text2)
-            Text(this.tr('回到最新'))
-              .fontSize(12)
-              .fontColor(this.pal().text2)
+          // 只有箭头、没有文字的圆形按钮：文字胶囊太占纵向空间，会把消息区压矮。
+          // 与 Android 的 latestTurnButton（40×40 圆钮）对齐。
+          Button({ type: ButtonType.Circle }) {
+            Image($r('app.media.ic_arrow_down'))
+              .width(18)
+              .height(18)
+              .fillColor(this.pal().primary)
           }
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
-            .backgroundColor(this.pal().card)
-            .borderRadius(14)
-            .border({ width: 1, color: this.pal().border })
-            .shadow({ radius: 10, color: 'rgba(0,0,0,0.12)', offsetX: 0, offsetY: 2 })
-            .onClick(() => {
-              this.stickToBottom = true;
-              this.scrollChatToBottom();
-            })
+          .width(38)
+          .height(38)
+          .padding(0)
+          .backgroundColor(this.pal().card)
+          .border({ width: 0.5, color: this.pal().border })
+          .shadow({ radius: 8, color: 'rgba(0,0,0,0.10)', offsetX: 0, offsetY: 2 })
+          .accessibilityText(this.tr('回到最新'))
+          .onClick(() => {
+            this.stickToBottom = true;
+            this.scrollChatToBottom();
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
         .margin({ bottom: 96 })
       }
-      if (this.currentSessionId.length > 0) {
+      // bot 会话刚打开时 currentSessionId 可能还没同步到页面状态；只要 botTarget
+      // 带着 sessionId 就说明这是一条已选中的会话，输入坞不能缺席——否则用户会
+      // 停在一条看得到历史、却没法继续说话的界面上。
+      if (this.currentSessionId.length > 0
+        || (this.botTarget !== undefined && this.botTarget.sessionId.length > 0)) {
         if (this.foldState === 'half') {
           Column() {
             this.ComposerDock()
@@ -4538,22 +4916,45 @@ struct Index {
       Column({ space: 12 }) {
         Column().width(36).height(4).borderRadius(2).backgroundColor(this.pal().borderStrong)
         this.SheetTitle(this.tr('添加附件'), () => { this.attachmentMenuOpen = false; })
-        Row({ space: 12 }) {
-          Image($r('app.media.ic_image')).width(22).height(22).fillColor(this.pal().text)
-          Text(this.tr('相册')).fontSize(16).fontColor(this.pal().text).layoutWeight(1)
-          Image($r('app.media.ic_arrow_right'))
-            .width(18)
-            .height(18)
-            .fillColor(this.pal().text2)
+        // 三张卡片和 Android 的「更多操作」一致：拍照 / 相册 / 文件
+        Row({ space: 10 }) {
+          this.AttachCard($r('app.media.ic_image'), this.tr('拍照'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachPhoto();
+          })
+          this.AttachCard($r('app.media.ic_image'), this.tr('相册'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachImage();
+          })
+          this.AttachCard($r('app.media.ic_file'), this.tr('文件'), () => {
+            this.attachmentMenuOpen = false;
+            this.attachFile();
+          })
         }
-        .width('100%').height(58)
-        .padding({ left: 16, right: 16 })
+        .width('100%')
+        Column() {
+          this.AttachRow($r('app.media.ic_message'), this.tr('引用对话'), '', () => {
+            this.attachmentMenuOpen = false;
+            this.writingMenuOpen = false;
+            this.quoteFromChat();
+          }, true)
+          this.AttachRow($r('app.media.ic_folder'), this.tr('工作区'), this.workspacePickerLabel(), () => {
+            this.attachmentMenuOpen = false;
+            this.showSessionPanel = true;
+          }, false)
+          this.AttachRow($r('app.media.ic_trajectory'), this.tr('工具访问'), '', () => {
+            this.attachmentMenuOpen = false;
+            this.openToolsPanel();
+          }, false)
+          this.AttachRow($r('app.media.ic_settings'), this.tr('操作权限'), this.permissionShortLabel(), () => {
+            this.attachmentMenuOpen = false;
+            this.permissionPickerOpen = true;
+          }, false)
+        }
+        .width('100%')
         .backgroundColor(this.pal().card)
-        .borderRadius(22)
-        .onClick(() => {
-          this.attachmentMenuOpen = false;
-          this.attachImage();
-        })
+        .borderRadius(20)
+        .clip(true)
       }
       .width('100%')
       .constraintSize({ maxWidth: 540 })
@@ -4562,6 +4963,46 @@ struct Index {
       .borderRadius({ topLeft: 28, topRight: 28 })
     }
     .width('100%').height('100%')
+  }
+
+  /** 附件菜单顶部的大卡片。 */
+  @Builder
+  AttachCard(icon: Resource, label: string, action: () => void) {
+    Column({ space: 8 }) {
+      Image(icon).width(22).height(22).fillColor(this.pal().text)
+      Text(label).fontSize(this.fs(13)).fontColor(this.pal().text)
+    }
+    .layoutWeight(1)
+    .height(84)
+    .justifyContent(FlexAlign.Center)
+    .backgroundColor(this.pal().card)
+    .borderRadius(18)
+    .accessibilityText(label)
+    .onClick(action)
+  }
+
+  /** 附件菜单里的设置行：左图标、标题、可选当前值、右箭头。 */
+  @Builder
+  AttachRow(icon: Resource, label: string, value: string, action: () => void, first: boolean) {
+    Row({ space: 12 }) {
+      Image(icon).width(20).height(20).fillColor(this.pal().text)
+      Text(label).fontSize(this.fs(15)).fontColor(this.pal().text).layoutWeight(1)
+      if (value.length > 0) {
+        Text(value)
+          .fontSize(this.fs(13))
+          .fontColor(this.pal().text2)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: 160 })
+      }
+      Image($r('app.media.ic_chevron_right')).width(16).height(16).fillColor(this.pal().text3)
+    }
+    .width('100%')
+    .height(52)
+    .padding({ left: 14, right: 14 })
+    .border({ width: first ? { bottom: 0.5 } : { bottom: 0.5 }, color: this.pal().border })
+    .accessibilityText(label)
+    .onClick(action)
   }
 
   @Builder
@@ -4762,15 +5203,66 @@ struct Index {
     }
   }
 
+  /** 排队条：本轮还在跑时排进去的消息，逐条可插队或移出。 */
+  @Builder
+  QueueDock() {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Image($r('app.media.ic_clock')).width(13).height(13).fillColor(this.pal().primary)
+        Text(this.tr('排队中') + ' ' + this.queuedRows.length)
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().primary)
+          .layoutWeight(1)
+      }
+      .width('100%')
+      ForEach(this.queuedRows, (item: ChatItem) => {
+        Row({ space: 8 }) {
+          Text(item.text.trim().length > 0 ? item.text.trim() : this.tr('等待执行'))
+            .fontSize(this.fs(12))
+            .fontColor(this.pal().text2)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1)
+          if (item.queueItemId.length > 0) {
+            Text(this.tr('插队'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().primary)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .backgroundColor(this.pal().primarySoft)
+              .borderRadius(8)
+              .accessibilityText(this.tr('插队'))
+              .onClick(() => { this.runtime.steerQueued(item); })
+            Text(this.tr('移出'))
+              .fontSize(this.fs(11))
+              .fontColor(this.pal().text3)
+              .padding({ left: 8, right: 8, top: 3, bottom: 3 })
+              .accessibilityText(this.tr('移出队列'))
+              .onClick(() => { this.runtime.removeQueued(item); })
+          }
+        }
+        .width('100%')
+      }, (item: ChatItem) => item.sessionId + ':' + item.id + ':' + item.queueItemId + ':' + item.text)
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+    .backgroundColor(this.pal().card)
+    .borderRadius(14)
+    .border({ width: 1, color: this.pal().border })
+  }
+
   @Builder
   ComposerDock() {
     Column() {
+      // 排队中的消息列在输入框正上方，与 Android 的 QueueDock 同位置。
+      if (this.queuedRows.length > 0) {
+        this.QueueDock()
+      }
       Column({ space: 8 }) {
       Column() {
-        if (this.promptInput.startsWith('/') && this.slashCommands.length > 0) {
+        if (this.slashMatches.length > 0) {
           Scroll() {
             Row({ space: 8 }) {
-              ForEach(this.slashCommands, (command: SlashCommand) => {
+              ForEach(this.slashMatches, (command: SlashCommand) => {
                 Row({ space: 6 }) {
                   Text(command.name)
                     .fontSize(this.fs(12))
@@ -4849,7 +5341,7 @@ struct Index {
         Row({ space: this.compactDock() ? 6 : 12 }) {
           // 图片：选相册里的图，压完挂在输入框上方，随下一次发送一起交给主机
           Row() {
-            if (this.pickingImages) {
+            if (this.pickingImages || this.uploadingFile) {
               LoadingProgress()
                 .width(18)
                 .height(18)
@@ -4928,9 +5420,11 @@ struct Index {
             })
             .onChange((value: string) => {
               this.promptInput = value;
-              if (value === '/' && this.slashCommands.length === 0) {
-                this.runtime.loadSlashCommands();
+              // 一敲 `/` 就把候选拉齐（命令 + 本会话技能；切过会话会按新会话重拉）。
+              if (value.indexOf('/') >= 0) {
+                this.runtime.ensureSlashCommands();
               }
+              this.refreshSlashMatches();
               // 草稿落盘做个 400ms 防抖，别每敲一个字就写一次 preferences
               this.cancelDraftSaveTimer();
               this.draftSaveTimer = setTimeout(() => {
@@ -5140,14 +5634,39 @@ struct Index {
     .width('100%').height('100%')
   }
 
+  /**
+   * 点 Bot/群组直接进它的会话。Bot 会话就是主机上的一条普通 Harness 会话，
+   * 所以复用聊天界面的历史与流式回复；只有发送要改走 bot `send` 路由。
+   */
+  private openBot(row: BotCatalogRow): void {
+    if (row.sessionId.length === 0) {
+      this.botDetail = row;
+      return;
+    }
+    this.botTarget = row;
+    this.botDetail = undefined;
+    this.closeDrawer();
+    this.runtime.openSession(row.sessionId);
+  }
+
+  /** 从 Bot 会话退回 Bot 列表（bot 模式内的「返回」）。 */
+  private closeBotConversation(): void {
+    this.botTarget = undefined;
+    this.botDetail = undefined;
+    this.botTabOpen = true;
+    if (!this.isLandscape) this.openDrawer();
+    this.loadBotCatalog();
+  }
+
   private async loadBotCatalog(): Promise<void> {
     const request = ++this.botCatalogRequest;
     this.botCatalogError = '';
     this.botCatalogLoading = true;
     try {
-      const rows = await this.runtime.loadBotCatalog();
+      const catalog = await this.runtime.loadBotCatalog();
       if (request === this.botCatalogRequest && this.botTabOpen) {
-        this.botCatalog = rows;
+        this.botCatalog = catalog.rows;
+        this.botReadOnly = catalog.readOnly;
       }
     } catch (error) {
       if (request === this.botCatalogRequest && this.botTabOpen) {
@@ -5171,8 +5690,16 @@ struct Index {
     Column() {
       ForEach(this.botCatalog.filter((row: BotCatalogRow) => row.room === room), (row: BotCatalogRow) => {
         Row({ space: 12 }) {
-          Image(room ? $r('app.media.ic_bots_tab') : $r('app.media.ic_agents_tab'))
-            .width(22).height(22).fillColor(this.pal().primary)
+          // 用和 Android/DSH desktop 同源的角色头像，而不是通用图标。
+          BotAvatar({
+            botId: row.id,
+            avatarShape: row.avatarShape,
+            avatarColor: row.color,
+            avatarSize: 32,
+            palette: this.pal(),
+            dark: this.isDarkUi,
+            backdrop: this.pal().card
+          })
           Column({ space: 4 }) {
             Text(row.name).fontSize(15).fontColor(this.pal().text).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -5188,7 +5715,7 @@ struct Index {
         }
         .width('100%').height(60).padding({ left: 14, right: 14 })
         .border({ width: { bottom: 0.5 }, color: this.pal().border })
-        .onClick(() => { this.botDetail = row; })
+        .onClick(() => { this.openBot(row); })
       }, (row: BotCatalogRow) => row.id)
     }
     .width('100%').backgroundColor(this.pal().card).borderRadius(18).clip(true)
@@ -5521,6 +6048,8 @@ struct Index {
     const query: string = bodyMatch ? this.sessionSearchInput : '';
     const hostId: string = this.connectedDeviceId;
     this.closeDrawer();
+    // 从普通会话进来就不是 Bot 对话了，发送得回到普通 prompt。
+    this.botTarget = undefined;
     if (query.trim().length === 0) {
       this.runtime.openSession(session.sessionId);
       return;
@@ -5541,14 +6070,78 @@ struct Index {
     });
   }
 
+  /**
+   * 这个会话当前需要用户注意什么。返回空串表示没有值得标记的状态。
+   * 只有当前会话才可能处于「等待问答/审批/运行中」——这些状态来自本机已加载
+   * 的消息流，别的会话我们并不知道，不能凭空标绿。
+   */
+  private sessionStatusColor(session: HarnessRemoteSession): string {
+    if (session.sessionId !== this.runtime.currentSessionId) {
+      return '';
+    }
+    if (this.hasPendingQuestion()) {
+      return this.pal().danger;
+    }
+    if (this.hasPendingApproval()) {
+      return '#F5A623';
+    }
+    if (this.generating) {
+      return this.pal().primary;
+    }
+    return '';
+  }
+
+  private sessionStatusLabel(session: HarnessRemoteSession): string {
+    if (session.sessionId !== this.runtime.currentSessionId) {
+      return '';
+    }
+    if (this.hasPendingQuestion()) {
+      return this.tr('等待回答');
+    }
+    if (this.hasPendingApproval()) {
+      return this.tr('等待审批');
+    }
+    if (this.generating) {
+      return this.tr('运行中');
+    }
+    return '';
+  }
+
+  private hasPendingQuestion(): boolean {
+    for (const item of this.messages) {
+      if (item.kind === 'question' && item.questionOutcome.length === 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private hasPendingApproval(): boolean {
+    for (const item of this.messages) {
+      if (item.kind === 'approval' && item.approvalOutcome.length === 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   @Builder
   SessionCatalogRow(session: HarnessRemoteSession) {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
         Column({ space: 3 }) {
           Row({ space: 6 }) {
-            if (session.running) {
-              Column().width(6).height(6).borderRadius(3).backgroundColor(this.pal().success)
+            // 状态标记，优先级对齐 Android attention-store：
+            // 等待问答 > 等待审批 > 运行中。没有状态就不显示，绝不因为主机的
+            // `running` 为 true 就点绿点——那个字段几乎对所有会话都是 true，
+            // 满屏绿点等于没有状态。
+            if (this.sessionStatusColor(session).length > 0) {
+              Column()
+                .width(6)
+                .height(6)
+                .borderRadius(3)
+                .backgroundColor(this.sessionStatusColor(session))
+                .accessibilityText(this.sessionStatusLabel(session))
             }
             Text(formatSessionTitle(session))
               .layoutWeight(1)
@@ -5636,6 +6229,24 @@ struct Index {
         .borderRadius(12)
         .backgroundColor(this.pal().chip)
       Blank()
+      // 在这个工作区里开新会话。只有真正的 workspace 分组才有 id，
+      // 「最近访问 / 全部会话 / 默认」这些聚合分组没有可建会话的落点。
+      if (this.folderWorkspaceId(folder).length > 0) {
+        Button({ type: ButtonType.Circle }) {
+          // 普通加号：这里是「在本工作区新建会话」，不是新建工作区
+          // （后者用的是文件夹加号 ic_workspace_add）。
+          Image($r('app.media.ic_plus'))
+            .width(16)
+            .height(16)
+            .fillColor(this.pal().text2)
+        }
+        .width(32).height(32).padding(0)
+        .backgroundColor(Color.Transparent)
+        .accessibilityText(this.tr('在此工作区新建会话'))
+        .onClick(() => {
+          this.newSessionInWorkspace(this.folderWorkspaceId(folder));
+        })
+      }
       Image(this.sessionFolderExpanded(folder)
         ? $r('app.media.ic_chevron_down') : $r('app.media.ic_chevron_right'))
         .width(17)
@@ -5646,6 +6257,22 @@ struct Index {
     .height(48)
     .padding({ left: 16 + folder.depth * 14, right: 16 })
     .onClick(() => { this.toggleSessionFolder(folder); })
+  }
+
+  /** 分组对应的 workpaceId；聚合分组返回空串。 */
+  private folderWorkspaceId(folder: SessionFolder): string {
+    const prefix: string = 'workspace:';
+    return folder.key.startsWith(prefix) ? folder.key.substring(prefix.length) : '';
+  }
+
+  /** 在指定工作区新建会话并切过去。 */
+  private newSessionInWorkspace(workspaceId: string): void {
+    if (workspaceId.length === 0) {
+      return;
+    }
+    this.runtime.setSelectedWorkspace(workspaceId);
+    this.closeDrawer();
+    this.runtime.createNewSession();
   }
 
   /**
@@ -6048,7 +6675,7 @@ struct Index {
             Column() {
               this.SettingsRow(this.tr('工作区'), this.activeSessionWorkspace()?.title || this.tr('默认'),
                 false, undefined)
-              this.SettingsRow(this.tr('工作区目录'), this.sessionFileRoot() || '—', false, undefined)
+              this.PathRow(this.tr('工作区目录'), this.sessionFileRoot() || '—')
               this.SettingsRow(this.tr('连接状态'), this.connectionSummary(), false, undefined)
             }
             .width('100%')
@@ -6540,7 +7167,11 @@ struct Index {
           .alignItems(HorizontalAlign.Start)
         }
         .width('100%')
-        .constraintSize({ maxHeight: '78%' })
+        // 只有 layoutWeight 能给 Scroll 一个确定的高度：之前这里写 maxHeight '78%'，
+        // 而外层 Column 同时被 maxHeight '68%' 卡着，两个百分比互相参照，Scroll 拿不到
+        // 有界高度就按内容全长铺开，把底部的「推理等级」行和列表末尾一起顶出屏幕。
+        .layoutWeight(1)
+        .align(Alignment.Top)
         .scrollBar(BarState.Auto)
         if (this.pendingModel === undefined && this.currentModelEfforts().length > 0) {
           this.ModelOptionRow(this.tr('推理等级') + ' · ' + (this.currentModelEffort || this.tr('默认')),
@@ -6551,6 +7182,7 @@ struct Index {
         }
       }
       .width('100%')
+      // 68% 是上限不是定高：内容少时面板自然收缩，内容多时 Scroll 用 layoutWeight 吃掉剩余空间。
       .constraintSize({ maxHeight: '68%' })
       .padding({ left: 16, right: 16, top: 12, bottom: 16 })
       .backgroundColor(this.pal().panel)
@@ -6799,150 +7431,12 @@ struct Index {
     .width('100%')
   }
 
-  /** 轻量 Markdown 渲染：代码块、标题、行内代码与粗体标记不再裸露。 */
-  @Builder
-  MarkdownText(text: string, streaming: boolean, messageId: string = '') {
-    Column({ space: 5 }) {
-      ForEach(markdownLines(text, streaming), (line: MdLine, index: number) => {
-        if (line.fileCard) {
-          this.FileCardRow(line)
-        } else if (line.table.length > 0) {
-          this.MarkdownTable(line.table, line.columnWidths, messageId, line.hasStreamingCursor)
-        } else if (line.imageSrc.length > 0) {
-          this.MdImage(line)
-        } else if (line.code) {
-          Text(line.text)
-            .fontSize(this.fs(12))
-            .fontFamily('monospace')
-            .fontColor(this.pal().text2)
-            .width('100%')
-            .padding(8)
-            .backgroundColor(this.pal().inputBg)
-            .borderRadius(6)
-            .wordBreak(WordBreak.BREAK_ALL)
-            .textAlign(TextAlign.Start)
-            // 代码行：可选中，也可以长按整行复制（子组件的长按优先于消息菜单）
-            .copyOption(CopyOptions.LocalDevice)
-            .editMenuOptions(this.textEditMenuOptions(line.text, line.hasStreamingCursor))
-            .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-              this.handleTextSelectionChange(messageId, selectionStart, selectionEnd);
-            })
-            .gesture(LongPressGesture().onAction(() => {
-              const copiedText: string = line.hasStreamingCursor
-                ? stripTrailingStreamingCursor(line.text) : line.text;
-              const data: pasteboard.PasteData = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, copiedText);
-              pasteboard.getSystemPasteboard().setData(data).then(() => {
-                promptAction.showToast({ message: this.tr('已复制该行') });
-              }).catch(() => undefined);
-            }))
-        } else if (line.bullet) {
-          Row({ space: 6 }) {
-            Text('·')
-              .fontSize(this.fs(15))
-              .fontColor(this.pal().text3)
-            Text(line.text)
-              .fontSize(this.fs(15))
-              .fontColor(this.pal().text)
-              .layoutWeight(1)
-              .wordBreak(WordBreak.BREAK_ALL)
-              .textAlign(TextAlign.Start)
-              .copyOption(CopyOptions.LocalDevice)
-              .editMenuOptions(this.textEditMenuOptions(line.text, line.hasStreamingCursor))
-              .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-                this.handleTextSelectionChange(messageId, selectionStart, selectionEnd);
-              })
-          }
-          .width('100%')
-        } else if (line.linkUrl.length > 0) {
-          // 本地文件链接（含行内出现的）用正文样式：整行可点，但不要整行变蓝下划线。
-          Text(line.text)
-            .fontSize(this.fs(15))
-            .fontColor(parseLocalFileLink(line.linkUrl) !== undefined ? this.pal().text : this.pal().primary)
-            .decoration({
-              type: parseLocalFileLink(line.linkUrl) !== undefined
-                ? TextDecorationType.None : TextDecorationType.Underline,
-              color: this.pal().primary
-            })
-            .width('100%')
-            .textAlign(TextAlign.Start)
-            .onClick(() => {
-              // 本地文件路径不能交给 openLink：系统没有关联应用，只会弹「暂无可用打开方式」。
-              const local: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
-              if (local !== undefined) {
-                this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
-                this.filePreviewOpen = true;
-                return;
-              }
-              const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
-              context.openLink(line.linkUrl).catch(() => {
-                promptAction.showToast({ message: this.tr('无法打开链接') });
-              });
-            })
-        } else {
-          Text(line.text)
-            .fontSize(line.heading ? 17 : 15)
-            .fontWeight(line.heading ? FontWeight.Bold : FontWeight.Normal)
-            .fontColor(this.pal().text)
-            .width('100%')
-            .wordBreak(WordBreak.NORMAL)
-            .textAlign(TextAlign.Start)
-            .copyOption(CopyOptions.LocalDevice)
-            .editMenuOptions(this.textEditMenuOptions(line.text, line.hasStreamingCursor))
-            .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-              this.handleTextSelectionChange(messageId, selectionStart, selectionEnd);
-            })
-        }
-      }, (line: MdLine, index: number) => line.imageSrc.length > 0
-        ? 'img:' + index + ':' + this.imageVersion
-        : (line.table.length > 0
-          ? 'tbl:' + index + ':' + (line.hasStreamingCursor ? '1' : '0') + ':' + JSON.stringify(line.table)
-          : index + ':' + (line.code ? 'c' : (line.bullet ? 'b' : (line.heading ? 'h' : 'p')))
-            + ':' + (line.hasStreamingCursor ? '1' : '0') + ':' + line.text))
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-  }
-
-  @Builder
-  MarkdownTable(rows: string[][], widths: number[], messageId: string = '', streamingTail: boolean = false) {
-    Scroll() {
-      Column() {
-        ForEach(rows, (cells: string[], rowIndex: number) => {
-          Row() {
-            ForEach(cells, (cell: string, columnIndex: number) => {
-              Text(cell)
-                .fontSize(this.fs(14))
-                .fontColor(this.pal().text)
-                .fontWeight(rowIndex === 0 ? FontWeight.Bold : FontWeight.Normal)
-                .width(widths[columnIndex])
-                .padding(8)
-                .wordBreak(WordBreak.BREAK_WORD)
-                .copyOption(CopyOptions.LocalDevice)
-                .editMenuOptions(this.textEditMenuOptions(cell,
-                  streamingTail && rowIndex === rows.length - 1 && columnIndex === cells.length - 1))
-                .onTextSelectionChange((selectionStart: number, selectionEnd: number) => {
-                  this.handleTextSelectionChange(messageId, selectionStart, selectionEnd);
-                })
-            }, (cell: string, columnIndex: number) => columnIndex + ':'
-              + (streamingTail && rowIndex === rows.length - 1 && columnIndex === cells.length - 1 ? '1' : '0')
-              + ':' + cell)
-          }
-          .alignItems(VerticalAlign.Top)
-          .backgroundColor(rowIndex === 0 ? this.pal().inputBg : Color.Transparent)
-          .border({ width: { bottom: 1 }, color: this.pal().border })
-        }, (cells: string[], rowIndex: number) => rowIndex + ':' + JSON.stringify(cells))
-      }
-    }
-    .width('100%')
-    .align(Alignment.Start)
-    .scrollable(ScrollDirection.Horizontal)
-  }
 
   /** 点开图片：全屏查看，双指缩放 / 拖动 / 双击复位。 */
   private openPreview(src: string): void {
     if (!(isRemoteImage(src) && parseHostImage(src) === undefined) && !this.images.has(src)) {
       // 慢链路下 300ms 定时器会落空，改成立即开、overlay 自己显示 loading
-      this.loadMdImage(src);
+      this.loadMdImage(src, true);
     }
     this.previewSrc = src;
     this.previewScale = 1;
@@ -7082,158 +7576,9 @@ struct Index {
     .height('100%')
   }
 
-  /** 文件卡片的类型标签：按链接目标路径的扩展名判断（链接文字可能不是文件名）。 */
-  private fileCardKind(line: MdLine): string {
-    const target: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
-    return fileKindLabel(target !== undefined ? target.path : line.text);
-  }
-
-  /** 本地文件链接：渲染成可点击的文件卡片（图标 + 文件名 + 类型 + 打开）。 */
-  @Builder
-  FileCardRow(line: MdLine) {
-    Row({ space: 10 }) {
-      Column() {
-        Image($r('app.media.ic_file'))
-          .width(18)
-          .height(18)
-          .fillColor(this.pal().primary)
-      }
-      .width(36)
-      .height(36)
-      .borderRadius(8)
-      .backgroundColor(this.pal().inputBg)
-      .justifyContent(FlexAlign.Center)
-
-      Column({ space: 2 }) {
-        Text(line.text)
-          .fontSize(this.fs(14))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.pal().text)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Text(this.fileCardKind(line) + ' · ' + this.tr('点击预览'))
-          .fontSize(this.fs(11))
-          .fontColor(this.pal().text3)
-          .maxLines(1)
-          .width('100%')
-      }
-      .layoutWeight(1)
-      .alignItems(HorizontalAlign.Start)
-
-      Text(this.tr('打开') + ' ›')
-        .fontSize(this.fs(12))
-        .fontColor(this.pal().primary)
-    }
-    .width('100%')
-    .constraintSize({ maxWidth: 460 })
-    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-    .backgroundColor(this.pal().chip)
-    .borderRadius(12)
-    .border({ width: 1, color: this.pal().border })
-    .onClick(() => {
-      const local: LocalFileLink | undefined = parseLocalFileLink(line.linkUrl);
-      if (local !== undefined) {
-        this.openFilePreview(local.path, local.line > 0 ? local.line : 1);
-        this.filePreviewOpen = true;
-      }
-    })
-  }
-
-  /** 消息里的图片：远端链接直接交给 Image，主机本地路径走 workspaceFiles/readBytes。 */
-  @Builder
-  MdImage(line: MdLine) {
-    Column({ space: 4 }) {
-      if (isRemoteImage(line.imageSrc) && parseHostImage(line.imageSrc) === undefined) {
-        Image(line.imageSrc)
-          .width('100%')
-          .constraintSize({ maxHeight: 420 })
-          .objectFit(ImageFit.Contain)
-          .borderRadius(10)
-          .border({ width: 1, color: this.pal().border })
-          .onClick(() => {
-            this.openPreview(line.imageSrc);
-          })
-      } else if (this.images.has(line.imageSrc)) {
-        Image(this.images.pixel(line.imageSrc))
-          .width('100%')
-          .constraintSize({ maxHeight: 420 })
-          .objectFit(ImageFit.Contain)
-          .borderRadius(10)
-          .border({ width: 1, color: this.pal().border })
-          .onClick(() => {
-            this.openPreview(line.imageSrc);
-          })
-      } else if (this.images.errorOf(line.imageSrc).length > 0) {
-        Row({ space: 8 }) {
-          Image($r('app.media.ic_image'))
-            .width(18)
-            .height(18)
-          Column({ space: 2 }) {
-            Text(t('图片加载失败'))
-              .fontSize(12)
-              .fontColor(this.pal().text2)
-            Text(this.images.errorOf(line.imageSrc))
-              .fontSize(10)
-              .fontColor(this.pal().danger)
-              .maxLines(3)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            Text(line.imageSrc)
-              .fontSize(10)
-              .fontColor(this.pal().text3)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-          .layoutWeight(1)
-          .alignItems(HorizontalAlign.Start)
-          Text(t('重试'))
-            .fontSize(11)
-            .fontColor(this.pal().primary)
-            .onClick(() => {
-              this.images.forget(line.imageSrc);
-              this.loadMdImage(line.imageSrc);
-            })
-        }
-        .width('100%')
-        .alignItems(VerticalAlign.Center)
-        .padding({ left: 10, right: 10, top: 10, bottom: 10 })
-        .backgroundColor(this.pal().chip)
-        .borderRadius(10)
-      } else {
-        Row({ space: 8 }) {
-          LoadingProgress()
-            .width(14)
-            .height(14)
-            .color(this.pal().primary)
-          Text(t('图片加载中…'))
-            .fontSize(11)
-            .fontColor(this.pal().text3)
-        }
-        .width('100%')
-        .padding(10)
-        .backgroundColor(this.pal().chip)
-        .borderRadius(10)
-      }
-      if (line.imageAlt.length > 0) {
-        Text(line.imageAlt)
-          .fontSize(10)
-          .fontColor(this.pal().text3)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-      }
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .onAppear(() => {
-      // 已失败的不再自动重试，否则「失败→重建→重新加载」会永远停在“加载中”；重试交给按钮。
-      if (this.images.errorOf(line.imageSrc).length === 0) {
-        this.loadMdImage(line.imageSrc);
-      }
-    })
-  }
 
   /** 懒加载：主机本地路径走 readBytes；Host 127.0.0.1 图片走 loopback；真远端由 Image 自己拉。 */
-  private loadMdImage(src: string): void {
+  private loadMdImage(src: string, explicit: boolean = false): void {
     if (src.length === 0) {
       return;
     }
@@ -7241,6 +7586,7 @@ struct Index {
     if (host === undefined && isRemoteImage(src)) {
       return;
     }
+    if (!explicit && this.images.defer(src)) return;
     if (this.images.has(src) || this.images.isPending(src)) {
       return;
     }
@@ -7589,7 +7935,22 @@ struct Index {
       })
       if (this.reasoningOpen(item)) {
         Column() {
-          this.MarkdownText(item.reasoning, false, item.id)
+          MarkdownView({
+            palette: this.pal(),
+            text: item.reasoning,
+            streaming: false,
+            fontScale: this.textScaleValue,
+            imageVersion: this.imageVersion,
+            imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+            imageDeferred: (src: string) => this.images.defer(src),
+            onLoadImage: (src: string) => { this.loadMdImage(src); },
+            onOpenImage: (src: string) => { this.openPreview(src); },
+            onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+            menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+            onSelectionChange: (start: number, end: number) => {
+              this.handleTextSelectionChange(item.id, start, end);
+            }
+          })
         }
         .width('100%')
         .margin({ left: 17 })
@@ -7626,8 +7987,22 @@ struct Index {
           }
           if (item.text.length > 0 && this.heartbeatBody(item).length > 0) {
             // 巡检心跳：默认只显示可读正文，标签原文折叠起来
-            this.MarkdownText(this.heartbeatOpen(item) ? item.text : this.heartbeatBody(item),
-              item.streaming, item.id)
+            MarkdownView({
+              palette: this.pal(),
+              text: this.heartbeatOpen(item) ? item.text : this.heartbeatBody(item),
+              streaming: item.streaming,
+              fontScale: this.textScaleValue,
+              imageVersion: this.imageVersion,
+              imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+              imageDeferred: (src: string) => this.images.defer(src),
+              onLoadImage: (src: string) => { this.loadMdImage(src); },
+              onOpenImage: (src: string) => { this.openPreview(src); },
+              onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+              menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+              onSelectionChange: (start: number, end: number) => {
+                this.handleTextSelectionChange(item.id, start, end);
+              }
+            })
             Text(this.heartbeatOpen(item) ? this.tr('收起巡检原文') : this.tr('查看巡检原文'))
               .fontSize(this.fs(11))
               .fontColor(this.pal().primary)
@@ -7651,7 +8026,22 @@ struct Index {
             }
             // 长回复先折叠到 18 行，避免一条消息把整屏占满
             if (this.isLongCollapsed(item)) {
-              this.MarkdownText(this.collapseText(this.bubbleText(item)), item.streaming, item.id)
+              MarkdownView({
+                palette: this.pal(),
+                text: this.collapseText(this.bubbleText(item)),
+                streaming: item.streaming,
+                fontScale: this.textScaleValue,
+                imageVersion: this.imageVersion,
+                imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+                imageDeferred: (src: string) => this.images.defer(src),
+                onLoadImage: (src: string) => { this.loadMdImage(src); },
+                onOpenImage: (src: string) => { this.openPreview(src); },
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+                menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+                onSelectionChange: (start: number, end: number) => {
+                  this.handleTextSelectionChange(item.id, start, end);
+                }
+              })
               Text(this.tr('展开全文') + ' · ' + this.textLineCount(item.text) + this.tr(' 行'))
                 .fontSize(this.fs(11))
                 .fontColor(this.pal().primary)
@@ -7663,7 +8053,22 @@ struct Index {
                   this.expandedMessages = this.expandedMessages.concat([item.id]);
                 })
             } else {
-              this.MarkdownText(this.bubbleText(item), item.streaming, item.id)
+              MarkdownView({
+                palette: this.pal(),
+                text: this.bubbleText(item),
+                streaming: item.streaming,
+                fontScale: this.textScaleValue,
+                imageVersion: this.imageVersion,
+                imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
+                imageDeferred: (src: string) => this.images.defer(src),
+                onLoadImage: (src: string) => { this.loadMdImage(src); },
+                onOpenImage: (src: string) => { this.openPreview(src); },
+                onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
+                menuOptions: (text: string, stripCursor?: boolean) => this.textEditMenuOptions(text, stripCursor),
+                onSelectionChange: (start: number, end: number) => {
+                  this.handleTextSelectionChange(item.id, start, end);
+                }
+              })
             }
           }
           if (!item.streaming && item.text.length > 0) {
@@ -8951,19 +9356,85 @@ struct Index {
     .height('100%')
   }
 
-  /** 轨迹条目：只挑工具调用，按 seq 升序。 */
+  /**
+   * 轨迹条目：整个会话按 seq 升序的全部条目（不止工具），再按分类与关键词过滤。
+   * 分类口径对齐 Android chat-trajectory：非 message 的一律归 tool。
+   */
   private trajectoryItems(): ChatItem[] {
-    const out: ChatItem[] = [];
+    const all: ChatItem[] = [];
     for (const item of this.messages) {
-      if (item.kind === 'tool') {
-        out.push(item);
+      if (item.kind === 'notice') {
+        continue;
       }
+      all.push(item);
     }
-    out.sort((a: ChatItem, b: ChatItem) => a.seq - b.seq);
+    all.sort((a: ChatItem, b: ChatItem) => a.seq - b.seq);
+    const query: string = this.trajectoryQuery.trim().toLowerCase();
+    const out: ChatItem[] = [];
+    for (const item of all) {
+      if (this.trajectoryFilter !== 'all' && trajectoryCategory(item) !== this.trajectoryFilter) {
+        continue;
+      }
+      if (query.length > 0
+        && this.trajectoryContent(item).toLowerCase().indexOf(query) < 0) {
+        continue;
+      }
+      out.push(item);
+    }
     return out;
   }
 
-  /** 执行轨迹：整个会话的工具调用时间线，点开可看完整参数。 */
+  /** 一条轨迹条目里参与搜索的文本。 */
+  private trajectoryContent(item: ChatItem): string {
+    if (item.kind === 'tool') {
+      return item.toolName + '\n' + item.summary + '\n' + item.text;
+    }
+    if (item.kind === 'approval') {
+      return item.toolName + '\n' + item.reason;
+    }
+    if (item.kind === 'question') {
+      let joined: string = '';
+      for (const question of item.questions) {
+        joined += question.question + '\n';
+      }
+      return joined;
+    }
+    return item.text + '\n' + item.reasoning;
+  }
+
+  /** 轨迹里的分类标签。 */
+  private trajectoryLabel(item: ChatItem): string {
+    const kind: string = trajectoryCategory(item);
+    if (kind === 'system') {
+      return this.tr('系统');
+    }
+    if (kind === 'user') {
+      return this.tr('用户');
+    }
+    if (kind === 'context') {
+      return this.tr('上下文');
+    }
+    if (kind === 'assistant') {
+      return this.tr('助手');
+    }
+    return this.tr('工具');
+  }
+
+  /** 条目预览：消息取正文，工具取名称+摘要。 */
+  private trajectoryPreview(item: ChatItem): string {
+    if (item.kind === 'tool') {
+      return item.summary.length > 0 ? item.summary : item.toolName;
+    }
+    if (item.kind === 'approval') {
+      return item.reason.length > 0 ? item.reason : item.toolName;
+    }
+    if (item.kind === 'question') {
+      return item.questions.length > 0 ? item.questions[0].question : '';
+    }
+    return item.text;
+  }
+
+  /** 执行轨迹：搜索 + 分类 tab + 全部条目（对齐 Android chat-trajectory）。 */
   @Builder
   TrajectoryOverlay() {
     Column() {
@@ -8972,75 +9443,139 @@ struct Index {
         title: this.tr('执行轨迹'),
         onBack: () => { this.trajectoryOpen = false; }
       })
-        Scroll() {
-          Column({ space: 8 }) {
-            ForEach(this.trajectoryItems(), (item: ChatItem) => {
-              Row({ space: 10 }) {
-                Column()
-                  .width(2)
-                  .height(34)
-                  .borderRadius(1)
-                  .backgroundColor(item.toolState === 'failed'
-                    ? 'rgba(248,87,73,0.55)' : this.pal().border)
-                Column({ space: 3 }) {
-                  Row({ space: 6 }) {
-                    Text(item.toolName.length > 0 ? item.toolName : this.tr('工具'))
-                      .fontSize(this.fs(13))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.pal().text)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    Text(item.toolState === 'failed' ? this.tr('失败')
-                      : (item.toolState === 'running' ? this.tr('运行中') : this.tr('完成')))
-                      .fontSize(this.fs(10))
-                      .fontColor(item.toolState === 'failed' ? this.pal().danger
-                        : (item.toolState === 'running' ? this.pal().primary : this.pal().text3))
-                  }
-                  .width('100%')
-                  if (item.summary.length > 0) {
-                    Text(item.summary)
-                      .fontSize(this.fs(11))
-                      .fontColor(this.pal().text2)
-                      .maxLines(2)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                  if (item.text.length > 0) {
-                    Text(item.text)
-                      .fontSize(this.fs(10))
-                      .fontColor(this.pal().text3)
-                      .fontFamily('monospace')
-                      .maxLines(3)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  }
-                }
-                .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start)
-              }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-              .backgroundColor(this.pal().card)
-              .borderRadius(12)
-              .border({ width: 1, color: this.pal().border })
-            }, (item: ChatItem) => 'traj-' + item.id + '-' + item.rev)
-            if (this.trajectoryItems().length === 0) {
-              Text(this.tr('本次会话还没有工具调用'))
-                .fontSize(this.fs(12))
-                .fontColor(this.pal().text3)
-                .padding({ top: 12, bottom: 12 })
-            }
-          }
-          .width('100%')
+      // 搜索框
+      Row({ space: 8 }) {
+        Image($r('app.media.ic_search_sessions'))
+          .width(16).height(16).fillColor(this.pal().text3)
+        TextInput({ text: this.trajectoryQuery, placeholder: this.tr('搜索消息、工具或轮次') })
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(this.fs(13))
+          .backgroundColor(Color.Transparent)
+          .fontColor(this.pal().text)
+          .placeholderColor(this.pal().text3)
+          .onChange((value: string) => { this.trajectoryQuery = value; })
+        if (this.trajectoryQuery.length > 0) {
+          Image($r('app.media.ic_close'))
+            .width(16).height(16).fillColor(this.pal().text3)
+            .onClick(() => { this.trajectoryQuery = ''; })
         }
-        .layoutWeight(1)
-        .scrollable(ScrollDirection.Vertical)
-        .scrollBar(BarState.Auto)
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12 })
+      .backgroundColor(this.pal().inputBg)
+      .borderRadius(12)
+      .margin({ top: 4, bottom: 8 })
+      // 分类 tab
+      Scroll() {
+        Row({ space: 18 }) {
+          ForEach(TRAJECTORY_FILTERS, (key: string) => {
+            Column({ space: 5 }) {
+              Text(this.trajectoryFilterLabel(key))
+                .fontSize(this.fs(14))
+                .fontWeight(this.trajectoryFilter === key ? FontWeight.Bold : FontWeight.Normal)
+                .fontColor(this.trajectoryFilter === key ? this.pal().text : this.pal().text2)
+              Column()
+                .width(20).height(2.5).borderRadius(2)
+                .backgroundColor(this.trajectoryFilter === key ? this.pal().primary : Color.Transparent)
+            }
+            .padding({ top: 4 })
+            .accessibilityText(this.trajectoryFilterLabel(key))
+            .onClick(() => { this.trajectoryFilter = key; })
+          }, (key: string) => key)
+        }
+        .padding({ left: 2, right: 2 })
+      }
+      .width('100%')
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .margin({ bottom: 8 })
+      Scroll() {
+        Column({ space: 8 }) {
+          Text(this.tr('仅显示已加载的消息；加载更早记录可扩展轨迹。'))
+            .fontSize(this.fs(11))
+            .fontColor(this.pal().text3)
+            .width('100%')
+            .padding({ top: 4, bottom: 2 })
+          ForEach(this.trajectoryItems(), (item: ChatItem) => {
+            this.TrajectoryRow(item)
+          }, (item: ChatItem) => 'traj-' + item.id + '-' + item.rev)
+          if (this.trajectoryItems().length === 0) {
+            Text(this.tr('没有匹配的条目'))
+              .fontSize(this.fs(12))
+              .fontColor(this.pal().text3)
+              .padding({ top: 20, bottom: 20 })
+          }
+        }
         .width('100%')
+      }
+      .layoutWeight(1)
+      .scrollable(ScrollDirection.Vertical)
+      .scrollBar(BarState.Auto)
+      .width('100%')
     }
     .width('100%')
     .height('100%')
     .padding({ left: 16, right: 16 })
     .backgroundColor(this.pal().bg)
   }
+
+  private trajectoryFilterLabel(key: string): string {
+    switch (key) {
+      case 'system': return this.tr('系统');
+      case 'user': return this.tr('用户');
+      case 'context': return this.tr('上下文');
+      case 'assistant': return this.tr('助手');
+      case 'tool': return this.tr('工具');
+      default: return this.tr('全部');
+    }
+  }
+
+  /** 一条轨迹条目：分类标签 + 时间 + 预览，点击展开全文。 */
+  @Builder
+  TrajectoryRow(item: ChatItem) {
+    Column({ space: 6 }) {
+      Row({ space: 6 }) {
+        Text(this.trajectoryLabel(item))
+          .fontSize(this.fs(11))
+          .fontColor(this.pal().text2)
+        Blank()
+        if (item.timestamp > 0) {
+          Text(formatClock(item.timestamp))
+            .fontSize(this.fs(10))
+            .fontColor(this.pal().text3)
+        }
+        Image($r('app.media.ic_chevron_right'))
+          .width(14).height(14).fillColor(this.pal().text3)
+      }
+      .width('100%')
+      Text(this.trajectoryPreview(item).length > 0 ? this.trajectoryPreview(item) : this.tr('无文本'))
+        .fontSize(this.fs(12))
+        .fontColor(this.pal().text)
+        .width('100%')
+        .maxLines(this.isTrajectoryExpanded(item) ? 60 : 4)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .copyOption(CopyOptions.LocalDevice)
+    }
+    .width('100%')
+    .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+    .backgroundColor(this.pal().card)
+    .borderRadius(12)
+    .border({ width: 1, color: this.pal().border })
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => {
+      if (this.isTrajectoryExpanded(item)) {
+        this.trajectoryExpanded = this.trajectoryExpanded.filter((id: string) => id !== item.id);
+      } else {
+        this.trajectoryExpanded = this.trajectoryExpanded.concat([item.id]);
+      }
+    })
+  }
+
+  private isTrajectoryExpanded(item: ChatItem): boolean {
+    return this.trajectoryExpanded.indexOf(item.id) >= 0;
+  }
+
 
   /** 当前会话里搜消息：命中片段列表，点一条滚过去。 */
   private inSessionHits(): ChatItem[] {
@@ -9704,115 +10239,30 @@ function questionOutcomeLabel(outcome: string): string {
 }
 
 
-/** 消息图片的小缓存：按 src 存解码好的 PixelMap，失败也记下来避免反复请求。 */
-class MarkdownImageCache {
-  private pixels: Map<string, PixelMap> = new Map<string, PixelMap>();
-  private failures: Map<string, string> = new Map<string, string>();
-  private pending: Map<string, ImageLoad> = new Map<string, ImageLoad>();
-
-  has(key: string): boolean {
-    return this.pixels.has(key);
-  }
-
-  /** 调用方先用 has() 判过；这里取不到就是逻辑错误，直接抛出去暴露。 */
-  pixel(key: string): PixelMap {
-    const hit: PixelMap | undefined = this.pixels.get(key);
-    if (hit === undefined) {
-      throw new Error('image not cached: ' + key);
-    }
-    return hit;
-  }
-
-  errorOf(key: string): string {
-    const hit: string | undefined = this.failures.get(key);
-    return hit === undefined ? '' : hit;
-  }
-
-  isPending(key: string): boolean {
-    return this.pending.has(key);
-  }
-
-  markPending(key: string, task: ImageLoad): void {
-    this.pending.set(key, task);
-  }
-
-  cancelPending(): void {
-    this.pending.forEach((task: ImageLoad) => task.cancel());
-    this.pending.clear();
-  }
-
-  put(key: string, pixel: PixelMap): void {
-    this.pending.delete(key);
-    this.failures.delete(key);
-    this.pixels.set(key, pixel);
-    // LRU：一张手机截图解码后约 8~10MB，长会话里不设上限会吃满内存
-    while (this.pixels.size > 20) {
-      const oldest: string | undefined = this.pixels.keys().next().value;
-      if (oldest === undefined || oldest === key) {
-        break;
-      }
-      this.pixels.delete(oldest);
-    }
-  }
-
-  fail(key: string, reason: string): void {
-    this.pending.delete(key);
-    this.failures.set(key, reason);
-  }
-
-  forget(key: string): void {
-    this.pending.delete(key);
-    this.failures.delete(key);
-    this.pixels.delete(key);
-  }
-}
-
 /** 本地图片以 data URI 交给 Image / 预览层，省掉一次 PixelMap 编解码。 */
 function imageDataUri(base64: string): string {
   return base64.startsWith('data:') ? base64 : 'data:image/jpeg;base64,' + base64;
 }
 
-function isRemoteImage(src: string): boolean {
-  return src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:');
-}
-
-/** Host 本机图片地址（如 rinko 的 http://127.0.0.1:<port>/...），须经 loopback 通道拉取。 */
-class HostImageTarget {
-  port: number = 0;
-  path: string = '';
-}
-
-function parseHostImage(src: string): HostImageTarget | undefined {
-  const prefix: string = 'http://';
-  if (!src.startsWith(prefix)) {
-    return undefined;
+/** `dsh-session:` 里的会话 id 是 base64url 编码的 JSON 字符串；解不出来就当坏链接。 */
+function decodeSessionLink(href: string): string {
+  const prefix: string = 'dsh-session:';
+  if (!href.toLowerCase().startsWith(prefix)) {
+    return '';
   }
-  const rest: string = src.substring(prefix.length);
-  const slash: number = rest.indexOf('/');
-  if (slash < 0) {
-    return undefined;
+  const encoded: string = href.substring(prefix.length).trim();
+  if (encoded.length === 0) {
+    return '';
   }
-  const hostPort: string = rest.substring(0, slash);
-  const colon: number = hostPort.lastIndexOf(':');
-  if (colon < 0) {
-    return undefined;
+  try {
+    const base64: string = encoded.split('-').join('+').split('_').join('/');
+    const bytes: Uint8Array = new util.Base64Helper().decodeSync(base64);
+    const json: string = util.TextDecoder.create('utf-8').decodeToString(bytes);
+    const parsed: Object | null = JSON.parse(json) as Object | null;
+    return typeof parsed === 'string' && parsed.length > 0 ? parsed : '';
+  } catch (error) {
+    return '';
   }
-  const host: string = hostPort.substring(0, colon);
-  if (host !== '127.0.0.1' && host !== 'localhost') {
-    return undefined;
-  }
-  const portText: string = hostPort.substring(colon + 1);
-  if (!/^\d+$/.test(portText)) {
-    return undefined;
-  }
-  const port: number = Number(portText);
-  if (port < 1024 || port > 65535) {
-    return undefined;
-  }
-  const target: HostImageTarget = new HostImageTarget();
-  target.port = port;
-  target.path = '/' + rest.substring(slash + 1);
-  return target;
 }
 
 /** base64 → PixelMap；主机 readBytes 给的是标准 base64。 */
@@ -9890,6 +10340,23 @@ function dayDividerLabel(timestamp: number, english: boolean): string {
 }
 
 /** 取工作区路径的末段，作为会话行的目录提示。 */
+/** 两个工作区路径是否指向同一处：忽略结尾分隔符与重复分隔符。 */
+function sameWorkspacePath(left: string, right: string): boolean {
+  const normalize = (value: string): string => {
+    let out: string = value.trim();
+    while (out.length > 1 && (out.endsWith('/') || out.endsWith('\\'))) {
+      out = out.substring(0, out.length - 1);
+    }
+    const unc: boolean = /^[/\\]{2}/u.test(out);
+    return (unc ? '/' : '') + out.replace(/[/\\]+/gu, '/');
+  };
+  const a: string = normalize(left);
+  const b: string = normalize(right);
+  // Windows 主机不区分大小写；Linux/macOS 区分，统一小写会把两个不同目录并成一个。
+  const windowsStyle: boolean = /^[a-zA-Z]:[\\/]/u.test(a) || a.startsWith('//');
+  return windowsStyle ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 function cwdTail(cwd: string): string {
   if (cwd.length === 0) {
     return '';
@@ -9907,423 +10374,4 @@ function formatClock(timestamp: number): string {
   const hh: string = date.getHours() < 10 ? '0' + date.getHours() : '' + date.getHours();
   const mm: string = date.getMinutes() < 10 ? '0' + date.getMinutes() : '' + date.getMinutes();
   return hh + ':' + mm;
-}
-
-/** 文件卡片的类型标签：按扩展名给一个可读名称（中英通用，不走 I18n）。 */
-function fileKindLabel(name: string): string {
-  const dot: number = name.lastIndexOf('.');
-  const ext: string = dot >= 0 ? name.substring(dot + 1).toLowerCase() : '';
-  if (ext === 'md' || ext === 'markdown') {
-    return 'Markdown';
-  }
-  if (ext === 'txt') {
-    return 'Text';
-  }
-  if (ext === 'json' || ext === 'json5') {
-    return 'JSON';
-  }
-  if (ext === 'log') {
-    return 'Log';
-  }
-  if (ext === 'csv') {
-    return 'CSV';
-  }
-  if (ext === 'html' || ext === 'htm') {
-    return 'HTML';
-  }
-  if (ext === 'pdf') {
-    return 'PDF';
-  }
-  const codeExts: string[] = ['ts', 'tsx', 'js', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cc', 'cpp',
-    'h', 'hpp', 'cs', 'css', 'sh', 'bash', 'ps1', 'bat', 'xml', 'sql', 'yml', 'yaml', 'toml', 'ini'];
-  if (codeExts.indexOf(ext) >= 0) {
-    return 'Code';
-  }
-  return ext.length > 0 ? ext.toUpperCase() : 'File';
-}
-
-class MdLine {
-  text: string = '';
-  code: boolean = false;
-  heading: boolean = false;
-  bullet: boolean = false;
-  /** 非空表示这一行是图片，值是 markdown 里的 src。 */
-  imageSrc: string = '';
-  imageAlt: string = '';
-  /** 非空表示这一行整行就是一个链接。 */
-  linkUrl: string = '';
-  /** true 表示这一行渲染成可点击的文件卡片（本地文件链接）。 */
-  fileCard: boolean = false;
-  table: string[][] = [];
-  columnWidths: number[] = [];
-  hasStreamingCursor: boolean = false;
-}
-
-/** 一行里切出来的片段：要么是文字，要么是一张图。 */
-class MdSegment {
-  text: string = '';
-  imageSrc: string = '';
-  imageAlt: string = '';
-  isImage: boolean = false;
-}
-
-/** 把一行里的 ![](src) 逐个切出来，其余当文字。 */
-function splitMdImages(body: string): MdSegment[] {
-  const out: MdSegment[] = [];
-  let cursor: number = 0;
-  while (cursor < body.length) {
-    const start: number = body.indexOf('![', cursor);
-    if (start < 0) {
-      break;
-    }
-    const labelEnd: number = body.indexOf('](', start + 2);
-    if (labelEnd < 0) {
-      break;
-    }
-    const urlEnd: number = body.indexOf(')', labelEnd + 2);
-    if (urlEnd < 0) {
-      break;
-    }
-    let src: string = body.substring(labelEnd + 2, urlEnd).trim();
-    // CommonMark 允许用尖括号包住地址（如 `![alt](<C:\path with spaces.png>)`）；
-    // 去掉尖括号，否则后续会把 `<...>` 整串当成主机路径去读。
-    if (src.startsWith('<') && src.endsWith('>')) {
-      src = src.substring(1, src.length - 1).trim();
-    }
-    if (src.length === 0) {
-      cursor = urlEnd + 1;
-      continue;
-    }
-    const before: string = body.substring(cursor, start).trim();
-    if (before.length > 0) {
-      const textSeg: MdSegment = new MdSegment();
-      textSeg.text = before;
-      out.push(textSeg);
-    }
-    const imageSeg: MdSegment = new MdSegment();
-    imageSeg.isImage = true;
-    imageSeg.imageSrc = src;
-    imageSeg.imageAlt = body.substring(start + 2, labelEnd).trim();
-    out.push(imageSeg);
-    cursor = urlEnd + 1;
-  }
-  const rest: string = body.substring(cursor).trim();
-  if (rest.length > 0) {
-    const textSeg: MdSegment = new MdSegment();
-    textSeg.text = rest;
-    out.push(textSeg);
-  }
-  return out;
-}
-
-/** 保留转义竖线，只用未转义的竖线分列。 */
-function markdownTableCells(line: string): string[] {
-  const body: string = line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '');
-  return body.split(/(?<!\\)\|/).map((cell: string) => cell.trim().replace(/\\\|/g, '|'));
-}
-
-function appendMarkdownTableRow(table: MdLine, cells: string[]): void {
-  const row: string[] = [];
-  for (let column: number = 0; column < table.columnWidths.length; column++) {
-    const cell: string = (cells[column] ?? '').replace(/`|\*\*|__/g, '');
-    const measured: number = cell.replace(/[^\x00-\x7F]/g, 'xx').length * 7 + 16;
-    table.columnWidths[column] = Math.max(table.columnWidths[column], Math.min(260, measured));
-    row.push(cell);
-  }
-  table.table.push(row);
-}
-
-/** 把 Markdown 拆成可渲染的行，并去掉会裸露的标记符号。 */
-/** CommonMark 允许 `[x](<path>)` / `![x](<path>)`：地址外层尖括号要去掉。 */
-function stripLinkBrackets(url: string): string {
-  const trimmed: string = url.trim();
-  if (trimmed.length > 2 && trimmed.startsWith('<') && trimmed.endsWith('>')) {
-    return trimmed.substring(1, trimmed.length - 1).trim();
-  }
-  return trimmed;
-}
-
-/** 正文里的裸本地文件路径：`<D:/x/a.html>` 或 `D:\x\a.html`（必须带扩展名）。 */
-class BarePathHit {
-  start: number = 0;
-  end: number = 0;
-  url: string = '';
-  name: string = '';
-}
-
-class LinkTextRange {
-  start: number = 0;
-  end: number = 0;
-}
-
-/** 已有 URL / Markdown 链接覆盖的文本范围：这些范围里的内容不能再当成裸本地路径。 */
-function protectedLinkRanges(text: string): LinkTextRange[] {
-  const ranges: LinkTextRange[] = [];
-  const markdown: RegExp = /\[[^\]]+\]\((<[^>\n]+>|[^)\s]+)\)/g;
-  let md: RegExpExecArray | null = markdown.exec(text);
-  while (md !== null) {
-    const range: LinkTextRange = new LinkTextRange();
-    range.start = md.index;
-    range.end = md.index + md[0].length;
-    ranges.push(range);
-    md = markdown.exec(text);
-  }
-  const url: RegExp = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s<>"'`，。；、（）]+/g;
-  let u: RegExpExecArray | null = url.exec(text);
-  while (u !== null) {
-    const range: LinkTextRange = new LinkTextRange();
-    range.start = u.index;
-    range.end = u.index + u[0].length;
-    ranges.push(range);
-    u = url.exec(text);
-  }
-  return ranges;
-}
-
-function inProtectedLinkRange(ranges: LinkTextRange[], start: number, end: number): boolean {
-  for (const range of ranges) {
-    if (start < range.end && end > range.start) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function findBareLocalPaths(text: string): BarePathHit[] {
-  const out: BarePathHit[] = [];
-  // 盘符左边界：URL 的 https://… 里最后一个 s 不能当成 S: 盘符。
-  const protectedRanges: LinkTextRange[] = protectedLinkRanges(text);
-  const pattern: RegExp = /<((?:[A-Za-z]:[\\/]|\/)[^<>\n]+)>|(?<![A-Za-z0-9])([A-Za-z]:[\\/][^\s，。；、（）()<>"'“”‘’]+)/g;
-  let match: RegExpExecArray | null = pattern.exec(text);
-  while (match !== null) {
-    const wrapped: boolean = match[1] !== undefined;
-    const url: string = wrapped ? match[1] : match[2];
-    if (inProtectedLinkRange(protectedRanges, match.index, match.index + match[0].length)) {
-      match = pattern.exec(text);
-      continue;
-    }
-    const barePath: string = url.replace(/:\d+(?::\d+)?$/, '');
-    const dot: number = barePath.lastIndexOf('.');
-    const slash: number = Math.max(barePath.lastIndexOf('/'), barePath.lastIndexOf('\\'));
-    const hasExt: boolean = dot > slash && /^[A-Za-z0-9]{1,10}$/.test(barePath.substring(dot + 1));
-    if (hasExt && parseLocalFileLink(url) !== undefined) {
-      let start: number = match.index;
-      let end: number = match.index + match[0].length;
-      // 连包裹它的括号一起去掉，避免留下空括号。
-      const before: string = start > 0 ? text.substring(start - 1, start) : '';
-      const after: string = end < text.length ? text.substring(end, end + 1) : '';
-      if ((before === '（' && after === '）') || (before === '(' && after === ')')) {
-        start -= 1;
-        end += 1;
-      }
-      const hit: BarePathHit = new BarePathHit();
-      hit.start = start;
-      hit.end = end;
-      hit.url = url;
-      hit.name = slash >= 0 ? barePath.substring(slash + 1) : barePath;
-      out.push(hit);
-    }
-    match = pattern.exec(text);
-  }
-  return out;
-}
-
-/** 行内代码（`...`）中的路径/链接是示例，不应当成可打开的文件。先替换成占位符，解析完再还原。 */
-class CodeSpanShield {
-  text: string = '';
-  values: string[] = [];
-}
-
-function protectCodeSpans(text: string): CodeSpanShield {
-  const shield: CodeSpanShield = new CodeSpanShield();
-  let result: string = '';
-  let cursor: number = 0;
-  let index: number = 0;
-  while (cursor < text.length) {
-    const open: number = text.indexOf('`', cursor);
-    if (open < 0) {
-      result += text.substring(cursor);
-      break;
-    }
-    const close: number = text.indexOf('`', open + 1);
-    if (close < 0) {
-      result += text.substring(cursor);
-      break;
-    }
-    result += text.substring(cursor, open);
-    shield.values.push(text.substring(open + 1, close));
-    result += '\uE000' + index + '\uE001';
-    index += 1;
-    cursor = close + 1;
-  }
-  shield.text = result;
-  return shield;
-}
-
-function restoreCodeSpans(lines: MdLine[], from: number, shield: CodeSpanShield): void {
-  if (shield.values.length === 0) {
-    return;
-  }
-  for (let i = from; i < lines.length; i++) {
-    let value: string = lines[i].text;
-    for (let j = 0; j < shield.values.length; j++) {
-      value = value.split('\uE000' + j + '\uE001').join(shield.values[j]);
-    }
-    lines[i].text = value;
-  }
-}
-
-function markdownLines(source: string, streaming: boolean = false): MdLine[] {
-  const out: MdLine[] = [];
-  const effectiveSource: string = streaming ? source + STREAMING_CURSOR : source;
-  const raw: string[] = effectiveSource.split(String.fromCharCode(10));
-  const lastRawIndex: number = raw.length - 1;
-  let inCode: boolean = false;
-  for (let index: number = 0; index < raw.length; index++) {
-    const line: string = raw[index].trimEnd();
-    if (line.trim().startsWith('```')) {
-      inCode = !inCode;
-      continue;
-    }
-    if (inCode) {
-      if (line.length > 0) {
-        const code: MdLine = new MdLine();
-        code.text = line;
-        code.code = true;
-        code.hasStreamingCursor = streaming && index === lastRawIndex;
-        out.push(code);
-      }
-      continue;
-    }
-    if (line.trim().length === 0) {
-      continue;
-    }
-    if (index + 1 < raw.length && /(?<!\\)\|/.test(line)) {
-      const header: string[] = markdownTableCells(line);
-      const divider: string[] = markdownTableCells(raw[index + 1]);
-      if (header.length === divider.length && divider.every((cell: string) => /^:?-+:?$/.test(cell))) {
-        const table: MdLine = new MdLine();
-        table.columnWidths = header.map(() => 96);
-        appendMarkdownTableRow(table, header);
-        index++;
-        while (index + 1 < raw.length && /(?<!\\)\|/.test(raw[index + 1])
-          && !raw[index + 1].trimStart().startsWith('```')) {
-          index++;
-          appendMarkdownTableRow(table, markdownTableCells(raw[index]));
-        }
-        table.hasStreamingCursor = streaming && index === lastRawIndex;
-        out.push(table);
-        continue;
-      }
-    }
-    const entry: MdLine = new MdLine();
-    let body: string = line.trim();
-    if (body.startsWith('### ')) {
-      entry.heading = true;
-      body = body.substring(4);
-    } else if (body.startsWith('## ')) {
-      entry.heading = true;
-      body = body.substring(3);
-    } else if (body.startsWith('# ')) {
-      entry.heading = true;
-      body = body.substring(2);
-    } else if (body.startsWith('- ') || body.startsWith('* ')) {
-      entry.bullet = true;
-      body = body.substring(2);
-    }
-    const codeShield: CodeSpanShield = protectCodeSpans(body);
-    body = codeShield.text;
-    body = body.split('**').join('');
-    body = body.split('__').join('');
-    // 图片单独出行：文字段沿用当前标记（标题/列表），图片段单独成行
-    const segments: MdSegment[] = splitMdImages(body);
-    if (segments.length === 0) {
-      continue;
-    }
-    const pushedStart: number = out.length;
-    for (const segment of segments) {
-      if (segment.isImage) {
-        const imageLine: MdLine = new MdLine();
-        imageLine.imageSrc = segment.imageSrc;
-        imageLine.imageAlt = segment.imageAlt;
-        out.push(imageLine);
-        continue;
-      }
-      const textLine: MdLine = new MdLine();
-      textLine.heading = entry.heading;
-      textLine.bullet = entry.bullet;
-      // 本地文件链接渲染成文件卡片；普通链接保持「整行可点 / 行内降级」两种旧行为。
-      const wholeLink: RegExpMatchArray | null = segment.text.match(/^\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)$/);
-      if (wholeLink !== null) {
-        const wholeUrl: string = stripLinkBrackets(wholeLink[2]);
-        if (parseLocalFileLink(wholeUrl) !== undefined) {
-          const card: MdLine = new MdLine();
-          card.fileCard = true;
-          card.linkUrl = wholeUrl;
-          card.text = wholeLink[1];
-          out.push(card);
-          continue;
-        }
-        textLine.linkUrl = wholeUrl;
-        textLine.text = wholeLink[1];
-      } else {
-        const inlineLink: RegExpMatchArray | null = segment.text.match(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/);
-        if (inlineLink !== null && parseLocalFileLink(stripLinkBrackets(inlineLink[2])) !== undefined) {
-          const before: string = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g, '$1');
-          if (before.length > 0) {
-            textLine.text = before;
-            out.push(textLine);
-          }
-          const card: MdLine = new MdLine();
-          card.fileCard = true;
-          card.linkUrl = stripLinkBrackets(inlineLink[2]);
-          card.text = inlineLink[1];
-          out.push(card);
-          continue;
-        }
-        // 正文里直接写出的本地路径（如「打开 HTML（<D:/x/index.html>）」）也识别成文件卡片。
-        const bareHits: BarePathHit[] = findBareLocalPaths(segment.text);
-        if (bareHits.length > 0) {
-          let cursor: number = 0;
-          let firstText: boolean = true;
-          for (const hit of bareHits) {
-            const beforeText: string = segment.text.substring(cursor, hit.start).trim();
-            if (beforeText.length > 0) {
-              const partLine: MdLine = new MdLine();
-              if (firstText) {
-                partLine.heading = entry.heading;
-                partLine.bullet = entry.bullet;
-              }
-              partLine.text = beforeText;
-              out.push(partLine);
-              firstText = false;
-            }
-            const card: MdLine = new MdLine();
-            card.fileCard = true;
-            card.linkUrl = hit.url;
-            card.text = hit.name;
-            out.push(card);
-            cursor = hit.end;
-          }
-          const tail: string = segment.text.substring(cursor).trim();
-          if (tail.length > 0) {
-            const tailLine: MdLine = new MdLine();
-            tailLine.text = tail;
-            out.push(tailLine);
-          }
-          continue;
-        }
-        textLine.text = segment.text.replace(/\[([^\]]+)\]\((<[^>\n]+>|[^)\s]+)\)/g,
-          (match: string, label: string, url: string) => `${label}（${url}）`);
-      }
-      if (textLine.text.length > 0) {
-        out.push(textLine);
-      }
-    }
-    restoreCodeSpans(out, pushedStart, codeShield);
-    if (streaming && index === lastRawIndex && out.length > pushedStart) {
-      out[out.length - 1].hasStreamingCursor = true;
-    }
-  }
-  return out;
 }
