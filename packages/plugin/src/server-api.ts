@@ -98,6 +98,8 @@ export class HostServerApi {
   private credentials?: ServerCredentials
   private credentialsPromise?: Promise<ServerCredentials>
   private credentialsEpoch = 0
+  // A failed unlink must not put a rejected route back in the next dial.
+  private bypassHostGatewayCache = false
   private harnessVersion?: string
   private readonly lifetime = new AbortController()
 
@@ -736,15 +738,21 @@ export class HostServerApi {
     return parseAuthorizedPeer(result)
   }
 
-  async discoverHostGateway(identity: HostIdentity): Promise<string | undefined> {
+  async discoverHostGateway(identity: HostIdentity): Promise<{ origin: string; source: 'cache' | 'discovery' } | undefined> {
     this.bindIdentity(identity)
-    const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
-    if (cached) return cached.origin === this.baseUrl ? undefined : cached.origin
-    const route = await this.discoverGateway('/api/v1/routing/host')
-    if (route) {
-      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin).catch(() => undefined)
+    if (!this.bypassHostGatewayCache) {
+      const cached = await this.store.cachedGateway(this.baseUrl, identity.deviceId)
+      if (cached) return { origin: cached.origin, source: 'cache' }
     }
-    return route?.origin === this.baseUrl ? undefined : route?.origin
+    const route = await this.discoverGateway('/api/v1/routing/host')
+    if (!route) return undefined
+    try {
+      await this.store.saveGateway(this.baseUrl, identity.deviceId, route.lane, route.origin)
+      this.bypassHostGatewayCache = false
+    } catch {
+      this.bypassHostGatewayCache = true
+    }
+    return { origin: route.origin, source: 'discovery' }
   }
 
   protected async discoverGateway(path: string, signal?: AbortSignal): Promise<GatewayRoute | undefined> {
@@ -766,7 +774,10 @@ export class HostServerApi {
     return gateway
   }
 
-  forgetHostGateway(): Promise<void> { return this.store.forgetGateway() }
+  forgetHostGateway(): Promise<void> {
+    this.bypassHostGatewayCache = true
+    return this.store.forgetGateway()
+  }
 
   async turnCredentials(connectionId: string, gatewayBaseUrl = this.baseUrl): Promise<RtcIceServer[]> {
     const result = await this.request<{ iceServers?: unknown }>(

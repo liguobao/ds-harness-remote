@@ -16,6 +16,32 @@ const cleanupContract1 = async () => {
 afterEach(cleanupContract1)
 
 describe('HostServerApi', () => {
+  it('bypasses an undeletable gateway across failed discovery and failed writes until a new route is saved', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-host-bypass-'))
+    directories.push(directory)
+    const store = new ServerCredentialStore(directory)
+    const identity = hostIdentity()
+    const primary = 'https://account.example'
+    const origin = 'https://replacement.example'
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+    await store.saveGateway(primary, identity.deviceId, 'standard', 'https://old.example')
+    const route = { lane: 'standard', apiBaseUrl: origin, deviceWsUrl: 'wss://replacement.example/ws/v1/connect' }
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(errorJson('CONNECTION_FAILED', 'unavailable', 503))
+      .mockResolvedValueOnce(json(route)).mockResolvedValueOnce(json(route))
+    const api = new HostServerApi(primary, store, fetcher)
+    vi.spyOn(store, 'forgetGateway').mockRejectedValueOnce(new Error('unlink failed'))
+    vi.spyOn(store, 'saveGateway').mockRejectedValueOnce(new Error('write failed'))
+    try {
+      await expect(api.forgetHostGateway()).rejects.toThrow('unlink failed')
+      await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503 })
+      expect(await api.discoverHostGateway(identity)).toEqual({ origin, source: 'discovery' })
+      expect(await api.discoverHostGateway(identity)).toEqual({ origin, source: 'discovery' })
+      expect(await api.discoverHostGateway(identity)).toEqual({ origin, source: 'cache' })
+      expect(fetcher).toHaveBeenCalledTimes(3)
+    } finally { api.close() }
+  })
+
   it('discovers on the issuing server, scopes TURN to Pro and falls back only for a missing route', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dsh-host-discovery-'))
     directories.push(directory)
@@ -36,12 +62,12 @@ describe('HostServerApi', () => {
       .mockResolvedValueOnce(json({ ...route('https://other.example'), deviceWsUrl: 'wss://other.example:9443/ws/v1/connect' }))
     await store.saveGateway(primary, identity.deviceId, 'pro') // Legacy lane-only cache must be rediscovered.
     const api = new HostServerApi(primary, store, fetcher)
-    expect(await api.discoverHostGateway(identity)).toBe(pro)
+    expect(await api.discoverHostGateway(identity)).toEqual({ origin: pro, source: 'discovery' })
     const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
-    expect(await restarted.discoverHostGateway(identity)).toBe(pro)
+    expect(await restarted.discoverHostGateway(identity)).toEqual({ origin: pro, source: 'cache' })
     await api.turnCredentials('connection', pro)
     const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
-    try { expect(await restarted.discoverHostGateway(identity)).toBe(moved) }
+    try { expect(await restarted.discoverHostGateway(identity)).toEqual({ origin: moved, source: 'discovery' }) }
     finally { clock.mockRestore() }
     await api.forgetHostGateway()
     expect(await api.discoverHostGateway(identity)).toBeUndefined()
@@ -199,13 +225,13 @@ describe('HostServerApi', () => {
     const client = new ClientServerApi(primary, store, fetcher)
     client.bindIdentity(identity)
     try {
-      expect(await host.discoverHostGateway(identity)).toBeUndefined()
-      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: primary, source: 'discovery' })
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: primary, source: 'cache' })
       expect(fetcher).toHaveBeenCalledTimes(1)
       await host.forgetHostGateway()
-      expect(await host.discoverHostGateway(identity)).toBe(gateway)
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: gateway, source: 'discovery' })
       const restarted = new HostServerApi(primary, new ServerCredentialStore(directory), fetcher)
-      try { expect(await restarted.discoverHostGateway(identity)).toBe(gateway) } finally { restarted.close() }
+      try { expect(await restarted.discoverHostGateway(identity)).toEqual({ origin: gateway, source: 'cache' }) } finally { restarted.close() }
       const origin = await client.discoverPeerGateway('target')
       expect(origin).toBe(gateway)
       await client.turnCredentials('conn', origin)
@@ -213,7 +239,7 @@ describe('HostServerApi', () => {
       expect(await client.discoverPeerGateway('target')).toBe(gateway)
       const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 301_000)
       try {
-        expect(await host.discoverHostGateway(identity)).toBeUndefined()
+        expect(await host.discoverHostGateway(identity)).toEqual({ origin: primary, source: 'discovery' })
         fetcher.mockResolvedValueOnce(json({ lane: 'standard' }))
         expect(await client.discoverPeerGateway('target')).toBe(primary)
       } finally { clock.mockRestore() }
@@ -242,16 +268,16 @@ describe('HostServerApi', () => {
     const client = new ClientServerApi(primary, store, fetcher)
     client.bindIdentity(identity)
     try {
-      expect(await host.discoverHostGateway(identity)).toBe(shared('gw03').apiBaseUrl)
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: shared('gw03').apiBaseUrl, source: 'discovery' })
       const origin = await client.discoverPeerGateway('target')
       expect(origin).toBe(shared('gw03').apiBaseUrl)
       await client.turnCredentials('connection', origin)
       expect(fetcher.mock.calls[2]?.[0]).toBe(origin + '/api/v1/turn/credentials?connection_id=connection')
-      expect(await host.discoverHostGateway(identity)).toBe(origin)
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin, source: 'cache' })
       await host.forgetHostGateway()
-      expect(await host.discoverHostGateway(identity)).toBe(shared('gw06').apiBaseUrl)
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: shared('gw06').apiBaseUrl, source: 'discovery' })
       await host.forgetHostGateway()
-      expect(await host.discoverHostGateway(identity)).toBeUndefined()
+      expect(await host.discoverHostGateway(identity)).toEqual({ origin: primary, source: 'discovery' })
       client.forgetPeerGateway('target', origin)
       for (const invalid of [
         { ...shared('gw01'), gatewayId: '' }, { ...shared('gw01'), lane: 'pro' },

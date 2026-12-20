@@ -76418,6 +76418,8 @@ var HostServerApi = class {
   credentials;
   credentialsPromise;
   credentialsEpoch = 0;
+  // A failed unlink must not put a rejected route back in the next dial.
+  bypassHostGatewayCache = false;
   harnessVersion;
   lifetime = new AbortController();
   bindIdentity(identity3) {
@@ -76950,13 +76952,19 @@ var HostServerApi = class {
   }
   async discoverHostGateway(identity3) {
     this.bindIdentity(identity3);
-    const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
-    if (cached2) return cached2.origin === this.baseUrl ? void 0 : cached2.origin;
-    const route = await this.discoverGateway("/api/v1/routing/host");
-    if (route) {
-      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route.lane, route.origin).catch(() => void 0);
+    if (!this.bypassHostGatewayCache) {
+      const cached2 = await this.store.cachedGateway(this.baseUrl, identity3.deviceId);
+      if (cached2) return { origin: cached2.origin, source: "cache" };
     }
-    return route?.origin === this.baseUrl ? void 0 : route?.origin;
+    const route = await this.discoverGateway("/api/v1/routing/host");
+    if (!route) return void 0;
+    try {
+      await this.store.saveGateway(this.baseUrl, identity3.deviceId, route.lane, route.origin);
+      this.bypassHostGatewayCache = false;
+    } catch {
+      this.bypassHostGatewayCache = true;
+    }
+    return { origin: route.origin, source: "discovery" };
   }
   async discoverGateway(path, signal) {
     let route;
@@ -76975,6 +76983,7 @@ var HostServerApi = class {
     return gateway;
   }
   forgetHostGateway() {
+    this.bypassHostGatewayCache = true;
     return this.store.forgetGateway();
   }
   async turnCredentials(connectionId, gatewayBaseUrl = this.baseUrl) {
@@ -79884,7 +79893,7 @@ var AdaptiveTransport = class extends BaseTransport {
   }
   controlLost(error62, diagnostic) {
     if (diagnostic.closeCode === 1013 && diagnostic.closeReason === "rediscover gateway") {
-      this.failConnection(error62, { ...diagnostic, rediscoverGateway: true });
+      this.failConnection(Object.assign(error62, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true });
       return;
     }
     const dataPlaneAlive = this.dataMode === "webrtc" ? this.rtc?.getStats().connected === true : this.dataReady && this.dataSocket?.readyState === WebSocket.OPEN || this.isUpgradedLegActive?.() === true;
@@ -88125,8 +88134,12 @@ async function connectPreferredTransport(create, signal) {
       });
       candidates.set(attempt, transport);
       let ready = false;
-      unsubscribes.push(transport.onClose(() => {
-        if (ready) race.failed(attempt);
+      unsubscribes.push(transport.onClose((error62) => {
+        if (finished || lifetime2.signal.aborted) return;
+        if (error62 && "rediscoverGateway" in error62 && error62.rediscoverGateway === true) {
+          fatal = error62;
+          lifetime2.abort();
+        } else if (ready) race.failed(attempt);
       }));
       void transport.connect().then(() => {
         if (finished || lifetime2.signal.aborted) return;
@@ -88142,7 +88155,7 @@ async function connectPreferredTransport(create, signal) {
       }).catch((error62) => {
         if (finished || lifetime2.signal.aborted) return;
         const candidateFailed = ["RTC_NEGOTIATION_FAILED", "TRANSPORT_SETUP_FAILED"].includes(error62?.code) || error62?.code === "TRANSPORT_CLOSED" && error62?.retryable === true;
-        if (!candidateFailed) {
+        if (error62?.rediscoverGateway === true || !candidateFailed) {
           fatal = error62;
           lifetime2.abort();
           return;
@@ -88161,6 +88174,7 @@ async function connectPreferredTransport(create, signal) {
   try {
     try {
       chosen = (await race.result).value;
+      if (fatal) throw fatal;
       signal?.throwIfAborted();
       if (!chosen.getStats().connected) throw new Error("Selected RTC closed");
       succeeded = true;
@@ -132491,10 +132505,13 @@ var HostServerConnection = class {
   }
   async run() {
     this.authRecoveryAttempted = false;
+    let retryAfterDisconnect = false;
     while (!this.stopped) {
       try {
-        await this.connectOnce();
+        await this.connectOnce(retryAfterDisconnect);
+        retryAfterDisconnect = !this.reconnectRequested;
       } catch (error62) {
+        retryAfterDisconnect = false;
         if (this.stopped) return;
         const code = errorCode4(error62);
         if (code === "CREDENTIALS_REFRESHED") continue;
@@ -132538,15 +132555,18 @@ var HostServerConnection = class {
       if (!this.config.reconnect.enabled) return;
       await this.waitBeforeRetry();
       if (this.reconnectRequested) {
+        retryAfterDisconnect = false;
         this.reconnectRequested = false;
         continue;
       }
     }
   }
-  async connectOnce() {
+  async connectOnce(retryAfterDisconnect) {
     this.failedCredentialRevision = await this.readStoredAuthorizationRevision();
-    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl;
+    const route = await this.api.discoverHostGateway(this.identity);
+    const gatewayBaseUrl = route?.origin ?? this.api.baseUrl;
     if (this.stopped) return;
+    const retryCached = retryAfterDisconnect && route?.source === "cache" && gatewayBaseUrl === this.gatewayBaseUrl;
     if (this.gatewayBaseUrl !== void 0 && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels();
     this.gatewayBaseUrl = gatewayBaseUrl;
     const credentials = await this.api.authenticate(this.identity);
@@ -132617,7 +132637,7 @@ var HostServerConnection = class {
         }
         const preserve = this.config.reconnect.enabled && !this.stopped && !this.reconnectRequested && (error62 === void 0 ? retainOnClose : isRetryable(error62)) && !invalidControl && !TERMINAL_AUTH_ERRORS.has(this.terminalError ?? "") && [...this.tunnels.values()].some((tunnel) => tunnel.lease?.canDetach());
         const cleanup = preserve ? Promise.all([...this.tunnels.values()].filter((tunnel) => !tunnel.lease?.canDetach()).map((tunnel) => this.dropTunnel(tunnel.connectionId))) : this.dropTunnels();
-        const invalidate = reroute || !acknowledged && !this.stopped && error62 !== void 0 ? this.api.forgetHostGateway() : Promise.resolve();
+        const invalidate = reroute || !acknowledged && !this.stopped && isGatewayHandshakeFailure(error62) ? this.api.forgetHostGateway() : Promise.resolve();
         void Promise.allSettled([invalidate, cleanup]).finally(() => error62 === void 0 ? resolve13() : reject(error62));
       };
       let forceDrainWake;
@@ -132796,7 +132816,7 @@ var HostServerConnection = class {
         }, timeoutMs);
         livenessTimer.unref?.();
       };
-      upgradeTimer = setTimeout(() => closeSocket(4001, "upgrade timeout"), 3e4);
+      upgradeTimer = setTimeout(() => closeSocket(4001, "upgrade timeout"), retryCached ? 1e4 : 3e4);
       upgradeTimer.unref?.();
       socket.onopen = () => {
         if (settled || closing || this.socket !== socket) return;
@@ -134158,6 +134178,13 @@ var ControlConnectionError = class extends Error {
   closeCode;
   reason;
 };
+function isGatewayHandshakeFailure(error62) {
+  if (!(error62 instanceof ControlConnectionError) || error62.code !== "CONNECTION_FAILED") return false;
+  if (error62.phase === "ws_upgrade" && error62.reason?.startsWith("http_")) {
+    return error62.reason !== "http_429" && error62.reason !== "http_401" && error62.reason !== "http_403";
+  }
+  return (error62.phase === "ws_upgrade" || error62.phase === "ws_hello") && error62.closeCode !== 4008 && error62.closeCode !== 4012;
+}
 var KNOWN_CONTROL_CLOSE_REASONS = {
   "server shutdown": "server_shutdown",
   "heartbeat timeout": "heartbeat_timeout",

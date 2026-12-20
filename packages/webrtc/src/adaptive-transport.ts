@@ -659,7 +659,8 @@ export class AdaptiveTransport extends BaseTransport {
   private controlLost(error: Error, diagnostic: AdaptiveDisconnectDiagnostic): void {
     if (diagnostic.closeCode === 1013 && diagnostic.closeReason === 'rediscover gateway') {
       // A lease can recover on the same gateway only. Let the App resolve the next endpoint.
-      this.failConnection(error, { ...diagnostic, rediscoverGateway: true })
+      // Before establishment connect() rejects without an onDisconnect callback.
+      this.failConnection(Object.assign(error, { rediscoverGateway: true }), { ...diagnostic, rediscoverGateway: true })
       return
     }
     const dataPlaneAlive = this.dataMode === 'webrtc'

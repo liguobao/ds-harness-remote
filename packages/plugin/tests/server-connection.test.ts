@@ -49,9 +49,95 @@ class FakeWebSocket {
 }
 
 describe('HostServerConnection', () => {
+  it('limits only the cached reconnect upgrade and keeps the full jitter before rediscovery', async () => {
+    vi.useFakeTimers()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const sockets: FakeWebSocket[] = []
+    const origin = 'https://gateway.example'
+    const api = {
+      baseUrl: 'https://server.example',
+      discoverHostGateway: vi.fn()
+        .mockResolvedValueOnce({ origin, source: 'cache' })
+        .mockResolvedValueOnce({ origin, source: 'cache' })
+        .mockResolvedValue({ origin, source: 'discovery' }),
+      forgetHostGateway: vi.fn(async () => {}),
+      authenticate: async () => ({ accessToken: 'token' }),
+    }
+    const server = new HostServerConnection(
+      { ...config(), reconnect: { enabled: true, initialDelayMs: 1, maxDelayMs: 30_000, jitter: 0 } },
+      { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+      {} as IdentityStore, api as unknown as HostServerApi,
+      { close: async () => {} } as unknown as ConnectionController, logger(),
+      () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket },
+    )
+    try {
+      server.start()
+      await vi.advanceTimersByTimeAsync(29_999)
+      sockets[0]!.open()
+      sockets[0]!.receive(createControlFrame('hello.ack', helloAck('before-loss')))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(server.isOnline()).toBe(true)
+      sockets[0]!.close(1006)
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(sockets).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets).toHaveLength(2)
+      await vi.advanceTimersByTimeAsync(9_999)
+      expect(api.forgetHostGateway).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(api.forgetHostGateway).toHaveBeenCalledOnce()
+      expect(sockets[1]!.readyState).toBe(3)
+      await vi.advanceTimersByTimeAsync(14_999)
+      expect(api.discoverHostGateway).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(sockets).toHaveLength(3)
+      // A fresh assignment may point at the same origin. Its normal budget still applies.
+      await vi.advanceTimersByTimeAsync(29_999)
+      expect(sockets[2]!.readyState).toBe(0)
+      sockets[2]!.open()
+      sockets[2]!.receive(createControlFrame('hello.ack', helloAck('after-loss')))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(server.isOnline()).toBe(true)
+    } finally { await server.stop(); random.mockRestore(); vi.useRealTimers() }
+  })
+
+  it('invalidates a failed gateway without mistaking authentication or limits for routing failures', async () => {
+    await runScenarios([
+      { name: 'HTTP 503', status: 503, forget: true },
+      { name: 'HTTP 429', status: 429, forget: false },
+      { name: 'explicit redirect', code: 1013, reason: 'rediscover gateway', forget: true },
+      { name: 'hello rate limit', code: 4007, forget: false },
+      { name: 'credential refresh', code: 4002, forget: false },
+      { name: 'replaced', code: 4003, forget: false },
+      { name: 'unsupported version', code: 4011, forget: false },
+    ].map(row => ({ name: row.name, run: async () => {
+      vi.useFakeTimers()
+      const socket = new FakeWebSocket()
+      const api = {
+        baseUrl: 'https://server.example', discoverHostGateway: async () => undefined,
+        authenticate: async () => ({ accessToken: 'token' }),
+        refreshCredentials: vi.fn(async () => {}), forgetHostGateway: vi.fn(async () => {}),
+      }
+      const server = new HostServerConnection(
+        config(), { schemaVersion: 1, deviceId: 'host', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
+        {} as IdentityStore, api as unknown as HostServerApi,
+        { close: async () => {} } as unknown as ConnectionController, logger(), () => socket,
+      )
+      try {
+        server.start()
+        await vi.advanceTimersByTimeAsync(0)
+        if (row.status) socket.onerror?.({ error: new Error('Unexpected server response: ' + row.status) })
+        else { socket.open(); socket.close(row.code, row.reason) }
+        await vi.advanceTimersByTimeAsync(0)
+        expect(api.forgetHostGateway).toHaveBeenCalledTimes(row.forget ? 1 : 0)
+        expect(api.refreshCredentials).toHaveBeenCalledTimes(row.code === 4002 ? 1 : 0)
+      } finally { await server.stop(); vi.useRealTimers() }
+    } })))
+  })
+
   it('rediscovers before reconnecting and follows a changed assignment with the same identity', async () => {
     const primary = 'https://test-dsh.r2049.cn'
-    const discover = vi.fn().mockResolvedValueOnce('https://test-pro.r2049.cn').mockResolvedValueOnce(undefined)
+    const discover = vi.fn().mockResolvedValueOnce({ origin: 'https://test-pro.r2049.cn', source: 'cache' }).mockResolvedValueOnce(undefined)
     const forgetHostGateway = vi.fn(async () => {})
     const api = { baseUrl: primary, forgetHostGateway, discoverHostGateway: discover, authenticate: async () => ({ accessToken: 'token' }) }
     const sockets: FakeWebSocket[] = []
@@ -1345,8 +1431,12 @@ describe('HostServerConnection', () => {
     // Hosted Server shutdown closes with 4001/'server shutdown'; apps/server
     // uses 4009. Both must retain because the reason string is the semantic
     // key; the label only names the row.
-    await runScenarios(['supported Server', 'rolled-back Server', 'recovery rejected', 'legacy recovery rejected', 'expired access token', 'Server unavailable', '4009 shutdown', '4001 shutdown', '4009 heartbeat timeout'].map(name => ({ name, run: async () => {
+    await runScenarios(['supported Server', 'rolled-back Server', 'recovery rejected', 'legacy recovery rejected', 'expired access token', 'Server unavailable', 'new gateway after 503', '4009 shutdown', '4001 shutdown', '4009 heartbeat timeout'].map(name => ({ name, run: async () => {
     const sockets: FakeWebSocket[] = []
+    const forgetHostGateway = vi.fn(async () => {})
+    const changeGateway = name === 'new gateway after 503'
+    const discoverHostGateway = async () => changeGateway && forgetHostGateway.mock.calls.length > 0
+      ? { origin: 'https://replacement.example', source: 'discovery' } : undefined
     const rtc = { close: vi.fn(async () => undefined) }
     const channel = { close: vi.fn(async () => undefined) }
     const cfg = config()
@@ -1356,7 +1446,7 @@ describe('HostServerConnection', () => {
       { ...cfg, forceRelay: false, reconnect: { ...cfg.reconnect, enabled: true, initialDelayMs: 20, maxDelayMs: 120 } },
       { schemaVersion: 1, deviceId: 'host-rtc', name: 'Host', fingerprint: 'HOST', ...generateKeyPair() },
       { trustedPeer: vi.fn() } as unknown as IdentityStore,
-      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway: async () => {}, discoverHostGateway: async () => undefined, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })), refreshCredentials: vi.fn(async () => undefined) } as unknown as HostServerApi,
+      { baseUrl: 'https://dsh.r2049.cn', forgetHostGateway, discoverHostGateway, authenticate: vi.fn(async () => ({ accessToken: 'access-token' })), refreshCredentials: vi.fn(async () => undefined) } as unknown as HostServerApi,
       { close: vi.fn(async () => undefined) } as unknown as ConnectionController,
       logger(),
       () => { const socket = new FakeWebSocket(); sockets.push(socket); return socket },
@@ -1383,15 +1473,17 @@ describe('HostServerConnection', () => {
       expect(rtc.close).not.toHaveBeenCalled()
       expect(channel.close).not.toHaveBeenCalled()
       const next = sockets[1]!
-      if (name === 'Server unavailable') {
-        next.close(1006, 'offline')
+      const unavailable = name === 'Server unavailable' || changeGateway
+      if (unavailable) {
+        if (changeGateway) next.onerror?.({ error: new Error('Unexpected server response: 503') })
+        else next.close(1006, 'offline')
         await vi.waitFor(() => expect(sockets).toHaveLength(3))
-        expect(rtc.close).not.toHaveBeenCalled()
-        expect(channel.close).not.toHaveBeenCalled()
+        expect(rtc.close).toHaveBeenCalledTimes(changeGateway ? 1 : 0)
+        expect(channel.close).toHaveBeenCalledTimes(changeGateway ? 1 : 0)
       }
-      const reconnect = name === 'Server unavailable' ? sockets[2]! : next
+      const reconnect = unavailable ? sockets[2]! : next
       reconnect.open()
-      expect(JSON.parse(reconnect.sent[0]!).payload.recoveryTickets).toEqual(['confirmed'])
+      expect(JSON.parse(reconnect.sent[0]!).payload.recoveryTickets).toEqual(changeGateway ? undefined : ['confirmed'])
       if (name === 'rolled-back Server' || name === 'recovery rejected' || name === 'legacy recovery rejected' || name === 'expired access token') {
         // Keep each row's historical (code, reason) pair: 'legacy recovery
         // rejected' is 4002 + a distinct reason, not a shutdown.
@@ -1411,7 +1503,8 @@ describe('HostServerConnection', () => {
         reconnect.receive(createControlFrame('hello.ack', { ...helloAck('recovered'), capabilities: ['transport.p2p', 'transport.webrtc.resume.v1'] }))
       }
       await vi.waitFor(() => expect(server.isOnline()).toBe(true))
-      expect(internals.tunnels.size).toBe(['rolled-back Server', 'recovery rejected', 'legacy recovery rejected'].includes(name) ? 0 : 1)
+      expect(internals.tunnels.size).toBe(changeGateway || ['rolled-back Server', 'recovery rejected', 'legacy recovery rejected'].includes(name) ? 0 : 1)
+      expect(forgetHostGateway).toHaveBeenCalledTimes(unavailable ? 1 : 0)
     } finally {
       await server.stop()
       lease.stop()

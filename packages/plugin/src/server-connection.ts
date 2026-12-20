@@ -246,10 +246,13 @@ export class HostServerConnection {
 
   private async run(): Promise<void> {
     this.authRecoveryAttempted = false
+    let retryAfterDisconnect = false
     while (!this.stopped) {
       try {
-        await this.connectOnce()
+        await this.connectOnce(retryAfterDisconnect)
+        retryAfterDisconnect = !this.reconnectRequested
       } catch (error) {
+        retryAfterDisconnect = false
         if (this.stopped) return
         const code = errorCode(error)
         if (code === 'CREDENTIALS_REFRESHED') continue
@@ -303,16 +306,20 @@ export class HostServerConnection {
       // turn into a tight reconnect loop either.
       await this.waitBeforeRetry()
       if (this.reconnectRequested) {
+        retryAfterDisconnect = false
         this.reconnectRequested = false
         continue
       }
     }
   }
 
-  private async connectOnce(): Promise<void> {
+  private async connectOnce(retryAfterDisconnect: boolean): Promise<void> {
     this.failedCredentialRevision = await this.readStoredAuthorizationRevision()
-    const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl
+    const route = await this.api.discoverHostGateway(this.identity)
+    const gatewayBaseUrl = route?.origin ?? this.api.baseUrl
     if (this.stopped) return
+    // Only shorten the first automatic retry of a previously online, cached endpoint.
+    const retryCached = retryAfterDisconnect && route?.source === 'cache' && gatewayBaseUrl === this.gatewayBaseUrl
     if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
     this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
@@ -394,7 +401,7 @@ export class HostServerConnection {
         const cleanup = preserve
           ? Promise.all([...this.tunnels.values()].filter(tunnel => !tunnel.lease?.canDetach()).map(tunnel => this.dropTunnel(tunnel.connectionId)))
           : this.dropTunnels()
-        const invalidate = reroute || (!acknowledged && !this.stopped && error !== undefined)
+        const invalidate = reroute || (!acknowledged && !this.stopped && isGatewayHandshakeFailure(error))
           ? this.api.forgetHostGateway() : Promise.resolve()
         void Promise.allSettled([invalidate, cleanup]).finally(() => error === undefined ? resolve() : reject(error))
       }
@@ -593,7 +600,7 @@ export class HostServerConnection {
         }, timeoutMs)
         ;(livenessTimer as { unref?: () => void }).unref?.()
       }
-      upgradeTimer = setTimeout(() => closeSocket(4001, 'upgrade timeout'), 30_000)
+      upgradeTimer = setTimeout(() => closeSocket(4001, 'upgrade timeout'), retryCached ? 10_000 : 30_000)
       ;(upgradeTimer as { unref?: () => void }).unref?.()
       socket.onopen = () => {
         if (settled || closing || this.socket !== socket) return
@@ -2154,6 +2161,17 @@ class ControlConnectionError extends Error {
     this.closeCode = meta.closeCode
     this.reason = meta.reason
   }
+}
+
+// Authentication, recovery-ticket rejection, throttling and protocol errors do
+// not invalidate a working route. Explicit rediscovery is handled separately.
+function isGatewayHandshakeFailure(error: Error | undefined): boolean {
+  if (!(error instanceof ControlConnectionError) || error.code !== 'CONNECTION_FAILED') return false
+  if (error.phase === 'ws_upgrade' && error.reason?.startsWith('http_')) {
+    return error.reason !== 'http_429' && error.reason !== 'http_401' && error.reason !== 'http_403'
+  }
+  return (error.phase === 'ws_upgrade' || error.phase === 'ws_hello')
+    && error.closeCode !== 4008 && error.closeCode !== 4012
 }
 
 const KNOWN_CONTROL_CLOSE_REASONS: Readonly<Record<string, string>> = {

@@ -3,19 +3,19 @@ import { connectPreferredTransport } from '../src/preferred-connection.js'
 import type { AdaptiveTransport, AdaptiveTransportOptions } from '@ds-harness-remote/webrtc'
 
 it('selects compatible independent connections with bounded waits and cleans up every loser', async () => {
-  for (const scenario of ['direct-first', 'turn-first', 'turn-window', 'both-failed', 'legacy', 'cancel', 'auth-error', 'deadline', 'standby-closed', 'standby-timeout', 'long-config'] as const) {
+  for (const scenario of ['direct-first', 'turn-first', 'turn-window', 'both-failed', 'legacy', 'cancel', 'auth-error', 'deadline', 'standby-closed', 'standby-timeout', 'standby-redirect', 'long-config'] as const) {
     vi.useFakeTimers()
     const abort = new AbortController()
     const legs = new Map<string, any>()
     const create = vi.fn((attempt: string, hooks: Partial<AdaptiveTransportOptions>) => {
       let resolve!: () => void, reject!: (error: Error) => void
       const ready = new Promise<void>((yes, no) => { resolve = yes; reject = no })
-      const handlers = new Set<() => void>()
+      const handlers = new Set<(error?: Error) => void>()
       const leg = { hooks, resolve, reject, open: true,
         connect: () => attempt === 'relay' ? Promise.resolve() : ready,
         getStats: () => ({ connected: leg.open, mode: attempt === 'direct' ? 'P2P' : attempt === 'turn' ? 'TURN' : 'Relay' }),
-        close: vi.fn(async () => { leg.open = false; for (const cb of handlers) cb() }),
-        onClose: (cb: () => void) => { handlers.add(cb); return () => handlers.delete(cb) },
+        close: vi.fn(async (error?: Error) => { leg.open = false; for (const cb of handlers) cb(error) }),
+        onClose: (cb: (error?: Error) => void) => { handlers.add(cb); return () => handlers.delete(cb) },
       }
       legs.set(attempt, leg)
       return leg as unknown as AdaptiveTransport
@@ -39,8 +39,18 @@ it('selects compatible independent connections with bounded waits and cleans up 
       if (scenario === 'auth-error') direct.reject(new Error('Unauthorized'))
       if (scenario === 'deadline') await vi.advanceTimersByTimeAsync(25000)
       if (scenario === 'standby-closed') { turn.resolve(); await vi.advanceTimersByTimeAsync(0); await turn.close(); await vi.advanceTimersByTimeAsync(3000); expect(chosen).toBeUndefined(); direct.resolve() }
+      if (scenario === 'standby-redirect') {
+        turn.resolve()
+        await vi.advanceTimersByTimeAsync(0)
+        await turn.close(Object.assign(new Error('redirect'), { rediscoverGateway: true }))
+        direct.resolve()
+      }
       await result
       if (scenario === 'auth-error') expect(chosen).toBe('Unauthorized')
+      else if (scenario === 'standby-redirect') {
+        expect(chosen).toBe('redirect')
+        expect(legs.has('relay')).toBe(false)
+      }
       else if (scenario === 'cancel') expect(typeof chosen).toBe('string')
       else expect(chosen, scenario).toBe(legs.get(['both-failed', 'deadline'].includes(scenario) ? 'relay' : ['turn-window', 'legacy'].includes(scenario) ? 'turn' : 'direct'))
       for (const leg of legs.values()) if (leg !== chosen) expect(leg.close, scenario).toHaveBeenCalled()

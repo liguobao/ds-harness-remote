@@ -45,7 +45,13 @@ WebSocket: wss://{serverHost}/ws/v1/connect
 
 切换 Server 时，不得把旧 Server 的账号 token、设备 token、deviceId 或账号授权状态发送给新 Server。建议按规范化后的 `serverUrl` 隔离本地凭证和设备身份。
 
-Host 在缓存未命中时向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`，附带 `X-DSH-Shared-Gateway: 1` 表示支持共享节点。Client 按目标 Host 查询 `GET /api/v1/routing/hosts/{id}`。普通和 Pro 线路均使用 Server 下发的地址。跨站网关需要 HTTPS 和同主机、同端口的 WSS 路径 `/ws/v1/connect`。普通线路可带 `gatewayId`，客户端不根据 ID 推导域名。旧版普通线路省略端点时沿用配置地址。Host 按 Server 和设备在本地保存已验证的地址，忽略只有线路类型的旧缓存。桌面 Client 在当前身份的内存中按 Host 保存。两种线路都缓存 5 分钟，命中不续期。收到 `1013 / rediscover gateway` 或握手失败时清除相应缓存，下一次建连重新发现。控制 WebSocket 和该连接的 TURN 凭据请求使用选中的 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
+Host 在缓存未命中时向配置的 `serverUrl` 请求 `GET /api/v1/routing/host`，附带 `X-DSH-Shared-Gateway: 1` 表示支持共享节点。Client 按目标 Host 查询 `GET /api/v1/routing/hosts/{id}`。普通和 Pro 线路均使用 Server 下发的地址。跨站网关需要 HTTPS 和同主机、同端口的 WSS 路径 `/ws/v1/connect`。普通线路可带 `gatewayId`，客户端不根据 ID 推导域名。旧版普通线路省略端点时沿用配置地址。Host 按 Server 和设备在本地保存已验证的地址，忽略只有线路类型的旧缓存。桌面 Client 在当前身份的内存中按 Host 保存。两种线路都缓存 5 分钟，命中不续期。
+
+Host 在 WebSocket 建连超时、网关不可达或收到 `1013 / rediscover gateway` 时使旧地址失效。即使删除本地缓存失败，当前进程也会跳过旧记录，直到成功保存新地址。认证刷新、恢复票据被拒、身份替换和限流本身不触发 Host 重新发现。已上线的 Host 断线后，首次自动重连若命中同一网关的缓存，Upgrade 超时为 10 秒。首次启动或重新发现后仍为 30 秒，Upgrade 成功后另给 hello 10 秒。
+
+桌面 Client 建连时收到精确的 `1013 / rediscover gateway` 会结束该地址上的候选连接，清除对应 Host 的缓存。普通 ICE 协商失败仍按原有顺序尝试其他传输。Host 和桌面 Client 的自动重连均保留原有随机退避。
+
+控制 WebSocket 和该连接的 TURN 凭据请求使用选中的 Gateway。身份、注册、设备查询及凭据刷新仍归属原 Server。线路改变后重新建立会话，旧 Gateway 的恢复票据仅可在原线路使用。
 
 ## 3. 账号登录
 
