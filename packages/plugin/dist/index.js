@@ -138279,7 +138279,15 @@ var onceDecision = external_exports.discriminatedUnion("kind", [
 ]);
 var hiveRequest = external_exports.discriminatedUnion("op", [
   ...roomRequests,
-  external_exports.object({ op: external_exports.literal("list"), only: external_exports.array(hiveKey).max(64).optional(), lang, refresh: external_exports.boolean().optional() }).strict(),
+  // Go sends discovery hints. Remote only lists ready backends and never scans PATH or WSL.
+  external_exports.object({
+    op: external_exports.literal("list"),
+    only: external_exports.array(hiveKey).max(64).optional(),
+    lang,
+    refresh: external_exports.boolean().optional(),
+    mode: external_exports.enum(["fast", "full"]).optional(),
+    wsl: external_exports.boolean().optional()
+  }).strict(),
   external_exports.object({ op: external_exports.literal("sessions"), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
   external_exports.object({
     op: external_exports.literal("preview"),

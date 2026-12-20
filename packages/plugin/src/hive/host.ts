@@ -30,7 +30,9 @@ const onceDecision = z.discriminatedUnion('kind', [
 ])
 const hiveRequest = z.discriminatedUnion('op', [
   ...roomRequests,
-  z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional() }).strict(),
+  // Go sends discovery hints. Remote only lists ready backends and never scans PATH or WSL.
+  z.object({ op: z.literal('list'), only: z.array(hiveKey).max(64).optional(), lang, refresh: z.boolean().optional(),
+    mode: z.enum(['fast', 'full']).optional(), wsl: z.boolean().optional() }).strict(),
   z.object({ op: z.literal('sessions'), backend: agentId, lang, cwd: hiveFolder.optional() }).strict(),
   z.object({ op: z.literal('preview'), backend: agentId, sessionId: hiveKey, cwd: hiveFolder.optional(),
     limit: z.number().int().positive().optional() }).strict(),

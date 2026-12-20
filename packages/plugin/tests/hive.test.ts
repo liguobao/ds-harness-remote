@@ -41,6 +41,9 @@ describe('DSH Go Hive', () => {
       { name: 'full access guest', request: { op: 'room-open', agents: ['claude', 'codex@guest'], text: 'x', modes: { 'codex@guest': 'full-access' } } },
       { name: 'full access ACP', request: { op: 'open', backend: 'claude', mode: 'full-access', feed: true, target: { kind: 'create' } } },
       { name: 'operator command', request: { op: 'install', backend: 'codex' } },
+      { name: 'invalid scan mode', request: { op: 'list', mode: 'auto' } },
+      { name: 'invalid WSL flag', request: { op: 'list', wsl: 'false' } },
+      { name: 'unknown scan field', request: { op: 'list', mode: 'fast', path: '/other' } },
       { name: 'unconfigured adapter', request: { op: 'open', backend: 'acp:unknown', feed: true, target: { kind: 'create' } } },
       { name: 'foreign node', request: { op: 'frames', node: 'other', frames: [['close', 1]] } },
     ].map(({ name, request }) => ({ name, run: async () => {
@@ -51,6 +54,25 @@ describe('DSH Go Hive', () => {
     expect(on.codex.call).not.toHaveBeenCalled()
     expect(on.acp.call).not.toHaveBeenCalled()
     expect(on.acp.callHive).not.toHaveBeenCalled()
+  })
+
+  it('answers Go discovery hints from ready backends without probing the host', async () => {
+    const { bridge, gateway, codex, acp } = fixture()
+    await runScenarios([
+      { name: 'initial scan', args: { mode: 'fast', lang: 'zh', refresh: true }, ids: ['codex', 'claude'] },
+      { name: 'single backend', args: { only: ['codex'], wsl: false }, ids: ['codex'] },
+      { name: 'full scan', args: { mode: 'full', only: ['claude', 'unknown'] }, ids: ['claude'] },
+      { name: 'WSL only', args: { only: [], wsl: true }, ids: [] },
+    ].map(({ name, args, ids }) => ({ name, run: async () => {
+      expect(await bridge.call(call({ op: 'list', ...args }))).toMatchObject({
+        ok: true, value: { ok: true, result: { backends: ids.map(id => ({ id, installed: true })), live: [] } },
+      })
+    } })))
+    expect(gateway.invoke).not.toHaveBeenCalled()
+    expect(codex.call).not.toHaveBeenCalled()
+    expect(acp.call).not.toHaveBeenCalled()
+    expect(acp.callHive).not.toHaveBeenCalled()
+    await bridge.closeAll()
   })
 
   it('reports rejected sends without leaking values, arbitrary keys or operation names', async () => {
