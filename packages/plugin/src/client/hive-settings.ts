@@ -39,10 +39,8 @@ export function createHiveRoomList(React: ClientReact) {
     const hostLabel = (agent: HiveMember) => {
       const externalName = agent.hostName === 'Remote' ? undefined : agent.hostName
       const name = agent.external ? externalName || agent.hostId : hostName
-      const source = t(agent.external ? 'hiveExternal' : 'local')
       const title = agent.external && externalName ? `${externalName} · ${agent.hostId}` : name
-      return h('span', { className: 'dshRemoteAcpImplementation', title },
-        source, name && ' · ', name && h('bdi', null, name))
+      return h('bdi', { className: 'dshRemoteAcpImplementation', title }, name || '—')
     }
 
     const modePicker = (room: HiveRoomView, agent: HiveMember) => {
