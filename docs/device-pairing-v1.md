@@ -12,7 +12,8 @@ Host 是 DS Harness 插件，不要求 CLI。验证码不向 Host API、通知�
 
 ## 数据与兼容性
 
-- 新 Host、新手机共同配对：创建随机 `dsh-device:<UUID>` 内部账号，`account_kind=device_only`，无密码。
+- 自部署 Server（`apps/server`）只接受部署者配置的 `DSH_SERVER_ACCOUNT`。Host 和手机至少一端须已登记在该账号下且未被撤销。新 Host 可以展示二维码，但两端均未登记时，`claim` 返回 HTTP 403 `PAIRING_REQUIRED`，不签发验证码。写入授权前再次核验，包括升级前已领取验证码或待完成登记的会话。成功签发的凭据只使用 `accountKind=standard`。旧 `device_only` 身份不能继续使用，也不会转入该账号。
+- 仅独立完整 Server 允许新 Host 与新手机直接配对，创建随机 `dsh-device:<UUID>` 内部账号，`account_kind=device_only`，无密码。
 - 一端已经登记：沿用该端所有者；另一端新设备归入同一内部账号，但只创建本次 Host—手机关系。
 - 双端已有相同所有者：只明确授权本次关系。若这对关系此前撤销，本次重新扫码和验证码确认才允许恢复这一对；其他撤销关系不恢复。
 - 双端属于不同内部账号：终态失败 `PAIRING_ACCOUNT_CONFLICT`，不合并账号、不转移设备。手机端不得静默覆盖自己已有的其他账号凭证。
@@ -180,7 +181,7 @@ POST /api/v1/device-pairing/sessions/{id}/mobile/status
 - `cancelled` / `expired`：终态。
 - `completed`：持有对应侧身份才能取得该侧 credentials，绝不返回另一侧 Token。
 
-完成后的 `credentials`：
+完成后的 `credentials`（以下为独立完整 Server 的 `device_only` 示例）
 
 ```json
 {
@@ -263,7 +264,9 @@ limit 1～100。DELETE 撤销本设备与目标设备的这一条关系，不删
 | 409 | PAIRING_NOT_CLAIMED / PAIRING_CLOSED | 查询状态，终态则重新扫码 |
 | 409 | PAIRING_ATTEMPT_USED | 禁止改码重试，恢复原提交或重新扫码 |
 | 409 | PAIRING_DEVICE_CONFLICT | 身份已撤销/冲突，不复活旧身份 |
-| 403 | WEB_ACCESS_DENIED / DEVICE_SCOPE_REQUIRED / PAIRING_REQUIRED | 不尝试 Web、账号级操作或绕过扫码 |
+| 409 | PAIRING_ACCOUNT_CONFLICT | 自部署 Server 在创建会话或领取验证码时发现其他账号的设备，停止配对 |
+| 403 | PAIRING_REQUIRED | 自部署 Server 上须先用部署者账号登记至少一端，再扫码 |
+| 403 | WEB_ACCESS_DENIED / DEVICE_SCOPE_REQUIRED | 不尝试 Web、账号级操作或绕过扫码 |
 | 429 | RATE_LIMITED / PAIRING_BUSY | 退避，不自动新建会话猜码 |
 | 503 | AUTHORIZATION_SYNC_PENDING | 变更可能已保存；查询状态，不换码重试 |
 

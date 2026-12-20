@@ -264,6 +264,7 @@ export class Store {
   }
 
   canRecoverPairing(credentials: PairingSideCredentials): boolean {
+    if (credentials.accountKind !== 'standard' || credentials.account !== this.account) return false
     const token = this.state.tokens[hash(credentials.tokens.refreshToken)]
     return token?.kind === 'refresh' && token.deviceId === credentials.device.deviceId
       && !token.used && token.expires > Date.now()
@@ -273,15 +274,23 @@ export class Store {
     const d = Object.hasOwn(this.state.devices, id) ? this.state.devices[id] : undefined
     if (!d) throw new ApiError('DEVICE_NOT_FOUND', 404)
     if (d.revoked) throw new ApiError('DEVICE_REVOKED', 403)
+    if (!this.belongsToConfiguredAccount(d)) throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
     return d
   }
   getRaw(id: string): SavedDevice | undefined {
     return Object.hasOwn(this.state.devices, id) ? this.state.devices[id] : undefined
   }
-  hasOtherDeviceWithKey(deviceId: string, identityKey: string): boolean {
+  private hasOtherDeviceWithKey(deviceId: string, identityKey: string): boolean {
     return Object.values(this.state.devices).some(d => d.descriptor.deviceId !== deviceId && d.descriptor.identityKey === identityKey)
   }
-  list(): SavedDevice[] { return Object.values(this.state.devices).filter(d => !d.revoked) }
+  // Retain old device-only records to prevent identity reuse, without granting
+  // them access to this instance or silently transferring them to the Web owner.
+  private belongsToConfiguredAccount(d: SavedDevice): boolean {
+    return this.ownerOf(d) === this.account && this.accountKindOf(d) === 'standard'
+  }
+  list(): SavedDevice[] {
+    return Object.values(this.state.devices).filter(d => !d.revoked && this.belongsToConfiguredAccount(d))
+  }
   ownerOf(d: SavedDevice): string { return d.ownerAccount ?? this.account }
   accountKindOf(d: SavedDevice): 'standard' | 'device_only' {
     return d.accountKind ?? (this.ownerOf(d) === this.account ? 'standard' : 'device_only')
@@ -296,8 +305,8 @@ export class Store {
     const target = this.getRaw(targetId)
     if (!source || !target || source.revoked || target.revoked) return undefined
     if (source.descriptor.role === target.descriptor.role) return undefined
-    const owner = this.ownerOf(source)
-    if (owner !== this.ownerOf(target)) return undefined
+    if (!this.belongsToConfiguredAccount(source) || !this.belongsToConfiguredAccount(target)) return undefined
+    const owner = this.account
     const hostId = source.descriptor.role === 'host' ? sourceId : targetId
     const clientId = source.descriptor.role === 'client' ? sourceId : targetId
     const key = membershipKey(hostId, clientId)
@@ -308,7 +317,7 @@ export class Store {
     if (edge && !edge.revoked && edge.ownerAccount === owner) {
       return { membershipId: edge.membershipId, authorizedAt: edge.authorizedAt }
     }
-    if (!this.isPairingRestricted(source) && !this.isPairingRestricted(target) && this.accountKindOf(source) === 'standard') {
+    if (!this.isPairingRestricted(source) && !this.isPairingRestricted(target)) {
       return { membershipId: `account:${hash(JSON.stringify([owner, hostId, clientId]))}`, authorizedAt: 0 }
     }
     return undefined
@@ -381,57 +390,42 @@ export class Store {
       this.onRevokePair(hostId, clientId)
     })
   }
+
+  pairingDeviceFailure(input: PairingDeviceInput) {
+    const existing = this.getRaw(input.deviceId)
+    if (this.hasOtherDeviceWithKey(input.deviceId, input.identityKey)) return 'PAIRING_DEVICE_CONFLICT'
+    if (!existing) return undefined
+    if (existing.revoked || existing.descriptor.role !== input.role || existing.descriptor.identityKey !== input.identityKey) {
+      return 'PAIRING_DEVICE_CONFLICT'
+    }
+    if (!this.belongsToConfiguredAccount(existing)) return 'PAIRING_ACCOUNT_CONFLICT'
+    return undefined
+  }
+
+  pairingFailure(host: PairingDeviceInput, mobile: PairingDeviceInput) {
+    if (host.role !== 'host' || mobile.role !== 'client'
+      || host.deviceId === mobile.deviceId || host.identityKey === mobile.identityKey) {
+      return 'PAIRING_DEVICE_CONFLICT'
+    }
+    const conflict = this.pairingDeviceFailure(host) ?? this.pairingDeviceFailure(mobile)
+    if (conflict) return conflict
+    if (!this.getRaw(host.deviceId) && !this.getRaw(mobile.deviceId)) return 'PAIRING_REQUIRED'
+    return undefined
+  }
+
   async completePairing(session: PairingSession): Promise<CompletePairingResult> {
     return this.enqueue(async () => {
       if (session.state !== 'approved' || !session.mobile || Date.now() >= session.expiresAt) {
         throw new ApiError('PAIRING_CLOSED', 409)
       }
       const { host: hostInput, mobile: mobileInput } = session
-      if (hostInput.role !== 'host' || mobileInput.role !== 'client'
-        || hostInput.deviceId === mobileInput.deviceId
-        || hostInput.identityKey === mobileInput.identityKey) {
-        return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-      }
+      // Revalidate in the write queue, including approvals resumed after upgrade.
+      const failureReason = this.pairingFailure(hostInput, mobileInput)
+      if (failureReason) return { ok: false, failureReason }
       const existingHost = this.getRaw(hostInput.deviceId)
       const existingMobile = this.getRaw(mobileInput.deviceId)
-      if (existingHost?.revoked || existingMobile?.revoked) {
-        return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-      }
-      if (existingHost && (existingHost.descriptor.identityKey !== hostInput.identityKey || existingHost.descriptor.role !== 'host')) {
-        return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-      }
-      if (existingMobile && (existingMobile.descriptor.identityKey !== mobileInput.identityKey || existingMobile.descriptor.role !== 'client')) {
-        return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-      }
-      for (const d of Object.values(this.state.devices)) {
-        if (d.descriptor.deviceId !== hostInput.deviceId && d.descriptor.identityKey === hostInput.identityKey) {
-          return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-        }
-        if (d.descriptor.deviceId !== mobileInput.deviceId && d.descriptor.identityKey === mobileInput.identityKey) {
-          return { ok: false, failureReason: 'PAIRING_DEVICE_CONFLICT' }
-        }
-      }
-
-      let ownerAccount: string
-      let accountKind: 'standard' | 'device_only'
-      if (existingHost && existingMobile) {
-        const hostOwner = this.ownerOf(existingHost)
-        const mobileOwner = this.ownerOf(existingMobile)
-        if (hostOwner !== mobileOwner) {
-          return { ok: false, failureReason: 'PAIRING_ACCOUNT_CONFLICT' }
-        }
-        ownerAccount = hostOwner
-        accountKind = this.accountKindOf(existingHost)
-      } else if (existingHost) {
-        ownerAccount = this.ownerOf(existingHost)
-        accountKind = this.accountKindOf(existingHost)
-      } else if (existingMobile) {
-        ownerAccount = this.ownerOf(existingMobile)
-        accountKind = this.accountKindOf(existingMobile)
-      } else {
-        ownerAccount = `dsh-device:${randomUUID()}`
-        accountKind = 'device_only'
-      }
+      const ownerAccount = this.account
+      const accountKind = 'standard' as const
 
       const newCount = (existingHost ? 0 : 1) + (existingMobile ? 0 : 1)
       if (this.list().length + newCount > 256) {
@@ -539,12 +533,12 @@ export class Store {
       const allowExisting = options?.allowExisting ?? true
       const old = Object.hasOwn(this.state.devices, descriptor.deviceId) ? this.state.devices[descriptor.deviceId] : undefined
       if (old?.revoked) throw new ApiError('DEVICE_REVOKED', 403)
-      if (old && (this.isPairingRestricted(old) || this.accountKindOf(old) === 'device_only')) {
+      if (old && (this.isPairingRestricted(old) || !this.belongsToConfiguredAccount(old))) {
         throw new ApiError('DEVICE_SCOPE_REQUIRED', 403)
       }
       if (old && !allowExisting) throw new ApiError('INVALID_MESSAGE', 409)
       if (old && (old.descriptor.identityKey !== descriptor.identityKey || old.descriptor.role !== descriptor.role)) throw new ApiError('PEER_IDENTITY_MISMATCH', 409)
-      if (Object.values(this.state.devices).some(d => d.descriptor.deviceId !== descriptor.deviceId && d.descriptor.identityKey === descriptor.identityKey)) {
+      if (this.hasOtherDeviceWithKey(descriptor.deviceId, descriptor.identityKey)) {
         throw new ApiError(allowExisting ? 'PEER_IDENTITY_MISMATCH' : 'INVALID_MESSAGE', 409)
       }
       if (!old && this.list().length >= 256) throw new ApiError('RATE_LIMITED', 429)

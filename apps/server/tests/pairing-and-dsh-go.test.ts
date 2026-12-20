@@ -139,8 +139,7 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     return { status: response.status, data: await response.json() as Record<string, any>, headers: response.headers }
   }
 
-  async function registerStandard(role: 'host' | 'client', overrides: Record<string, unknown> = {}) {
-    const keys = generateKeyPair()
+  async function registerStandard(role: 'host' | 'client', overrides: Record<string, unknown> = {}, keys = generateKeyPair()) {
     const descriptor = {
       deviceId: randomUUID(),
       identityKey: keys.publicKey,
@@ -304,6 +303,14 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
       },
     })
     const claimProof = computePairingProof(phoneKeys.privateKey, serverPublicKey, sessionId, claimPath, claimRaw, 'mobile')
+    const denied = await api(claimPath.slice('/api/v1'.length), 'POST', claimRaw, undefined, { 'X-DSH-Pairing-Proof': claimProof })
+    expect(denied).toMatchObject({ status: 403, data: { error: { code: 'PAIRING_REQUIRED' } } })
+    expect(denied.data).not.toHaveProperty('verificationCode')
+    expect((await api('/account/devices', 'GET', undefined, accountToken)).data.items).toEqual([])
+    expect((await api('/device-pairing/resolve', 'POST', { ticket: scanSecret })).data).toEqual(created.data)
+
+    // Registering the phone under the configured account makes the same QR eligible.
+    await registerStandard('client', { deviceId: phoneId, name: 'My Phone', platform: 'android' }, phoneKeys)
     const claimed1 = await api(claimPath.slice('/api/v1'.length), 'POST', claimRaw, undefined, { 'X-DSH-Pairing-Proof': claimProof })
     expect(claimed1.status).toBe(200)
     expect(claimed1.data.state).toBe('claimed')
@@ -356,12 +363,12 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect(confirmed.data.state).toBe('completed')
     expect(confirmed.data.submissionId).toBe(submissionId)
     expect(confirmed.data.credentials).toMatchObject({
-      accountKind: 'device_only',
+      account,
+      accountKind: 'standard',
       inboundOnly: true,
       pairingRestricted: true,
       device: { deviceId: hostId, role: 'host', identityKey: hostKeys.publicKey },
     })
-    expect(confirmed.data.credentials.account).toMatch(/^dsh-device:/)
 
     const retrySame = await api(confirmPath.slice('/api/v1'.length), 'POST', confirmRaw, undefined, { 'X-DSH-Pairing-Proof': confirmProof })
     expect(retrySame.status).toBe(200)
@@ -382,9 +389,9 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect(mobileDone.data.submissionId).toBeNull()
     expect(mobileDone.data.credentials).toMatchObject({
       account: confirmed.data.credentials.account,
-      accountKind: 'device_only',
+      accountKind: 'standard',
       inboundOnly: false,
-      pairingRestricted: true,
+      pairingRestricted: false,
       device: { deviceId: phoneId, role: 'client', identityKey: phoneKeys.publicKey },
     })
     expect(mobileDone.data.credentials.tokens.accessToken).not.toBe(confirmed.data.credentials.tokens.accessToken)
@@ -439,14 +446,14 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect((await api(mobileStatusPath.slice('/api/v1'.length), 'POST', '{}', undefined, { 'X-DSH-Pairing-Proof': mobileStatusProof })).status).toBe(409)
   })
 
-  it('enforces single-attempt failure, pairingRestricted isolation, standard-account inheritance, and conflict checks', async () => {
+  it('enforces single-attempt failure, pairingRestricted isolation, standard-account inheritance, and multi-device pairing', async () => {
     const stdHostA = await registerStandard('host', { name: 'Owner Host A' })
     const stdHostB = await registerStandard('host', { name: 'Owner Host B' })
     const stdClient = await registerStandard('client', { name: 'Owner Client' })
 
     // 1. Wrong code fails terminally on the single attempt
-    const failHostKeys = generateKeyPair()
-    const failHostId = randomUUID()
+    const failHostKeys = stdHostA.keys
+    const failHostId = stdHostA.deviceId
     const failPhoneKeys = generateKeyPair()
     const failPhoneId = randomUUID()
     const s1 = (await api('/device-pairing/sessions', 'POST', {
@@ -479,9 +486,13 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect(rightAfterWrong.status).toBe(409)
     expect(rightAfterWrong.data.error.code).toBe('PAIRING_ATTEMPT_USED')
 
-    // 2. Isolated device_only pair cannot access standard account hosts, rename hosts, or call register-owned-role
+    // 2. A newly paired Host can add a phone without granting access to unrelated Hosts.
     const isoHost = { deviceId: randomUUID(), keys: generateKeyPair() }
     const isoPhone = { deviceId: randomUUID(), keys: generateKeyPair() }
+    const anchored = await pairDevices(isoHost, await registerStandard('client'))
+    expect(anchored.confirmed.data.credentials).toMatchObject({
+      account, accountKind: 'standard', inboundOnly: true, pairingRestricted: true,
+    })
     const iso = await pairDevices(isoHost, isoPhone)
     const isoHostToken = iso.confirmed.data.credentials.tokens.accessToken as string
     const isoPhoneToken = iso.mobileStatus.data.credentials.tokens.accessToken as string
@@ -490,7 +501,8 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect((await api(`/devices/${stdHostA.deviceId}`, 'GET', undefined, isoPhoneToken)).status).toBe(403)
     expect((await api(`/account/devices/${stdHostA.deviceId}`, 'PATCH', { name: 'pwned' }, isoPhoneToken)).status).toBe(403)
     expect((await api(`/devices/${isoHost.deviceId}`, 'GET', undefined, stdClient.accessToken)).status).toBe(403)
-    expect((await api('/account/devices', 'GET', undefined, accountToken)).data.items.map((x: any) => x.deviceId)).not.toContain(isoHost.deviceId)
+    expect((await api('/account/devices', 'GET', undefined, accountToken)).data.items.map((x: any) => x.deviceId)).toContain(isoHost.deviceId)
+    expect((await api('/account/devices', 'GET', undefined, isoPhoneToken)).status).toBe(401)
 
     // register-owned-role forbidden for pairing-restricted devices
     const ownedAttempt = await api('/devices/register-owned-role', 'POST', {
@@ -531,10 +543,11 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect((await api('/devices', 'GET', undefined, scopedPhoneToken)).data.items.map((x: any) => x.deviceId)).toEqual([stdHostA.deviceId])
     expect((await api(`/devices/${stdHostB.deviceId}`, 'GET', undefined, scopedPhoneToken)).status).toBe(403)
 
-    // 4. Cross-account pairing (standard Host B + device_only isoPhone) fails terminally with PAIRING_ACCOUNT_CONFLICT
-    const conflict = await pairDevices({ deviceId: stdHostB.deviceId, keys: stdHostB.keys, name: stdHostB.name, clientVersion: stdHostB.clientVersion }, isoPhone)
-    expect(conflict.confirmed.data.state).toBe('failed')
-    expect(conflict.confirmed.data.failureReason).toBe('PAIRING_ACCOUNT_CONFLICT')
+    // 4. A second explicit pairing adds only Host B to the restricted phone.
+    const added = await pairDevices(stdHostB, isoPhone)
+    expect(added.confirmed.data.state).toBe('completed')
+    expect((await api('/devices', 'GET', undefined, isoPhoneToken)).data.items.map((x: any) => x.deviceId).sort())
+      .toEqual([isoHost.deviceId, stdHostB.deviceId].sort())
 
     // 5. Disabling devicePairing hides capability and returns 404 on pairing routes
     await start({ devicePairing: false })

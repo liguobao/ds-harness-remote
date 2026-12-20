@@ -408,18 +408,6 @@ export class PairingService {
     return { ...session }
   }
 
-  private assertDeviceNotConflicting(device: PairingDeviceInput): void {
-    const existing = this.store.getRaw(device.deviceId)
-    if (existing) {
-      if (existing.revoked || existing.descriptor.role !== device.role || existing.descriptor.identityKey !== device.identityKey) {
-        throw new ApiError('PAIRING_DEVICE_CONFLICT', 409)
-      }
-    }
-    if (this.store.hasOtherDeviceWithKey(device.deviceId, device.identityKey)) {
-      throw new ApiError('PAIRING_DEVICE_CONFLICT', 409)
-    }
-  }
-
   readonly createSession = this.serial(async (parsedBody: unknown) => {
     const now = Date.now()
     await this.cleanup(now)
@@ -428,7 +416,8 @@ export class PairingService {
       throw new ApiError('INVALID_MESSAGE', 422)
     }
     const host = normalizePairingDevice(input.device)
-    this.assertDeviceNotConflicting(host)
+    const failure = this.store.pairingDeviceFailure(host)
+    if (failure) throw new ApiError(failure, 409)
     if (this.activeSessionCount(now) >= this.maxActiveSessions) {
       throw new ApiError('PAIRING_BUSY', 429)
     }
@@ -515,7 +504,10 @@ export class PairingService {
     if (!constantTimeEqualStrings(hash(input.scanSecret), session.scanSecretHash)) {
       throw new ApiError('PAIRING_SCAN_INVALID', 401)
     }
-    this.assertDeviceNotConflicting(mobile)
+    // The Host may be new, so only decide account eligibility once both
+    // identities are known and the phone has proved possession of its key.
+    const failure = this.store.pairingFailure(session.host, mobile)
+    if (failure) throw new ApiError(failure, failure === 'PAIRING_REQUIRED' ? 403 : 409)
 
     const bodyHash = hash(rootJsonText)
     if (session.state === 'claimed') {
