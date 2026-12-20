@@ -136745,8 +136745,9 @@ var hiveIncoming = external_exports.array(external_exports.union([
   external_exports.tuple([external_exports.literal("ack"), hiveChannel, nodeName, hiveChannel]),
   external_exports.tuple([external_exports.literal("close"), hiveChannel])
 ])).min(1).max(256);
-function allowedHiveOnlyFeed(name2) {
-  const own2 = name2.slice(name2.indexOf("/") + 1);
+function allowedHiveOnlyFeed(id7, name2) {
+  if (!name2.startsWith(id7 + "/")) return false;
+  const own2 = name2.slice(id7.length + 1);
   return own2 === "hive" || own2 === "talk" || own2.startsWith("t/") || own2.startsWith("to/");
 }
 var HiveFeeds = class {
@@ -136759,13 +136760,16 @@ var HiveFeeds = class {
   boot = hiveId();
   feeds = /* @__PURE__ */ new Map();
   links = /* @__PURE__ */ new Map();
+  // A connection has one direct subscriber. Forwarded node names are not
+  // identities, and cannot promote themselves by omitting the restriction.
+  directNode;
   sequence = 0;
   remoteAgent(host, agent) {
     const matches = Array.from(this.links.values()).flatMap((link3) => link3.peers.lookup(host, agent) ?? []);
     if (matches.length !== 1) throw new Error("unreachable-agent");
     return matches[0];
   }
-  append(name2, body, key) {
+  append(name2, body, key, publicBody) {
     const feed = this.feeds.get(name2) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] };
     const entry2 = [++feed.head, body, { b: this.boot, ...key ? { k: key, x: key } : {} }];
     const size2 = Buffer.byteLength(JSON.stringify(entry2));
@@ -136774,7 +136778,7 @@ var HiveFeeds = class {
       if (old >= 0) feed.bytes -= feed.entries.splice(old, 1)[0].size;
     }
     feed.bytes += size2;
-    feed.entries.push({ entry: entry2, size: size2 });
+    feed.entries.push({ entry: entry2, size: size2, publicEntry: publicBody === void 0 ? void 0 : [entry2[0], publicBody, entry2[2]] });
     while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
       feed.bytes -= feed.entries.shift().size;
     }
@@ -136811,9 +136815,9 @@ var HiveFeeds = class {
       }
       const ch = frame[1];
       if (frame[0] === "open") {
-        if (link3.readers.size >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
+        if (link3.readers.size + link3.denied.length >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
         const [, , name2, from2] = frame;
-        if (link3.hiveOnly && !allowedHiveOnlyFeed(name2)) {
+        if (link3.hiveOnly && !allowedHiveOnlyFeed(this.id, name2)) {
           link3.denied.push(["data", ch, null]);
           continue;
         }
@@ -136830,9 +136834,11 @@ var HiveFeeds = class {
   }
   watch(node2, signal, options = {}) {
     if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
+    if (this.directNode === void 0) this.directNode = node2;
+    if (node2 === this.directNode && options.hiveOnly) this.directNode = null;
     const link3 = {
       node: node2,
-      hiveOnly: options.hiveOnly === true,
+      hiveOnly: node2 !== this.directNode,
       denied: [],
       signal,
       readers: /* @__PURE__ */ new Map(),
@@ -136864,10 +136870,10 @@ var HiveFeeds = class {
           const reset = reader.sent < floor;
           const entries = [];
           let bytes = 0;
-          for (const { entry: entry2, size: size2 } of feed.entries) {
+          for (const { entry: entry2, size: size2, publicEntry } of feed.entries) {
             if (entry2[0] <= reader.sent) continue;
             if (bytes && bytes + size2 > 48 * 1024) break;
-            entries.push(entry2);
+            entries.push(link3.hiveOnly && publicEntry ? publicEntry : entry2);
             bytes += size2;
           }
           frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
@@ -137769,7 +137775,8 @@ var HiveHost = class {
       waiting: s.approvals.size > 0,
       asks: Array.from(s.approvals.values())
     }));
-    this.feeds.append(this.feeds.id + "/hive", { here: { id: this.feeds.id, name: "Remote", agents: this.agents(), sessions } }, "here");
+    const here = { id: this.feeds.id, name: "Remote", agents: this.agents() };
+    this.feeds.append(this.feeds.id + "/hive", { here: { ...here, sessions } }, "here", { here: { ...here, sessions: [] } });
   }
   watch(payload, signal) {
     const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;

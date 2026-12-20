@@ -799,6 +799,30 @@ describe('DSH Go Hive', () => {
     expect(codex.respond).not.toHaveBeenCalled()
   })
 
+  it('keeps additional Hive subscriptions public across reconnects even without a restriction flag', async () => {
+    const { hive, acp } = fixture()
+    acp.callHive.mockResolvedValueOnce({ sessionId: 'direct' }).mockResolvedValueOnce({ availableModes: [] })
+    const opened = await hive.call(envelope({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } }))
+    const feed = (opened.result as { feed: string }).feed
+    async function subscribe(node: string, hiveOnly?: boolean) {
+      const controller = new AbortController()
+      const stream = hive.watch(envelope({ node, hiveOnly }), controller.signal)[Symbol.asyncIterator]()
+      await stream.next()
+      await stream.next()
+      await hive.call(envelope({ op: 'frames', node, frames: [['open', 1, feed, {}]] }))
+      const reply = (await stream.next()).value as { frames: unknown[][] }
+      controller.abort()
+      await stream.return?.()
+      return reply.frames[0]![2]
+    }
+    expect(await subscribe('phone')).toEqual(expect.any(Array))
+    expect(await subscribe('neighbour')).toBeNull()
+    expect(await subscribe('neighbour', false)).toBeNull()
+    expect(await subscribe('phone', true)).toBeNull()
+    expect(await subscribe('phone', false)).toBeNull()
+    hive.close()
+  })
+
   it('accepts hiveOnly: true on agentBackends/watch and denies private session feeds', async () => {
     const { hive, acp } = fixture()
     acp.callHive.mockResolvedValueOnce({ sessionId: 'secret-chat' }).mockResolvedValueOnce({ availableModes: [] })
@@ -827,6 +851,7 @@ describe('DSH Go Hive', () => {
       ?? ((await stream.next()).value as { frames: unknown[][] }).frames.find(f => f[0] === 'data' && f[1] === 2)
     expect(hiveData).toBeDefined()
     expect(Array.isArray(hiveData![2])).toBe(true)
+    expect(hiveData![2]).toMatchObject([[expect.any(Number), { here: { sessions: [] } }, expect.anything()]])
 
     controller.abort()
     await stream.return?.()

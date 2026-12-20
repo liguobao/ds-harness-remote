@@ -544,6 +544,30 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect((await api('/device-pairing/sessions', 'POST', {})).status).toBe(404)
   })
 
+  it('keeps both Host links on one client socket and revokes only the selected pair', async () => {
+    const client = await registerStandard('client')
+    const wire = await openSocket(client)
+    await wire.next('hello.ack')
+    async function connect() {
+      const host = await registerStandard('host')
+      const remote = await openSocket(host)
+      await remote.next('hello.ack')
+      wire.send('connect.request', { hostDeviceId: host.deviceId, preferredTransports: ['relay'] })
+      const incoming = await remote.next('connect.incoming')
+      remote.send('connect.accepted', { connectionId: incoming.connectionId })
+      await wire.next('connect.accepted')
+      return { host, id: incoming.connectionId as string }
+    }
+    const a = await connect(), b = await connect()
+    const active = (id: string) => app!.gateway.authorizeIce(client.deviceId, id)
+    expect(active(a.id)).toBe(true)
+    expect(active(b.id)).toBe(true)
+    expect((await api(`/device-memberships/${a.host.deviceId}`, 'DELETE', undefined, client.accessToken)).status).toBe(200)
+    expect(await wire.next('error')).toMatchObject({ code: 'MEMBERSHIP_REQUIRED', connectionId: a.id })
+    expect(active(a.id)).toBe(false)
+    expect(active(b.id)).toBe(true)
+  })
+
   it('treats agents-only dsh-Go Hosts (0.1.0, no harnessVersion) as modern and supports multi-host concurrent client links', async () => {
     // Register two DSH-free agents-only dsh-Go Hosts (clientVersion 0.1.0, NO harnessVersion!) and one standard Host
     const hostA = await registerStandard('host', { name: 'dsh-go-A', clientVersion: '0.1.0' })

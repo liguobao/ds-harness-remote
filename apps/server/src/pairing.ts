@@ -207,7 +207,7 @@ export function computePairingProof(
 }
 
 export function verifyPairingProof(
-  serverPrivateKey: KeyObject,
+  serverPrivateKey: KeyObject | string,
   peerPublicKeyBase64Url: string,
   sessionId: string,
   exactPath: string,
@@ -276,13 +276,13 @@ export async function readPairingJsonBody(req: IncomingMessage): Promise<{ rootJ
 
 type PairingState = 'created' | 'claimed' | 'approved' | 'completed' | 'failed' | 'cancelled' | 'expired'
 
-interface PairingSession {
+export interface PairingSession {
   sessionId: string
   state: PairingState
   createdAt: number
   expiresAt: number
   recoverUntil: number
-  serverPrivateKey: KeyObject
+  serverPrivateKey: string
   serverPublicKey: string
   scanSecretHash: string
   host: PairingDeviceInput
@@ -295,7 +295,7 @@ interface PairingSession {
   failureReason: string | null
   hostCredentials: PairingSideCredentials | null
   mobileCredentials: PairingSideCredentials | null
-  completing: Promise<void> | null
+  membershipId?: string
 }
 
 function normalizePairingDevice(input: z.infer<typeof pairingHostDeviceSchema> | z.infer<typeof pairingMobileDeviceSchema>): PairingDeviceInput {
@@ -320,38 +320,70 @@ export interface PairingServiceOptions {
   maxActiveSessions?: number
 }
 
-/**
- * In-memory `dsh-pairing-v1` + `fragment-ticket-v1` session coordinator for `apps/server`.
- * Never persists verification codes, ephemeral server private keys, or scan secrets to disk.
- */
 export class PairingService {
   private readonly sessions = new Map<string, PairingSession>()
   private readonly bySecretHash = new Map<string, string>()
   private readonly maxActiveSessions: number
   private readonly cleanupTimer: ReturnType<typeof setInterval>
 
+  private pending: Promise<void> = Promise.resolve()
+
   constructor(private readonly store: Store, options: PairingServiceOptions = {}) {
     this.maxActiveSessions = options.maxActiveSessions ?? MAX_ACTIVE_PAIRING_SESSIONS
-    this.cleanupTimer = setInterval(() => this.prune(Date.now()), 60_000)
+    for (const session of store.loadPairings()) this.remember(session)
+    const cleanup = () => { void this.prune().catch(() => { /* already reported by serial */ }) }
+    cleanup()
+    this.cleanupTimer = setInterval(cleanup, 60_000)
     this.cleanupTimer.unref()
   }
 
-  close(): void {
+  async close(): Promise<void> {
     clearInterval(this.cleanupTimer)
+    await this.pending
     this.sessions.clear()
     this.bySecretHash.clear()
   }
 
-  private prune(now: number): void {
+  // Serialize transitions across asynchronous saves. Reads only see committed snapshots.
+  private serial<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
+    return (...args: A) => {
+      const result = this.pending.then(() => fn(...args)).catch((error: unknown) => {
+        if (error instanceof ApiError) throw error
+        this.store.onPersistError(error)
+        throw new ApiError('AUTHORIZATION_SYNC_PENDING', 503)
+      })
+      this.pending = result.then(() => undefined, () => undefined)
+      return result
+    }
+  }
+
+  private remember(session: PairingSession): void {
+    this.sessions.set(session.sessionId, session)
+    this.bySecretHash.set(session.scanSecretHash, session.sessionId)
+  }
+
+  private async commit(session: PairingSession): Promise<void> {
+    await this.store.savePairings([session])
+    this.remember(session)
+  }
+
+  private readonly prune = this.serial(async () => this.cleanup(Date.now()))
+
+  private async cleanup(now: number): Promise<void> {
+    const expired: PairingSession[] = []
+    const removed: string[] = []
     for (const [id, session] of this.sessions) {
-      if (now >= session.expiresAt && this.isActiveState(session.state)) {
-        session.state = 'expired'
-        session.verificationCode = undefined
+      if (now >= session.recoverUntil) removed.push(id)
+      else if (now >= session.expiresAt && this.isActiveState(session.state)) {
+        expired.push({ ...session, state: 'expired', verificationCode: undefined })
       }
-      if (now >= session.recoverUntil) {
-        this.sessions.delete(id)
-        this.bySecretHash.delete(session.scanSecretHash)
-      }
+    }
+    if (!expired.length && !removed.length) return
+    await this.store.savePairings(expired, removed)
+    for (const session of expired) this.remember(session)
+    for (const id of removed) {
+      this.bySecretHash.delete(this.sessions.get(id)!.scanSecretHash)
+      this.sessions.delete(id)
     }
   }
 
@@ -369,17 +401,11 @@ export class PairingService {
 
   private getRecoverableSession(sessionId: string, now: number): PairingSession {
     const session = this.sessions.get(sessionId)
-    if (!session) throw new ApiError('PAIRING_NOT_FOUND', 404)
-    if (now >= session.recoverUntil) {
-      this.sessions.delete(sessionId)
-      this.bySecretHash.delete(session.scanSecretHash)
-      throw new ApiError('PAIRING_NOT_FOUND', 404)
-    }
+    if (!session || now >= session.recoverUntil) throw new ApiError('PAIRING_NOT_FOUND', 404)
     if (now >= session.expiresAt && this.isActiveState(session.state)) {
-      session.state = 'expired'
-      session.verificationCode = undefined
+      return { ...session, state: 'expired', verificationCode: undefined }
     }
-    return session
+    return { ...session }
   }
 
   private assertDeviceNotConflicting(device: PairingDeviceInput): void {
@@ -394,9 +420,9 @@ export class PairingService {
     }
   }
 
-  createSession(parsedBody: unknown) {
+  readonly createSession = this.serial(async (parsedBody: unknown) => {
     const now = Date.now()
-    this.prune(now)
+    await this.cleanup(now)
     const input = parseStrict(createSessionSchema, parsedBody)
     if (isLowOrderPublicKey(input.device.identityKey)) {
       throw new ApiError('INVALID_MESSAGE', 422)
@@ -422,7 +448,7 @@ export class PairingService {
       createdAt: now,
       expiresAt,
       recoverUntil,
-      serverPrivateKey: privateKey,
+      serverPrivateKey: privateKey.export({ format: 'jwk' }).d!,
       serverPublicKey,
       scanSecretHash,
       host,
@@ -435,10 +461,8 @@ export class PairingService {
       failureReason: null,
       hostCredentials: null,
       mobileCredentials: null,
-      completing: null,
     }
-    this.sessions.set(sessionId, session)
-    this.bySecretHash.set(scanSecretHash, sessionId)
+    await this.commit(session)
 
     return {
       v: 1 as const,
@@ -448,7 +472,7 @@ export class PairingService {
       scanSecret,
       host,
     }
-  }
+  })
 
   resolveTicket(parsedBody: unknown) {
     const now = Date.now()
@@ -459,10 +483,6 @@ export class PairingService {
     const session = this.sessions.get(sessionId)
     if (!session || !constantTimeEqualStrings(session.scanSecretHash, ticketHash)) {
       throw new ApiError('PAIRING_NOT_FOUND', 404)
-    }
-    if (now >= session.expiresAt && this.isActiveState(session.state)) {
-      session.state = 'expired'
-      session.verificationCode = undefined
     }
     if (session.state !== 'created' || now >= session.expiresAt) {
       throw new ApiError('PAIRING_NOT_FOUND', 404)
@@ -477,7 +497,7 @@ export class PairingService {
     }
   }
 
-  claim(sessionId: string, exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) {
+  readonly claim = this.serial(async (sessionId: string, exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) => {
     const now = Date.now()
     const input = parseStrict(claimSchema, parsedBody)
     if (isLowOrderPublicKey(input.device.identityKey)) {
@@ -499,11 +519,6 @@ export class PairingService {
 
     const bodyHash = hash(rootJsonText)
     if (session.state === 'claimed') {
-      if (now >= session.expiresAt) {
-        session.state = 'expired'
-        session.verificationCode = undefined
-        throw new ApiError('PAIRING_CLOSED', 409)
-      }
       if (session.mobile
         && session.mobile.deviceId === mobile.deviceId
         && session.mobile.identityKey === mobile.identityKey
@@ -528,13 +543,14 @@ export class PairingService {
     session.claimBodyHash = bodyHash
     session.verificationCode = verificationCode
     session.state = 'claimed'
+    await this.commit(session)
 
     return {
       state: 'claimed' as const,
       verificationCode,
       expiresAt: session.expiresAt,
     }
-  }
+  })
 
   status(sessionId: string, side: 'host' | 'mobile', exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) {
     const now = Date.now()
@@ -548,7 +564,7 @@ export class PairingService {
     return this.statusView(session, side)
   }
 
-  async confirm(sessionId: string, exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) {
+  readonly confirm = this.serial(async (sessionId: string, exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) => {
     const now = Date.now()
     const session = this.getRecoverableSession(sessionId, now)
     verifyPairingProof(session.serverPrivateKey, session.host.identityKey, session.sessionId, exactPath, rootJsonText, 'host', proof)
@@ -556,73 +572,42 @@ export class PairingService {
     const bodyHash = hash(rootJsonText)
 
     if (session.attemptConsumed) {
-      if (session.submissionId !== null
-        && constantTimeEqualStrings(input.submissionId, session.submissionId)
-        && session.confirmBodyHash !== null
-        && constantTimeEqualStrings(bodyHash, session.confirmBodyHash)) {
-        if (session.completing) {
-          await session.completing
-          return this.statusView(session, 'host')
-        }
-        if (session.state === 'approved') {
-          if (Date.now() >= session.expiresAt) {
-            session.state = 'expired'
-            return this.statusView(session, 'host')
-          }
-          await this.finalizeApproved(session)
-        }
-        return this.statusView(session, 'host')
+      if (!session.submissionId || !constantTimeEqualStrings(input.submissionId, session.submissionId)
+        || !session.confirmBodyHash || !constantTimeEqualStrings(bodyHash, session.confirmBodyHash)) {
+        throw new ApiError('PAIRING_ATTEMPT_USED', 409)
       }
-      throw new ApiError('PAIRING_ATTEMPT_USED', 409)
-    }
-
-    if (session.state === 'created') throw new ApiError('PAIRING_NOT_CLAIMED', 409)
-    if (session.state !== 'claimed' || !session.mobile || session.verificationCode === undefined) {
-      throw new ApiError('PAIRING_CLOSED', 409)
-    }
-    if (now >= session.expiresAt) {
-      session.state = 'expired'
+    } else {
+      if (session.state === 'created') throw new ApiError('PAIRING_NOT_CLAIMED', 409)
+      if (session.state !== 'claimed' || !session.mobile || !session.verificationCode) {
+        throw new ApiError('PAIRING_CLOSED', 409)
+      }
+      const approved = constantTimeEqualStrings(input.verificationCode, session.verificationCode)
       session.verificationCode = undefined
-      throw new ApiError('PAIRING_CLOSED', 409)
+      session.attemptConsumed = true
+      session.submissionId = input.submissionId
+      session.confirmBodyHash = bodyHash
+      session.state = approved ? 'approved' : 'failed'
+      if (!approved) session.failureReason = 'verification_failed'
+      // Consume the one attempt before registering either device. Only an identical
+      // retry may resume a durable approval after a failed second write.
+      await this.commit(session)
     }
-
-    const expectedCode = session.verificationCode
-    session.verificationCode = undefined
-    session.attemptConsumed = true
-    session.submissionId = input.submissionId
-    session.confirmBodyHash = bodyHash
-
-    if (!constantTimeEqualStrings(input.verificationCode, expectedCode)) {
-      session.state = 'failed'
-      session.failureReason = 'verification_failed'
-      return this.statusView(session, 'host')
+    if (session.state !== 'approved') return this.statusView(session, 'host')
+    const outcome = await this.store.completePairing(session)
+    if (!outcome.ok) {
+      const failed = { ...session, state: 'failed' as const, failureReason: outcome.failureReason }
+      await this.commit(failed)
+      return this.statusView(failed, 'host')
     }
+    const completed: PairingSession = {
+      ...session, state: 'completed', membershipId: outcome.membershipId,
+      hostCredentials: outcome.hostCredentials, mobileCredentials: outcome.mobileCredentials,
+    }
+    this.remember(completed)
+    return this.statusView(completed, 'host')
+  })
 
-    session.state = 'approved'
-    await this.finalizeApproved(session)
-    return this.statusView(session, 'host')
-  }
-
-  private async finalizeApproved(session: PairingSession): Promise<void> {
-    if (session.completing) return session.completing
-    const task = (async () => {
-      const outcome = await this.store.completePairing(session.host, session.mobile!)
-      if (!outcome.ok) {
-        session.state = 'failed'
-        session.failureReason = outcome.failureReason
-        return
-      }
-      session.hostCredentials = outcome.hostCredentials
-      session.mobileCredentials = outcome.mobileCredentials
-      session.state = 'completed'
-    })().finally(() => {
-      if (session.completing === task) session.completing = null
-    })
-    session.completing = task
-    return task
-  }
-
-  cancel(sessionId: string, side: 'host' | 'mobile', exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) {
+  readonly cancel = this.serial(async (sessionId: string, side: 'host' | 'mobile', exactPath: string, rootJsonText: string, parsedBody: unknown, proof: string | undefined) => {
     const now = Date.now()
     const session = this.getRecoverableSession(sessionId, now)
     if (side === 'mobile' && !session.mobile) {
@@ -634,17 +619,20 @@ export class PairingService {
     if (this.isActiveState(session.state)) {
       session.state = 'cancelled'
       session.verificationCode = undefined
+      await this.commit(session)
     }
     return this.statusView(session, side)
-  }
+  })
 
   private statusView(session: PairingSession, side: 'host' | 'mobile') {
     let credentials: PairingSideCredentials | null = null
     if (session.state === 'completed') {
-      if (!session.mobile || !this.store.membershipFor(session.host.deviceId, session.mobile.deviceId)) {
+      if (!session.mobile || !session.membershipId
+        || this.store.membershipFor(session.host.deviceId, session.mobile.deviceId)?.membershipId !== session.membershipId) {
         throw new ApiError('PAIRING_CLOSED', 409)
       }
       credentials = side === 'host' ? session.hostCredentials : session.mobileCredentials
+      if (!credentials || !this.store.canRecoverPairing(credentials)) throw new ApiError('PAIRING_CLOSED', 409)
     }
     return {
       v: 1 as const,
