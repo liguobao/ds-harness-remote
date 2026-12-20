@@ -7,6 +7,7 @@ import {
   IdentityStore,
   prepareDefaultIdentityDirectory,
   resetDefaultIdentityRoles,
+  resolveExistingDefaultIdentityDirectory,
   serverStorageDirectory,
   type HostIdentity,
   type IdentityStoreOptions,
@@ -166,7 +167,7 @@ async function login(args: readonly string[], runtime: CliRuntime): Promise<numb
 async function status(args: readonly string[], runtime: CliRuntime): Promise<number> {
   if (args.length !== 0) throw new CliUsageError('Usage: ds-harness-remote status')
   const serverUrl = selectedServer(runtime.env)
-  const root = await prepareDefaultIdentityDirectory({ env: runtime.env })
+  const root = await resolveExistingDefaultIdentityDirectory({ env: runtime.env })
   const directory = serverStorageDirectory(root, serverUrl, 'host')
   const lines = [
     'Remote Host status',
@@ -416,7 +417,8 @@ function authorizationLabel(method: ServerCredentials['authorizationMethod']): s
 }
 
 function formatInstant(value: number): string {
-  return new Date(value).toISOString()
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? `invalid timestamp (${value})` : date.toISOString()
 }
 
 function cliErrorMessage(error: unknown): string {

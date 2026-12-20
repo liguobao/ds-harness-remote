@@ -26,13 +26,22 @@ describe('Remote CLI', () => {
     const original = await new IdentityStore({ directory: legacy }).loadOrCreate('Legacy Host')
     const output = writer()
     const errors = writer()
-    const createHostApi = vi.fn()
-    const dependencies = { env: { DSH_HOME: dshHome }, stdout: output, stderr: errors, createHostApi }
-    expect(await runCli(['status'], dependencies)).toBe(0)
+    const dependencies = {
+      env: { DSH_HOME: dshHome, DSH_REMOTE_DEVICE_NAME: 'Legacy Host' },
+      stdout: output,
+      stderr: errors,
+      createHostApi: () => ({
+        oauthProviders: vi.fn(async () => []),
+        startOAuthQrLogin: vi.fn(),
+        pollOAuthQrLogin: vi.fn(),
+        bindIdentity: vi.fn(),
+        revokeCurrentDevice: vi.fn(),
+        authorizeHostWithCode: vi.fn(),
+      }),
+    }
+    expect(await runCli(['login', 'list'], dependencies)).toBe(0)
     expect(errors.text).toBe('')
-    expect(createHostApi).not.toHaveBeenCalled()
-    expect(await runCli(['status'], dependencies)).toBe(0)
-    expect(await runCli(['status'], dependencies)).toBe(0)
+    expect(await runCli(['login', 'list'], dependencies)).toBe(0)
     expect((await readFile(join(dshHome, 'ds-harness-remote', 'device.key'), 'utf8')).trim()).toBe(original.privateKey)
     await expect(stat(legacy)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(output.text).not.toContain(original.privateKey)
@@ -176,7 +185,6 @@ describe('Remote CLI', () => {
         startOAuthQrLogin: vi.fn(),
         pollOAuthQrLogin: vi.fn(),
         bindIdentity: vi.fn(),
-        authenticate: vi.fn(),
         revokeCurrentDevice: revoke,
         authorizeHostWithCode: vi.fn(),
       }),
@@ -190,7 +198,7 @@ describe('Remote CLI', () => {
     expect(output.text).toContain('local device identity was rotated')
   })
 
-  it('keeps Host authorization ready on verified legacy storage when migration fails without exposing tokens', async () => {
+  it('reads verified legacy storage without renaming or writing it', async () => {
     const dshHome = join(tmpdir(), `dsh-remote-cli-status-${crypto.randomUUID()}`)
     directories.push(dshHome)
     const env = { DSH_HOME: dshHome }
@@ -207,16 +215,12 @@ describe('Remote CLI', () => {
     const output = writer()
     const fetchMock = vi.fn(async () => { throw new Error('valid local credentials must not need a request') }) as unknown as typeof fetch
 
+    const deviceBytes = await readFile(join(directory, 'device.json'))
     const credentialBytes = await readFile(join(directory, 'server-credentials.json'))
-    const actual = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
-    let pending = true
-    vi.mocked(rename).mockImplementation((from, to) => {
-      if (pending && from === root && to === join(dshHome, 'ds-harness-remote')) {
-        pending = false
-        return Promise.reject(Object.assign(new Error('move unavailable'), { code: 'EACCES' }))
-      }
-      return actual.rename(from, to)
-    })
+    const entriesBefore = (await readdir(directory)).sort()
+    const homeEntriesBefore = (await readdir(dshHome)).sort()
+    const renameMock = vi.mocked(rename)
+    renameMock.mockClear()
 
     await expect(runCli(['status'], {
       env,
@@ -224,7 +228,11 @@ describe('Remote CLI', () => {
       createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
     })).resolves.toBe(0)
 
+    expect(renameMock).not.toHaveBeenCalled()
+    expect(await readFile(join(directory, 'device.json'))).toEqual(deviceBytes)
     expect(await readFile(join(directory, 'server-credentials.json'))).toEqual(credentialBytes)
+    expect((await readdir(directory)).sort()).toEqual(entriesBefore)
+    expect((await readdir(dshHome)).sort()).toEqual(homeEntriesBefore)
     await expect(stat(join(dshHome, 'ds-harness-remote'))).rejects.toMatchObject({ code: 'ENOENT' })
 
     expect(output.text).toContain('Host control: not exposed by this CLI')
@@ -235,6 +243,45 @@ describe('Remote CLI', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(output.text).not.toContain('access-token-value')
     expect(output.text).not.toContain('refresh-token-value')
+  })
+
+  it('reports out-of-range credential timestamps without failing', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-range-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const env = { DSH_HOME: dshHome }
+    const directory = serverStorageDirectory(new IdentityStore({ env }).directory, 'https://dsh.r2049.cn', 'host')
+    const identity = await new IdentityStore({ directory, env, role: 'host' }).loadOrCreate('Range Host')
+    await new ServerCredentialStore(directory).save({
+      serverUrl: 'https://dsh.r2049.cn',
+      deviceId: identity.deviceId,
+      authorizationMethod: 'account',
+      accessToken: 'access-token-value',
+      accessTokenExpiresAt: 9_000_000_000_000_000,
+      refreshToken: 'refresh-token-value',
+      refreshTokenExpiresAt: Date.now() + 600_000,
+    })
+    const fetchMock = vi.fn(async () => { throw new Error('status must not call the Server') }) as unknown as typeof fetch
+    const output = writer()
+
+    await expect(runCli(['status'], {
+      env,
+      stdout: output,
+      createHostApi: (serverUrl, store) => new HostServerApi(serverUrl, store, fetchMock),
+    })).resolves.toBe(0)
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(output.text).toContain('Credential: ready (access token valid until invalid timestamp (9000000000000000))')
+  })
+
+  it('reports an uninitialized Host without creating storage directories', async () => {
+    const dshHome = join(tmpdir(), `dsh-remote-cli-status-empty-${crypto.randomUUID()}`)
+    directories.push(dshHome)
+    const output = writer()
+
+    await expect(runCli(['status'], { env: { DSH_HOME: dshHome }, stdout: output })).resolves.toBe(0)
+
+    expect(output.text).toContain('Device: not initialized')
+    await expect(stat(dshHome)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('keeps status read-only when the device name differs from the stored identity', async () => {
