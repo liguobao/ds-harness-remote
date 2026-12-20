@@ -26,6 +26,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from 'react-native'
+import { InlineSelection } from './inline-selection'
 import { copyText } from './copy-text'
 import { Check, X } from 'lucide-react-native'
 import { strings } from '../locales/i18n'
@@ -44,6 +45,7 @@ export type { SelectionAnchor }
 export const TextSelectionAskAgentContext = createContext<((text: string) => void) | undefined>(undefined)
 
 interface TextSelectionScopeApi {
+  readonly inline: boolean
   readonly openFromBlock: (blockText: string, selStart?: number, selEnd?: number) => void
 }
 
@@ -482,6 +484,9 @@ export function TextSelectionSheet({
 }
 
 // Share an opaque native marker across mounted rows without exposing session or message IDs.
+let activeIOSSelection: object | undefined
+export const hasInlineSelection = () => activeIOSSelection !== undefined
+
 const selectionGroups = new WeakMap<object, string>()
 let nextSelectionGroup = 0
 function selectionGroupId(group: object): string {
@@ -555,11 +560,21 @@ export function TextSelectionScopeProvider({
     })
   }, [])
 
+  const askAgent = useContext(TextSelectionAskAgentContext)
+  const inline = !!InlineSelection && !!group && !disableAskAgent
+  const owner = useRef({})
+  useEffect(() => {
+    const current = owner.current
+    return () => {
+      if (activeIOSSelection === current) activeIOSSelection = undefined
+    }
+  }, [])
   const scopeApi = useMemo<TextSelectionScopeApi>(() => ({
+    inline,
     openFromBlock: (blockText, selStart, selEnd) => {
       openWithAnchor({ blockText, selStart, selEnd })
     },
-  }), [openWithAnchor])
+  }), [openWithAnchor, inline])
 
   const androidHandlerRef = useRef<AndroidScopeHandler>(openWithAnchor)
   androidHandlerRef.current = openWithAnchor
@@ -591,6 +606,18 @@ export function TextSelectionScopeProvider({
         <View nativeID={group && selectionGroupId(group)} style={style} onTouchStart={handleTouchStart}>
           {children}
         </View>
+      ) : inline && InlineSelection && group ? (
+        <InlineSelection
+          groupId={selectionGroupId(group)}
+          askTitle={askAgent && strings.tools.askAgent}
+          onActiveChange={event => {
+            if (event.nativeEvent.active) activeIOSSelection = owner.current
+            else if (activeIOSSelection === owner.current) activeIOSSelection = undefined
+          }}
+          onAsk={event => askAgent?.(event.nativeEvent.text)}
+        >
+          {children}
+        </InlineSelection>
       ) : style !== undefined ? (
         <View style={style}>{children}</View>
       ) : (
@@ -621,7 +648,7 @@ export function SelectableText({
   const { colors, highContrast } = useTheme()
   const scope = useContext(TextSelectionScopeContext)
   const [snapshot, setSnapshot] = useState<string>()
-  const handleLongPress = Platform.OS === 'ios'
+  const handleLongPress = Platform.OS === 'ios' && !scope?.inline
     ? () => {
       if (scope !== undefined) {
         scope.openFromBlock(selectionText)
@@ -635,6 +662,7 @@ export function SelectableText({
     <>
       <Text
         {...props}
+        testID={scope?.inline ? 'dsh-selectable-prose' : props.testID}
         selectable={Platform.OS !== 'ios'}
         selectionColor={Platform.OS === 'android' && highContrast ? props.selectionColor ?? colors.selectionBg : undefined}
         onLongPress={handleLongPress}
