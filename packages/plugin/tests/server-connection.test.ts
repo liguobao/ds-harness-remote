@@ -3,7 +3,8 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url } from '@ds-harness-remote/crypto'
 import { createControlFrame, createEvent, createRpcRequest, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec, type RemoteMessage } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
-import type { ConnectionController } from '../src/connection-controller.js'
+import { ConnectionController } from '../src/connection-controller.js'
+import type { RpcRouter } from '../src/rpc-router.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
 import { SafeLogger } from '../src/logging.js'
@@ -3944,7 +3945,7 @@ describe('HostServerConnection close and failure observability', () => {
         },
       },
       {
-        name: 'filters non-allowlisted remote error codes in real SafeLogger warn logs for pre-online, control error, and tunnel close frames',
+        name: 'filters non-allowlisted remote error codes in real SafeLogger warn and downstream ConnectionController info logs',
         run: async () => {
           vi.useFakeTimers()
           try {
@@ -3957,19 +3958,48 @@ describe('HostServerConnection close and failure observability', () => {
               error: () => {},
             }, 'debug')
             const sockets: FakeWebSocket[] = []
+            const hostKeys = generateKeyPair(new Uint8Array(32).fill(81))
+            const clientKeys = generateKeyPair(new Uint8Array(32).fill(82))
+            const hostId = { deviceId: 'host-obs', name: 'Host', ...hostKeys } as HostIdentity
+            const peer = {
+              deviceId: 'client-obs',
+              name: 'Client',
+              platform: 'android',
+              publicKey: clientKeys.publicKey,
+              fingerprint: 'CLIENT-OBS',
+              membershipId: 'member-obs',
+              trustedAt: 1,
+            } satisfies TrustedPeer
+            const identityStore = {
+              isTrusted: (deviceId: string, publicKey: string) => deviceId === peer.deviceId && publicKey === peer.publicKey,
+              trustedPeer: (deviceId: string) => deviceId === peer.deviceId ? peer : undefined,
+            } as unknown as IdentityStore
+            const realConnections = new ConnectionController(
+              identityStore,
+              () => ({ handle: vi.fn(), closePeerStreams: vi.fn(async () => undefined) } as unknown as RpcRouter),
+              safeLogs,
+            )
             const api = {
               baseUrl: 'https://server.example',
               discoverHostGateway: vi.fn(async () => undefined),
               forgetHostGateway: vi.fn(async () => undefined),
               authenticate: vi.fn(async () => ({ accessToken: 'token-1' })),
               refreshCredentials: vi.fn(async () => ({ accessToken: 'token-2' })),
+              deviceFor: vi.fn(async () => ({
+                deviceId: peer.deviceId,
+                name: peer.name,
+                role: 'client' as const,
+                platform: peer.platform,
+                identityKey: peer.publicKey,
+                membershipId: peer.membershipId,
+              })),
             }
             const server = new HostServerConnection(
               { ...config(), reconnect: { enabled: true, initialDelayMs: 10, maxDelayMs: 10, jitter: 0 } },
-              { deviceId: 'host-obs', name: 'Host', ...generateKeyPair() } as HostIdentity,
-              {} as IdentityStore,
+              hostId,
+              identityStore,
               api as unknown as HostServerApi,
-              { close: async () => {}, closeConnection: async () => false } as unknown as ConnectionController,
+              realConnections,
               safeLogs,
               () => {
                 const socket = new FakeWebSocket()
@@ -3977,6 +4007,13 @@ describe('HostServerConnection close and failure observability', () => {
                 return socket
               },
             )
+            const clientNoise = new NoiseIkSession({
+              role: 'initiator',
+              localPrivateKey: clientKeys.privateKey,
+              localPublicKey: clientKeys.publicKey,
+              remotePublicKey: hostKeys.publicKey,
+              prologue: createNoisePrologue('conn-warn-1', hostId.deviceId, peer.deviceId),
+            })
             try {
               server.start()
               await vi.advanceTimersByTimeAsync(0)
@@ -3989,11 +4026,29 @@ describe('HostServerConnection close and failure observability', () => {
               }))
               await vi.advanceTimersByTimeAsync(100)
 
-              // 2) Next attempt comes online, then receives a non-retryable remote tunnel close
-              //    with a path-like remote error code and an online control error frame.
+              // 2) Next attempt comes online, establishes a real authenticated tunnel
+              //    registered in ConnectionController, then receives a non-retryable
+              //    remote tunnel close with a path-like remote error code.
               sockets[1]!.open()
               sockets[1]!.receive(createControlFrame('hello.ack', helloAck('C:\\priv\\s1')))
               await vi.advanceTimersByTimeAsync(0)
+              sockets[1]!.receive(createControlFrame('connect.incoming', {
+                connectionId: 'conn-warn-1',
+                clientDeviceId: peer.deviceId,
+                clientIdentityKey: peer.publicKey,
+                authorization: 'account',
+                preferredTransports: ['relay'],
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+              sockets[1]!.receive(createControlFrame('secure.handshake', {
+                connectionId: 'conn-warn-1',
+                targetDeviceId: hostId.deviceId,
+                step: 1,
+                data: toBase64Url(clientNoise.writeHandshake()),
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+              expect(realConnections.connectedPeers()).toHaveLength(1)
+
               sockets[1]!.receive(createControlFrame('error', {
                 code: '/Users/alice/private.key',
                 message: 'tunnel failed',
@@ -4001,13 +4056,16 @@ describe('HostServerConnection close and failure observability', () => {
                 connectionId: 'conn-warn-1',
               }))
               await vi.advanceTimersByTimeAsync(0)
+              expect(realConnections.connectedPeers()).toHaveLength(0)
 
               const controlErrorWarn = warnLines.find(line => line.includes('server returned a control error'))
               const failedWarn = warnLines.find(line => line.includes('server control connection failed'))
               const remoteClosedWarn = warnLines.find(line => line.includes('server closed a remote connection'))
+              const peerDisconnectedInfo = infoLines.find(line => line.includes('peer connection disconnected'))
               expect(controlErrorWarn).toBe('[ds-harness-remote] server returned a control error {"code":"CONNECTION_FAILED","retryable":true}')
               expect(failedWarn).toBe('[ds-harness-remote] server control connection failed {"code":"CONNECTION_FAILED","retryable":true,"phase":"ws_hello","closeCode":4001,"reason":"closed"}')
               expect(remoteClosedWarn).toBe('[ds-harness-remote] server closed a remote connection {"code":"CONNECTION_FAILED","connectionId":"conn-warn-1","retryable":false}')
+              expect(peerDisconnectedInfo).toBe('[ds-harness-remote] peer connection disconnected {"peerDeviceId":"client-obs","connectionId":"conn-warn-1","code":"CONNECTION_FAILED","closedBy":"server","retryable":false}')
               for (const line of [...infoLines, ...warnLines]) {
                 expect(line).not.toContain('CUSTOM_SECRET_HOST_CODE')
                 expect(line).not.toContain('/Users/alice/private.key')
@@ -4016,6 +4074,7 @@ describe('HostServerConnection close and failure observability', () => {
                 expect(line).not.toContain('[REDACTED]')
               }
             } finally {
+              clientNoise.destroy()
               await server.stop()
             }
           } finally {

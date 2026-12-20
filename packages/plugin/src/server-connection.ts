@@ -29,7 +29,6 @@ import {
   encodeControlFrame,
   encodeMessage,
   encodeRelayDataFrame,
-  errorCodes,
   type ControlFrameByteLimits,
   type ConnectIncomingPayload,
   type ControlErrorPayload,
@@ -53,7 +52,7 @@ import {
   type RtcSelectedTransport,
   type RtcSignal,
 } from '@ds-harness-remote/webrtc'
-import type { ConnectionCloseDetail, ConnectionController } from './connection-controller.js'
+import { safeControlLogCode as allowlistedControlLogCode, type ConnectionCloseDetail, type ConnectionController } from './connection-controller.js'
 import type { ResolvedConfig } from './config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.js'
 import type { SafeLogger } from './logging.js'
@@ -2060,18 +2059,6 @@ const KNOWN_CONTROL_CLOSE_REASONS: Readonly<Record<string, string>> = {
 }
 
 const SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/
-const ALLOWED_CONTROL_LOG_CODES = new Set<string>([
-  ...errorCodes,
-  'REQUEST_REJECTED',
-  'IDENTITY_INVALID',
-  'IDENTITY_LOCKED',
-  'STORAGE_CONFLICT',
-  'SERVER_CREDENTIALS_INVALID',
-  'SERVER_CREDENTIALS_BUSY',
-  'SERVER_CREDENTIALS_LOCK_DIRECTORY',
-  'SERVER_CREDENTIALS_LOCK_UNSUPPORTED',
-  'CREDENTIALS_REFRESHED',
-])
 const UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/
 
 function safeCloseCode(code: number): number | undefined {
@@ -2079,8 +2066,7 @@ function safeCloseCode(code: number): number | undefined {
 }
 
 function safeControlLogCode(code: string, wsCloseCode?: number): string {
-  if (ALLOWED_CONTROL_LOG_CODES.has(code)) return code
-  return wsCloseCode === undefined ? 'CONNECTION_FAILED' : closeCode(wsCloseCode)
+  return allowlistedControlLogCode(code, wsCloseCode === undefined ? 'CONNECTION_FAILED' : closeCode(wsCloseCode))
 }
 
 /**
