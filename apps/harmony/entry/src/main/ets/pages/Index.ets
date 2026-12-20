@@ -1,4 +1,4 @@
-import { HostImageTarget, isRemoteImage, parseHostImage } from '../util/MarkdownImage';
+import { HostImageTarget, isRemoteImage, MarkdownImageCache, parseHostImage } from '../util/MarkdownImage';
 import { ImageLoad } from '../util/ImageLoad';
 import { LocalFileLink, parseLocalFileLink } from '../util/LocalFileLink';
 import { PluginSettingOperation, PluginSettingsForm } from '../net/PluginSettings';
@@ -836,8 +836,13 @@ struct Index {
     }
     this.generating = this.runtime.generating;
     this.queuedRows = this.runtime.queuedPrompts();
-    if (this.phase !== PHASE_CHAT || this.currentSessionId !== this.runtime.currentSessionId) {
-      this.images.cancelPending();
+    if ((this.phase !== PHASE_CHAT && this.phase !== previousPhase)
+      || this.connectedDeviceId !== this.runtime.connectedDeviceId
+      || this.currentSessionId !== this.runtime.currentSessionId) {
+      this.images.clear();
+      this.previewActive = false;
+      this.previewSrc = '';
+      this.imageVersion++;
     }
     if (this.runtime.currentSessionId !== this.currentSessionId && this.botTarget !== undefined
       && this.runtime.currentSessionId !== this.botTarget.sessionId) {
@@ -7431,7 +7436,7 @@ struct Index {
   private openPreview(src: string): void {
     if (!(isRemoteImage(src) && parseHostImage(src) === undefined) && !this.images.has(src)) {
       // 慢链路下 300ms 定时器会落空，改成立即开、overlay 自己显示 loading
-      this.loadMdImage(src);
+      this.loadMdImage(src, true);
     }
     this.previewSrc = src;
     this.previewScale = 1;
@@ -7573,7 +7578,7 @@ struct Index {
 
 
   /** 懒加载：主机本地路径走 readBytes；Host 127.0.0.1 图片走 loopback；真远端由 Image 自己拉。 */
-  private loadMdImage(src: string): void {
+  private loadMdImage(src: string, explicit: boolean = false): void {
     if (src.length === 0) {
       return;
     }
@@ -7581,6 +7586,7 @@ struct Index {
     if (host === undefined && isRemoteImage(src)) {
       return;
     }
+    if (!explicit && this.images.defer(src)) return;
     if (this.images.has(src) || this.images.isPending(src)) {
       return;
     }
@@ -7936,7 +7942,7 @@ struct Index {
             fontScale: this.textScaleValue,
             imageVersion: this.imageVersion,
             imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
-            imageError: (src: string) => this.images.errorOf(src),
+            imageDeferred: (src: string) => this.images.defer(src),
             onLoadImage: (src: string) => { this.loadMdImage(src); },
             onOpenImage: (src: string) => { this.openPreview(src); },
             onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
@@ -7988,7 +7994,7 @@ struct Index {
               fontScale: this.textScaleValue,
               imageVersion: this.imageVersion,
               imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
-              imageError: (src: string) => this.images.errorOf(src),
+              imageDeferred: (src: string) => this.images.defer(src),
               onLoadImage: (src: string) => { this.loadMdImage(src); },
               onOpenImage: (src: string) => { this.openPreview(src); },
               onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
@@ -8027,7 +8033,7 @@ struct Index {
                 fontScale: this.textScaleValue,
                 imageVersion: this.imageVersion,
                 imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
-                imageError: (src: string) => this.images.errorOf(src),
+                imageDeferred: (src: string) => this.images.defer(src),
                 onLoadImage: (src: string) => { this.loadMdImage(src); },
                 onOpenImage: (src: string) => { this.openPreview(src); },
                 onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
@@ -8054,7 +8060,7 @@ struct Index {
                 fontScale: this.textScaleValue,
                 imageVersion: this.imageVersion,
                 imageOf: (src: string) => this.images.has(src) ? this.images.pixel(src) : undefined,
-                imageError: (src: string) => this.images.errorOf(src),
+                imageDeferred: (src: string) => this.images.defer(src),
                 onLoadImage: (src: string) => { this.loadMdImage(src); },
                 onOpenImage: (src: string) => { this.openPreview(src); },
                 onOpenLink: (span: MdSpan) => { this.openMdLink(span); },
@@ -10232,69 +10238,6 @@ function questionOutcomeLabel(outcome: string): string {
   return t('已取消');
 }
 
-
-/** 消息图片的小缓存：按 src 存解码好的 PixelMap，失败也记下来避免反复请求。 */
-class MarkdownImageCache {
-  private pixels: Map<string, PixelMap> = new Map<string, PixelMap>();
-  private failures: Map<string, string> = new Map<string, string>();
-  private pending: Map<string, ImageLoad> = new Map<string, ImageLoad>();
-
-  has(key: string): boolean {
-    return this.pixels.has(key);
-  }
-
-  /** 调用方先用 has() 判过；这里取不到就是逻辑错误，直接抛出去暴露。 */
-  pixel(key: string): PixelMap {
-    const hit: PixelMap | undefined = this.pixels.get(key);
-    if (hit === undefined) {
-      throw new Error('image not cached: ' + key);
-    }
-    return hit;
-  }
-
-  errorOf(key: string): string {
-    const hit: string | undefined = this.failures.get(key);
-    return hit === undefined ? '' : hit;
-  }
-
-  isPending(key: string): boolean {
-    return this.pending.has(key);
-  }
-
-  markPending(key: string, task: ImageLoad): void {
-    this.pending.set(key, task);
-  }
-
-  cancelPending(): void {
-    this.pending.forEach((task: ImageLoad) => task.cancel());
-    this.pending.clear();
-  }
-
-  put(key: string, pixel: PixelMap): void {
-    this.pending.delete(key);
-    this.failures.delete(key);
-    this.pixels.set(key, pixel);
-    // LRU：一张手机截图解码后约 8~10MB，长会话里不设上限会吃满内存
-    while (this.pixels.size > 20) {
-      const oldest: string | undefined = this.pixels.keys().next().value;
-      if (oldest === undefined || oldest === key) {
-        break;
-      }
-      this.pixels.delete(oldest);
-    }
-  }
-
-  fail(key: string, reason: string): void {
-    this.pending.delete(key);
-    this.failures.set(key, reason);
-  }
-
-  forget(key: string): void {
-    this.pending.delete(key);
-    this.failures.delete(key);
-    this.pixels.delete(key);
-  }
-}
 
 /** 本地图片以 data URI 交给 Image / 预览层，省掉一次 PixelMap 编解码。 */
 function imageDataUri(base64: string): string {

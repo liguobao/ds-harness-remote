@@ -15,6 +15,8 @@ let Relay: any
 let Core: any
 let Harness: any
 let ImageLoad: any
+let MarkdownImageCache: any
+let parseHostImage: any
 let parseLocalFileLink: any
 let notifications: any
 
@@ -24,6 +26,7 @@ beforeAll(async () => {
   const result = await build({
     stdin: {
       contents: `export { ImageLoad } from "../entry/src/main/ets/util/ImageLoad.ets";
+        export { MarkdownImageCache, parseHostImage } from "../entry/src/main/ets/util/MarkdownImage.ets";
         export { parseLocalFileLink } from "../entry/src/main/ets/util/LocalFileLink.ets";
         export { notificationManager } from "@kit.NotificationKit";
         export { AppRuntime } from ${JSON.stringify(join(etsRoot, 'services', 'AppRuntime.ets'))};\n` +
@@ -68,6 +71,8 @@ beforeAll(async () => {
   writeFileSync(output, result.outputFiles[0].text)
   const mod = await import(pathToFileURL(output).href)
   ImageLoad = mod.ImageLoad
+  MarkdownImageCache = mod.MarkdownImageCache
+  parseHostImage = mod.parseHostImage
   parseLocalFileLink = mod.parseLocalFileLink
   notifications = mod.notificationManager
   Runtime = mod.AppRuntime
@@ -620,6 +625,32 @@ describe('AppRuntime 连接尝试边界', () => {
 })
 
 describe('Harmony chat resources', () => {
+  it('only accepts explicit loopback hosts and application ports for Host image reads', () => {
+    expect(parseHostImage('http://127.0.0.1:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    expect(parseHostImage('http://localhost:8080/path.png')).toEqual({ port: 8080, path: '/path.png' })
+    for (const src of ['http://127.0.0.1:80/a', 'http://localhost:65536/a', 'https://example.org/a',
+      'http://localhost.example.org:8080/a', 'http://localhost@other:8080/a']) {
+      expect(parseHostImage(src)).toBeUndefined()
+    }
+  })
+
+  it('limits automatic image load churn and discards cached and pending images on a context change', () => {
+    const cache = new MarkdownImageCache()
+    const cancel = vi.fn()
+    cache.markPending('pending', { cancel })
+    for (let i = 0; i < 19; i++) cache.put(String(i), { i })
+    expect(cache.defer('new')).toBe(true)
+    cache.put('new', {})
+    cache.put('latest', {})
+    expect(cache.has('0')).toBe(false)
+    expect(cache.defer('0')).toBe(true)
+    cache.fail('bad', 'error')
+    cache.clear()
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(cache.has('new')).toBe(false)
+    expect(cache.defer('bad')).toBe(false)
+  })
+
   it('normalizes local links without treating remote URLs as Host files', async () => {
     await runScenarios([
       { url: 'file:///a%20b/%E4%B8%AD.ts#L42', expected: { path: '/a b/中.ts', line: 42 } },

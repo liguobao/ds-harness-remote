@@ -27,7 +27,7 @@ export struct MarkdownView {
   /** 图片解码完成后由宿主递增，用来触发重绘。 */
   @Prop imageVersion: number = 0;
   imageOf: (src: string) => image.PixelMap | undefined = () => undefined;
-  imageError: (src: string) => string = () => '';
+  imageDeferred: (src: string) => boolean = () => false;
   onLoadImage: (src: string) => void = () => {};
   onOpenImage: (src: string) => void = () => {};
   onOpenLink: (span: MdSpan) => void = () => {};
@@ -353,11 +353,12 @@ export struct MarkdownView {
           .onClick(() => {
             this.onOpenImage(span.imageSrc);
           })
-      } else if (this.imageError(span.imageSrc).length > 0) {
+      } else if (this.imageDeferred(span.imageSrc)) {
         Text('[' + (span.imageAlt.length > 0 ? span.imageAlt : t('图片')) + ']')
           .fontSize(this.fs(13))
           .fontStyle(FontStyle.Italic)
-          .fontColor(this.palette.text3)
+          .fontColor(this.palette.primary)
+          .onClick(() => { this.onOpenImage(span.imageSrc); })
       } else {
         Row({ space: 8 }) {
           LoadingProgress()
