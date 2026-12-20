@@ -564,6 +564,7 @@ function buildEnglish(): Map<string, string> {
   map.set('操作权限', 'Approval mode');
   map.set('会话列表', 'Sessions');
   map.set('Bot 发送失败', 'Failed to send to bot');
+  map.set('未能确认 Bot 是否收到消息，请先检查会话。', 'Bot delivery is unconfirmed. Check the conversation before trying again.');
   map.set('Bot 名册已变化，请重新打开', 'The bot roster changed; reopen the bot');
   map.set('此主机上的 DS-Bot 为只读', 'DS-Bot is read-only on this host');
   map.set('图片', 'Image');

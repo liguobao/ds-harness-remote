@@ -806,6 +806,85 @@ describe('Harmony queue reconciliation', () => {
     return app
   }
 
+  function receiveImages(app: any, ids: string[], rpcId = 'r') {
+    app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
+      id: 'message', source: { kind: 'user', rpcId },
+      content: ids.map(attachmentId => ({ type: 'image', attachment: { attachmentId, mediaType: 'image/png' } })),
+    } })
+  }
+
+  it('keeps local previews separate from Host bytes for repeated attachment IDs', async () => {
+    const app = ownedConversation()
+    app.scheduleImageHydration = vi.fn()
+    app.harness.sessionAttachment = vi.fn(async (_session: string, id: string) => 'host-' + id)
+    await app.sendPrompt('', ['a', 'a', 'b'].map(base64 => ({ base64 })))
+    receiveImages(app, ['a', 'a', 'b'], app.messages[0].requestRpcId)
+    expect(app.imageFor('b')).toBe('')
+    await app.hydrateHistoryImages()
+    expect(app.imageFor('b')).toBe('host-b')
+    expect(app.harness.sessionAttachment).toHaveBeenCalledTimes(2)
+    expect(app.messages[0].images).toEqual(['a', 'a', 'b'])
+    expect(app.messages[0].imageAttachmentIds.map((id: string) => app.imageFor(id)))
+      .toEqual(['host-a', 'host-a', 'host-b'])
+  })
+
+  it('isolates successful and in-flight attachment reads across sessions and connection replacements', async () => {
+    await runScenarios(['session', 'account', 'host', 'reconnect'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        app.scheduleImageHydration = vi.fn()
+        let finish!: (body: string) => void
+        const late = new Promise<string>(resolve => { finish = resolve })
+        const read = vi.fn().mockResolvedValueOnce('old').mockReturnValueOnce(late)
+        app.harness.sessionAttachment = read
+        receiveImages(app, ['saved'])
+        await app.hydrateHistoryImages()
+        expect(app.imageFor('saved')).toBe('old')
+        app.messages = []
+        receiveImages(app, ['waiting'])
+        const pending = app.hydrateHistoryImages()
+        if (kind === 'reconnect') {
+          app.teardownConnection(false)
+          app.connectedDeviceId = 'device'
+          app.connectedHostIdentity = 'key'
+          app.currentSessionId = 's'
+          app.harness = {}
+        } else if (kind === 'session') app.currentSessionId = 'next'
+        else if (kind === 'account') app.config.email = 'other'
+        else app.connectedHostIdentity = 'another-key'
+        expect(app.imageFor('saved')).toBe('')
+        app.messages = []
+        receiveImages(app, ['waiting', 'new'])
+        finish('late')
+        await pending
+        expect(read).toHaveBeenCalledTimes(2)
+        expect(app.imageFor('waiting')).toBe('')
+        expect(app.messages[0].images).toEqual([])
+        app.harness.sessionAttachment = vi.fn().mockResolvedValue('fresh')
+        await app.hydrateHistoryImages()
+        expect(app.imageFor('waiting')).toBe('fresh')
+        expect(app.imageFor('new')).toBe('fresh')
+      },
+    })))
+  })
+
+  it('keeps the newer failed prompt retry when an older prompt succeeds late', async () => {
+    const app = ownedConversation()
+    let finish!: () => void
+    app.harness.sessionPrompt.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+      .mockRejectedValueOnce(new Error('rejected'))
+    const first = app.sendPrompt('first')
+    await app.sendPrompt('second', [{ base64: 'preview' }])
+    expect(app.canRetry()).toBe(true)
+    finish()
+    await first
+    expect(app.canRetry()).toBe(true)
+    expect(app.harness.sessionPrompt).toHaveBeenCalledTimes(2)
+    app.retryLastError()
+    expect(app.harness.sessionPrompt.mock.calls[2]).toEqual(app.harness.sessionPrompt.mock.calls[1])
+  })
+
   it('isolates pending pickers and flushes drafts to the previous owner across a target change', async () => {
     await runScenarios(['baseUrl', 'email', 'connectedDeviceId', 'connectedHostIdentity', 'currentSessionId'].map(field => ({
       name: field,
@@ -898,6 +977,44 @@ describe('Harmony queue reconciliation', () => {
         await app.sendBotMessage(row, 'message')
         expect(harness.sessionPrompt).not.toHaveBeenCalled()
         expect(app.botRoute).toHaveBeenCalledTimes(kind === 'writable' ? 3 : 2)
+      },
+    })))
+  })
+
+  it('retains the Bot draft and quotes until acknowledged and never clears newer edits', async () => {
+    await runScenarios(['stale', 'transport', 'edited', 'accepted', 'switched'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        let finish!: (value: unknown) => void
+        const reply = new Promise(resolve => { finish = resolve })
+        app.botRoute = vi.fn().mockResolvedValueOnce(botState()).mockReturnValueOnce(reply)
+        app.openBotSession((await app.loadBotCatalog()).rows[0])
+        const row = app.currentBot()
+        const pending = app.sendBotMessage(row, 'draft', ['quote'])
+        expect(app.botSending()).toBe(true)
+        expect(app.draftOf('s')).toBe('draft')
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        expect(await app.sendBotMessage(row, 'draft', ['quote'])).toBe(false)
+        expect(app.botRoute).toHaveBeenCalledTimes(2)
+        expect(app.botRoute).toHaveBeenLastCalledWith('send', { sessionId: 'bot', text: '> quote\n\ndraft' })
+        if (kind === 'edited') app.saveDraft('s', 'next', ['new'])
+        if (kind === 'switched') {
+          app.currentSessionId = 'next'
+          app.saveDraft('next', 'other', ['other quote'])
+          expect(app.botSending()).toBe(false)
+        }
+        if (kind === 'stale') finish({ status: 409, json: { ok: false, error: { code: 'bot/stale' } } })
+        else if (kind === 'transport') finish(Promise.reject(new Error('disconnected')))
+        else finish({ status: 200, json: { ok: true } })
+        expect(await pending).toBe(kind === 'accepted')
+        expect(app.botSending()).toBe(false)
+        if (kind === 'switched') {
+          expect(app.draftOf('next')).toBe('other')
+          expect(app.draftQuotesOf('next')).toEqual(['other quote'])
+        }
+        expect(app.draftOf('s')).toBe(kind === 'accepted' ? '' : kind === 'edited' ? 'next' : 'draft')
+        expect(app.draftQuotesOf('s')).toEqual(kind === 'accepted' ? [] : kind === 'edited' ? ['new'] : ['quote'])
       },
     })))
   })

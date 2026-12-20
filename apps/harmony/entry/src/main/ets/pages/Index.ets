@@ -154,6 +154,7 @@ struct Index {
   @State sessionsLoadFailed: boolean = false;
   @State messages: ChatItem[] = [];
   @State generating: boolean = false;
+  @State botSending: boolean = false;
   @State currentSessionId: string = '';
   @State currentSessionTitle: string = '';
   @State connectedHostName: string = '';
@@ -963,6 +964,7 @@ struct Index {
     const hostChanged: boolean = this.connectedDeviceId !== this.runtime.connectedDeviceId;
     this.connectedDeviceId = this.runtime.connectedDeviceId;
     this.botTarget = this.runtime.currentBot();
+    this.botSending = this.runtime.botSending();
     if (targetChanged && this.botTarget !== undefined && this.botCatalog.length === 0 && !this.botCatalogLoading) {
       this.loadBotCatalog();
     }
@@ -1228,10 +1230,10 @@ struct Index {
     if (!canSendComposer(text, quotes, picked.length)) {
       return;
     }
-    const outgoing: string = composePromptWithQuotes(quotes, text);
     // 路由绑定到实际会话，不能因返回列表、关抽屉或重连而退回普通 Prompt。
     const bot = this.runtime.currentBot();
     if (bot !== undefined) {
+      if (this.runtime.botSending()) return;
       if (picked.length > 0) {
         promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
         return;
@@ -1242,11 +1244,18 @@ struct Index {
         return;
       }
       this.cancelDraftSaveTimer();
-      this.promptInput = '';
-      this.pendingQuotes = [];
-      this.expandedQuoteIndices = [];
-      this.runtime.saveComposerDraft(this.composerTarget, '', []);
-      this.runtime.sendBotMessage(bot, outgoing);
+      const target = this.composerTarget;
+      this.runtime.sendBotMessage(bot, text, quotes).then((clear: boolean) => {
+        if (!clear || target !== this.composerTarget || !this.runtime.isCurrentComposer(target)) return;
+        if (this.promptInput !== text || this.pendingQuotes !== quotes) {
+          this.runtime.saveComposerDraft(target, this.promptInput, this.pendingQuotes);
+          return;
+        }
+        this.cancelDraftSaveTimer();
+        this.promptInput = '';
+        this.pendingQuotes = [];
+        this.expandedQuoteIndices = [];
+      });
       return;
     }
     this.cancelDraftSaveTimer();
@@ -1264,7 +1273,7 @@ struct Index {
     }
     // 发出去就把草稿清掉：onChange 不会因为代码里清空而触发，不清的话切回来还是这段文字
     this.runtime.saveComposerDraft(this.composerTarget, '', []);
-    this.runtime.sendPrompt(outgoing, parts);
+    this.runtime.sendPrompt(composePromptWithQuotes(quotes, text), parts);
     // 发送后输入框会从多行缩回单行、坞跟着变矮。必须等这一帧布局落定再滚，
     // 否则滚动是按旧高度算的，收回去之后新消息就矮到坞后面去了。
     this.stickToBottom = true;
@@ -5468,7 +5477,8 @@ struct Index {
             ? this.pal().inverse : this.pal().chip)
           .justifyContent(FlexAlign.Center)
           .alignItems(HorizontalAlign.Center)
-          .opacity(this.reconnecting ? 0.45 : 1)
+          .enabled(!this.botSending)
+          .opacity(this.reconnecting || this.botSending ? 0.45 : 1)
           // 不给键盘焦点：焦点落到发送键上时，Enter/Space 会变成「发送」，
           // PC 用户按 Enter 想换行却把消息发出去了。鼠标点它照样能发。
           .focusable(false)
@@ -9087,7 +9097,7 @@ struct Index {
               .padding(0)
               .backgroundColor(this.pal().primary)
               .accessibilityText(this.tr('发送'))
-              .enabled(canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length))
+              .enabled(!this.botSending && canSendComposer(this.promptInput, this.pendingQuotes, this.pendingImages.length))
               .onClick(() => {
                 this.composerExpanded = false;
                 this.sendTap();
