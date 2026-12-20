@@ -1474,6 +1474,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
         ref: pageRef,
       },
         React.createElement('header', { className: 'dshRemotePageHeader' },
+          React.createElement('span', { className: 'dshRemotePageTile', 'aria-hidden': true }, computerIcon),
           React.createElement('div', { className: 'dshRemotePageIntro' },
             React.createElement('div', { className: 'dshRemotePageTitleRow' },
               React.createElement('strong', null, selectedHost?.name ?? t('remoteTitle')),
@@ -1483,7 +1484,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 target: '_blank',
                 rel: 'noreferrer',
               }, t('starProject')) : null),
-            React.createElement('p', null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? 'pairingHostOnly' : 'remoteDescription'))),
+            React.createElement('p', null, selectedHostDetails ?? t(status?.host?.pairingHostOnly ? 'pairingHostOnly' : 'remoteDescription')),
+            needsAuthorization === false && status !== undefined ? React.createElement('span', { className: `dshRemoteStatusPill${connectedCount > 0 || status.connected === true ? ' isOnline' : ' isOffline'}` },
+              React.createElement('i', { 'aria-hidden': true }),
+              connectedCount > 0 || status?.connected === true ? t('connected') : t('offline')) : null),
           React.createElement('div', { className: 'dshRemotePageActions' },
             selectedHost === undefined ? null : React.createElement('button', {
               type: 'button',
@@ -1491,7 +1495,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               disabled: busy,
               title: t('backToHosts'),
               onClick: chooseAnotherHost,
-            }, t('backToHosts')),
+            }, React.createElement('span', { 'aria-hidden': true }, '← '), t('backToHosts')),
             React.createElement('button', {
               type: 'button',
               className: 'dshRemotePageRefresh',
@@ -1499,7 +1503,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
               title: t('refreshRemote'),
               'aria-label': t('refreshRemote'),
               onClick: () => void refreshRemote(),
-            }, t('refreshRemoteShort')),
+            }, React.createElement('svg', {
+              className: 'dshRemoteRefreshIcon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+              strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+            }, React.createElement('path', { d: 'M20 12a8 8 0 1 1-2.34-5.66M20 3v5h-5' }))),
             React.createElement('button', { type: 'button', className: 'dshRemotePageClose', onClick: () => setOpen(false), 'aria-label': t('close') }, '×'))),
         React.createElement('main', { className: 'dshRemotePageBody' },
           status?.mode === 'remote' ? React.createElement('button', {
@@ -1507,7 +1514,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
             className: 'dshRemoteLocalLink',
             disabled: busy,
             onClick: () => void openLocalWorkspaces(),
-          }, t('openLocalWorkspaces')) : null,
+          }, React.createElement('span', { 'aria-hidden': true }, '⌂'), t('openLocalWorkspaces')) : null,
           React.createElement(React.Fragment, null,
             needsAuthorization === undefined && busy
               ? React.createElement('p', null, t('checkingConnection')) : null,
@@ -1666,6 +1673,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                 React.createElement('div', { className: 'dshRemoteSectionHeading' },
                   React.createElement('div', { className: 'dshRemoteSectionTitle' },
                     React.createElement('strong', null, t(status?.host?.pairingHostOnly ? 'thisMachineHost' : 'chooseHost')),
+                    listedHosts.length > 0 ? React.createElement('span', { className: 'dshRemoteSectionCount', 'aria-hidden': true }, listedHosts.length) : null,
                     status?.serverUrl !== undefined && !status.host?.pairingHostOnly ? React.createElement('a', {
                       className: 'dshRemoteManageHosts',
                       href: `${status.serverUrl}/app/hosts`,
@@ -1693,7 +1701,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                     disabled: busy || serverUnavailable || !device.online,
                     'aria-current': connectingHost?.deviceId === device.deviceId ? 'true' : undefined,
                     onClick: () => void selectHost(device),
-                  }, React.createElement('span', null,
+                  }, React.createElement('span', { className: 'dshRemoteHostTile', 'aria-hidden': true }, computerIcon), React.createElement('span', { className: 'dshRemoteHostName' },
                     React.createElement('strong', null, device.name),
                     React.createElement('small', null, [
                       formatPlatform(device.platform),
@@ -1701,6 +1709,7 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                       device.clientVersion === undefined ? undefined : t('pluginVersion', { version: device.clientVersion }),
                       deviceUpdateAvailable(device) ? t('updateAvailableTag') : undefined,
                     ].filter(Boolean).join(' · '))),
+                    React.createElement('span', { className: 'dshRemoteHostChevron', 'aria-hidden': true }, '›'),
                     React.createElement('small', { className: serverUnavailable ? 'isUnavailable' : device.online ? 'isOnline' : 'isOffline' }, t(serverUnavailable ? 'unavailable' : device.online ? 'online' : 'offline')))))) : null,
               React.createElement(RemoteProgressView, { progress, t }),
               selectedHost === undefined
@@ -1753,7 +1762,10 @@ export function createRemoteWorkspaceAction(React: ClientReact, portal?: PortalR
                         props.openSettings?.()
                       },
                       'aria-label': t('settings'), title: t('settings'),
-                    }, t('settings')),
+                    }, React.createElement('svg', {
+                      className: 'dshRemoteSettingsIcon', viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+                      strokeWidth: 1.7, strokeLinecap: 'round', 'aria-hidden': true,
+                    }, React.createElement('circle', { cx: 12, cy: 12, r: 3.2 }), React.createElement('path', { d: 'M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1' })), t('settings')),
                     React.createElement('div', { className: 'dshRemoteAccountActions' },
                       status?.serverUrl === hostedServerUrl && !status.host?.pairingHostOnly
                         ? React.createElement('span', { className: 'dshRemoteAccountPlanHint' },
