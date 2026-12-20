@@ -48,7 +48,8 @@ Harness 仅使用官方 Typert invoke、stream、`$events` / `$events/result`；
 Plugin 仅负责认证、方法过滤、RPC 关联、流生命周期和传输，不读取 Harness 内部 SessionStore 或重建业务模型。
 
 - Unary、respond、stream open/close 进入对应固定 allowlist；问答限 `userQuestions/answer|attachWait`（断线释放 claim）；`session/list` 超 2,048 行时 Host 只留最新根会话并提升 `projections.values.title`，Client 先过滤再截断。
-- 第三方插件兼容仅通过 Host 本机 `remoteRpcAllowlist` 显式 opt-in：精确 `<namespace>/<method>`、默认空、最多 64 条，仅作用于 unary `call`；内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝，`openStream` 不接受附加端点，远程客户端不能修改该配置；本机修改后对存量连接即时生效。Host 读取含非法条目的旧配置时停用整份附加白名单，保留其他设置并允许本机修正。保存不合法的修改会被拒绝，已生效的配置保持不变。
+- 第三方插件默认不授权。Host 本机的「第三方插件授权」按包列出可核实的直接一元方法。Typert 生成的端点 ID、Host 包的方法声明和 Gateway 实际服务提供者的 Loader 包名必须一致。开关保存包名和当时列出的精确端点（`remoteRpcPluginGrants`），每次调用前复核归属。新增方法需再次授权，归属失效时暂停调用，已卸载插件仍可撤销授权。
+- 「高级设置」保留手动 `remoteRpcAllowlist`，适用于无法识别归属的旧插件。手动条目只匹配端点名。操作插件开关时一并接管或撤销匹配的手动条目。两种授权合计最多 64 个精确 `<namespace>/<method>`，仅适用于 unary `call`。内置命名空间、`$events*`、流、transfer 与插件管理路由始终拒绝。远程客户端不能修改授权。本机保存成功后对现有连接立即生效，非法修改被拒绝。读取非法存量配置时停用对应列表，保留其他设置供本机修正。
 - 图片 Prompt 和大 History / attachment 走已协商的有界 transfer，保持原生业务 envelope。
 - 官方命令仅使用 Host 注册的目录与 handler；不允许反射任意 service。
 - 官方 settings 写入限实时注册的命名空间，`settings/update|replace|mutate` 禁远程改 Remote 实际配置项及 `ds-harness-remote`、`dsh-remote`、`ds-remote`；启动仅自动禁用自有 `@dsh-remote/plugin`，严禁误禁他人 `dsh-remote`；credential 只写入有界引用，不返回秘密值。

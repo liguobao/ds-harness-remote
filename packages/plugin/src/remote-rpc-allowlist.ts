@@ -166,7 +166,7 @@ export function storedRemoteRpcAllowlist(values: unknown): string[] {
 /** Re-validate at use time so a stale or hand-edited value cannot widen access. */
 export function isAdditionalRemoteRpcEndpointAllowed(
   endpoint: string,
-  allowlist: ReadonlySet<string> | undefined,
+  allowlist: Pick<ReadonlySet<string>, 'has'> | undefined,
 ): boolean {
   return allowlist !== undefined
     && allowlist.has(endpoint)

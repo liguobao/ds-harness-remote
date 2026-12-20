@@ -3,7 +3,8 @@ import type { Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { DEFAULT_SIDEBAR_ENTRY, type SidebarEntryStyle } from './sidebar-entry.js'
-import { normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
+import { storedRemoteRpcPlugins, type RemoteRpcPlugin } from './remote-rpc-plugins.js'
+import { MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, normalizeRemoteRpcAllowlist, storedRemoteRpcAllowlist } from './remote-rpc-allowlist.js'
 
 export const DEFAULT_REMOTE_SERVER_URL = 'https://dsh.r2049.cn'
 export const DEFAULT_DETACHED_APPROVAL_GRACE_SEC = 300
@@ -22,6 +23,7 @@ export interface Config {
   httpServerAllowlist?: string[]
   /** Host-local additional Harness unary RPC endpoints exposed to Remote peers (exact `<namespace>/<method>`). */
   remoteRpcAllowlist?: string[]
+  remoteRpcPluginGrants?: RemoteRpcPlugin[]
   deviceName?: string
   terminal?: { enabled?: boolean }
   hive?: { enabled?: boolean }
@@ -102,6 +104,7 @@ export interface ResolvedConfig {
   serverUrl?: string
   httpServerAllowlist: string[]
   remoteRpcAllowlist: string[]
+  remoteRpcPluginGrants?: RemoteRpcPlugin[]
   deviceName: string
   forceRelay: boolean
   detachedApprovalGraceSec?: number
@@ -147,6 +150,7 @@ export const entryConfigSchema: s<Config> = s.object({
   role: s.union(['host', 'client', 'both'] as const),
   serverUrl: s.string(),
   httpServerAllowlist: s.array(s.string()),
+  remoteRpcPluginGrants: s.transform(s.any(), storedRemoteRpcPlugins, true),
   remoteRpcAllowlist: s.transform(s.any(), storedRemoteRpcAllowlist, true),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
@@ -211,6 +215,7 @@ const configSchema = z.object({
   role: z.enum(['host', 'client', 'both']).optional(),
   serverUrl: z.string().url().optional(),
   httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
+  remoteRpcPluginGrants: z.unknown().transform(storedRemoteRpcPlugins).optional(),
   remoteRpcAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
@@ -256,6 +261,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     parsed.httpServerAllowlist ?? parseHttpServerAllowlistEnv(env.DSH_REMOTE_HTTP_SERVER_ALLOWLIST),
   )
   const remoteRpcAllowlist = normalizeRemoteRpcAllowlist(parsed.remoteRpcAllowlist)
+  const grants = parsed.remoteRpcPluginGrants ?? []
+  const granted = grants.flatMap(grant => grant.endpoints)
+  const remoteRpcPluginGrants = granted.length + remoteRpcAllowlist.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS
+    && granted.every(endpoint => !remoteRpcAllowlist.includes(endpoint)) ? grants : []
   const serverUrl = configuredServerUrl === undefined ? undefined : normalizeServerUrl(configuredServerUrl, httpServerAllowlist)
   const initialDelayMs = reconnect.initialDelayMs ?? 4_000
   const maxDelayMs = reconnect.maxDelayMs ?? 30_000
@@ -268,6 +277,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     ...(serverUrl === undefined ? {} : { serverUrl }),
     httpServerAllowlist,
     remoteRpcAllowlist,
+    remoteRpcPluginGrants,
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },

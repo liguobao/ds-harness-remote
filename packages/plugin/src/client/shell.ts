@@ -316,14 +316,55 @@ export function installStyle(clientModuleId: string): () => void {
     '.dshRemoteAcpStatus{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:400;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}.dshRemoteAcpStatus::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteAcpStatus.isPassed{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isPassed::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteAcpStatus.isFailed{color:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isFailed::before{background:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isChecking{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isChecking::before{background:var(--dsw-alias-brand-primary)}',
     '.dshRemoteAcpRowActions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;justify-self:end}.dshRemoteAcpActionBtn,.dshRemoteAcpRemoveBtn,.dshRemoteAcpAddTrigger{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteAcpActionBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpActionBtn.isConfigure{color:var(--dsw-alias-brand-primary)}.dshRemoteAcpActionBtn.isConfigure:hover:not(:disabled){color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}.dshRemoteAcpActionBtn:disabled,.dshRemoteAcpRemoveBtn:disabled,.dshRemoteAcpAddTrigger:disabled{opacity:.45;cursor:default}.dshRemoteAcpRemoveBtn{color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpRemoveBtn:hover:not(:disabled){color:var(--dsw-alias-state-danger-primary);background:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 10%,transparent)}',
     '.dshRemoteAcpDiag{margin:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}.dshRemoteAcpAddTrigger{margin-top:6px;margin-left:8px;align-self:flex-start;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddTrigger:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddForm{margin-top:8px;padding:12px 0 2px 16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpAddInputs{display:grid;grid-template-columns:minmax(90px,.85fr) minmax(130px,1.15fr) minmax(90px,.9fr) auto auto;gap:8px;align-items:center}.dshRemoteAcpAddInputs input{box-sizing:border-box;width:100%;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs input:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpAddInputs button{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:0 12px;cursor:pointer;font:inherit;font-size:12px;font-weight:500;white-space:nowrap;transition:border-color .15s,background .15s}.dshRemoteAcpAddInputs button.isGhost{border-color:transparent;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddInputs button:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddInputs button.isGhost:hover:not(:disabled){border-color:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteAcpAddInputs button:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.dshRemoteAcpChevron{transition:none}}',
-    `.dshRemoteRpcAllowlist {
+    `.dshRemoteRpcAccess {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: 10px;
+      gap: 10px;
+    }
+    .dshRemoteRpcAccess p { margin: 0; }
+    .dshRemoteRpcRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 16px;
+      padding: 12px;
+    }
+    .dshRemoteRpcRow + .dshRemoteRpcRow { border-top: 1px solid var(--dsw-alias-border-l2); }
+    .dshRemoteRpcMethods {
+      display: grid;
+      gap: 4px;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dshRemoteRpcMethods code { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .dshRemoteRpcMethods code:empty { display: none; }
+    .dshRemoteRpcPending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    .dshRemoteRpcPending button { height: auto; min-height: 28px; white-space: normal; }
+    .dshRemoteRpcAdvanced > summary {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      list-style: none;
+      width: fit-content;
+      padding: 4px 0;
+      font-size: 12px;
+      color: var(--dsw-alias-label-secondary);
+      cursor: pointer;
+    }
+    .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
+    .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
+    .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
+    .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       margin-top: 12px;
       gap: 10px;
       overflow-wrap: anywhere;
     }
-    .dshRemoteRpcAllowlist p { margin: 0; }
+    .dshRemoteRpcAllowlist p { margin: 4px 0 0; }
     .dshRemoteRpcAllowlist textarea {
       box-sizing: border-box;
       width: 100%;
@@ -347,7 +388,7 @@ export function installStyle(clientModuleId: string): () => void {
     }
     .dshRemoteRpcFooter p { flex: 1 1 320px; }
     .dshRemoteRpcActions { margin-inline-start: auto; justify-content: flex-end; }
-    .dshRemoteRpcActions .dshRemoteNotice { flex: none; }`,
+    .dshRemoteRpcFooter button { margin-inline-start: auto; }`,
     // Align model sharing controls with the surrounding native settings rows.
     `.dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
@@ -404,7 +445,7 @@ export function installStyle(clientModuleId: string): () => void {
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteAcpSetting>summary:focus-visible,
-    .dshRemoteRpcAllowlist textarea:focus-visible,
+    .dshRemoteRpcAccess :is(textarea, button, summary):focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 2px;

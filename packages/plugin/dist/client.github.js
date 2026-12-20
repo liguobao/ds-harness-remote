@@ -1825,13 +1825,22 @@ If a code was sent, recover the original submission without changing it.`,
     remoteToolsHint: "Load remote tools as needed. Restart the Host after changes.",
     remoteToolsSaved: "Remote Tools setting saved.",
     remoteRpcAllowlist: "Additional plugin RPC endpoints",
-    remoteRpcAllowlistHint: "Allow authenticated Remote devices to call exact third-party Harness unary endpoints on this Host.",
-    remoteRpcAllowlistInstructions: "Enter one <namespace>/<method> per line. Built-in namespaces and streams stay rejected; changes apply immediately to existing connections.",
-    remoteRpcAllowlistRisk: "Only add endpoints from plugins you trust. Allowed endpoints run with this Host user permissions.",
+    remoteRpcPlugins: "Third-party plugin access",
+    remoteRpcPluginHint: "Allow authenticated Remote devices to call the listed methods on this Host. New methods require separate approval.",
+    remoteRpcEmpty: "No plugin methods could be attributed to an active package. Add endpoints in Advanced settings.",
+    remoteRpcAdvanced: "Advanced settings",
+    remoteRpcManual: "Manual RPC allowlist",
+    remoteRpcInactive: "Unavailable methods with access suspended",
+    remoteRpcPending: "Not yet allowed",
+    remoteRpcGrantAll: "Allow all listed methods",
+    remoteRpcChanged: "Methods changed. Refresh and review the list before enabling access.",
+    remoteRpcConflict: "Check for duplicate permissions or too many endpoints.",
+    remoteRpcManualHint: "Enter one <namespace>/<method> per line. Built-in namespaces and streams are never allowed. A plugin switch also controls matching manual entries.",
+    remoteRpcAllowlistRisk: "Only enable plugins you trust. Allowed methods run with the permissions of the local Host user.",
     remoteRpcAllowlistPlaceholder: "usageMonitor/getSettings",
     remoteRpcAllowlistSave: "Save allowlist",
     remoteRpcAllowlistSaved: "Additional RPC allowlist saved.",
-    remoteRpcAllowlistUnsaved: "Unsaved changes",
+    remoteRpcAllowlistUnsaved: "Save or discard changes in Advanced settings first.",
     debugLogging: "Debug logging",
     debugLoggingHint: "Record detailed connection diagnostics in the Host log (Info and above are recorded by default). Applies immediately; turn off after troubleshooting.",
     debugLoggingLevelDebug: "Debug",
@@ -2310,13 +2319,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsHint: "\u6309\u9700\u52A0\u8F7D\u8FDC\u7A0B\u5DE5\u5177\uFF0C\u66F4\u6539\u540E\u9700\u91CD\u542F\u4E3B\u673A\u3002",
     remoteToolsSaved: "Remote Tools \u8BBE\u7F6E\u5DF2\u4FDD\u5B58\u3002",
     remoteRpcAllowlist: "\u7B2C\u4E09\u65B9\u63D2\u4EF6 RPC \u767D\u540D\u5355",
-    remoteRpcAllowlistHint: "\u5141\u8BB8\u5DF2\u8BA4\u8BC1\u7684 Remote \u8BBE\u5907\u8C03\u7528\u672C Host \u4E0A\u7B2C\u4E09\u65B9 Harness \u63D2\u4EF6\u7684\u7CBE\u786E\u4E00\u5143\u7AEF\u70B9\u3002",
-    remoteRpcAllowlistInstructions: "\u6BCF\u884C\u4E00\u4E2A <namespace>/<method>\u3002\u5185\u7F6E\u547D\u540D\u7A7A\u95F4\u4E0E\u6D41\u7AEF\u70B9\u59CB\u7EC8\u62D2\u7EDD\uFF1B\u4FEE\u6539\u540E\u5BF9\u73B0\u6709\u8FDE\u63A5\u7ACB\u5373\u751F\u6548\u3002",
-    remoteRpcAllowlistRisk: "\u4EC5\u6DFB\u52A0\u4F60\u4FE1\u4EFB\u7684\u63D2\u4EF6\u7AEF\u70B9\u3002\u653E\u884C\u7684\u7AEF\u70B9\u4F1A\u4EE5\u672C Host \u7528\u6237\u6743\u9650\u6267\u884C\u3002",
+    remoteRpcPlugins: "\u7B2C\u4E09\u65B9\u63D2\u4EF6\u6388\u6743",
+    remoteRpcPluginHint: "\u5141\u8BB8\u5DF2\u8BA4\u8BC1\u7684 Remote \u8BBE\u5907\u8C03\u7528\u6240\u5217\u63D2\u4EF6\u65B9\u6CD5\u3002\u63D2\u4EF6\u5347\u7EA7\u540E\uFF0C\u65B0\u589E\u65B9\u6CD5\u9700\u53E6\u884C\u6388\u6743\u3002",
+    remoteRpcEmpty: "\u672A\u8BC6\u522B\u5230\u53EF\u6388\u6743\u7684\u63D2\u4EF6\u65B9\u6CD5\u3002\u53EF\u5728\u9AD8\u7EA7\u8BBE\u7F6E\u4E2D\u624B\u52A8\u6DFB\u52A0\u7AEF\u70B9\u3002",
+    remoteRpcAdvanced: "\u9AD8\u7EA7\u8BBE\u7F6E",
+    remoteRpcManual: "\u624B\u52A8\u914D\u7F6E RPC \u767D\u540D\u5355",
+    remoteRpcInactive: "\u4EE5\u4E0B\u65B9\u6CD5\u4E0D\u53EF\u7528\uFF0C\u6388\u6743\u5DF2\u6682\u505C\u3002",
+    remoteRpcPending: "\u5C1A\u672A\u6388\u6743",
+    remoteRpcGrantAll: "\u6388\u6743\u6240\u5217\u5168\u90E8\u65B9\u6CD5",
+    remoteRpcChanged: "\u63D2\u4EF6\u65B9\u6CD5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u5237\u65B0\u5E76\u6838\u5BF9\u540E\u518D\u6388\u6743\u3002",
+    remoteRpcConflict: "\u8BF7\u68C0\u67E5\u7AEF\u70B9\u662F\u5426\u4E0E\u5DF2\u6709\u6388\u6743\u91CD\u590D\uFF0C\u6216\u603B\u6570\u662F\u5426\u8D85\u8FC7\u4E0A\u9650\u3002",
+    remoteRpcManualHint: "\u6BCF\u884C\u4E00\u4E2A <namespace>/<method>\u3002\u5185\u7F6E\u547D\u540D\u7A7A\u95F4\u548C\u6D41\u7AEF\u70B9\u59CB\u7EC8\u62D2\u7EDD\u3002\u63D2\u4EF6\u5F00\u5173\u4E5F\u4F1A\u7BA1\u7406\u5339\u914D\u7684\u624B\u52A8\u6761\u76EE\u3002",
+    remoteRpcAllowlistRisk: "\u4EC5\u6388\u6743\u4F60\u4FE1\u4EFB\u7684\u63D2\u4EF6\u3002\u83B7\u51C6\u7684\u65B9\u6CD5\u5C06\u4EE5\u672C\u673A\u7528\u6237\u6743\u9650\u6267\u884C\u3002",
     remoteRpcAllowlistPlaceholder: "usageMonitor/getSettings",
     remoteRpcAllowlistSave: "\u4FDD\u5B58\u767D\u540D\u5355",
     remoteRpcAllowlistSaved: "\u7B2C\u4E09\u65B9\u63D2\u4EF6 RPC \u767D\u540D\u5355\u5DF2\u4FDD\u5B58\u3002",
-    remoteRpcAllowlistUnsaved: "\u6709\u672A\u4FDD\u5B58\u4FEE\u6539",
+    remoteRpcAllowlistUnsaved: "\u8BF7\u5148\u4FDD\u5B58\u6216\u653E\u5F03\u9AD8\u7EA7\u8BBE\u7F6E\u4E2D\u7684\u4FEE\u6539\u3002",
     debugLogging: "Debug \u65E5\u5FD7",
     debugLoggingHint: "\u5F00\u542F\u540E\u8BB0\u5F55\u8BE6\u7EC6\u8FDE\u63A5\u8BCA\u65AD\uFF08\u9ED8\u8BA4\u4E5F\u4F1A\u8BB0\u5F55 Info \u53CA\u4EE5\u4E0A\u65E5\u5FD7\uFF09\uFF0C\u7ACB\u5373\u751F\u6548\uFF1B\u6392\u67E5\u5B8C\u6210\u540E\u53EF\u5173\u95ED\u3002",
     debugLoggingLevelDebug: "Debug",
@@ -2795,13 +2813,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsHint: "\u0417\u0430\u0433\u0440\u0443\u0436\u0430\u0442\u044C \u0438\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u044B \u043F\u043E \u043C\u0435\u0440\u0435 \u043D\u0435\u043E\u0431\u0445\u043E\u0434\u0438\u043C\u043E\u0441\u0442\u0438. \u041F\u043E\u0441\u043B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0438\u0442\u0435 \u0445\u043E\u0441\u0442.",
     remoteToolsSaved: "\u041D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430 Remote Tools \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0430.",
     remoteRpcAllowlist: "\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0435 RPC-\u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
-    remoteRpcAllowlistHint: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0430\u0443\u0442\u0435\u043D\u0442\u0438\u0444\u0438\u0446\u0438\u0440\u043E\u0432\u0430\u043D\u043D\u044B\u043C Remote-\u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C \u0432\u044B\u0437\u044B\u0432\u0430\u0442\u044C \u0442\u043E\u0447\u043D\u044B\u0435 \u0443\u043D\u0430\u0440\u043D\u044B\u0435 \u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432 Harness \u043D\u0430 \u044D\u0442\u043E\u043C Host.",
-    remoteRpcAllowlistInstructions: "\u0423\u043A\u0430\u0436\u0438\u0442\u0435 \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 <namespace>/<method> \u0432 \u0441\u0442\u0440\u043E\u043A\u0435. \u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430 \u0438\u043C\u0451\u043D \u0438 \u043F\u043E\u0442\u043E\u043A\u0438 \u0432\u0441\u0435\u0433\u0434\u0430 \u043E\u0442\u043A\u043B\u043E\u043D\u044F\u044E\u0442\u0441\u044F; \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0441\u0440\u0430\u0437\u0443 \u0434\u0435\u0439\u0441\u0442\u0432\u0443\u044E\u0442 \u043D\u0430 \u0442\u0435\u043A\u0443\u0449\u0438\u0435 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F.",
+    remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0438\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432",
+    remoteRpcPluginHint: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u0435 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u043E\u0432\u0430\u043D\u043D\u044B\u043C \u0443\u0441\u0442\u0440\u043E\u0439\u0441\u0442\u0432\u0430\u043C Remote \u0432\u044B\u0437\u044B\u0432\u0430\u0442\u044C \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0435 \u043C\u0435\u0442\u043E\u0434\u044B. \u041D\u043E\u0432\u044B\u0435 \u043C\u0435\u0442\u043E\u0434\u044B \u0442\u0440\u0435\u0431\u0443\u044E\u0442 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0433\u043E \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F.",
+    remoteRpcEmpty: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u043F\u0440\u0435\u0434\u0435\u043B\u0438\u0442\u044C \u0432\u043B\u0430\u0434\u0435\u043B\u044C\u0446\u0435\u0432 \u043C\u0435\u0442\u043E\u0434\u043E\u0432. \u0414\u043E\u0431\u0430\u0432\u044C\u0442\u0435 \u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u0432 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0445 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445.",
+    remoteRpcAdvanced: "\u0420\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0435 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0438",
+    remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0440\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443\u044E",
+    remoteRpcInactive: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u044B\u0435 \u043C\u0435\u0442\u043E\u0434\u044B \u0441 \u043F\u0440\u0438\u043E\u0441\u0442\u0430\u043D\u043E\u0432\u043B\u0435\u043D\u043D\u044B\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043E\u043C",
+    remoteRpcPending: "\u0411\u0435\u0437 \u0440\u0430\u0437\u0440\u0435\u0448\u0435\u043D\u0438\u044F",
+    remoteRpcGrantAll: "\u0420\u0430\u0437\u0440\u0435\u0448\u0438\u0442\u044C \u0432\u0441\u0435 \u0443\u043A\u0430\u0437\u0430\u043D\u043D\u044B\u0435 \u043C\u0435\u0442\u043E\u0434\u044B",
+    remoteRpcChanged: "\u041C\u0435\u0442\u043E\u0434\u044B \u0438\u0437\u043C\u0435\u043D\u0438\u043B\u0438\u0441\u044C. \u041E\u0431\u043D\u043E\u0432\u0438\u0442\u0435 \u0438 \u043F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A.",
+    remoteRpcConflict: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u043D\u0430 \u043F\u043E\u0432\u0442\u043E\u0440\u044B \u0438 \u043F\u0440\u0435\u0432\u044B\u0448\u0435\u043D\u0438\u0435 \u043B\u0438\u043C\u0438\u0442\u0430.",
+    remoteRpcManualHint: "\u041F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 <namespace>/<method> \u0432 \u0441\u0442\u0440\u043E\u043A\u0435. \u0412\u0441\u0442\u0440\u043E\u0435\u043D\u043D\u044B\u0435 \u043F\u0440\u043E\u0441\u0442\u0440\u0430\u043D\u0441\u0442\u0432\u0430 \u0438\u043C\u0451\u043D \u0438 \u043F\u043E\u0442\u043E\u043A\u0438 \u0437\u0430\u043F\u0440\u0435\u0449\u0435\u043D\u044B. \u041F\u0435\u0440\u0435\u043A\u043B\u044E\u0447\u0430\u0442\u0435\u043B\u044C \u043F\u043B\u0430\u0433\u0438\u043D\u0430 \u0442\u0430\u043A\u0436\u0435 \u0443\u043F\u0440\u0430\u0432\u043B\u044F\u0435\u0442 \u0441\u043E\u0432\u043F\u0430\u0434\u0430\u044E\u0449\u0438\u043C\u0438 \u0437\u0430\u043F\u0438\u0441\u044F\u043C\u0438.",
     remoteRpcAllowlistRisk: "\u0414\u043E\u0431\u0430\u0432\u043B\u044F\u0439\u0442\u0435 \u0442\u043E\u043B\u044C\u043A\u043E \u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u0434\u043E\u0432\u0435\u0440\u0435\u043D\u043D\u044B\u0445 \u043F\u043B\u0430\u0433\u0438\u043D\u043E\u0432. \u0420\u0430\u0437\u0440\u0435\u0448\u0451\u043D\u043D\u044B\u0435 \u044D\u043D\u0434\u043F\u043E\u0438\u043D\u0442\u044B \u0432\u044B\u043F\u043E\u043B\u043D\u044F\u044E\u0442\u0441\u044F \u0441 \u043F\u0440\u0430\u0432\u0430\u043C\u0438 \u043F\u043E\u043B\u044C\u0437\u043E\u0432\u0430\u0442\u0435\u043B\u044F \u044D\u0442\u043E\u0433\u043E Host.",
     remoteRpcAllowlistPlaceholder: "usageMonitor/getSettings",
     remoteRpcAllowlistSave: "\u0421\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u044C \u0441\u043F\u0438\u0441\u043E\u043A",
     remoteRpcAllowlistSaved: "\u0414\u043E\u043F\u043E\u043B\u043D\u0438\u0442\u0435\u043B\u044C\u043D\u044B\u0439 RPC-\u0441\u043F\u0438\u0441\u043E\u043A \u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D.",
-    remoteRpcAllowlistUnsaved: "\u0415\u0441\u0442\u044C \u043D\u0435\u0441\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F",
+    remoteRpcAllowlistUnsaved: "\u0421\u043D\u0430\u0447\u0430\u043B\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0438\u0442\u0435 \u0438\u043B\u0438 \u043E\u0442\u043C\u0435\u043D\u0438\u0442\u0435 \u0438\u0437\u043C\u0435\u043D\u0435\u043D\u0438\u044F \u0432 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043D\u043D\u044B\u0445 \u043D\u0430\u0441\u0442\u0440\u043E\u0439\u043A\u0430\u0445.",
     debugLogging: "\u041E\u0442\u043B\u0430\u0434\u043E\u0447\u043D\u044B\u0439 \u0436\u0443\u0440\u043D\u0430\u043B",
     debugLoggingHint: "\u0417\u0430\u043F\u0438\u0441\u044B\u0432\u0430\u0435\u0442 \u043F\u043E\u0434\u0440\u043E\u0431\u043D\u0443\u044E \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0443 \u043F\u043E\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u044F \u0432 \u0436\u0443\u0440\u043D\u0430\u043B \u0445\u043E\u0441\u0442\u0430 (\u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E \u0437\u0430\u043F\u0438\u0441\u044B\u0432\u0430\u044E\u0442\u0441\u044F \u0443\u0440\u043E\u0432\u043D\u0438 Info \u0438 \u0432\u044B\u0448\u0435). \u041F\u0440\u0438\u043C\u0435\u043D\u044F\u0435\u0442\u0441\u044F \u0441\u0440\u0430\u0437\u0443; \u043E\u0442\u043A\u043B\u044E\u0447\u0438\u0442\u0435 \u043F\u043E\u0441\u043B\u0435 \u0434\u0438\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0438.",
     debugLoggingLevelDebug: "Debug",
@@ -3280,13 +3307,22 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     remoteToolsHint: "\u0417\u0430\u0432\u0430\u043D\u0442\u0430\u0436\u0443\u0432\u0430\u0442\u0438 \u0456\u043D\u0441\u0442\u0440\u0443\u043C\u0435\u043D\u0442\u0438 \u0437\u0430 \u043F\u043E\u0442\u0440\u0435\u0431\u0438. \u041F\u0456\u0441\u043B\u044F \u0437\u043C\u0456\u043D\u0438 \u043F\u0435\u0440\u0435\u0437\u0430\u043F\u0443\u0441\u0442\u0456\u0442\u044C \u0445\u043E\u0441\u0442.",
     remoteToolsSaved: "\u041D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F Remote Tools \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
     remoteRpcAllowlist: "\u0414\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u0456 RPC-\u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
-    remoteRpcAllowlistHint: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u0430\u0432\u0442\u0435\u043D\u0442\u0438\u0444\u0456\u043A\u043E\u0432\u0430\u043D\u0438\u043C Remote-\u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C \u0432\u0438\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0442\u043E\u0447\u043D\u0456 \u0443\u043D\u0430\u0440\u043D\u0456 \u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0456\u0445 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432 Harness \u043D\u0430 \u0446\u044C\u043E\u043C\u0443 Host.",
-    remoteRpcAllowlistInstructions: "\u0412\u043A\u0430\u0436\u0456\u0442\u044C \u043F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 <namespace>/<method> \u0443 \u0440\u044F\u0434\u043A\u0443. \u0412\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 \u0456\u043C\u0435\u043D \u0456 \u043F\u043E\u0442\u043E\u043A\u0438 \u0437\u0430\u0432\u0436\u0434\u0438 \u0432\u0456\u0434\u0445\u0438\u043B\u044F\u044E\u0442\u044C\u0441\u044F; \u0437\u043C\u0456\u043D\u0438 \u043E\u0434\u0440\u0430\u0437\u0443 \u0434\u0456\u044E\u0442\u044C \u043D\u0430 \u043D\u0430\u044F\u0432\u043D\u0456 \u043F\u0456\u0434\u043A\u043B\u044E\u0447\u0435\u043D\u043D\u044F.",
+    remoteRpcPlugins: "\u0414\u043E\u0441\u0442\u0443\u043F \u0441\u0442\u043E\u0440\u043E\u043D\u043D\u0456\u0445 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432",
+    remoteRpcPluginHint: "\u0414\u043E\u0437\u0432\u043E\u043B\u044C\u0442\u0435 \u0430\u0432\u0442\u043E\u0440\u0438\u0437\u043E\u0432\u0430\u043D\u0438\u043C \u043F\u0440\u0438\u0441\u0442\u0440\u043E\u044F\u043C Remote \u0432\u0438\u043A\u043B\u0438\u043A\u0430\u0442\u0438 \u0432\u043A\u0430\u0437\u0430\u043D\u0456 \u043C\u0435\u0442\u043E\u0434\u0438. \u041D\u043E\u0432\u0456 \u043C\u0435\u0442\u043E\u0434\u0438 \u043F\u043E\u0442\u0440\u0435\u0431\u0443\u044E\u0442\u044C \u043E\u043A\u0440\u0435\u043C\u043E\u0433\u043E \u0434\u043E\u0437\u0432\u043E\u043B\u0443.",
+    remoteRpcEmpty: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0438\u0437\u043D\u0430\u0447\u0438\u0442\u0438 \u0432\u043B\u0430\u0441\u043D\u0438\u043A\u0456\u0432 \u043C\u0435\u0442\u043E\u0434\u0456\u0432. \u0414\u043E\u0434\u0430\u0439\u0442\u0435 \u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u0432 \u0440\u043E\u0437\u0448\u0438\u0440\u0435\u043D\u0438\u0445 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445.",
+    remoteRpcAdvanced: "\u0420\u043E\u0437\u0448\u0438\u0440\u0435\u043D\u0456 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F",
+    remoteRpcManual: "\u0421\u043F\u0438\u0441\u043E\u043A \u0434\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0438\u0445 RPC \u0432\u0440\u0443\u0447\u043D\u0443",
+    remoteRpcInactive: "\u041D\u0435\u0434\u043E\u0441\u0442\u0443\u043F\u043D\u0456 \u043C\u0435\u0442\u043E\u0434\u0438 \u0437 \u043F\u0440\u0438\u0437\u0443\u043F\u0438\u043D\u0435\u043D\u0438\u043C \u0434\u043E\u0441\u0442\u0443\u043F\u043E\u043C",
+    remoteRpcPending: "\u0411\u0435\u0437 \u0434\u043E\u0437\u0432\u043E\u043B\u0443",
+    remoteRpcGrantAll: "\u0414\u043E\u0437\u0432\u043E\u043B\u0438\u0442\u0438 \u0432\u0441\u0456 \u0432\u043A\u0430\u0437\u0430\u043D\u0456 \u043C\u0435\u0442\u043E\u0434\u0438",
+    remoteRpcChanged: "\u041C\u0435\u0442\u043E\u0434\u0438 \u0437\u043C\u0456\u043D\u0438\u043B\u0438\u0441\u044F. \u041E\u043D\u043E\u0432\u0456\u0442\u044C \u0456 \u043F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A.",
+    remoteRpcConflict: "\u041F\u0435\u0440\u0435\u0432\u0456\u0440\u0442\u0435 \u0441\u043F\u0438\u0441\u043E\u043A \u043D\u0430 \u043F\u043E\u0432\u0442\u043E\u0440\u0438 \u0439 \u043F\u0435\u0440\u0435\u0432\u0438\u0449\u0435\u043D\u043D\u044F \u043B\u0456\u043C\u0456\u0442\u0443.",
+    remoteRpcManualHint: "\u041F\u043E \u043E\u0434\u043D\u043E\u043C\u0443 <namespace>/<method> \u0443 \u0440\u044F\u0434\u043A\u0443. \u0412\u0431\u0443\u0434\u043E\u0432\u0430\u043D\u0456 \u043F\u0440\u043E\u0441\u0442\u043E\u0440\u0438 \u0456\u043C\u0435\u043D \u0456 \u043F\u043E\u0442\u043E\u043A\u0438 \u0437\u0430\u0431\u043E\u0440\u043E\u043D\u0435\u043D\u043E. \u041F\u0435\u0440\u0435\u043C\u0438\u043A\u0430\u0447 \u043F\u043B\u0430\u0433\u0456\u043D\u0430 \u0442\u0430\u043A\u043E\u0436 \u043A\u0435\u0440\u0443\u0454 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u043D\u0438\u043C\u0438 \u0437\u0430\u043F\u0438\u0441\u0430\u043C\u0438.",
     remoteRpcAllowlistRisk: "\u0414\u043E\u0434\u0430\u0432\u0430\u0439\u0442\u0435 \u043B\u0438\u0448\u0435 \u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u0434\u043E\u0432\u0456\u0440\u0435\u043D\u0438\u0445 \u043F\u043B\u0430\u0433\u0456\u043D\u0456\u0432. \u0414\u043E\u0437\u0432\u043E\u043B\u0435\u043D\u0456 \u0435\u043D\u0434\u043F\u043E\u0456\u043D\u0442\u0438 \u0432\u0438\u043A\u043E\u043D\u0443\u044E\u0442\u044C\u0441\u044F \u0437 \u043F\u0440\u0430\u0432\u0430\u043C\u0438 \u043A\u043E\u0440\u0438\u0441\u0442\u0443\u0432\u0430\u0447\u0430 \u0446\u044C\u043E\u0433\u043E Host.",
     remoteRpcAllowlistPlaceholder: "usageMonitor/getSettings",
     remoteRpcAllowlistSave: "\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0441\u043F\u0438\u0441\u043E\u043A",
     remoteRpcAllowlistSaved: "\u0414\u043E\u0434\u0430\u0442\u043A\u043E\u0432\u0438\u0439 RPC-\u0441\u043F\u0438\u0441\u043E\u043A \u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u043E.",
-    remoteRpcAllowlistUnsaved: "\u0404 \u043D\u0435\u0437\u0431\u0435\u0440\u0435\u0436\u0435\u043D\u0456 \u0437\u043C\u0456\u043D\u0438",
+    remoteRpcAllowlistUnsaved: "\u0421\u043F\u043E\u0447\u0430\u0442\u043A\u0443 \u0437\u0431\u0435\u0440\u0435\u0436\u0456\u0442\u044C \u0430\u0431\u043E \u0432\u0456\u0434\u043A\u0438\u043D\u044C\u0442\u0435 \u0437\u043C\u0456\u043D\u0438 \u0432 \u0440\u043E\u0437\u0448\u0438\u0440\u0435\u043D\u0438\u0445 \u043D\u0430\u043B\u0430\u0448\u0442\u0443\u0432\u0430\u043D\u043D\u044F\u0445.",
     debugLogging: "\u0416\u0443\u0440\u043D\u0430\u043B \u043D\u0430\u043B\u0430\u0433\u043E\u0434\u0436\u0435\u043D\u043D\u044F",
     debugLoggingHint: "\u0417\u0430\u043F\u0438\u0441\u0443\u0432\u0430\u0442\u0438 \u0434\u0435\u0442\u0430\u043B\u044C\u043D\u0443 \u0434\u0456\u0430\u0433\u043D\u043E\u0441\u0442\u0438\u043A\u0443 \u0437\u02BC\u0454\u0434\u043D\u0430\u043D\u043D\u044F \u0434\u043E \u0436\u0443\u0440\u043D\u0430\u043B\u0443 \u0445\u043E\u0441\u0442\u0430 (\u0442\u0438\u043F\u043E\u0432\u043E \u0437\u0430\u043F\u0438\u0441\u0443\u044E\u0442\u044C\u0441\u044F \u0440\u0456\u0432\u043D\u0456 Info \u0456 \u0432\u0438\u0449\u0435). \u0414\u0456\u0454 \u043E\u0434\u0440\u0430\u0437\u0443; \u0432\u0438\u043C\u043A\u043D\u0456\u0442\u044C \u043F\u0456\u0441\u043B\u044F \u0443\u0441\u0443\u043D\u0435\u043D\u043D\u044F \u043D\u0435\u0441\u043F\u0440\u0430\u0432\u043D\u043E\u0441\u0442\u0435\u0439.",
     debugLoggingLevelDebug: "Debug",
@@ -5205,7 +5241,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         subscribeStatus,
         getStatusSnapshot,
         getStatusSnapshot
-      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
+      ), [open, setOpen] = React.useState(props.view === "page"), [serverUrl, setServerUrl] = React.useState(""), [savingServer, setSavingServer] = React.useState(!1), [editingServer, setEditingServer] = React.useState(!1), serverDraftEdited = React.useRef(!1), [remoteToolsBusy, setRemoteToolsBusy] = React.useState(!1), [remoteToolsEnabled, setRemoteToolsEnabled] = React.useState(() => props.remoteTools?.read?.() ?? !0), [remoteRpcAllowlist, setRemoteRpcAllowlist] = React.useState([]), [remoteRpcAllowlistDraft, setRemoteRpcAllowlistDraft] = React.useState(""), [remoteRpcAllowlistBusy, setRemoteRpcAllowlistBusy] = React.useState(!1), [rpcError, setRpcError] = React.useState(void 0), remoteRpcAllowlistDraftEdited = React.useRef(!1), [associations, setAssociations] = React.useState({}), [loaded, setLoaded] = React.useState(!1), [writable, setWritable] = React.useState(!1), [busy, setBusy] = React.useState(!1), [terminalEnabled, setTerminalEnabled] = React.useState(!1), [debugBusy, setDebugBusy] = React.useState(!1), [debugLogging, setDebugLogging] = React.useState(!1), [logsOpen, setLogsOpen] = React.useState(!1), [logsFilter, setLogsFilter] = React.useState("all"), [logsLoading, setLogsLoading] = React.useState(!1), [logsClearing, setLogsClearing] = React.useState(!1), [logsSnapshot, setLogsSnapshot] = React.useState(void 0), [logsError, setLogsError] = React.useState(void 0), [logsCopyState, setLogsCopyState] = React.useState("idle"), logsRequestRun = React.useRef(0), logsCopyTimer = React.useRef(void 0), logsViewportRef = React.useRef(null), [resetBusy, setResetBusy] = React.useState(!1), [retryStartupBusy, setRetryStartupBusy] = React.useState(!1), [terminalBusy, setTerminalBusy] = React.useState(!1), [sidebarEntry, setSidebarEntry] = React.useState(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY), [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? !0), [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(!1), [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(!1), [acpBackends, setAcpBackends] = React.useState([]), [acpAvailability, setAcpAvailability] = React.useState({}), [acpDiagnostics, setAcpDiagnostics] = React.useState({}), [acpChecks, setAcpChecks] = React.useState({}), acpCheckTimers = React.useRef(/* @__PURE__ */ new Map()), [acpInstalling, setAcpInstalling] = React.useState({}), [newAcpId, setNewAcpId] = React.useState(""), [newAcpCommand, setNewAcpCommand] = React.useState(""), [newAcpArgs, setNewAcpArgs] = React.useState("acp"), [addingAcp, setAddingAcp] = React.useState(!1), [addAcpFormOpen, setAddAcpFormOpen] = React.useState(!1), [reconnectBusy, setReconnectBusy] = React.useState(!1), [hostStatus, setHostStatus] = React.useState(void 0), [hostName, setHostName] = React.useState(""), [hostDeviceId, setHostDeviceId] = React.useState(""), [notice, setNotice] = React.useState(void 0), [failure, setError] = React.useState(void 0), error = failure instanceof ControlRouteUnavailableError ? t("remoteControlUnavailable") : failure, reportError = (reason) => {
         setError(reason instanceof ControlRouteUnavailableError ? reason : messageOf(reason, t));
       }, [settingsView, setSettingsView] = React.useState(void 0), [signInOpen, setSignInOpen] = React.useState(!1), [loginEmail, setLoginEmail] = React.useState(""), [loginPassword, setLoginPassword] = React.useState(""), [loginMethod, setLoginMethod] = React.useState("password"), [oauthProviders, setOAuthProviders] = React.useState([]), [providersLoading, setProvidersLoading] = React.useState(!1), [providersFailed, setProvidersFailed] = React.useState(!1), [pairingServerUrl, setPairingServerUrl] = React.useState(void 0), [qrSession, setQrSession] = React.useState(void 0), [qrImage, setQrImage] = React.useState(void 0), [qrExpired, setQrExpired] = React.useState(!1), [qrFailed, setQrFailed] = React.useState(!1), [qrBusy, setQrBusy] = React.useState(!1), [qrCompleted, setQrCompleted] = React.useState(!1), [providerReload, setProviderReload] = React.useState(0), [completionReload, setCompletionReload] = React.useState(0), qrFlowRun = React.useRef(0), providerRequestRun = React.useRef(0), loginMethodManuallySelected = React.useRef(!1), associationReadRun = React.useRef(0), association = associations.client ?? associations.host;
       React.useEffect(() => {
@@ -5598,22 +5634,35 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             setDebugBusy(!1);
           }
         }
-      }, saveRemoteRpcAllowlist = async () => {
-        if (!(remoteRpcAllowlistBusy || !writable)) {
-          setRemoteRpcAllowlistBusy(!0), setError(void 0), setNotice(void 0);
+      }, draftEndpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map((line) => line.trim()).filter(Boolean), remoteRpcAllowlistDirty = draftEndpoints.join(`
+`) !== remoteRpcAllowlist.join(`
+`), rpcDisabled = busy || remoteRpcAllowlistBusy || !writable, updateRemoteRpc = async (action) => {
+        if (!(busy || remoteRpcAllowlistBusy || action !== "refresh" && !writable)) {
+          setRemoteRpcAllowlistBusy(!0), setRpcError(void 0), setNotice(void 0);
           try {
-            let endpoints = remoteRpcAllowlistDraft.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== ""), view = await props.control("settings.remoteRpcAllowlist.set", { remoteRpcAllowlist: endpoints });
-            remoteRpcAllowlistDraftEdited.current = !1, applyView(view), setRemoteRpcAllowlistDraft((view.config.remoteRpcAllowlist ?? []).join(`
-`)), setNotice({ key: "remoteRpcAllowlistSaved" });
+            let view = action === "refresh" ? await props.control("settings.get") : action === "save" ? await props.control("settings.remoteRpcAllowlist.set", { remoteRpcAllowlist: draftEndpoints }) : await props.control("settings.remoteRpcPlugin.set", { ...action.plugin, enabled: action.enabled });
+            (action !== "refresh" || !remoteRpcAllowlistDirty) && (remoteRpcAllowlistDraftEdited.current = !1), applyView(view), action === "save" && setNotice({ key: "remoteRpcAllowlistSaved" });
           } catch (reason) {
-            reportError(reason);
+            let code = reason instanceof Error2 && "code" in reason ? reason.code : void 0;
+            setRpcError(code === "RPC_PLUGIN_CHANGED" ? t("remoteRpcChanged") : code === "RPC_PLUGIN_CONFLICT" ? t("remoteRpcConflict") : messageOf(reason, t));
           } finally {
             setRemoteRpcAllowlistBusy(!1);
           }
         }
-      }, remoteRpcAllowlistDirty = remoteRpcAllowlistDraft.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "").join(`
-`) !== remoteRpcAllowlist.join(`
-`), settingsSummary = (title, hint, count) => React.createElement(
+      }, settingsChevron = React.createElement(
+        "span",
+        { className: "dshRemoteAcpChevron", "aria-hidden": !0 },
+        React.createElement("svg", {
+          viewBox: "0 0 16 16",
+          width: 16,
+          height: 16,
+          fill: "none",
+          stroke: "currentColor",
+          strokeWidth: 1.75,
+          strokeLinecap: "round",
+          strokeLinejoin: "round"
+        }, React.createElement("path", { d: "M4 6l4 4 4-4" }))
+      ), settingsSummary = (title, hint, count) => React.createElement(
         "summary",
         null,
         React.createElement(
@@ -5626,38 +5675,72 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           "span",
           { className: "dshRemoteAcpSummaryMeta" },
           count === void 0 ? null : React.createElement("span", { className: "dshRemoteAcpCountText" }, count),
-          React.createElement(
-            "span",
-            { className: "dshRemoteAcpChevron", "aria-hidden": !0 },
-            React.createElement("svg", {
-              viewBox: "0 0 16 16",
-              width: 16,
-              height: 16,
-              fill: "none",
-              stroke: "currentColor",
-              strokeWidth: 1.75,
-              strokeLinecap: "round",
-              strokeLinejoin: "round"
-            }, React.createElement("path", { d: "M4 6l4 4 4-4" }))
-          )
+          settingsChevron
         )
-      ), remoteRpcAllowlistSetting = React.createElement(
+      ), grants = settingsView?.config.remoteRpcPluginGrants ?? [], plugins = [...settingsView?.remoteRpcPlugins ?? []];
+      for (let grant of grants)
+        plugins.some((item) => item.packageName === grant.packageName) || plugins.push({ packageName: grant.packageName, endpoints: [] });
+      let rpcCount = remoteRpcAllowlist.length + grants.reduce((count, grant) => count + grant.endpoints.length, 0), enabledPlugins = 0, rpcPluginRows = plugins.map((plugin) => {
+        let { packageName, endpoints } = plugin, grant = grants.find((item) => item.packageName === packageName), allowed = endpoints.filter((endpoint) => grant?.endpoints.includes(endpoint) || remoteRpcAllowlist.includes(endpoint)), pending = endpoints.filter((endpoint) => !allowed.includes(endpoint)), inactive = grant?.endpoints.filter((endpoint) => !endpoints.includes(endpoint)) ?? [], enabled = grant !== void 0 || allowed.length > 0;
+        enabled && enabledPlugins++;
+        let disabled = rpcDisabled || remoteRpcAllowlistDirty;
+        return React.createElement(
+          "div",
+          { className: "dshRemoteRpcRow", key: packageName },
+          React.createElement(
+            "div",
+            { className: "dshRemoteRpcMethods" },
+            React.createElement("strong", null, packageName),
+            React.createElement("code", null, (enabled ? allowed : endpoints).join(" \xB7 ")),
+            inactive.length > 0 ? React.createElement(
+              "p",
+              null,
+              t("remoteRpcInactive"),
+              " ",
+              React.createElement("code", null, inactive.join(" \xB7 "))
+            ) : null,
+            enabled && pending.length > 0 ? React.createElement(
+              "div",
+              { className: "dshRemoteRpcPending" },
+              React.createElement("span", null, t("remoteRpcPending")),
+              React.createElement("code", null, pending.join(" \xB7 ")),
+              React.createElement("button", {
+                type: "button",
+                className: "dshRemoteAcpActionBtn isConfigure",
+                disabled,
+                onClick: () => void updateRemoteRpc({ plugin, enabled: !0 })
+              }, t("remoteRpcGrantAll"))
+            ) : null
+          ),
+          React.createElement("input", {
+            type: "checkbox",
+            role: "switch",
+            className: "dshRemoteSwitch",
+            "aria-label": packageName,
+            checked: enabled,
+            disabled,
+            onChange: (event) => void updateRemoteRpc({ plugin, enabled: event.target.checked })
+          })
+        );
+      }), manualRpcSetting = React.createElement(
         "details",
-        { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
-        settingsSummary(
-          t("remoteRpcAllowlist"),
-          t("remoteRpcAllowlistHint"),
-          `${remoteRpcAllowlist.length}/${64}`
-        ),
+        { className: "dshRemoteRpcAdvanced" },
+        React.createElement("summary", null, settingsChevron, t("remoteRpcAdvanced")),
         React.createElement(
           "div",
           { className: "dshRemoteRpcAllowlist" },
-          React.createElement("p", null, t("remoteRpcAllowlistInstructions")),
+          React.createElement(
+            "div",
+            null,
+            React.createElement("strong", null, t("remoteRpcManual")),
+            React.createElement("span", { className: "dshRemoteAcpCountText" }, ` \xB7 ${rpcCount}/${64} RPC`),
+            React.createElement("p", null, t("remoteRpcManualHint"))
+          ),
           React.createElement("textarea", {
             rows: 4,
             placeholder: t("remoteRpcAllowlistPlaceholder"),
             "aria-label": t("remoteRpcAllowlist"),
-            disabled: busy || remoteRpcAllowlistBusy || !writable,
+            disabled: rpcDisabled,
             value: remoteRpcAllowlistDraft,
             onChange: (event) => {
               remoteRpcAllowlistDraftEdited.current = !0, setRemoteRpcAllowlistDraft(event.target.value);
@@ -5668,20 +5751,50 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
           }),
           React.createElement(
             "div",
+            { className: "dshRemoteRpcActions" },
+            remoteRpcAllowlistDirty ? React.createElement("button", {
+              type: "button",
+              className: "dshRemoteDiscard",
+              disabled: rpcDisabled,
+              onClick: () => {
+                remoteRpcAllowlistDraftEdited.current = !1, setRemoteRpcAllowlistDraft(remoteRpcAllowlist.join(`
+`)), setRpcError(void 0);
+              }
+            }, t("discard")) : null,
+            React.createElement("button", {
+              type: "button",
+              className: "dshRemoteSave",
+              disabled: rpcDisabled || !remoteRpcAllowlistDirty,
+              onClick: () => void updateRemoteRpc("save")
+            }, t(remoteRpcAllowlistBusy ? "saving" : "remoteRpcAllowlistSave"))
+          )
+        )
+      ), remoteRpcAllowlistSetting = React.createElement(
+        "details",
+        { className: "dshRemoteAuthorizationSetting dshRemoteAcpSetting" },
+        settingsSummary(
+          t("remoteRpcPlugins"),
+          t("remoteRpcPluginHint"),
+          plugins.length ? `${enabledPlugins}/${plugins.length}` : void 0
+        ),
+        React.createElement(
+          "div",
+          { className: "dshRemoteRpcAccess" },
+          React.createElement(
+            "div",
             { className: "dshRemoteRpcFooter" },
             React.createElement("p", { role: "note" }, t("remoteRpcAllowlistRisk")),
-            React.createElement(
-              "div",
-              { className: "dshRemoteRpcActions" },
-              remoteRpcAllowlistDirty ? React.createElement("span", { className: "dshRemoteNotice", role: "status" }, t("remoteRpcAllowlistUnsaved")) : null,
-              React.createElement("button", {
-                type: "button",
-                className: "dshRemoteSave",
-                disabled: busy || remoteRpcAllowlistBusy || !writable || !remoteRpcAllowlistDirty,
-                onClick: () => void saveRemoteRpcAllowlist()
-              }, t(remoteRpcAllowlistBusy ? "saving" : "remoteRpcAllowlistSave"))
-            )
-          )
+            React.createElement("button", {
+              type: "button",
+              className: "dshRemoteAcpActionBtn",
+              disabled: busy || remoteRpcAllowlistBusy,
+              onClick: () => void updateRemoteRpc("refresh")
+            }, t("refreshRemoteShort"))
+          ),
+          rpcPluginRows.length > 0 ? React.createElement("div", { className: "dshRemoteAgentList" }, rpcPluginRows) : React.createElement("p", null, t("remoteRpcEmpty")),
+          rpcError ? React.createElement("div", { role: "alert", className: "dshRemoteError" }, rpcError) : null,
+          remoteRpcAllowlistDirty ? React.createElement("span", { className: "dshRemoteNotice", role: "status" }, t("remoteRpcAllowlistUnsaved")) : null,
+          manualRpcSetting
         )
       ), taskNotificationSetting = React.createElement(
         "div",
@@ -6984,14 +7097,55 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       '.dshRemoteAcpStatus{display:inline-flex;align-items:center;gap:6px;min-width:0;font-size:12px;font-weight:400;line-height:1.45;color:var(--dsw-alias-label-tertiary);white-space:nowrap}.dshRemoteAcpStatus::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-label-dimmed);flex:0 0 auto}.dshRemoteAcpStatus.isPassed{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isPassed::before{background:var(--dsw-alias-state-success-primary)}.dshRemoteAcpStatus.isFailed{color:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isFailed::before{background:var(--dsw-alias-state-danger-primary)}.dshRemoteAcpStatus.isChecking{color:var(--dsw-alias-label-secondary)}.dshRemoteAcpStatus.isChecking::before{background:var(--dsw-alias-brand-primary)}',
       ".dshRemoteAcpRowActions{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px;justify-self:end}.dshRemoteAcpActionBtn,.dshRemoteAcpRemoveBtn,.dshRemoteAcpAddTrigger{appearance:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:28px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;line-height:1;white-space:nowrap;cursor:pointer;transition:color .14s,background .14s}.dshRemoteAcpActionBtn:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpActionBtn.isConfigure{color:var(--dsw-alias-brand-primary)}.dshRemoteAcpActionBtn.isConfigure:hover:not(:disabled){color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 10%,transparent)}.dshRemoteAcpActionBtn:disabled,.dshRemoteAcpRemoveBtn:disabled,.dshRemoteAcpAddTrigger:disabled{opacity:.45;cursor:default}.dshRemoteAcpRemoveBtn{color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpRemoveBtn:hover:not(:disabled){color:var(--dsw-alias-state-danger-primary);background:color-mix(in srgb,var(--dsw-alias-state-danger-primary) 10%,transparent)}",
       ".dshRemoteAcpDiag{margin:0;font-size:12px;line-height:1.45;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere}.dshRemoteAcpAddTrigger{margin-top:6px;margin-left:8px;align-self:flex-start;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddTrigger:hover:not(:disabled){color:var(--dsw-alias-label-primary);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddForm{margin-top:8px;padding:12px 0 2px 16px;border-top:1px solid var(--dsw-alias-border-l3)}.dshRemoteAcpAddInputs{display:grid;grid-template-columns:minmax(90px,.85fr) minmax(130px,1.15fr) minmax(90px,.9fr) auto auto;gap:8px;align-items:center}.dshRemoteAcpAddInputs input{box-sizing:border-box;width:100%;min-width:0;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);padding:0 10px;font:inherit;font-size:12px}.dshRemoteAcpAddInputs input:focus-visible{border-color:var(--dsw-alias-brand-primary);outline:none}.dshRemoteAcpAddInputs button{box-sizing:border-box;height:32px;border:1px solid var(--dsw-alias-border-l2);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);padding:0 12px;cursor:pointer;font:inherit;font-size:12px;font-weight:500;white-space:nowrap;transition:border-color .15s,background .15s}.dshRemoteAcpAddInputs button.isGhost{border-color:transparent;color:var(--dsw-alias-label-tertiary)}.dshRemoteAcpAddInputs button:hover:not(:disabled){border-color:var(--dsw-alias-label-dimmed);background:var(--dsw-alias-interactive-bg-hover)}.dshRemoteAcpAddInputs button.isGhost:hover:not(:disabled){border-color:transparent;color:var(--dsw-alias-label-primary)}.dshRemoteAcpAddInputs button:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){.dshRemoteAcpChevron{transition:none}}",
-      `.dshRemoteRpcAllowlist {
+      `.dshRemoteRpcAccess {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      margin-top: 10px;
+      gap: 10px;
+    }
+    .dshRemoteRpcAccess p { margin: 0; }
+    .dshRemoteRpcRow {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 16px;
+      padding: 12px;
+    }
+    .dshRemoteRpcRow + .dshRemoteRpcRow { border-top: 1px solid var(--dsw-alias-border-l2); }
+    .dshRemoteRpcMethods {
+      display: grid;
+      gap: 4px;
+      overflow-wrap: anywhere;
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    .dshRemoteRpcMethods code { font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .dshRemoteRpcMethods code:empty { display: none; }
+    .dshRemoteRpcPending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    .dshRemoteRpcPending button { height: auto; min-height: 28px; white-space: normal; }
+    .dshRemoteRpcAdvanced > summary {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      list-style: none;
+      width: fit-content;
+      padding: 4px 0;
+      font-size: 12px;
+      color: var(--dsw-alias-label-secondary);
+      cursor: pointer;
+    }
+    .dshRemoteRpcAdvanced > summary::-webkit-details-marker { display: none; }
+    .dshRemoteRpcAdvanced:not([open]) > summary .dshRemoteAcpChevron { transform: rotate(-90deg); }
+    .dshRemoteRpcAdvanced > summary:hover { color: var(--dsw-alias-label-primary); }
+    .dshRemoteRpcAllowlist {
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       margin-top: 12px;
       gap: 10px;
       overflow-wrap: anywhere;
     }
-    .dshRemoteRpcAllowlist p { margin: 0; }
+    .dshRemoteRpcAllowlist p { margin: 4px 0 0; }
     .dshRemoteRpcAllowlist textarea {
       box-sizing: border-box;
       width: 100%;
@@ -7015,7 +7169,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     }
     .dshRemoteRpcFooter p { flex: 1 1 320px; }
     .dshRemoteRpcActions { margin-inline-start: auto; justify-content: flex-end; }
-    .dshRemoteRpcActions .dshRemoteNotice { flex: none; }`,
+    .dshRemoteRpcFooter button { margin-inline-start: auto; }`,
       // Align model sharing controls with the surrounding native settings rows.
       `.dshRemoteModelShareSetting .dshRemoteAcpList {
       box-sizing: border-box;
@@ -7072,7 +7226,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     .dshRemoteBorrowRow .dshRemoteModelShareLabels { grid-column: 3; }
 
     .dshRemoteAcpSetting>summary:focus-visible,
-    .dshRemoteRpcAllowlist textarea:focus-visible,
+    .dshRemoteRpcAccess :is(textarea, button, summary):focus-visible,
     .dshRemoteModelShareSetting :is(input, select, button):focus-visible {
       outline: 2px solid var(--dsw-alias-brand-primary);
       outline-offset: 2px;

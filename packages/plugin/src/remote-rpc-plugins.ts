@@ -1,0 +1,134 @@
+import type { Context } from '@deepseek-ai/cordis'
+import { z } from 'zod'
+import { isValidAdditionalRemoteRpcEndpoint, MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS, RESERVED_REMOTE_RPC_NAMESPACES } from './remote-rpc-allowlist.js'
+
+/** An explicit snapshot, never a grant for future methods of a package. */
+export interface RemoteRpcPlugin {
+  packageName: string
+  endpoints: string[]
+}
+
+const packageName = z.string().max(214).regex(/^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/)
+  .refine(name => !name.startsWith('@deepseek-ai/') && name !== 'ds-harness-remote' && name !== '@dsh-remote/plugin')
+
+const pluginGrants = z.array(z.object({
+  packageName,
+  endpoints: z.array(z.string().refine(isValidAdditionalRemoteRpcEndpoint)).min(1).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS),
+}).strict()).max(MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS).refine(grants => {
+  const endpoints = grants.flatMap(grant => grant.endpoints)
+  return endpoints.length <= MAX_ADDITIONAL_REMOTE_RPC_ENDPOINTS
+    && new Set(endpoints).size === endpoints.length
+    && new Set(grants.map(grant => grant.packageName)).size === grants.length
+})
+
+export function storedRemoteRpcPlugins(input: unknown): RemoteRpcPlugin[] {
+  const result = pluginGrants.safeParse(input)
+  return result.success ? result.data : []
+}
+
+interface Descriptor {
+  id: string
+  namespace: string
+  method: string
+  implementation?: string
+  invocation: { kind: string }
+  service: string
+  mode?: string
+  uplink?: unknown
+}
+
+interface Registry {
+  local: { list(): readonly Descriptor[]; get(endpoint: string): Descriptor | undefined }
+  getPackage?(name: string, face: 'host'): {
+    model: { services: { key: string; members: { kind: string; name: string }[] }[] }
+  } | undefined
+}
+
+interface Loader {
+  locate(fiber: unknown): string | undefined
+  resolve(id: string): { options: { name?: string; disabled?: boolean } }
+}
+
+/**
+ * Only use metadata to suggest exact endpoints and narrow existing grants.
+ * A service alone cannot identify the package that registered an invocation.
+ * Require agreement between the generated id, Host method model and the
+ * active service provider in the Gateway's own isolation scope.
+ */
+export class RemoteRpcCatalog {
+  constructor(private readonly ctx: Context) {}
+
+  private gatewayContext(): Context {
+    const gateway = this.ctx.reflect._getImpl('typertGateway')
+    if (!gateway) throw new Error('Gateway unavailable')
+    return gateway.ctx
+  }
+
+  ownerOf(endpoint: string): string | undefined {
+    if (!isValidAdditionalRemoteRpcEndpoint(endpoint)) return
+    try {
+      const ctx = this.gatewayContext()
+      const registry = ctx.get('typert') as Registry
+      const d = registry.local.get(endpoint)
+      if (!d || d.mode !== undefined || d.uplink !== undefined || d.invocation.kind !== 'direct'
+        || endpoint !== `${d.namespace}/${d.method}` || RESERVED_REMOTE_RPC_NAMESPACES.has(d.service.toLowerCase())) return
+      const name = d.id.split('#', 1)[0]!
+      if (d.id !== `${name}#${endpoint}` || !packageName.safeParse(name).success) return
+      const model = registry.getPackage?.(name, 'host')?.model
+      if (!model?.services.some(service => service.key === d.service && service.members.some(member =>
+        member.kind === 'method' && member.name === (d.implementation ?? d.method)))) return
+      const provider = ctx.reflect._getImpl(d.service)
+      if (!provider?.ctx.fiber) return
+      const loader = ctx.get('loader') as Loader
+      const entryId = loader.locate(provider.ctx.fiber)
+      if (!entryId) return
+      const { options } = loader.resolve(entryId)
+      if (options.name === name && !options.disabled) return name
+    } catch {
+      // Older Hosts and unloaded providers have no verifiable owner.
+      return
+    }
+  }
+
+  list(): RemoteRpcPlugin[] {
+    try {
+      const registry = this.gatewayContext().get('typert') as Registry
+      const groups = new Map<string, string[]>()
+      for (const d of registry.local.list()) {
+        const endpoint = `${d.namespace}/${d.method}`
+        const name = this.ownerOf(endpoint)
+        if (!name) continue
+        const endpoints = groups.get(name) ?? []
+        endpoints.push(endpoint)
+        groups.set(name, endpoints)
+      }
+      return [...groups].map(([packageName, endpoints]) => ({ packageName, endpoints: endpoints.sort() }))
+        .sort((a, b) => a.packageName.localeCompare(b.packageName))
+    } catch {
+      return []
+    }
+  }
+}
+
+/** Check the live owner immediately before each dispatch, including on existing connections. */
+export class RemoteRpcPolicy {
+  private readonly owners = new Map<string, string | null>()
+
+  constructor(
+    manual: readonly string[],
+    grants: readonly RemoteRpcPlugin[] = [],
+    private readonly catalog?: RemoteRpcCatalog,
+  ) {
+    for (const endpoint of manual) this.owners.set(endpoint, null)
+    for (const grant of grants) {
+      for (const endpoint of grant.endpoints) this.owners.set(endpoint, grant.packageName)
+    }
+  }
+
+  get size(): number { return this.owners.size }
+
+  has(endpoint: string): boolean {
+    const owner = this.owners.get(endpoint)
+    return owner === null || (owner !== undefined && this.catalog?.ownerOf(endpoint) === owner)
+  }
+}
