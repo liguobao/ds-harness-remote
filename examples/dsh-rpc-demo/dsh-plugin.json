@@ -1,0 +1,9 @@
+{
+  "id": "com.r2049.dsh-rpc-demo",
+  "name": "dsh-rpc-demo",
+  "version": "1.0.0",
+  "manifestVersion": "0.15",
+  "facets": { "host": { "entry": "index.js", "apiVersion": "v1alpha1" } },
+  "subscriptions": [],
+  "license": "MIT"
+}

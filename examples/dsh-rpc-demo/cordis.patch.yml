@@ -1,0 +1,5 @@
+- insert:
+    - id: dsh-rpc-demo
+      name: dsh-rpc-demo
+      inject:
+        - typert
