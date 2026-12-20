@@ -76958,17 +76958,22 @@ var HostServerApi = class {
     return { identity: identity3, epoch: this.credentialsEpoch, generation: current };
   }
   async register(identity3, authorization, epoch, generation) {
-    this.assertCredentialsEpoch(epoch);
-    const tokens = await this.publicRequest("/api/v1/devices/register", {
-      method: "POST",
-      body: JSON.stringify({
-        v: 1,
-        device: this.deviceDescriptor(identity3)
-      })
-    }, authorization.accountToken);
-    await this.saveTokens(identity3, epoch, generation, validateTokens(tokens), {
-      authorizationMethod: authorization.authorizationMethod,
-      account: authorization.account
+    await this.withRefreshLock(async () => {
+      await this.store.requireGeneration(generation);
+      await this.store.requireIdentity(identity3.deviceId);
+      this.assertCredentialsEpoch(epoch);
+      const tokens = await this.publicRequest("/api/v1/devices/register", {
+        method: "POST",
+        body: JSON.stringify({ v: 1, device: this.deviceDescriptor(identity3) })
+      }, authorization.accountToken);
+      this.assertCredentialsEpoch(epoch);
+      await this.saveEnrollmentWhileLocked(epoch, {
+        serverUrl: this.baseUrl,
+        deviceId: identity3.deviceId,
+        authorizationMethod: authorization.authorizationMethod,
+        account: authorization.account,
+        ...validateTokens(tokens)
+      });
     });
   }
   deviceDescriptor(identity3) {
@@ -97175,9 +97180,9 @@ import { join as join7 } from "node:path";
 // packages/plugin/src/pairing-contract.ts
 var pairingDeviceSchema = external_exports.object({
   deviceId: external_exports.string().min(1).max(128),
-  name: external_exports.string().max(128),
+  name: deviceNameSchema,
   role: external_exports.enum(["host", "client"]),
-  platform: external_exports.string().max(32),
+  platform: devicePlatformSchema,
   identityKey: external_exports.string().regex(/^[A-Za-z0-9_-]{43}$/),
   clientVersion: external_exports.string().nullable().optional(),
   harnessVersion: external_exports.string().nullable().optional()
@@ -97235,8 +97240,8 @@ var identitySchema = external_exports.object({
 }).strict();
 var trustedPeerSchema = external_exports.object({
   deviceId: external_exports.string().min(1),
-  name: external_exports.string().min(1).max(80),
-  platform: external_exports.string().min(1).max(40),
+  name: deviceNameSchema,
+  platform: devicePlatformSchema,
   publicKey: external_exports.string().min(1),
   fingerprint: external_exports.string().min(1),
   trustedAt: external_exports.number().int().nonnegative(),
@@ -97428,11 +97433,11 @@ var IdentityStore = class {
   }
   async trustPeer(input4) {
     this.current();
-    const peer = {
+    const peer = trustedPeerSchema.parse({
       ...input4,
       fingerprint: fingerprint2(input4.publicKey),
       trustedAt: Date.now()
-    };
+    });
     this.peers.set(peer.deviceId, peer);
     await this.savePeers();
     return { ...peer };
@@ -125766,16 +125771,16 @@ var AcpRemoteGateway = class {
       const backend = typeof call2.params.backend === "string" ? call2.params.backend : this.defaultBackend();
       if (backend === "antigravity" && !this.isNativeCatalogBackend("antigravity")) {
         if (path.trim() !== "" && call2.params.prewarm !== false) {
-          const cwd2 = await this.requireExistingDirectory(path);
+          const cwd3 = await this.requireExistingDirectory(path);
           assertCurrent();
-          this.requireAcp("antigravity").prewarmSession?.(cwd2);
+          this.requireAcp("antigravity").prewarmSession?.(cwd3);
         }
         const paged = call2.params.offset !== void 0;
         const found = await discoverAntigravitySessions(path, offset2 + limit + (paged ? 1 : 0));
         const items = found.slice(offset2, offset2 + limit);
-        if (path) {
-          const cwd2 = await this.requireExistingDirectory(path);
-          assertCurrent();
+        const cwd2 = path ? await this.requireExistingDirectory(path) : void 0;
+        assertCurrent();
+        if (cwd2) {
           for (const { conversationId } of items) {
             const bound = this.sessionBackends.get(conversationId);
             const known = this.sessionCwds.get(conversationId);
@@ -125798,7 +125803,11 @@ var AcpRemoteGateway = class {
         this.logger.info("ACP session list fetched", { count: items.length });
         return {
           ...paged ? { hasMore: found.length > offset2 + limit } : {},
-          items: items.map((item) => titles.has(item.conversationId) ? { ...item, title: titles.get(item.conversationId), titleOverridden: true } : item)
+          items: items.map((item) => ({
+            ...item,
+            ...cwd2 ? { cwd: cwd2 } : {},
+            ...titles.has(item.conversationId) ? { title: titles.get(item.conversationId), titleOverridden: true } : {}
+          }))
         };
       }
       if (this.isNativeCatalogBackend(backend)) {
@@ -137803,7 +137812,7 @@ var Room = class {
   replace(id7, next) {
     const previous = this.member(id7);
     const release = (task) => {
-      task.state = this.each ? "done" : "open";
+      task.state = "open";
       task.rev = this.put("you", { task: task.id, on: task.rev, change: { state: task.state, who: null } });
     };
     if ("host" in previous) {
@@ -138182,7 +138191,8 @@ var Session2 = class {
       this.delta(String(this.turn), delta);
     } else if (kind === "prompt_completed" || kind === "prompt_failed") {
       if (this.answer) this.message(String(this.turn), this.answer);
-      this.finish(kind === "prompt_failed" ? "failed" : update.stopReason === "cancelled" ? "cancelled" : "completed");
+      const outcome = piPromptOutcome(kind, update);
+      this.finish(outcome.kind === "completed" ? "completed" : outcome.kind === "aborted" ? "cancelled" : "failed");
     }
   }
   permission(handle, title, callId, toolName, upstream) {
@@ -138511,7 +138521,6 @@ var HiveHost = class {
   async open(agent, target3, mode2, forRoom = false) {
     if (mode2 && !acceptsMode(agent, mode2)) throw new ModeUnavailable();
     if (this.closed || this.opening) throw new Error("busy");
-    if (!forRoom && Array.from(this.sessions.values()).filter((s) => !s.room).length >= maxDirectSessions) throw new Error("busy");
     this.opening = true;
     try {
       let result;
@@ -138525,6 +138534,9 @@ var HiveHost = class {
           if (mode2 && (s.mode !== mode2 || s.modeChange !== "idle")) await this.setMode(s, mode2);
           return s;
         }
+      }
+      if (!forRoom && Array.from(this.sessions.values()).filter((s) => !s.room).length >= maxDirectSessions) throw new Error("busy");
+      if (target3.kind === "resume") {
         const { sessionId } = target3;
         if (agent.acp) {
           const page = await this.acpHistory(agent.acp, sessionId, target3.cwd);
@@ -138674,15 +138686,23 @@ var HiveHost = class {
       const agent = this.agent(req.backend);
       if (agent.acp) return { sessions: await this.acpSessions(agent.acp, req.cwd) };
       if (agent.id !== "codex") return { sessions: [] };
-      const result = record5(await this.peer.call({ method: "thread/list", params: {
-        limit: 100,
-        archived: false,
-        ...req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {}
-      } }));
-      return { sessions: array2(result.data).map((value) => {
-        const thread = record5(value);
-        return { id: thread.id, cwd: thread.cwd, title: thread.name ?? thread.preview, updatedAt: goCodexUpdatedAt(thread.updatedAt) };
-      }) };
+      const filter = req.cwd && req.cwd !== "~" ? { cwd: req.cwd } : {};
+      const threads = /* @__PURE__ */ new Map();
+      for await (const page of codexThreadPages((params) => this.peer.call({ method: "thread/list", params: { ...params, ...filter } }))) {
+        if (this.closed) throw new Error("closed");
+        for (const thread of page) {
+          const id7 = string4(thread.id);
+          if (id7 && !threads.has(id7)) threads.set(id7, thread);
+          if (threads.size === 100) break;
+        }
+        if (threads.size === 100) break;
+      }
+      return { sessions: Array.from(threads, ([id7, thread]) => ({
+        id: id7,
+        cwd: thread.cwd,
+        title: thread.name ?? thread.preview,
+        updatedAt: goCodexUpdatedAt(thread.updatedAt)
+      })) };
     }
     if (req.op === "open") {
       return (await this.open(this.agent(req.backend), req.target, req.mode)).view();
