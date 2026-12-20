@@ -898,6 +898,7 @@ const deDE = {
     orderBy: 'Sortieren nach',
     orderManual: 'Manuell',
     orderUpdated: 'Zuletzt aktualisiert',
+    orderWindowNumber: 'Fensternummer',
     filterSessions: 'Sitzungen filtern',
     filterHideArchived: 'Archivierte ausblenden',
     filterAll: 'Alle Konversationen',

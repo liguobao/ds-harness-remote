@@ -297,7 +297,7 @@ export async function saveDefaultPermissionPreset(value: DefaultPermissionPreset
 let hostSessionsDrawerWrite = Promise.resolve()
 
 export type SessionGroupBy = 'workspace' | 'workspace-tree' | 'list'
-export type SessionOrderBy = 'manual' | 'updated'
+export type SessionOrderBy = 'manual' | 'updated' | 'windowNumber'
 export type SessionFilterMode = 'hideArchived' | 'all' | 'archivedOnly'
 
 export interface HostSessionsDrawerPreferences {
@@ -312,7 +312,7 @@ export function isSessionGroupBy(value: unknown): value is SessionGroupBy {
 }
 
 export function isSessionOrderBy(value: unknown): value is SessionOrderBy {
-  return value === 'manual' || value === 'updated'
+  return value === 'manual' || value === 'updated' || value === 'windowNumber'
 }
 
 export function isSessionFilterMode(value: unknown): value is SessionFilterMode {

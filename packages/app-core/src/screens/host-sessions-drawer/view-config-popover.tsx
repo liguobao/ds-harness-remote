@@ -83,6 +83,10 @@ export function ViewConfigPopover({
           <Text style={styles.modalItemText}>{strings.sessions.orderUpdated}</Text>
           {orderBy === 'updated' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
         </Pressable>
+        <Pressable style={styles.modalItem} onPress={() => { onSelectOrderBy('windowNumber'); onClose() }}>
+          <Text style={styles.modalItemText}>{strings.sessions.orderWindowNumber}</Text>
+          {orderBy === 'windowNumber' && <Check size={16} color={colors.primary} strokeWidth={2.2} />}
+        </Pressable>
 
         <View style={styles.modalDivider} />
 

@@ -896,6 +896,7 @@ const zhCN = {
     orderBy: '排序方式',
     orderManual: '手动排序',
     orderUpdated: '最近更新',
+    orderWindowNumber: '窗口编号',
     filterSessions: '筛选会话',
     filterHideArchived: '隐藏已归档',
     filterAll: '全部对话',

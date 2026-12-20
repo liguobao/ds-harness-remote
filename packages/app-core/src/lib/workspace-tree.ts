@@ -10,6 +10,7 @@
  */
 
 import type { RemoteSession } from '../types'
+import type { SessionOrderBy } from '../services/storage'
 
 /** Normalize separators for comparison without interpreting POSIX backslashes as separators. */
 export function folderPath(path: string): string {
@@ -219,7 +220,7 @@ export function buildTreeSections({
   expandedWorkspaces: Record<string, boolean>
   visibleCounts: Record<string, number>
   manualOrders: Record<string, string[]>
-  orderBy: 'manual' | 'updated'
+  orderBy: SessionOrderBy
   searchQuery: string
   partitionPinned: (items: RemoteSession[]) => RemoteSession[]
   pageSize?: number

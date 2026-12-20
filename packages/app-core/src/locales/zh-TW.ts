@@ -896,6 +896,7 @@ const zhTW = {
     orderBy: '排序方式',
     orderManual: '手動排序',
     orderUpdated: '最近更新',
+    orderWindowNumber: '視窗編號',
     filterSessions: '篩選對話',
     filterHideArchived: '隱藏已封存',
     filterAll: '全部對話',

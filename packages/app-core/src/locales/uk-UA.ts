@@ -909,6 +909,7 @@ const ukUA = {
     orderBy: 'Сортувати',
     orderManual: 'Вручну',
     orderUpdated: 'За часом оновлення',
+    orderWindowNumber: 'Номер вікна',
     filterSessions: 'Фільтр сесій',
     filterHideArchived: 'Сховати архівні',
     filterAll: 'Усі діалоги',

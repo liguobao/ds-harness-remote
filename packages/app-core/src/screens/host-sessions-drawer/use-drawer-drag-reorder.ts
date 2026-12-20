@@ -145,7 +145,7 @@ export function useDrawerDragReorder({
         archivedSet: ctx.archivedSet,
       })
       if (next !== undefined) {
-        ctx.updateManualOrders(currentAccountKey, next, ctx.orderBy === 'updated')
+        ctx.updateManualOrders(currentAccountKey, next, ctx.orderBy !== 'manual')
         triggerLightHaptic()
       }
     }

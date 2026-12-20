@@ -3,6 +3,7 @@ import { strings } from '../../locales/i18n'
 import { harnessDisplayName, type SessionHandoffOrigin } from '../../lib/handoff-preview'
 import { isVisibleSession } from '../../lib/session-visibility'
 import { isAcpManagedBackend } from '../../lib/workspace-key'
+import { compareSessionsByWindowNumber } from '../../lib/session-window-number'
 import { applyManualOrder, buildTreeSections, reorderSessionIds } from '../../lib/workspace-tree'
 import type { SessionFilterMode, SessionGroupBy, SessionOrderBy } from '../../services/storage'
 import { resolveSessionDisplayTitle, resolveSessionHandoffBadge } from '../session-title'
@@ -97,6 +98,8 @@ export function filterDrawerSessions({
   }
   if (orderBy === 'updated') {
     list.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  } else if (orderBy === 'windowNumber') {
+    list.sort(compareSessionsByWindowNumber)
   }
   return list
 }
@@ -326,6 +329,8 @@ export function computeDragReorderedSessionIds({
   })
   if (orderBy === 'updated') {
     allGroupSessions.sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
+  } else if (orderBy === 'windowNumber') {
+    allGroupSessions.sort(compareSessionsByWindowNumber)
   }
   const baselineSessions = orderBy === 'manual'
     ? applyManualOrder(allGroupSessions, manualOrders[accountKey])

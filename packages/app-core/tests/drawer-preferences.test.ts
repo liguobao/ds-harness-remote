@@ -64,6 +64,7 @@ describe('drawer preferences and view persistence', () => {
 
     expect(isSessionOrderBy('manual')).toBe(true)
     expect(isSessionOrderBy('updated')).toBe(true)
+    expect(isSessionOrderBy('windowNumber')).toBe(true)
     expect(isSessionOrderBy('created')).toBe(false)
     expect(isSessionOrderBy(null)).toBe(false)
 
@@ -102,12 +103,12 @@ describe('drawer preferences and view persistence', () => {
     // Device 2 can independently override its own preferences
     await saveHostSessionsDrawerPreferences('device-2', {
       groupBy: 'list',
-      orderBy: 'updated',
+      orderBy: 'windowNumber',
     })
 
     const prefs2Updated = await loadHostSessionsDrawerPreferences('device-2')
     expect(prefs2Updated.groupBy).toBe('list')
-    expect(prefs2Updated.orderBy).toBe('updated')
+    expect(prefs2Updated.orderBy).toBe('windowNumber')
 
     // Device 1 remains unaffected
     const prefs1Again = await loadHostSessionsDrawerPreferences('device-1')

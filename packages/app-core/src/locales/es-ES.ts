@@ -898,6 +898,7 @@ const esES = {
     orderBy: 'Ordenar por',
     orderManual: 'Manual',
     orderUpdated: 'Última actualización',
+    orderWindowNumber: 'Número de ventana',
     filterSessions: 'Filtrar sesiones',
     filterHideArchived: 'Ocultar archivadas',
     filterAll: 'Todas las conversaciones',

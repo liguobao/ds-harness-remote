@@ -898,6 +898,7 @@ const jaJP = {
     orderBy: '並び順',
     orderManual: '手動',
     orderUpdated: '更新順',
+    orderWindowNumber: 'ウィンドウ番号',
     filterSessions: 'セッション絞り込み',
     filterHideArchived: 'アーカイブを隠す',
     filterAll: 'すべての会話',

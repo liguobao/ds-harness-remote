@@ -906,6 +906,7 @@ const ruRU = {
     orderBy: 'Сортировка',
     orderManual: 'Вручную',
     orderUpdated: 'По обновлению',
+    orderWindowNumber: 'Номер окна',
     filterSessions: 'Фильтр сессий',
     filterHideArchived: 'Скрыть архивные',
     filterAll: 'Все диалоги',

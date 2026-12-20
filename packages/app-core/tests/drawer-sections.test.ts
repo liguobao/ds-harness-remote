@@ -123,6 +123,25 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
         },
       },
       {
+        name: 'windowNumber order sorts by title regardless of updatedAt',
+        run: () => {
+          const plain = makeSession({ sessionId: 'w-plain', title: 'Planning', updatedAt: 1100 })
+          const oneTwo = makeSession({ sessionId: 'w-1.2', title: '1.2 Earlier', updatedAt: 800 })
+          const oneTen = makeSession({ sessionId: 'w-1.10', title: '1.10 Later', updatedAt: 900 })
+          const twoOne = makeSession({ sessionId: 'w-2.1', title: '2.1 Beta', updatedAt: 1000 })
+          const result = filterDrawerSessions({
+            sessions: [plain, twoOne, oneTen, oneTwo],
+            backend: 'harness',
+            archivedSet: new Set(),
+            filterMode: 'all',
+            searchQuery: '',
+            orderBy: 'windowNumber',
+            isBotSession: () => false,
+          })
+          expect(result.map(s => s.sessionId)).toEqual(['w-1.2', 'w-1.10', 'w-2.1', 'w-plain'])
+        },
+      },
+      {
         name: 'archivedOnly returns only archived sessions for the active backend',
         run: () => {
           const result = filterDrawerSessions({
@@ -375,5 +394,37 @@ describe('host-sessions-drawer pure section and filtering helpers', () => {
         },
       },
     ])
+  })
+
+  it('uses window-number order as the drag baseline', () => {
+    const oneTen = makeSession({ sessionId: 'w-a', title: '1.10 last', updatedAt: 900 })
+    const oneTwo = makeSession({ sessionId: 'w-b', title: '1.2 first', updatedAt: 100 })
+    const twoZero = makeSession({ sessionId: 'w-c', title: '2.0 second', updatedAt: 500 })
+    const ws = makeWorkspace({ workspaceId: 'ws-1', sessionIds: ['w-a', 'w-b', 'w-c'] })
+    const section = {
+      id: 'workspace:harness:ws-1',
+      title: 'WS 1',
+      total: 3,
+      expanded: true,
+      data: [oneTwo, oneTen, twoZero],
+      workspaceId: 'ws-1',
+    }
+    const next = computeDragReorderedSessionIds({
+      sessions: [oneTen, oneTwo, twoZero],
+      backend: 'harness',
+      groupBy: 'workspace',
+      backendWorkspaces: [ws],
+      orderBy: 'windowNumber',
+      manualOrders: {},
+      accountKey: 'workspace:harness:ws-1',
+      section,
+      draggedSessionId: 'w-c',
+      fromIndex: 2,
+      overIndex: 0,
+      isPinned: false,
+      pinnedSet: new Set(),
+      archivedSet: new Set(),
+    })
+    expect(next).toEqual(['w-c', 'w-b', 'w-a'])
   })
 })

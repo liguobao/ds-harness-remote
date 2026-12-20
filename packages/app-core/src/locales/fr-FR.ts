@@ -898,6 +898,7 @@ const frFR = {
     orderBy: 'Trier par',
     orderManual: 'Manuel',
     orderUpdated: 'Dernière mise à jour',
+    orderWindowNumber: 'Numéro de fenêtre',
     filterSessions: 'Filtrer les sessions',
     filterHideArchived: 'Masquer les archivées',
     filterAll: 'Toutes les conversations',

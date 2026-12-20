@@ -898,6 +898,7 @@ const enUS = {
     orderBy: 'Order by',
     orderManual: 'Manual',
     orderUpdated: 'Last updated',
+    orderWindowNumber: 'Window number',
     filterSessions: 'Filter sessions',
     filterHideArchived: 'Hide archived',
     filterAll: 'All conversations',
