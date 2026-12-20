@@ -174,6 +174,58 @@ describe('AppRuntime archived catalog read isolation', () => {
   })
 })
 
+describe('AppRuntime workspace snapshot isolation', () => {
+  it('ignores a late workspace baseline after switching hosts and keeps the new host snapshot intact', async () => {
+    const app = new Runtime()
+    const old = deferred<any>()
+    const fresh = deferred<any>()
+    const oldHarness = { workspaceList: vi.fn(() => old.promise) }
+    const freshHarness = { workspaceList: vi.fn(() => fresh.promise) }
+    const save = vi.fn()
+    app.store = { saveWorkspaceSnapshot: save }
+    app.notify = vi.fn()
+    app.ensureArchivedSessionsLoaded = vi.fn(async () => undefined)
+    app.phase = 'chat'
+    app.lastDeviceId = 'host-a'
+    app.harness = oldHarness
+    const oldLoad = app.loadWorkspaces()
+
+    // 切主机：旧请求仍挂着，新主机先返回自己的 baseline。
+    app.lastDeviceId = 'host-b'
+    app.harness = freshHarness
+    app.workspaces = []
+    const freshLoad = app.loadWorkspaces()
+    fresh.resolve({
+      items: [{ workspaceId: 'b', title: 'Host B', path: '/b', sessionIds: ['s-b'], updatedAt: 2 }],
+      archivedSessionIds: [],
+      pinnedSessionIds: []
+    })
+    await freshLoad
+    expect(app.workspaces.map((item: any) => item.workspaceId)).toEqual(['b'])
+
+    // 旧主机晚到的响应必须被丢弃：不覆盖列表，也不按新主机写 snapshot。
+    old.resolve({
+      items: [{ workspaceId: 'a', title: 'Host A', path: '/a', sessionIds: ['s-a'], updatedAt: 1 }],
+      archivedSessionIds: ['a-archive'],
+      pinnedSessionIds: ['a-pin']
+    })
+    await oldLoad
+    expect(app.workspaces.map((item: any) => item.workspaceId)).toEqual(['b'])
+    expect(app.archivedSessionIds).toEqual([])
+    expect(save).toHaveBeenCalledTimes(1)
+    const saved = JSON.parse(save.mock.calls[0][0])
+    expect(saved.host).toBe('host-b')
+    expect(saved.items.map((item: any) => item.workspaceId)).toEqual(['b'])
+  })
+
+  it('clears workspace groups together with the old host connection state', () => {
+    const app = new Runtime()
+    app.workspaces = [{ workspaceId: 'a', title: 'Host A', path: '/a', sessionIds: [], updatedAt: 1 }]
+    app.teardownConnection(false)
+    expect(app.workspaces).toEqual([])
+  })
+})
+
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
