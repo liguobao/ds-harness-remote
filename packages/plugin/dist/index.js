@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash11 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash12 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash11("sha1").update(key + GUID).digest("base64");
+        const digest = createHash12("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash11 } = __require("crypto");
+    var { createHash: createHash12 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash11("sha1").update(key + GUID).digest("base64");
+        const digest = createHash12("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -130842,7 +130842,7 @@ var ConnectionController = class {
     this.logger?.info("peer connection disconnected", {
       peerDeviceId: shortId2(connection.channel.peerDeviceId),
       connectionId: shortId2(connection.channel.security.connectionId),
-      code: code ?? "closed",
+      code: code === void 0 ? "closed" : safeControlLogCode(code),
       closedBy: detail?.closedBy ?? "host",
       ...detail?.retryable === void 0 ? {} : { retryable: detail.retryable }
     });
@@ -130874,6 +130874,21 @@ function extractEndpoint(message) {
 }
 function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
+  ...errorCodes,
+  "REQUEST_REJECTED",
+  "IDENTITY_INVALID",
+  "IDENTITY_LOCKED",
+  "STORAGE_CONFLICT",
+  "SERVER_CREDENTIALS_INVALID",
+  "SERVER_CREDENTIALS_BUSY",
+  "SERVER_CREDENTIALS_LOCK_DIRECTORY",
+  "SERVER_CREDENTIALS_LOCK_UNSUPPORTED",
+  "CREDENTIALS_REFRESHED"
+]);
+function safeControlLogCode(code, fallback = "CONNECTION_FAILED") {
+  return ALLOWED_CONTROL_LOG_CODES.has(code) ? code : fallback;
 }
 function shortId2(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
@@ -131633,6 +131648,9 @@ function errorResponse2(requestId2, error62) {
   );
 }
 
+// packages/plugin/src/server-connection.ts
+import { createHash as createHash11 } from "node:crypto";
+
 // packages/plugin/src/node-websocket.ts
 import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
@@ -131761,7 +131779,7 @@ var HostServerConnection = class {
     try {
       this.sendControl("host.attention.signal", { digest: validated });
     } catch (error62) {
-      this.logger.debug("host attention signal skipped", { code: errorCode4(error62) });
+      this.logger.debug("host attention signal skipped", { code: safeControlLogCode2(errorCode4(error62)) });
     }
   }
   recoveryExpiresAt() {
@@ -131809,7 +131827,7 @@ var HostServerConnection = class {
         if (code === "CREDENTIALS_REFRESHED") continue;
         this.terminalError = code;
         this.logger.warn("server control connection failed", {
-          code,
+          code: safeControlLogCode2(code, error62 instanceof ControlConnectionError ? error62.closeCode : void 0),
           retryable: isRetryable(error62),
           ...error62 instanceof ServerApiError && error62.phase !== void 0 ? { phase: error62.phase } : {},
           ...error62 instanceof ServerApiError && error62.status !== void 0 ? { status: error62.status } : {},
@@ -132024,7 +132042,7 @@ var HostServerConnection = class {
             if (acknowledged) {
               const safeClose2 = safeCloseCode(event2.code);
               this.logger.info("server control connection closed", {
-                code: safeControlLogCode(socketError ?? closeCode(event2.code), event2.code),
+                code: safeControlLogCode2(socketError ?? closeCode(event2.code), event2.code),
                 ...safeClose2 === void 0 ? {} : { closeCode: safeClose2 },
                 reason: classifyControlCloseReason(event2.code, event2.reason, socketError, lastSocketErrorReason),
                 ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
@@ -132046,7 +132064,7 @@ var HostServerConnection = class {
           if (acknowledged) {
             if (this.terminalError === void 0) this.terminalError = finalCode;
             this.logger.info("server control connection closed", {
-              code: safeControlLogCode(finalCode, event2.code),
+              code: safeControlLogCode2(finalCode, event2.code),
               ...safeClose === void 0 ? {} : { closeCode: safeClose },
               reason: closeReason,
               ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
@@ -132150,7 +132168,7 @@ var HostServerConnection = class {
             }
             acknowledged = true;
             onlineAt = Date.now();
-            sessionId = shortId3(payload.connectionSessionId);
+            sessionId = sessionIdDigest(payload.connectionSessionId);
             clearTimeout(helloTimer);
             armLiveness();
             if (this.rtcFactory === void 0 && this.rtcFactoryProvider !== void 0 && !this.config.forceRelay) {
@@ -132166,7 +132184,7 @@ var HostServerConnection = class {
             this.terminalError = void 0;
             this.logger.info("server control connection online", {
               serverVersion: payload.serverVersion,
-              connectionSessionId: shortId3(payload.connectionSessionId)
+              connectionSessionId: sessionId
             });
             for (const tunnel of this.tunnels.values()) tunnel.lease?.tick(true);
             this.onOnline?.();
@@ -132183,7 +132201,7 @@ var HostServerConnection = class {
           const code = errorCode4(error62);
           this.terminalError = code;
           this.logger.error("server control frame failed", {
-            code,
+            code: safeControlLogCode2(code),
             reason: diagnosticReason2(error62)
           });
           closeSocket(4008, "invalid control frame");
@@ -132207,7 +132225,7 @@ var HostServerConnection = class {
     }).catch(async (error62) => {
       if (!this.stopped && errorCode4(error62) === "DEVICE_REVOKED") {
         const cleared = await this.api.clearAuthorization(credentials).catch((clearError) => {
-          this.logger.error("failed to clear revoked Host authorization", { code: errorCode4(clearError) });
+          this.logger.error("failed to clear revoked Host authorization", { code: safeControlLogCode2(errorCode4(clearError)) });
         });
         if (cleared === false) {
           this.terminalError = void 0;
@@ -132277,29 +132295,29 @@ var HostServerConnection = class {
           retryable: payload.retryable
         });
         const fields = {
-          code: payload.code,
+          code: safeControlLogCode2(payload.code),
           connectionId: shortId3(payload.connectionId),
           retryable: payload.retryable
         };
         if (payload.retryable) this.logger.info("server closed a remote connection", fields);
         else this.logger.warn("server closed a remote connection", fields);
       } else if (payload.code === "AUTH_INVALID" || payload.code === "TOKEN_EXPIRED") {
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4002, payload.code);
         else this.socket?.close(4002, payload.code);
       } else if (payload.code === "UNSUPPORTED_VERSION") {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4011, "unsupported version");
         else this.socket?.close(4011, "unsupported version");
       } else if (payload.code === "CONNECTION_REPLACED") {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4003, "connection replaced");
         else this.socket?.close(4003, "connection replaced");
       } else {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
       }
       return;
     }
@@ -133389,13 +133407,15 @@ var KNOWN_CONTROL_CLOSE_REASONS = {
   MEMBERSHIP_REQUIRED: "membership_required"
 };
 var SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/;
-var SAFE_CONTROL_LOG_CODE_RE = /^[A-Z][A-Z0-9_]{2,63}$/;
 var UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/;
 function safeCloseCode(code) {
   return Number.isSafeInteger(code) && code >= 0 && code <= 65535 ? code : void 0;
 }
-function safeControlLogCode(code, wsCloseCode) {
-  return SAFE_CONTROL_LOG_CODE_RE.test(code) ? code : closeCode(wsCloseCode);
+function safeControlLogCode2(code, wsCloseCode) {
+  return safeControlLogCode(code, wsCloseCode === void 0 ? "CONNECTION_FAILED" : closeCode(wsCloseCode));
+}
+function sessionIdDigest(value) {
+  return createHash11("sha256").update(value).digest("hex").slice(0, 12);
 }
 function classifySocketErrorReason(event2) {
   const err5 = typeof event2 === "object" && event2 !== null && "error" in event2 ? event2.error : event2;

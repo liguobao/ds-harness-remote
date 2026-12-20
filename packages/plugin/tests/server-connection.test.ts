@@ -3,7 +3,8 @@ import { runScenarios, scenarioName } from '../../../scripts/test-scenarios.mjs'
 import { NoiseIkSession, createNoisePrologue, generateKeyPair, toBase64Url } from '@ds-harness-remote/crypto'
 import { createControlFrame, createEvent, createRpcRequest, createRpcResponse, decodeMessage, encodeMessage, SecureMessageCodec, type RemoteMessage } from '@ds-harness-remote/protocol'
 import { describe, expect, it, vi } from 'vitest'
-import type { ConnectionController } from '../src/connection-controller.js'
+import { ConnectionController } from '../src/connection-controller.js'
+import type { RpcRouter } from '../src/rpc-router.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
 import { SafeLogger } from '../src/logging.js'
@@ -13,6 +14,7 @@ import { filterSessionListProjections } from '../src/session-list-cache.js'
 import type { AuthenticatedPeerChannel } from '../src/types.js'
 import { PLUGIN_VERSION } from '../src/version.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -3612,7 +3614,9 @@ it('paces bursts of 4 concurrent large session/list responses over HostServerCon
 })
 
 describe('HostServerConnection close and failure observability', () => {
-  it('logs sanitized close code, allowlisted reason, uptime, and reconnect schedule when an online control connection closes', async () => {
+  const obsSessionDigest = createHash('sha256').update('sess-obs-1').digest('hex').slice(0, 12)
+
+  it('logs sanitized close code, allowlisted reason, session digest, uptime, and reconnect schedule when an online control connection closes', async () => {
     await runScenarios([
       {
         name: '1006 close with ECONNRESET socket error logs ECONNRESET and retainOnClose',
@@ -3624,7 +3628,7 @@ describe('HostServerConnection close and failure observability', () => {
           code: 'CONNECTION_FAILED',
           closeCode: 1006,
           reason: 'ECONNRESET',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: true,
         },
@@ -3638,22 +3642,22 @@ describe('HostServerConnection close and failure observability', () => {
           code: 'CONNECTION_FAILED',
           closeCode: 1006,
           reason: 'abnormal_closure',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: true,
         },
       },
       {
-        name: 'Object.prototype property names and non-canonical error frame codes never leak into close logs',
+        name: 'Object.prototype property names and non-allowlisted error frame codes never leak into close logs',
         code: 1006,
         rawReason: 'constructor',
-        controlErrorCode: 'secret://Bearer-token/path',
+        controlErrorCode: 'CUSTOM_SECRET_PATH_LEAK',
         expectScheduled: true,
         expected: {
           code: 'CONNECTION_FAILED',
           closeCode: 1006,
           reason: 'abnormal_closure',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: true,
         },
@@ -3667,7 +3671,7 @@ describe('HostServerConnection close and failure observability', () => {
           code: 'CONNECTION_FAILED',
           closeCode: 1013,
           reason: 'rediscover_gateway',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: true,
           reroute: true,
@@ -3682,7 +3686,7 @@ describe('HostServerConnection close and failure observability', () => {
           code: 'CONNECTION_FAILED',
           closeCode: 4001,
           reason: 'server_shutdown',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: true,
         },
@@ -3696,7 +3700,7 @@ describe('HostServerConnection close and failure observability', () => {
           code: 'AUTH_INVALID',
           closeCode: 4002,
           reason: 'token_expired',
-          connectionSessionId: 'sess-obs-1',
+          connectionSessionId: obsSessionDigest,
           uptimeMs: 42_000,
           retainOnClose: false,
           authRefreshed: true,
@@ -3751,10 +3755,6 @@ describe('HostServerConnection close and failure observability', () => {
             await vi.advanceTimersByTimeAsync(0)
 
             expect(logs.info).toHaveBeenCalledWith('server control connection closed', scenario.expected)
-            const sinkLines: string[] = []
-            new SafeLogger({ debug: () => {}, info: line => sinkLines.push(line), warn: () => {}, error: () => {} }, 'info')
-              .info('server control connection closed', scenario.expected)
-            expect(sinkLines[0]).not.toContain('[REDACTED]')
             if (scenario.expectScheduled) {
               expect(logs.debug).toHaveBeenCalledWith('server control reconnect scheduled', { delayMs: expect.any(Number) })
             } else {
@@ -3762,10 +3762,11 @@ describe('HostServerConnection close and failure observability', () => {
               expect(sockets).toHaveLength(2)
             }
             const serialized = JSON.stringify((logs.info as ReturnType<typeof vi.fn>).mock.calls)
+            expect(serialized).not.toContain('sess-obs-1')
             expect(serialized).not.toContain('secret-token-xyz')
             expect(serialized).not.toContain('internal.corp')
             expect(serialized).not.toContain('10.1.2.3')
-            expect(serialized).not.toContain('Bearer-token')
+            expect(serialized).not.toContain('CUSTOM_SECRET_PATH_LEAK')
             expect(serialized).not.toContain('constructor')
           } finally {
             await server.stop()
@@ -3870,5 +3871,217 @@ describe('HostServerConnection close and failure observability', () => {
         }
       },
     })))
+  })
+
+  it('emits digested session IDs and allowlisted remote error codes through real SafeLogger info and warn outputs', async () => {
+    await runScenarios([
+      {
+        name: 'digests short path-like connectionSessionId in online/closed info logs and preserves authRefreshed without redaction',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const pathSessionId = '/tmp/sec.key'
+            const expectedDigest = createHash('sha256').update(pathSessionId).digest('hex').slice(0, 12)
+            const infoLines: string[] = []
+            const warnLines: string[] = []
+            const safeLogs = new SafeLogger({
+              debug: () => {},
+              info: line => infoLines.push(line),
+              warn: line => warnLines.push(line),
+              error: () => {},
+            }, 'debug')
+            const sockets: FakeWebSocket[] = []
+            const api = {
+              baseUrl: 'https://server.example',
+              discoverHostGateway: vi.fn(async () => undefined),
+              forgetHostGateway: vi.fn(async () => undefined),
+              authenticate: vi.fn(async () => ({ accessToken: 'token-1' })),
+              refreshCredentials: vi.fn(async () => ({ accessToken: 'token-2' })),
+            }
+            const server = new HostServerConnection(
+              { ...config(), reconnect: { enabled: true, initialDelayMs: 100, maxDelayMs: 500, jitter: 0 } },
+              { deviceId: 'host-obs', name: 'Host', ...generateKeyPair() } as HostIdentity,
+              {} as IdentityStore,
+              api as unknown as HostServerApi,
+              { close: async () => {} } as unknown as ConnectionController,
+              safeLogs,
+              () => {
+                const socket = new FakeWebSocket()
+                sockets.push(socket)
+                return socket
+              },
+            )
+            try {
+              server.start()
+              await vi.advanceTimersByTimeAsync(0)
+              sockets[0]!.open()
+              sockets[0]!.receive(createControlFrame('hello.ack', helloAck(pathSessionId)))
+              await vi.advanceTimersByTimeAsync(15_000)
+
+              sockets[0]!.close(4002, 'TOKEN_EXPIRED')
+              await vi.advanceTimersByTimeAsync(0)
+
+              const onlineLine = infoLines.find(line => line.includes('server control connection online'))
+              const closedLine = infoLines.find(line => line.includes('server control connection closed'))
+              expect(onlineLine).toBeDefined()
+              expect(closedLine).toBeDefined()
+              expect(onlineLine).toContain(`"connectionSessionId":"${expectedDigest}"`)
+              expect(closedLine).toContain(`"connectionSessionId":"${expectedDigest}"`)
+              expect(closedLine).toContain('"authRefreshed":true')
+              expect(closedLine).toContain('"retainOnClose":false')
+              expect(closedLine).toContain('"closeCode":4002')
+              expect(closedLine).toContain('"reason":"token_expired"')
+              for (const line of [...infoLines, ...warnLines]) {
+                expect(line).not.toContain(pathSessionId)
+                expect(line).not.toContain('sec.key')
+                expect(line).not.toContain('[REDACTED]')
+              }
+            } finally {
+              await server.stop()
+            }
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'filters non-allowlisted remote error codes in real SafeLogger warn and downstream ConnectionController info logs',
+        run: async () => {
+          vi.useFakeTimers()
+          try {
+            const infoLines: string[] = []
+            const warnLines: string[] = []
+            const safeLogs = new SafeLogger({
+              debug: () => {},
+              info: line => infoLines.push(line),
+              warn: line => warnLines.push(line),
+              error: () => {},
+            }, 'debug')
+            const sockets: FakeWebSocket[] = []
+            const hostKeys = generateKeyPair(new Uint8Array(32).fill(81))
+            const clientKeys = generateKeyPair(new Uint8Array(32).fill(82))
+            const hostId = { deviceId: 'host-obs', name: 'Host', ...hostKeys } as HostIdentity
+            const peer = {
+              deviceId: 'client-obs',
+              name: 'Client',
+              platform: 'android',
+              publicKey: clientKeys.publicKey,
+              fingerprint: 'CLIENT-OBS',
+              membershipId: 'member-obs',
+              trustedAt: 1,
+            } satisfies TrustedPeer
+            const identityStore = {
+              isTrusted: (deviceId: string, publicKey: string) => deviceId === peer.deviceId && publicKey === peer.publicKey,
+              trustedPeer: (deviceId: string) => deviceId === peer.deviceId ? peer : undefined,
+            } as unknown as IdentityStore
+            const realConnections = new ConnectionController(
+              identityStore,
+              () => ({ handle: vi.fn(), closePeerStreams: vi.fn(async () => undefined) } as unknown as RpcRouter),
+              safeLogs,
+            )
+            const api = {
+              baseUrl: 'https://server.example',
+              discoverHostGateway: vi.fn(async () => undefined),
+              forgetHostGateway: vi.fn(async () => undefined),
+              authenticate: vi.fn(async () => ({ accessToken: 'token-1' })),
+              refreshCredentials: vi.fn(async () => ({ accessToken: 'token-2' })),
+              deviceFor: vi.fn(async () => ({
+                deviceId: peer.deviceId,
+                name: peer.name,
+                role: 'client' as const,
+                platform: peer.platform,
+                identityKey: peer.publicKey,
+                membershipId: peer.membershipId,
+              })),
+            }
+            const server = new HostServerConnection(
+              { ...config(), reconnect: { enabled: true, initialDelayMs: 10, maxDelayMs: 10, jitter: 0 } },
+              hostId,
+              identityStore,
+              api as unknown as HostServerApi,
+              realConnections,
+              safeLogs,
+              () => {
+                const socket = new FakeWebSocket()
+                sockets.push(socket)
+                return socket
+              },
+            )
+            const clientNoise = new NoiseIkSession({
+              role: 'initiator',
+              localPrivateKey: clientKeys.privateKey,
+              localPublicKey: clientKeys.publicKey,
+              remotePublicKey: hostKeys.publicKey,
+              prologue: createNoisePrologue('conn-warn-1', hostId.deviceId, peer.deviceId),
+            })
+            try {
+              server.start()
+              await vi.advanceTimersByTimeAsync(0)
+              // 1) Pre-online remote error frame with an uppercase non-allowlisted code
+              sockets[0]!.open()
+              sockets[0]!.receive(createControlFrame('error', {
+                code: 'CUSTOM_SECRET_HOST_CODE',
+                message: 'secret upstream failure',
+                retryable: true,
+              }))
+              await vi.advanceTimersByTimeAsync(100)
+
+              // 2) Next attempt comes online, establishes a real authenticated tunnel
+              //    registered in ConnectionController, then receives a non-retryable
+              //    remote tunnel close with a path-like remote error code.
+              sockets[1]!.open()
+              sockets[1]!.receive(createControlFrame('hello.ack', helloAck('C:\\priv\\s1')))
+              await vi.advanceTimersByTimeAsync(0)
+              sockets[1]!.receive(createControlFrame('connect.incoming', {
+                connectionId: 'conn-warn-1',
+                clientDeviceId: peer.deviceId,
+                clientIdentityKey: peer.publicKey,
+                authorization: 'account',
+                preferredTransports: ['relay'],
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+              sockets[1]!.receive(createControlFrame('secure.handshake', {
+                connectionId: 'conn-warn-1',
+                targetDeviceId: hostId.deviceId,
+                step: 1,
+                data: toBase64Url(clientNoise.writeHandshake()),
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+              expect(realConnections.connectedPeers()).toHaveLength(1)
+
+              sockets[1]!.receive(createControlFrame('error', {
+                code: '/Users/alice/private.key',
+                message: 'tunnel failed',
+                retryable: false,
+                connectionId: 'conn-warn-1',
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+              expect(realConnections.connectedPeers()).toHaveLength(0)
+
+              const controlErrorWarn = warnLines.find(line => line.includes('server returned a control error'))
+              const failedWarn = warnLines.find(line => line.includes('server control connection failed'))
+              const remoteClosedWarn = warnLines.find(line => line.includes('server closed a remote connection'))
+              const peerDisconnectedInfo = infoLines.find(line => line.includes('peer connection disconnected'))
+              expect(controlErrorWarn).toBe('[ds-harness-remote] server returned a control error {"code":"CONNECTION_FAILED","retryable":true}')
+              expect(failedWarn).toBe('[ds-harness-remote] server control connection failed {"code":"CONNECTION_FAILED","retryable":true,"phase":"ws_hello","closeCode":4001,"reason":"closed"}')
+              expect(remoteClosedWarn).toBe('[ds-harness-remote] server closed a remote connection {"code":"CONNECTION_FAILED","connectionId":"conn-warn-1","retryable":false}')
+              expect(peerDisconnectedInfo).toBe('[ds-harness-remote] peer connection disconnected {"peerDeviceId":"client-obs","connectionId":"conn-warn-1","code":"CONNECTION_FAILED","closedBy":"server","retryable":false}')
+              for (const line of [...infoLines, ...warnLines]) {
+                expect(line).not.toContain('CUSTOM_SECRET_HOST_CODE')
+                expect(line).not.toContain('/Users/alice/private.key')
+                expect(line).not.toContain('alice')
+                expect(line).not.toContain('C:\\priv\\s1')
+                expect(line).not.toContain('[REDACTED]')
+              }
+            } finally {
+              clientNoise.destroy()
+              await server.stop()
+            }
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+    ])
   })
 })
