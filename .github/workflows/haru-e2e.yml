@@ -4,13 +4,21 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Android E2E runner (auto selects either machine)
+        description: Android E2E runner (auto selects a ready runner)
         type: choice
         default: auto
         options:
           - auto
           - haru-harmony
           - ds-harness-wsl
+      android_target:
+        description: Android client (checkout uses a disposable emulator, physical requires an installed APK)
+        type: choice
+        default: checkout
+        options:
+          - checkout
+          - physical
+          - auto
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -59,6 +67,7 @@ jobs:
     if: needs.check-runner-hours.outputs.available == 'true'
     env:
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
+      HARU_ANDROID_TARGET: ${{ inputs.android_target || 'checkout' }}
     runs-on:
       - self-hosted
       - linux
@@ -91,14 +100,27 @@ jobs:
           preflight "Checking checkout against the selected commit"
           [[ "$(git rev-parse HEAD)" == "$HARU_TARGET_SHA" ]]
           preflight "Locating Codex on the runner"
-          if ! command -v codex >/dev/null; then
-            # Make Codex available without replacing the workspace Node and pnpm.
-            codex_bin=$(source "$HOME/.nvm/nvm.sh" && nvm which default)
-            export PATH="$PATH:$(dirname "$codex_bin")"
+          # The runner service doesn't source interactive shell profiles. Keep
+          # setup-node and action-setup ahead of any user-installed binaries.
+          export PATH="$PATH:$HOME/.local/bin:${CODEX_HOME:-$HOME/.codex}/bin"
+          nvm_script="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+          if ! command -v codex >/dev/null && [[ -r "$nvm_script" ]]; then
+            if node_bin=$( (source "$nvm_script" && nvm which default) 2>/dev/null ) && [[ "$node_bin" == /* ]]; then
+              export PATH="$PATH:$(dirname "$node_bin")"
+            fi
           fi
-          command -v codex >/dev/null
-          preflight "Checking installed dsh-e2e skill"
-          test -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md"
+          if ! codex --version >/dev/null 2>&1; then
+            preflight "Codex CLI missing or unusable for the runner service account"
+            exit 1
+          fi
+          if [[ ! -r "${CODEX_HOME:-$HOME/.codex}/skills/dsh-e2e/SKILL.md" ]]; then
+            preflight "Missing dsh-e2e skill for the runner service account"
+            exit 1
+          fi
+          if ! adb version >/dev/null 2>&1; then
+            preflight "ADB missing or unusable for the runner service account"
+            exit 1
+          fi
           preflight "Starting report monitor"
           python3 -B .github/scripts/haru_e2e.py
 

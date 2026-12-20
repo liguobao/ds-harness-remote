@@ -118,10 +118,16 @@ def prepare_emulator(serial, avd, package):
 def android_target():
     config = Path(os.environ["GITHUB_WORKSPACE"]) / "apps/android/app.json"
     package = json.loads(config.read_text())["expo"]["android"]["package"]
-    device = connected_device(package)
-    if device:
-        yield device
-        return
+    target = os.environ.get("HARU_ANDROID_TARGET", "checkout")
+    if target not in ("checkout", "physical", "auto"):
+        raise DeviceError("invalid Android target")
+    if target != "checkout":
+        device = connected_device(package)
+        if target == "physical" and (not device or device[0] != "physical"):
+            raise DeviceError("no eligible physical phone with the app installed")
+        if device:
+            yield device
+            return
 
     # Never reuse an unrelated AVD or change its APK. The host's ADB server
     # discovers the new emulator on loopback. Only its public key is needed.

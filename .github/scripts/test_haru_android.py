@@ -7,6 +7,8 @@ from unittest.mock import patch
 import haru_android as android
 import haru_e2e
 
+WORKSPACE = str(Path(__file__).resolve().parents[2])
+
 
 class AndroidTargetTests(unittest.TestCase):
     def choose(self, devices):
@@ -42,14 +44,43 @@ class AndroidTargetTests(unittest.TestCase):
             "unknown": {"state": "unauthorized"},
         }))
 
+    def test_physical_requires_a_phone_and_never_provisions_an_emulator(self):
+        with (patch.dict(os.environ, GITHUB_WORKSPACE=WORKSPACE, HARU_ANDROID_TARGET="physical"),
+              patch.object(android, "connected_device") as choose,
+              patch.object(android, "launch_emulator") as launch):
+            for device in (None, ("emulator", "existing")):
+                choose.return_value = device
+                with self.subTest(device=device), self.assertRaises(android.DeviceError):
+                    with android.android_target():
+                        self.fail("physical mode accepted an ineligible device")
+            choose.return_value = ("physical", "phone")
+            with android.android_target() as selected:
+                self.assertEqual(selected, choose.return_value)
+            launch.assert_not_called()
+
+    def test_checkout_never_uses_installed_app_or_falls_back_on_missing_image(self):
+        with (tempfile.TemporaryDirectory() as home,
+              patch.dict(os.environ, HOME=home, GITHUB_WORKSPACE=WORKSPACE, HARU_ANDROID_TARGET="checkout"),
+              patch.object(android, "connected_device", return_value=("physical", "phone")) as choose,
+              self.assertRaises(android.DeviceError)):
+            with android.android_target():
+                self.fail("checkout mode reused a device")
+        choose.assert_not_called()
+
+    def test_auto_keeps_the_installed_emulator_fallback(self):
+        with (patch.dict(os.environ, GITHUB_WORKSPACE=WORKSPACE, HARU_ANDROID_TARGET="auto"),
+              patch.object(android, "connected_device", return_value=("emulator", "existing")),
+              android.android_target() as selected):
+            self.assertEqual(selected, ("emulator", "existing"))
+
     def test_disposable_device_requires_owned_avd_and_is_removed_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             image = home / ".cache/dsh-haru-android/sdk/system-images/android-35/default/x86_64/system.img"
             image.parent.mkdir(parents=True)
             image.touch()
-            with (patch.dict(os.environ, HOME=tmp, RUNNER_TEMP=tmp,
-                             GITHUB_WORKSPACE=str(Path(__file__).resolve().parents[2])),
+            with (patch.dict(os.environ, HOME=tmp, RUNNER_TEMP=tmp, GITHUB_WORKSPACE=WORKSPACE,
+                             HARU_ANDROID_TARGET="auto"),
                   patch.object(android, "adb", side_effect=[
                       "", "emulator-5584 device", "unrelated", "dsh-haru-test", "1"]),
                   patch.object(android.secrets, "token_hex", return_value="test"),
