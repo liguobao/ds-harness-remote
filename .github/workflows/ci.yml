@@ -285,8 +285,16 @@ jobs:
           TMPDIR: ${{ runner.temp }}/refresh-xfs
 
   check-packaging-runner-hours:
-    needs: quality
+    needs: [quality, changes]
     uses: ./.github/workflows/harmony-runner-window.yml
+    with:
+      check_haru: >-
+        ${{ needs.changes.outputs.android == 'true' &&
+            github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
+             github.event_name == 'push' && (vars.CI_LINUX_RUNNER || 'self-hosted')) == 'self-hosted' }}
+    secrets:
+      runner_read_token: ${{ secrets.HARU_RUNNER_READ_TOKEN }}
 
   plugin-package:
     name: Package npm plugin
@@ -362,12 +370,8 @@ jobs:
       - quality
       - check-packaging-runner-hours
     if: needs.changes.outputs.android == 'true'
-    # APK builds default to Haru on upstream main pushes only.
     runs-on: >-
-      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.available == 'true' &&
-          github.repository == 'liguobao/ds-harness-remote' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'workflow_dispatch' && inputs.linux_runner ||
-           github.event_name == 'push' && (vars.CI_LINUX_RUNNER || 'self-hosted')) == 'self-hosted' &&
+      ${{ fromJSON(needs.check-packaging-runner-hours.outputs.haru_idle == 'true' &&
           '["self-hosted","linux","x64","haru-harmony"]' || '["ubuntu-latest"]') }}
     timeout-minutes: 45
     steps:
