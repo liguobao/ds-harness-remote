@@ -217,6 +217,44 @@ describe('PluginControlRuntime settings setup', () => {
     })
   })
 
+  it('detaches a stale settings read before waiting on live backend reconfiguration', async () => {
+    const directory = await temporaryDirectory()
+    const command = join(directory, 'slow-acp')
+    const settings = settingsBinding({ acp: { enabled: true, backends: [{ id: 'slow', command, enabled: true }] } })
+    let finishProbe!: (available: boolean) => void
+    const pending = new Promise<boolean>(resolve => { finishProbe = resolve })
+    let finishApply!: () => void
+    const applying = new Promise<void>(resolve => { finishApply = resolve })
+    const setAgentBackends = vi.fn(() => applying)
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), directory, settings, undefined,
+      { setAgentBackends } as unknown as HostAuthorizationControl))
+    const check = vi.mocked(defaultCheckExecutableAsync)
+    const original = check.getMockImplementation()
+    let probing = false
+    check.mockImplementation(async candidate => {
+      if (candidate !== command || probing) return false
+      probing = true
+      return pending
+    })
+    try {
+      const stale = handler('settings.get', {}, signal())
+      await vi.waitFor(() => expect(probing).toBe(true))
+      const write = handler('settings.acp.set', { backend: 'slow', enabled: false }, signal())
+      await vi.waitFor(() => expect(setAgentBackends).toHaveBeenCalledOnce())
+      const fresh = handler('settings.get', {}, signal())
+      finishProbe(false)
+      expect(await stale).toMatchObject({ ok: true, value: { config: { acp: { backends: expect.arrayContaining([expect.objectContaining({ id: 'slow', enabled: true })]) } } } })
+      expect(await fresh).toMatchObject({ ok: true, value: { config: { acp: { backends: expect.arrayContaining([expect.objectContaining({ id: 'slow', enabled: false })]) } } } })
+      finishApply()
+      expect(await write).toMatchObject({ ok: true })
+    } finally {
+      finishProbe(false)
+      finishApply()
+      if (original) check.mockImplementation(original)
+      else check.mockReset()
+    }
+  })
+
   it('manual ACP check bypasses the availability cache after a backend recovers', async () => {
     const directory = await temporaryDirectory()
     const binary = join(directory, process.platform === 'win32' ? 'recovered-acp.exe' : 'recovered-acp')

@@ -398,8 +398,9 @@ describe('installRemoteHostMentionSource', () => {
               { deviceId: 'host-3', name: 'Offline PC', platform: 'win32', online: false },
             ]
             let currentDevices = devices
+            let disabledExternally = false
             const control = vi.fn(async (endpoint: string) => {
-              if (endpoint === 'settings.get') return settingsResponse
+              if (endpoint === 'settings.get') return disabledExternally ? { config: { remoteTools: { enabled: false } } } : settingsResponse
               if (endpoint === 'devices') return currentDevices
               return undefined
             })
@@ -440,7 +441,13 @@ describe('installRemoteHostMentionSource', () => {
 
             currentDevices = [{ deviceId: 'host-3', name: 'Offline PC', platform: 'win32', online: false }]
             expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
-            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
+            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(3)
+
+            disabledExternally = true
+            expect(await registeredSource!.candidates({}, { query: '' })).toEqual([])
+            expect(remoteTools.read()).toBe(false)
+            expect(unregister).toHaveBeenCalledTimes(1)
+            expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(2)
 
             dispose()
             expect(unregister).toHaveBeenCalledTimes(1)
@@ -548,7 +555,7 @@ describe('installRemoteHostMentionSource', () => {
         },
       },
       {
-        name: 'transient HTTP 503 retries and registers when Host confirms enabled, skipping subsequent settings.get',
+        name: 'transient HTTP 503 retries and rechecks older Hosts on candidate lookup',
         run: async () => {
           vi.useFakeTimers()
           stubDocumentEvents()
@@ -601,7 +608,7 @@ describe('installRemoteHostMentionSource', () => {
           expect(vi.getTimerCount()).toBe(0)
 
           expect(await registeredSource!.candidates({}, { query: '' })).toHaveLength(1)
-          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(2)
+          expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(3)
           expect(control.mock.calls.filter(([endpoint]) => endpoint === 'devices')).toHaveLength(1)
           dispose()
           expect(listenerCount()).toBe(0)
@@ -1077,6 +1084,7 @@ describe('installRemoteHostMentionSource', () => {
           expect(remoteTools.read()).toBe(true)
           expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)
 
+          emit({ mode: 'local', available: true, hostAuthorizationAvailable: true, remoteToolsEnabled: true })
           expect(await registeredSource!.candidates({}, { query: '' })).toHaveLength(1)
           expect(hostCache.size).toBe(1)
           expect(control.mock.calls.filter(([endpoint]) => endpoint === 'settings.get')).toHaveLength(1)

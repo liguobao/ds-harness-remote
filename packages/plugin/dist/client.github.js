@@ -4219,7 +4219,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function coalesceControlReads() {
     let inFlight = /* @__PURE__ */ new Map();
     return (key, run) => {
-      if (key === void 0) return run();
+      if (key === void 0)
+        return inFlight.clear(), run().finally(() => inFlight.clear());
       let existing = inFlight.get(key);
       if (existing !== void 0) return existing;
       let request = run();
@@ -4284,7 +4285,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       candidates: async (_session, request) => {
         let enabled = deps.remoteTools.read();
         if (enabled === !1 || request.signal?.aborted) return [];
-        if (enabled === void 0 && !settingsSupport.unsupported) {
+        if ((enabled === void 0 || settingsSupport.legacyStatus) && !settingsSupport.unsupported) {
           let settings;
           try {
             settings = await deps.control("settings.get");
@@ -4320,7 +4321,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
   function installRemoteHostMentionSource(options) {
     if (options.isHostcTunnel) return () => {
     };
-    let hostCache = options.hostCache ?? /* @__PURE__ */ new Map(), retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS, settingsSupport = { unsupported: !1 }, source = createSource({
+    let hostCache = options.hostCache ?? /* @__PURE__ */ new Map(), retryDelaysMs = options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS, settingsSupport = { unsupported: !1, legacyStatus: !1 }, source = createSource({
       control: options.control,
       remoteTools: options.remoteTools,
       t: options.t,
@@ -4385,7 +4386,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         return;
       }
       let recoveredFromUnavailable = wasControlUnavailable;
-      if (wasControlUnavailable = !1, typeof status.remoteToolsEnabled == "boolean") {
+      if (wasControlUnavailable = !1, settingsSupport.legacyStatus = typeof status.remoteToolsEnabled != "boolean", typeof status.remoteToolsEnabled == "boolean") {
         let previousStatusValue = lastStatusRemoteToolsEnabled;
         lastStatusRemoteToolsEnabled = status.remoteToolsEnabled, clearRetryTimer(), (options.remoteTools.read() === void 0 || previousStatusValue !== void 0 && previousStatusValue !== status.remoteToolsEnabled || previousStatusValue === void 0 && !ignoreInitialStatusReplay && options.remoteTools.read() !== status.remoteToolsEnabled) && options.remoteTools.publish(status.remoteToolsEnabled), ignoreInitialStatusReplay = !1;
         return;

@@ -21,6 +21,29 @@ describe('coalesceControlReads', () => {
     expect(calls).toBe(1)
   })
 
+  it('isolates reads before, during and after a write even if the write rejects', async () => {
+    for (const fail of [false, true]) {
+      const share = coalesceControlReads()
+      let finish!: () => void
+      const gate = new Promise<void>(resolve => { finish = resolve })
+      const before = share('settings.get', async () => { await gate; return 'before' })
+      let commit!: () => void
+      const write = share(undefined, async () => {
+        await new Promise<void>(resolve => { commit = resolve })
+        if (fail) throw new Error('interrupted')
+      })
+      const during = share('settings.get', async () => { await gate; return 'during' })
+      expect(during).not.toBe(before)
+      commit()
+      if (fail) await expect(write).rejects.toThrow('interrupted')
+      else await write
+      const after = share('settings.get', async () => 'after')
+      expect(after).not.toBe(during)
+      finish()
+      expect(await Promise.all([before, during, after])).toEqual(['before', 'during', 'after'])
+    }
+  })
+
   it('does not share distinct keys, unkeyed reads, or settled failures', async () => {
     const share = coalesceControlReads()
     let calls = 0

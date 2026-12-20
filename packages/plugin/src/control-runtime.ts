@@ -129,8 +129,6 @@ export class PluginControlRuntime {
   private settingsViewFlight?: Promise<PluginSettingsView>
   private readonly availabilityCache = new Map<string, { available: boolean; expiresAt: number }>()
   private readonly availabilityFlights = new Map<string, Promise<boolean>>()
-  private readonly availabilityFlightTickets = new Map<string, object>()
-  private availabilityGeneration = 0
   private startupFailure?: unknown
   private storageAvailable = true
 
@@ -733,6 +731,7 @@ export class PluginControlRuntime {
       },
     })
     await this.settings.replace(editableConfig(next))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     return { ...await this.refreshSettingsView(), applies: 'live' }
   }
@@ -752,6 +751,7 @@ export class PluginControlRuntime {
       ...(backend === 'codex' ? { codex: { ...current.codex, enabled } } : {}),
       acp: { enabled: enabled || current.acp.enabled, backends },
     })
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     return { ...await this.refreshSettingsView(), applies: 'live' }
   }
@@ -774,6 +774,7 @@ export class PluginControlRuntime {
     const backends = [...(current.acp?.backends ?? []), { id, command, args: value.args, enabled }]
     const next = resolveConfig({ ...editableConfig(current), acp: { enabled: enabled || (current.acp?.enabled ?? true), backends } })
     await this.settings.replace(editableConfig(next))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     return { ...await this.refreshSettingsView(), applies: 'live' }
   }
@@ -785,6 +786,7 @@ export class PluginControlRuntime {
     const current = resolveConfig(this.settings.get())
     const backends = (current.acp?.backends ?? []).filter(item => item.id !== id)
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }))
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     return { ...await this.refreshSettingsView(), applies: 'live' }
   }
@@ -837,6 +839,7 @@ export class PluginControlRuntime {
       ...(backend === 'codex' ? { codex: { ...current.codex, binary: detected, enabled: true } } : {}),
       acp: { enabled: true, backends },
     })
+    this.invalidateSettingsView()
     await this.host?.setAgentBackends?.(resolveConfig(this.settings.get()))
     const view = await this.refreshSettingsView()
     return {
@@ -1172,11 +1175,8 @@ export class PluginControlRuntime {
       const inFlight = this.availabilityFlights.get(key)
       if (inFlight !== undefined) return inFlight
     }
-    const generation = this.availabilityGeneration
-    const ticket = {}
-    this.availabilityFlightTickets.set(key, ticket)
     const probe = backendCommandAvailableAsync(backend, command).then(available => {
-      if (generation === this.availabilityGeneration && this.availabilityFlightTickets.get(key) === ticket) {
+      if (this.availabilityFlights.get(key) === probe) {
         this.availabilityCache.set(key, { available, expiresAt: Date.now() + BACKEND_AVAILABILITY_TTL_MS })
       }
       return available
@@ -1185,7 +1185,6 @@ export class PluginControlRuntime {
     const settle = (): void => {
       if (this.availabilityFlights.get(key) === probe) {
         this.availabilityFlights.delete(key)
-        this.availabilityFlightTickets.delete(key)
       }
     }
     void probe.then(settle, settle)
@@ -1193,10 +1192,8 @@ export class PluginControlRuntime {
   }
 
   private invalidateBackendAvailability(): void {
-    this.availabilityGeneration += 1
     this.availabilityCache.clear()
     this.availabilityFlights.clear()
-    this.availabilityFlightTickets.clear()
   }
 
   private async buildSettingsView(refreshBackend?: string): Promise<PluginSettingsView> {

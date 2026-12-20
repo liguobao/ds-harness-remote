@@ -29,7 +29,12 @@ export function isNonRetryableControlError(reason: unknown): boolean {
 export function coalesceControlReads(): <T>(key: string | undefined, run: () => Promise<T>) => Promise<T> {
   const inFlight = new Map<string, Promise<unknown>>()
   return <T>(key: string | undefined, run: () => Promise<T>): Promise<T> => {
-    if (key === undefined) return run()
+    // An unkeyed call may mutate both settings and status. Detach earlier
+    // reads now, and detach any reads started during the write when it settles.
+    if (key === undefined) {
+      inFlight.clear()
+      return run().finally(() => inFlight.clear())
+    }
     const existing = inFlight.get(key)
     if (existing !== undefined) return existing as Promise<T>
     const request = run()

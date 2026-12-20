@@ -132,8 +132,8 @@ function windowsBundledCodexCandidates(userHome: string): string[] {
 }
 
 const WINDOWS_STORE_PROBE_CACHE_MS = 30_000
-let windowsStoreCodexBinaryFlight: Promise<string | undefined> | undefined
-let windowsStoreCodexRootCache: { key: string; root: string | undefined; expiresAt: number } | undefined
+let windowsStoreCodexBinaryFlight: { key: string; promise: Promise<string | undefined> } | undefined
+let windowsStoreCodexRootCache: { key: string; root: string; expiresAt: number } | undefined
 
 async function windowsStoreCodexBinaryAt(root: string | undefined): Promise<string | undefined> {
   if (root === undefined) return undefined
@@ -146,19 +146,22 @@ async function windowsStoreCodexBinaryAt(root: string | undefined): Promise<stri
 }
 
 async function windowsStoreCodexBinary(): Promise<string | undefined> {
-  if (windowsStoreCodexBinaryFlight !== undefined) return windowsStoreCodexBinaryFlight
   const key = `${process.env.SystemRoot ?? ''}\u0000${process.env.LOCALAPPDATA ?? ''}`
+  if (windowsStoreCodexBinaryFlight?.key === key) return windowsStoreCodexBinaryFlight.promise
   const cached = windowsStoreCodexRootCache
   if (cached !== undefined && cached.key === key && cached.expiresAt > Date.now()) {
     return windowsStoreCodexBinaryAt(cached.root)
   }
   const flight = probeWindowsStoreCodexRoot().then(async root => {
-    windowsStoreCodexRootCache = { key, root, expiresAt: Date.now() + WINDOWS_STORE_PROBE_CACHE_MS }
-    return windowsStoreCodexBinaryAt(root)
+    const binary = await windowsStoreCodexBinaryAt(root)
+    if (root !== undefined && binary !== undefined && windowsStoreCodexBinaryFlight?.promise === flight) {
+      windowsStoreCodexRootCache = { key, root, expiresAt: Date.now() + WINDOWS_STORE_PROBE_CACHE_MS }
+    }
+    return binary
   })
-  windowsStoreCodexBinaryFlight = flight
+  windowsStoreCodexBinaryFlight = { key, promise: flight }
   const settle = (): void => {
-    if (windowsStoreCodexBinaryFlight === flight) windowsStoreCodexBinaryFlight = undefined
+    if (windowsStoreCodexBinaryFlight?.promise === flight) windowsStoreCodexBinaryFlight = undefined
   }
   void flight.then(settle, settle)
   return flight

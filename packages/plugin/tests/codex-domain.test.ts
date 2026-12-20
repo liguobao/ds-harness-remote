@@ -4219,6 +4219,11 @@ describe('codexBinaryCandidates', () => {
     vi.stubEnv('SystemRoot', root)
     vi.stubEnv('LOCALAPPDATA', root)
     try {
+      const probe = join(shellDir, 'powershell.exe')
+      const original = await readFile(probe)
+      await writeFile(probe, '#!/bin/sh\nexit 1\n')
+      expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual(['codex'])
+      await writeFile(probe, original)
       expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual([bin, 'codex'])
       expect(await codexBinaryCandidatesAsync('codex', 'win32', root)).toEqual([bin, 'codex'])
       expect(await readFile(runs, 'utf8')).toBe('x\n')
