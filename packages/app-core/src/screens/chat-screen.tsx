@@ -1026,7 +1026,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress>()
   const uploadingRef = useRef(false)
-  const submittingRef = useRef(false)
+  const submittingRef = useRef<symbol | undefined>(undefined)
   const uploadControllerRef = useRef<AbortController | undefined>(undefined)
   const sessionGenerationRef = useRef(0)
   useLayoutEffect(() => {
@@ -1905,6 +1905,12 @@ const ChatConversationPane = memo(function ChatConversationPane({
     )
   }
 
+  // Guard duplicate taps on the same composer snapshot, not the lifetime of
+  // the RPC. In particular /compact can keep polling after the draft clears.
+  useLayoutEffect(() => {
+    submittingRef.current = undefined
+  }, [memoryKey, draft, quotes, images, stagedFiles, stagedReferences, pendingHandoff])
+
   const submit = async () => {
     if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
@@ -1926,7 +1932,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
       hasContent: text.length > 0 || submittedQuotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || submittedHandoff !== undefined,
     })
     if (intent !== 'submit') return
-    submittingRef.current = true
+    const submission = Symbol()
+    submittingRef.current = submission
     try {
     let promptWithQuotes = text
     if (submittedQuotes.length > 0) {
@@ -2047,6 +2054,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     resetSelection()
     const restoreScrollAfterRejectedSend = beginSendScroll()
     const outcome = await sendMessage(promptText, submittedImages, undefined, uploadedFiles)
+    if (sessionGenerationRef.current !== sendSessionGen || useAppStore.getState().selectedSession?.sessionId !== targetSessionId) return
     if (outcome === 'rejected') {
       restoreScrollAfterRejectedSend()
       // Nothing was persisted (command failure): restore the draft without
@@ -2082,7 +2090,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     // 'kept': the row stays in the timeline with an inline failed/unconfirmed
     // state and a retry affordance — no Alert and no draft restore.
     } finally {
-      submittingRef.current = false
+      if (submittingRef.current === submission) submittingRef.current = undefined
     }
   }
 

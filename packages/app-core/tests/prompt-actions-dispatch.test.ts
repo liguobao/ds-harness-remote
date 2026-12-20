@@ -243,6 +243,26 @@ describe('prompt-actions sendMessage dispatch stages', () => {
     })
   })
 
+  it('does not release a newer send when an earlier compaction finishes', async () => {
+    const session: RemoteSession = { sessionId: 'first', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let finish!: () => void
+    const compactSessionTracked = vi.fn(() => new Promise(resolve => {
+      finish = () => resolve({ kind: 'unconfirmed', message: 'still running' })
+    }))
+    const harness = createHarnessHarness(session, {
+      runtime: { connection: { requireProxy: () => ({ supportsAsyncCompaction: true, compactSessionTracked }) } },
+    })
+    const pending = harness.actions.sendMessage('/compact')
+    expect(harness.getState().busyAction).toBe('command')
+    harness.runtime.sessionLoadGeneration++
+    harness.setState({ selectedSession: { ...session, sessionId: 'second' }, busyAction: 'send-message' })
+    finish()
+    expect(await pending).toBe('sent')
+    expect(compactSessionTracked).toHaveBeenCalledOnce()
+    expect(harness.getState().busyAction).toBe('send-message')
+    expect(harness.getState().commandResult).toBeUndefined()
+  })
+
   it('plays a Harness send haptic only while the original session is still selected', async () => {
     const session: RemoteSession = {
       sessionId: 'harness:s-haptic',

@@ -268,6 +268,15 @@ describe('multiline text selection helpers', () => {
         },
       },
       {
+        name: 'keeps both UTF-16 endpoints of an Android selection across blocks',
+        run: () => {
+          const blockText = 'one apple\n\ntwo pears'
+          const fullText = 'intro\n\n' + blockText + '\n\nend'
+          const range = resolveSelectionAnchorRange(fullText, { blockText, selStart: 4, selEnd: 14 })
+          expect(fullText.slice(range.start, range.end)).toBe('apple\n\ntwo')
+        },
+      },
+      {
         name: 'disambiguates repeated words across paragraphs via block anchor',
         run: () => {
           const fullText = 'First block value.\n\nSecond block value.\n\nThird block.'

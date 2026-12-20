@@ -246,9 +246,13 @@ internal class InlineSelection private constructor(
         android.R.id.copy -> context.getSystemService(ClipboardManager::class.java)
           .setPrimaryClip(ClipData.newPlainText(null, selectedText()))
         R.string.ask_agent_process_text -> RemoteProcessTextModule.askAgent(selectedText())
-        R.string.expand_selection_action -> RemoteProcessTextModule.emitExpandSelection(initialText[initial],
-          if (start.block == initial) start.offset else 0,
-          if (end.block == initial) end.offset else initialText[initial].length)
+        R.string.expand_selection_action -> {
+          // Keep UTF-16 offsets in the raw snapshot. JS removes link glyphs and
+          // adjusts both offsets together when projecting onto the message.
+          val snapshot = initialText.subList(start.block, end.block + 1).joinToString("\n\n")
+          val endOffset = snapshot.length - initialText[end.block].length + end.offset
+          RemoteProcessTextModule.emitExpandSelection(snapshot, start.offset, endOffset)
+        }
         android.R.id.selectAll -> {
           start = Edge(0, 0)
           end = Edge(blocks.lastIndex, initialText.last().length)
