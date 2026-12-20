@@ -78,7 +78,7 @@ import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText } from '../chat-process'
 export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
 import { SelectableText, TextSelectionAskAgentContext, TextSelectionScopeProvider, TextSelectionSheet, clearActiveAndroidSelectionScope } from '../../ui/selectable-text'
@@ -459,6 +459,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
             item={segment.item}
             compact
             showActions={showActions}
+            actionText={showActions ? turnResponseText(items) : undefined}
             turnUsage={showActions ? resolvedTurnUsage : undefined}
             artifacts={index === lastResponseIndex ? artifacts : undefined}
             editedFiles={index === lastResponseIndex ? editedFiles : undefined}
@@ -618,7 +619,7 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       {isLast && matchedTurnDiff !== undefined && matchedTurnDiff.totalFiles > 0 && resolvedOpenTurnDiff !== undefined && (
         <TurnDiffChip summary={matchedTurnDiff} onPress={() => resolvedOpenTurnDiff(matchedTurnDiff.turnId)} />
       )}
-      {isLast && showActions && !item.streaming && <MessageActions item={actionsItem} />}
+      {isLast && showActions && !item.streaming && <MessageActions item={actionsItem} actionText={processItems && turnResponseText(processItems)} />}
       {isLast && updatedArtifacts.map(ui => (
         <Text key={'updated:' + ui.uiId} style={[styles.pickerHint, { marginTop: 6 }]}>
           {ui.title || 'Interactive UI'} updated to version {ui.version}; see its original card above.
@@ -1449,10 +1450,11 @@ function PagedUserText({
   </View>
 }
 
-function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
+function MessageBubble({ item, compact, showActions = true, actionText, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
   item: ChatMessage
   compact: boolean
   showActions?: boolean
+  actionText?: string
   turnUsage?: ChatMessage['usage']
   userBubble?: boolean
   artifacts?: UiArtifact[]
@@ -1520,7 +1522,7 @@ function MessageBubble({ item, compact, showActions = true, turnUsage, artifacts
         {standaloneTurnDiff !== undefined && standaloneTurnDiff.totalFiles > 0 && turnDiffCtx.onOpenTurnDiff !== undefined && (
           <TurnDiffChip summary={standaloneTurnDiff} onPress={() => turnDiffCtx.onOpenTurnDiff!(standaloneTurnDiff.turnId)} />
         )}
-        {showActions && !item.streaming && (showText || hasArtifacts) && <MessageActions item={actionsItem} />}
+        {showActions && !item.streaming && (showText || hasArtifacts || !!actionText) && <MessageActions item={actionsItem} actionText={actionText} />}
       </View>
     )
   }
