@@ -243,6 +243,56 @@ describe('prompt-actions sendMessage dispatch stages', () => {
     })
   })
 
+  it('keeps a tracked compaction independent of normal messages and rejects competing commands', async () => {
+    const session: RemoteSession = { sessionId: 'compact', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let finish!: () => void
+    const pending = new Promise(resolve => { finish = () => resolve({ kind: 'unconfirmed', message: 'check the Host' }) })
+    const compactSessionTracked = vi.fn(() => pending)
+    const sessionExecuteCommand = vi.fn(async () => ({ kind: 'ok', text: 'unrelated' }))
+    const sessionPrompt = vi.fn(async () => undefined)
+    const proxy = { supportsAsyncCompaction: true, compactSessionTracked, sessionExecuteCommand, sessionPrompt }
+    const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+
+    const compact = harness.actions.sendMessage('/compact')
+    expect(await harness.actions.sendMessage('new draft')).toBe('sent')
+    expect(sessionPrompt).toHaveBeenCalledOnce()
+    expect(await harness.actions.sendMessage('/goal')).toBe('rejected')
+    expect(sessionExecuteCommand).not.toHaveBeenCalled()
+    expect(await harness.actions.sendMessage('/compact')).toBe('rejected')
+    expect(compactSessionTracked).toHaveBeenCalledOnce()
+    harness.setState({ busyAction: 'approval:other' })
+    finish()
+    expect(await compact).toBe('sent')
+    expect(harness.getState().commandResult).toEqual({ sessionId: session.sessionId, text: 'check the Host' })
+    expect(harness.getState().busyAction).toBe('approval:other')
+    harness.setState({ busyAction: undefined })
+    expect(await harness.actions.sendMessage('/goal')).toBe('sent')
+    expect(sessionExecuteCommand).toHaveBeenCalledOnce()
+  })
+
+  it('does not let a stale command settle the new command after reopening the same session', async () => {
+    const session: RemoteSession = { sessionId: 'reopen', backend: 'harness', updatedAt: 1, running: false, blank: false }
+    let releaseOld!: () => void
+    let releaseNew!: () => void
+    const proxy = {
+      supportsAsyncCompaction: true,
+      compactSessionTracked: () => new Promise(resolve => { releaseOld = () => resolve({ kind: 'unconfirmed', message: 'old' }) }),
+      sessionExecuteCommand: () => new Promise(resolve => { releaseNew = () => resolve({ kind: 'ok', text: 'new' }) }),
+    }
+    const harness = createHarnessHarness(session, { runtime: { connection: { requireProxy: () => proxy } } })
+    const old = harness.actions.sendMessage('/compact')
+    harness.runtime.sessionLoadGeneration++
+    harness.setState({ busyAction: undefined })
+    const next = harness.actions.sendMessage('/goal')
+    releaseOld()
+    await old
+    expect(harness.getState().busyAction).toBe('command')
+    expect(harness.getState().commandResult).toBeUndefined()
+    releaseNew()
+    expect(await next).toBe('sent')
+    expect(harness.getState().commandResult).toEqual({ sessionId: session.sessionId, text: 'new' })
+  })
+
   it('does not release a newer send when an earlier compaction finishes', async () => {
     const session: RemoteSession = { sessionId: 'first', backend: 'harness', updatedAt: 1, running: false, blank: false }
     let finish!: () => void

@@ -53,7 +53,7 @@ import type { CustomPrompt } from '../services/storage'
 import { BUILT_IN_PROMPTS } from '../services/storage'
 import type { ChatSection } from '../state/message-helpers'
 import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
-import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, sessionChatImageLoader, useAppStore } from '../state/store'
+import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, selectCommandRunning, sessionChatImageLoader, useAppStore } from '../state/store'
 import { type UiArtifact } from '../state/ui-artifacts'
 import type {
   ApprovalActivity,
@@ -112,7 +112,7 @@ import {
 } from './chat/chat-search'
 import { createModalActionQueue } from './chat/modal-action-queue'
 import { BACKEND_CHAT_TEXT_KEYS, ChatComposer } from './chat/composer'
-import { applyQuickPromptDraft, composerEditable, submitIntent } from './chat/composer-gate'
+import { applyQuickPromptDraft, composerEditable, remainingDraftQuotes, submitIntent } from './chat/composer-gate'
 import { ExpandedComposer } from './chat/expanded-composer'
 import { ChatHeaderMenuPopover, type HeaderPopoverView } from './chat/header-menu-popover'
 import {
@@ -840,6 +840,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const storeError = useAppStore(state => state.error)
   const clearError = useAppStore(state => state.clearError)
   const busy = useAppStore(state => state.busyAction)
+  const commandRunning = useAppStore(selectCommandRunning)
   const codexReadySessionId = useAppStore(state => state.codexReadySessionId)
   const acpReadOnly = useAppStore(state => state.acpReadOnlySessionId !== undefined
     && state.acpReadOnlySessionId === state.selectedSession?.sessionId)
@@ -2044,7 +2045,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     setRecentSendKey(memoryKey)
     sendGraceTimer.current = setTimeout(() => setRecentSendKey(undefined), 1_500)
     applyDraft('')
-    setQuotes([])
+    setQuotes(live => remainingDraftQuotes(live, submittedQuotes))
     setImages([])
     setStagedFiles([])
     setStagedReferences([])
@@ -2189,7 +2190,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const connectionRetrying = reconnectingSession || connection.phase === 'connecting' || connection.phase === 'reconnecting'
   const hasComposerContent = draft.trim().length > 0 || quotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined
   const sendGraceActive = recentSendKey === memoryKey && !hasComposerContent
-  const commandRunning = busy === 'command'
+  const removeQuote = (index: number) => {
+    if (!uploadingRef.current) setQuotes(current => current.filter((_, i) => i !== index))
+  }
   const stopOrCancel = () => {
     if (!commandRunning) { void stopSession(); return }
     // A tracked /compact can run for minutes; the stop control asks the Host to
@@ -2811,7 +2814,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
               // editor is never mistaken for this composer's own echo.
               key={`${memoryKey}:${composerExpanded ? 'expanded' : 'inline'}`}
               backend={session.backend} draft={draft} input={mentionInput}
-              quotes={quotes} onRemoveQuote={index => setQuotes(current => current.filter((_, i) => i !== index))}
+              quotes={quotes} onRemoveQuote={uploadingFiles ? undefined : removeQuote}
               headerSlot={composerHeaderSlot}
               replyActive={replyActive && !acpReadOnly} stopping={stopping} commandRunning={commandRunning}
               hasComposerContent={hasComposerContent} connected={connected} editable={inputEditable}
@@ -2833,7 +2836,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
         backend={session.backend}
         draft={draft}
         quotes={quotes}
-        onRemoveQuote={index => setQuotes(current => current.filter((_, i) => i !== index))}
+        onRemoveQuote={uploadingFiles ? undefined : removeQuote}
         hasAttachments={images.length > 0 || stagedFiles.length > 0 || stagedReferences.length > 0 || pendingHandoff !== undefined}
         input={mentionInput}
         replyActive={replyActive && !acpReadOnly}
