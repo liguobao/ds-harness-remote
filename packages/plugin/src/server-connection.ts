@@ -58,6 +58,7 @@ import type { HostIdentity, IdentityStore, TrustedPeer } from './identity-store.
 import type { SafeLogger } from './logging.js'
 import type { AuthorizedPeerDevice, HostServerApi } from './server-api.js'
 import { ServerApiError } from './server-api.js'
+import { credentialGeneration } from './server-credentials.js'
 import { createNodeWebSocket } from './node-websocket.js'
 import { TransportUpgradeHost, wrapUpgradedTransportFrame } from './transport-upgrade.js'
 import type { AuthenticatedPeerChannel } from './types.js'
@@ -118,6 +119,8 @@ export function resolveWebRtcNegotiateTimeoutMs(hint: unknown): number {
   return Math.min(MAX_WEBRTC_NEGOTIATE_TIMEOUT_MS, Math.max(MIN_WEBRTC_NEGOTIATE_TIMEOUT_MS, hint))
 }
 
+type StoredAuthorizationRevision = { captured: true; revision: string | undefined } | { captured: false }
+
 export class HostServerConnection {
   private socket?: WebSocketLike
   private forceCloseSocket?: (code: number, reason: string) => void
@@ -130,6 +133,8 @@ export class HostServerConnection {
   private lastActiveAt?: number
   private reconnectRequested = false
   private resumeQueued = false
+  private awaitingCredentialRenewal = false
+  private failedCredentialRevision: StoredAuthorizationRevision | undefined
   private authRecoveryAttempted = false
   private rtcFactory?: RtcPeerConnectionFactory
   private negotiatedCapabilities: string[] = ['transport.relay']
@@ -150,6 +155,7 @@ export class HostServerConnection {
     private readonly hostCapabilities: () => readonly string[] = () => [],
     private readonly harnessVersion?: string,
     private readonly onOnline?: () => void,
+    private readonly credentialRenewalPollMs: number = CREDENTIAL_RENEWAL_POLL_MS,
   ) {}
 
   start(): void {
@@ -170,7 +176,7 @@ export class HostServerConnection {
     this.resumeQueued = true
     void this.running.finally(() => {
       this.resumeQueued = false
-      if (!this.stopped) this.start()
+      if (!this.stopped && this.terminalError !== 'CONNECTION_REPLACED') this.start()
     })
   }
 
@@ -215,7 +221,9 @@ export class HostServerConnection {
 
   lastActivity(): number | undefined { return this.lastActiveAt }
 
-  isReconnecting(): boolean { return !this.online && !this.stopped && this.running !== undefined }
+  isReconnecting(): boolean {
+    return !this.online && !this.stopped && this.running !== undefined && !this.awaitingCredentialRenewal
+  }
 
   reconnect(): void {
     this.online = false
@@ -267,6 +275,18 @@ export class HostServerConnection {
         if (TERMINAL_AUTH_ERRORS.has(code) || code === 'UNSUPPORTED_VERSION'
           || code === 'SERVER_CREDENTIALS_LOCK_DIRECTORY' || code === 'SERVER_CREDENTIALS_LOCK_UNSUPPORTED') {
           await this.dropTunnels()
+          if (code === 'CONNECTION_REPLACED') {
+            // A wake queued before the replacement must not reclaim the control socket.
+            this.reconnectRequested = false
+            return
+          }
+          if (this.config.reconnect.enabled
+            && (code === 'ACCOUNT_AUTH_REQUIRED' || code === 'AUTH_INVALID' || code === 'TOKEN_EXPIRED')
+            && await this.waitForCredentialRenewal(this.failedCredentialRevision)) continue
+          if (!this.stopped && this.reconnectRequested) {
+            this.reconnectRequested = false
+            continue
+          }
           return
         }
         if (!this.config.reconnect.enabled) return
@@ -290,11 +310,15 @@ export class HostServerConnection {
   }
 
   private async connectOnce(): Promise<void> {
+    this.failedCredentialRevision = await this.readStoredAuthorizationRevision()
     const gatewayBaseUrl = await this.api.discoverHostGateway(this.identity) ?? this.api.baseUrl
     if (this.stopped) return
     if (this.gatewayBaseUrl !== undefined && gatewayBaseUrl !== this.gatewayBaseUrl) await this.dropTunnels()
     this.gatewayBaseUrl = gatewayBaseUrl
     const credentials = await this.api.authenticate(this.identity)
+    // Use the receipt of the exact bearer sent in hello. A newer generation can
+    // already be on disk when authentication returns a cached credential.
+    this.failedCredentialRevision = { captured: true, revision: credentialGeneration(credentials) }
     if (this.stopped) return
     const offeredCapabilities = this.rtcFactoryProvider === undefined || this.config.forceRelay
       ? [RELAY_RESUME_CAPABILITY, ATTENTION_SIGNAL_CAPABILITY, 'transport.relay', 'transport.relay.attach', ...this.hostCapabilities()]
@@ -1726,6 +1750,99 @@ export class HostServerConnection {
     }
   }
 
+  private async readStoredAuthorizationRevision(): Promise<StoredAuthorizationRevision> {
+    if (typeof this.api.storedAuthorizationRevision !== 'function') return { captured: false }
+    try {
+      return { captured: true, revision: await this.api.storedAuthorizationRevision() }
+    } catch {
+      return { captured: false }
+    }
+  }
+
+  /** Wait for a new authorization without replaying a rejected credential. */
+  private async waitForCredentialRenewal(captured: StoredAuthorizationRevision | undefined): Promise<boolean> {
+    if (typeof this.api.hasUsableStoredAuthorization !== 'function') return false
+    const revisionProbe = typeof this.api.storedAuthorizationRevision === 'function'
+      ? this.api.storedAuthorizationRevision.bind(this.api)
+      : undefined
+    let initialRevision = captured?.captured === true ? captured.revision : undefined
+    if (captured?.captured !== true && revisionProbe !== undefined) {
+      try {
+        initialRevision = await revisionProbe()
+      } catch {
+        initialRevision = undefined
+      }
+    }
+    this.awaitingCredentialRenewal = true
+    try {
+      return await new Promise<boolean>(resolve => {
+        let settled = false
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const finish = (renewed: boolean): void => {
+          if (settled) return
+          settled = true
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+          if (this.retryWake === wake) this.retryWake = undefined
+          resolve(renewed)
+        }
+        const check = async (): Promise<void> => {
+          if (settled) return
+          if (this.stopped || this.reconnectRequested) {
+            finish(false)
+            return
+          }
+          let usable = false
+          try {
+            usable = await this.api.hasUsableStoredAuthorization()
+          } catch {
+            usable = false
+          }
+          if (usable && revisionProbe !== undefined) {
+            try {
+              const currentRevision = await revisionProbe()
+              usable = initialRevision === undefined
+                ? currentRevision !== undefined
+                : currentRevision !== initialRevision
+            } catch {
+              usable = false
+            }
+          }
+          if (settled) return
+          if (usable) {
+            this.api.resetCachedCredentials?.()
+            this.terminalError = undefined
+            finish(true)
+            return
+          }
+          if (this.stopped || this.reconnectRequested) {
+            finish(false)
+            return
+          }
+          timer = setTimeout(() => {
+            timer = undefined
+            void check()
+          }, this.credentialRenewalPollMs)
+          timer.unref?.()
+        }
+        const wake = (): void => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+          if (this.stopped || this.reconnectRequested) finish(false)
+          else void check()
+        }
+        this.retryWake = wake
+        void check()
+      })
+    } finally {
+      this.awaitingCredentialRenewal = false
+    }
+  }
+
   private waitBeforeRetry(): Promise<void> {
     // Full jitter over the configured maximum (AWS "full jitter"): every
     // retry draws uniformly from [0, maxDelayMs], so the fleet spreads out
@@ -1740,6 +1857,8 @@ export class HostServerConnection {
     })
   }
 }
+
+const CREDENTIAL_RENEWAL_POLL_MS = 5_000
 
 const TERMINAL_AUTH_ERRORS = new Set([
   'CONNECTION_REPLACED',
