@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ConnectionController } from '../src/connection-controller.js'
 import type { ResolvedConfig } from '../src/config.js'
 import type { HostIdentity, IdentityStore, TrustedPeer } from '../src/identity-store.js'
-import type { SafeLogger } from '../src/logging.js'
+import { SafeLogger } from '../src/logging.js'
 import { ServerApiError, HostServerApi } from '../src/server-api.js'
 import { HostServerConnection, resolveWebRtcNegotiateTimeoutMs, ServerNoiseChannel } from '../src/server-connection.js'
 import { filterSessionListProjections } from '../src/session-list-cache.js'
@@ -3609,4 +3609,266 @@ it('paces bursts of 4 concurrent large session/list responses over HostServerCon
       vi.useRealTimers()
     }
   }
+})
+
+describe('HostServerConnection close and failure observability', () => {
+  it('logs sanitized close code, allowlisted reason, uptime, and reconnect schedule when an online control connection closes', async () => {
+    await runScenarios([
+      {
+        name: '1006 close with ECONNRESET socket error logs ECONNRESET and retainOnClose',
+        code: 1006,
+        rawReason: '',
+        socketError: { error: Object.assign(new Error('read ECONNRESET 10.1.2.3:443'), { code: 'ECONNRESET' }) },
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 1006,
+          reason: 'ECONNRESET',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: '1006 close with untrusted wire text redacts reason to abnormal_closure',
+        code: 1006,
+        rawReason: 'Bearer secret-token-xyz from https://internal.corp/admin',
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 1006,
+          reason: 'abnormal_closure',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: 'Object.prototype property names and non-canonical error frame codes never leak into close logs',
+        code: 1006,
+        rawReason: 'constructor',
+        controlErrorCode: 'secret://Bearer-token/path',
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 1006,
+          reason: 'abnormal_closure',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: '1013 rediscover gateway logs rediscover_gateway and reroute flag',
+        code: 1013,
+        rawReason: 'rediscover gateway',
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 1013,
+          reason: 'rediscover_gateway',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
+          reroute: true,
+        },
+      },
+      {
+        name: '4001 server shutdown logs server_shutdown and retainOnClose',
+        code: 4001,
+        rawReason: 'server shutdown',
+        expectScheduled: true,
+        expected: {
+          code: 'CONNECTION_FAILED',
+          closeCode: 4001,
+          reason: 'server_shutdown',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: true,
+        },
+      },
+      {
+        name: '4002 close after successful credential refresh logs closed event with authRefreshed before immediate retry',
+        code: 4002,
+        rawReason: 'TOKEN_EXPIRED',
+        expectScheduled: false,
+        expected: {
+          code: 'AUTH_INVALID',
+          closeCode: 4002,
+          reason: 'token_expired',
+          connectionSessionId: 'sess-obs-1',
+          uptimeMs: 42_000,
+          retainOnClose: false,
+          authRefreshed: true,
+        },
+      },
+    ].map(scenario => ({
+      name: scenario.name,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const sockets: FakeWebSocket[] = []
+          const logs = logger()
+          const api = {
+            baseUrl: 'https://server.example',
+            discoverHostGateway: vi.fn(async () => undefined),
+            forgetHostGateway: vi.fn(async () => undefined),
+            authenticate: vi.fn(async () => ({ accessToken: 'token-1' })),
+            refreshCredentials: vi.fn(async () => ({ accessToken: 'token-2' })),
+          }
+          const server = new HostServerConnection(
+            { ...config(), reconnect: { enabled: true, initialDelayMs: 100, maxDelayMs: 500, jitter: 0 } },
+            { deviceId: 'host-obs', name: 'Host', ...generateKeyPair() } as HostIdentity,
+            {} as IdentityStore,
+            api as unknown as HostServerApi,
+            { close: async () => {} } as unknown as ConnectionController,
+            logs,
+            () => {
+              const socket = new FakeWebSocket()
+              sockets.push(socket)
+              return socket
+            },
+          )
+          try {
+            server.start()
+            await vi.advanceTimersByTimeAsync(0)
+            sockets[0]!.open()
+            sockets[0]!.receive(createControlFrame('hello.ack', helloAck('sess-obs-1')))
+            await vi.advanceTimersByTimeAsync(42_000)
+
+            if (scenario.controlErrorCode !== undefined) {
+              sockets[0]!.receive(createControlFrame('error', {
+                code: scenario.controlErrorCode,
+                message: 'untrusted upstream message',
+                retryable: true,
+              }))
+              await vi.advanceTimersByTimeAsync(0)
+            }
+            if (scenario.socketError !== undefined) {
+              sockets[0]!.onerror?.(scenario.socketError)
+            }
+            sockets[0]!.close(scenario.code, scenario.rawReason)
+            await vi.advanceTimersByTimeAsync(0)
+
+            expect(logs.info).toHaveBeenCalledWith('server control connection closed', scenario.expected)
+            const sinkLines: string[] = []
+            new SafeLogger({ debug: () => {}, info: line => sinkLines.push(line), warn: () => {}, error: () => {} }, 'info')
+              .info('server control connection closed', scenario.expected)
+            expect(sinkLines[0]).not.toContain('[REDACTED]')
+            if (scenario.expectScheduled) {
+              expect(logs.debug).toHaveBeenCalledWith('server control reconnect scheduled', { delayMs: expect.any(Number) })
+            } else {
+              expect(api.refreshCredentials).toHaveBeenCalledTimes(1)
+              expect(sockets).toHaveLength(2)
+            }
+            const serialized = JSON.stringify((logs.info as ReturnType<typeof vi.fn>).mock.calls)
+            expect(serialized).not.toContain('secret-token-xyz')
+            expect(serialized).not.toContain('internal.corp')
+            expect(serialized).not.toContain('10.1.2.3')
+            expect(serialized).not.toContain('Bearer-token')
+            expect(serialized).not.toContain('constructor')
+          } finally {
+            await server.stop()
+          }
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    })))
+  })
+
+  it('logs phase, closeCode, and sanitized reason for pre-online WebSocket upgrade and hello failures', async () => {
+    await runScenarios([
+      {
+        name: 'ws_upgrade socket error extracts safe errno without leaking host details',
+        trigger: async (socket: FakeWebSocket) => {
+          socket.onerror?.({ error: Object.assign(new Error('connect ETIMEDOUT 203.0.113.10:443'), { code: 'ETIMEDOUT' }) })
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_upgrade', reason: 'ETIMEDOUT' },
+      },
+      {
+        name: 'ws_upgrade unexpected HTTP status extracts http_502',
+        trigger: async (socket: FakeWebSocket) => {
+          socket.onerror?.({ error: new Error('Unexpected server response: 502') })
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_upgrade', reason: 'http_502' },
+      },
+      {
+        name: 'ws_upgrade untrusted error message falls back to socket_error',
+        trigger: async (socket: FakeWebSocket) => {
+          socket.onerror?.({ error: new Error('Proxy auth failed for Bearer secret-xyz at https://corp.internal') })
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_upgrade', reason: 'socket_error' },
+      },
+      {
+        name: 'ws_upgrade 30s timeout logs upgrade_timeout and closeCode 4001',
+        trigger: async () => {
+          await vi.advanceTimersByTimeAsync(30_000)
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_upgrade', closeCode: 4001, reason: 'upgrade_timeout' },
+      },
+      {
+        name: 'ws_hello 10s timeout logs hello_timeout and closeCode 4001',
+        trigger: async (socket: FakeWebSocket) => {
+          socket.open()
+          await vi.advanceTimersByTimeAsync(10_000)
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_hello', closeCode: 4001, reason: 'hello_timeout' },
+      },
+      {
+        name: 'ws_hello early 1006 close redacts untrusted reason to abnormal_closure',
+        trigger: async (socket: FakeWebSocket) => {
+          socket.open()
+          socket.close(1006, 'raw secret-hello-text')
+        },
+        expected: { code: 'CONNECTION_FAILED', retryable: true, phase: 'ws_hello', closeCode: 1006, reason: 'abnormal_closure' },
+      },
+    ].map(scenario => ({
+      name: scenario.name,
+      run: async () => {
+        vi.useFakeTimers()
+        try {
+          const sockets: FakeWebSocket[] = []
+          const logs = logger()
+          const api = {
+            baseUrl: 'https://server.example',
+            discoverHostGateway: vi.fn(async () => undefined),
+            forgetHostGateway: vi.fn(async () => undefined),
+            authenticate: vi.fn(async () => ({ accessToken: 'token-1' })),
+            refreshCredentials: vi.fn(async () => ({ accessToken: 'token-2' })),
+          }
+          const server = new HostServerConnection(
+            { ...config(), reconnect: { enabled: false, initialDelayMs: 10, maxDelayMs: 10, jitter: 0 } },
+            { deviceId: 'host-obs', name: 'Host', ...generateKeyPair() } as HostIdentity,
+            {} as IdentityStore,
+            api as unknown as HostServerApi,
+            { close: async () => {} } as unknown as ConnectionController,
+            logs,
+            () => {
+              const socket = new FakeWebSocket()
+              sockets.push(socket)
+              return socket
+            },
+          )
+          try {
+            server.start()
+            await vi.advanceTimersByTimeAsync(0)
+            await scenario.trigger(sockets[0]!)
+            await vi.advanceTimersByTimeAsync(50)
+
+            expect(logs.warn).toHaveBeenCalledWith('server control connection failed', scenario.expected)
+            const serialized = JSON.stringify((logs.warn as ReturnType<typeof vi.fn>).mock.calls)
+            expect(serialized).not.toContain('203.0.113.10')
+            expect(serialized).not.toContain('secret-xyz')
+            expect(serialized).not.toContain('corp.internal')
+            expect(serialized).not.toContain('secret-hello-text')
+          } finally {
+            await server.stop()
+          }
+        } finally {
+          vi.useRealTimers()
+        }
+      },
+    })))
+  })
 })
