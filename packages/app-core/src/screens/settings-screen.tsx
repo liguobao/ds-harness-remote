@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import * as Application from 'expo-application'
-import * as Clipboard from 'expo-clipboard'
+import { copyText } from '../ui/copy-text'
 import * as IntentLauncher from 'expo-intent-launcher'
 import { ActivityIndicator, BackHandler, Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Layers, ListCollapse, LogOut, Network, Palette, PanelTop, RotateCcw, Route, Server, ShieldAlert, ShieldCheck, Smartphone, Terminal, UserRound, X, Zap, type LucideIcon } from 'lucide-react-native'
+import { ArrowUp, BatteryCharging, Bell, BellRing, Bot, Cable, Check, ChevronDown, ChevronUp, Clock, Copy, Download, ExternalLink, Fingerprint, FolderPen, Globe, Hash, History, Info, KeyRound, Languages, Layers, ListCollapse, LogOut, Network, Palette, PanelTop, RotateCcw, Route, Server, ShieldAlert, ShieldCheck, Smartphone, Terminal, UserRound, Vibrate, X, Zap, type LucideIcon } from 'lucide-react-native'
 import { AboutScreen } from './about-screen'
 import { DsBotSettingsModal } from './bot/ds-bot-settings-screen'
 import { ChatAppearanceScreen } from './chat-appearance-screen'
@@ -41,7 +41,7 @@ function loginMethodLabel(method?: LoginMethod): string {
 }
 
 function copySettingsValue(value: string, onCopied?: () => void) {
-  void Clipboard.setStringAsync(value).then(
+  void copyText(value).then(
     onCopied,
     () => Alert.alert(zhCN.settings.identityCopyFailed),
   )
@@ -158,6 +158,9 @@ export function SettingsScreen({
     : zhCN.settings.busySendQueue
   const compactHistory = useAppStore(state => state.compactHistory)
   const setCompactHistory = useAppStore(state => state.setCompactHistory)
+  const hapticsEnabled = useAppStore(state => state.hapticsEnabled)
+  const setHapticsEnabled = useAppStore(state => state.setHapticsEnabled)
+  const [hapticsSaving, setHapticsSaving] = useState(false)
   const [compactSaving, setCompactSaving] = useState(false)
   const statusBarVisible = useAppStore(state => state.statusBarVisible)
   const setStatusBarVisible = useAppStore(state => state.setStatusBarVisible)
@@ -212,6 +215,13 @@ export function SettingsScreen({
     await Linking.openSettings()
   }
 
+  const toggleHaptics = async (value: boolean) => {
+    if (hapticsSaving) return
+    setHapticsSaving(true)
+    try { await setHapticsEnabled(value) }
+    catch { Alert.alert(zhCN.settings.haptics, zhCN.settings.statusBarSaveFailedBody) }
+    finally { setHapticsSaving(false) }
+  }
   const toggleCompactHistory = async (value: boolean) => {
     if (compactSaving) return
     setCompactSaving(true)
@@ -482,6 +492,13 @@ export function SettingsScreen({
         detail={zhCN.settings.compactHistoryNote}
         accessory={<Toggle accessibilityLabel={zhCN.settings.compactHistory} value={compactHistory}
           disabled={compactSaving} onValueChange={value => void toggleCompactHistory(value)} {...switchColors} />}
+      />
+      <GroupRow
+        icon={Vibrate}
+        label={zhCN.settings.haptics}
+        detail={zhCN.settings.hapticsNote}
+        accessory={<Toggle accessibilityLabel={zhCN.settings.haptics} value={hapticsEnabled} haptic={false}
+          disabled={hapticsSaving} onValueChange={value => void toggleHaptics(value)} {...switchColors} />}
       />
       <GroupRow
         icon={Bell}
@@ -890,7 +907,7 @@ function createStyles(colors: ThemeColors) {
     // the screens that opt in (portrait phones never exceed the cap).
     contentColumn: { width: '100%', alignSelf: 'center' },
     settingsSplit: { flex: 1, flexDirection: 'row' },
-    settingsSidebar: { width: 300, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
+    settingsSidebar: { width: 300, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     settingsNav: { paddingTop: spacing.sm, gap: spacing.xs },
     settingsNavItem: { borderRadius: radius.md, overflow: 'hidden' },
     settingsNavSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },

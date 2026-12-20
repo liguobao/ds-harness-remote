@@ -8,8 +8,6 @@ import {
   type BotRoom,
   type BotState,
 } from '../../services/bot-catalog'
-import type { BusySendMode } from '../../services/storage'
-import { Alert } from '../../ui/alert'
 import { Button } from '../../ui/components'
 import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
@@ -203,14 +201,11 @@ export interface BotConversationStatusStripsProps {
   sessionId: string
   botRunning: boolean
   sessionRunning: boolean
-  connected: boolean
   disabled: boolean
-  busySendMode: BusySendMode
-  setBusySendMode: (mode: BusySendMode) => Promise<void>
   queueItems: BotQueueItem[]
   onSelectTask: (taskId: string | undefined) => void
   onOpenSideChat: () => void
-  onSteerQueueItem: (id: string, rpcId?: string) => Promise<void>
+  onSteerQueueItem: (id: string, rpcId?: string) => Promise<boolean>
   perform: BotPerform
 }
 
@@ -221,10 +216,7 @@ export function BotConversationStatusStrips({
   sessionId,
   botRunning,
   sessionRunning,
-  connected,
   disabled,
-  busySendMode,
-  setBusySendMode,
   queueItems,
   onSelectTask,
   onOpenSideChat,
@@ -264,36 +256,6 @@ export function BotConversationStatusStrips({
           </Pressable>
         </View>
       )}
-      {botRunning && connected && bot !== undefined && (
-        <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', gap: 6 }}>
-          {(['queue', 'steer'] as const).map(mode => {
-            const chosen = busySendMode === mode
-            return (
-              <Pressable
-                key={mode}
-                accessibilityRole="button"
-                accessibilityState={{ selected: chosen }}
-                accessibilityLabel={mode === 'steer' ? s.settings.busySendSteer : s.settings.busySendQueue}
-                disabled={chosen}
-                onPress={() => {
-                  void setBusySendMode(mode).catch(() => {
-                    Alert.alert(s.settings.busySendMode, s.settings.busySendModeSaveFailed)
-                  })
-                }}
-                style={({ pressed }) => [
-                  styles.pill,
-                  chosen && styles.pillSelected,
-                  pressed && styles.pillPressed,
-                ]}
-              >
-                <Text style={[styles.muted, chosen && styles.pillTextSelected]}>
-                  {mode === 'steer' ? s.settings.busySendSteer : s.settings.busySendQueue}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </View>
-      )}
       {room !== undefined && roomDelegations.length > 0 && (
         <View style={{ paddingHorizontal: 14, paddingBottom: 4, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
           <Users size={13} color={colors.muted} />
@@ -312,9 +274,10 @@ export function BotConversationStatusStrips({
           })}
         </View>
       )}
-      {queueItems.length > 0 && (
+      {bot === undefined && queueItems.length > 0 && (
         <View style={{ paddingHorizontal: 14, paddingBottom: 4 }}>
           <QueueDock
+            sessionId={sessionId}
             items={queueItems}
             showSteer={botRunning || sessionRunning}
             disabled={disabled}

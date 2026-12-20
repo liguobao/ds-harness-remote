@@ -27,6 +27,7 @@ import { asArray, asBool, asNum, asRecord, asStr, jsonStr, jsonNum } from '../pr
 import { randomId } from '../crypto/Bytes';
 import { logInfo, logWarn, logError } from '../util/Log';
 import { isVisibleSession } from '../util/SessionVisibility';
+import { SessionDraftStore } from '../util/ComposerQuotes';
 import { setEnglish, resolveEnglish, systemEnglish, english, t } from './I18n';
 import { RtcBridge } from './RtcBridge';
 import { ConnectAttemptGuard } from './ConnectAttemptGuard';
@@ -376,8 +377,11 @@ export class AppRuntime {
   petEnabled: boolean = true;
   /** 桌宠「完成」动作只亮一会儿，记录时刻。 */
   petDoneAt: number = 0;
-  /** 会话输入草稿（sessionId -> 文本）。 */
+  /** 会话输入草稿（sessionId -> 文本 / 待发送引用）。 */
   drafts: Record<string, string> = {};
+  draftQuotes: Record<string, string[]> = {};
+  draftRevision: number = 0;
+  private draftStore: SessionDraftStore = new SessionDraftStore();
   /** 本地提示词库。 */
   prompts: string[] = [];
   /** 主机侧的归档 / 置顶集合（workspace/follow baseline 与归档、置顶回执同步）。 */
@@ -638,6 +642,10 @@ export class AppRuntime {
       this.secretMask = this.store.loadSecretMask();
       this.transportPreference = this.store.loadTransportPreference();
       this.drafts = this.store.loadDrafts();
+      this.draftQuotes = this.store.loadDraftQuotes();
+      this.draftStore.load(this.drafts, this.draftQuotes);
+      this.drafts = this.draftStore.textSnapshot();
+      this.draftQuotes = this.draftStore.quotesSnapshot();
       this.prompts = this.store.loadPrompts();
       const meta: Record<string, string[]> = this.store.loadSessionMeta();
       this.favoriteSessions = meta['favorites'] !== undefined ? meta['favorites'] : [];
@@ -1525,11 +1533,6 @@ export class AppRuntime {
     this.notify();
   }
 
-  /**
-   * 把「主机不接受这条路径」的原始报错翻成人话。
-   * 协议收紧后 workspaceFiles/read* 只允许 Session 工作区内、且拒绝越界符号链接，
-   * 报错原文是英文的路径/权限描述，直接弹给用户等于没说。
-   */
   private fileAccessHint(error: Object): Error {
     const text: string = errorMessage(error).toLowerCase();
     const denied: boolean = text.indexOf('outside') >= 0 || text.indexOf('escape') >= 0
@@ -1538,8 +1541,7 @@ export class AppRuntime {
     if (!denied) {
       return asError(error);
     }
-    return new Error('主机拒绝读取这个路径：新版主机只允许读取当前会话工作区内（cwd）的文件。'
-      + '把文件放到该工作区，或让主机上的 agent 先复制过来。');
+    return new Error(t('主机拒绝读取此路径。'));
   }
 
   /** 取主机上一张图片的 base64（消息里的本地图片路径）。 */
@@ -1781,11 +1783,15 @@ export class AppRuntime {
 
   /** 清空本地偏好（草稿、提示词、收藏、最近访问），不动登录态与凭据。 */
   clearLocalPreferences(): void {
+    this.draftStore.clear();
     this.drafts = {};
+    this.draftQuotes = {};
+    this.draftRevision += 1;
     this.prompts = [];
     this.favoriteSessions = [];
     this.recentSessions = [];
     this.store.saveDrafts({});
+    this.store.saveDraftQuotes({});
     this.store.savePrompts([]);
     this.store.saveSessionMeta([], []);
     this.notify();
@@ -1869,26 +1875,30 @@ export class AppRuntime {
 
   /** 读某会话的草稿（没有就空串）。 */
   draftOf(sessionId: string): string {
-    const value: string | undefined = this.drafts[sessionId];
-    return value === undefined ? '' : value;
+    return this.draftStore.textOf(sessionId);
   }
 
-  /** 记一条草稿；空文本即删除，避免脏数据堆积。 */
-  saveDraft(sessionId: string, text: string): void {
+  /** 读某会话的待发送引用列表（浅拷贝，避免外部直接改内部数组）。 */
+  draftQuotesOf(sessionId: string): string[] {
+    return this.draftStore.quotesOf(sessionId);
+  }
+
+  /** 某会话是否有文本草稿或待发送引用。 */
+  hasDraft(sessionId: string): boolean {
+    return this.draftStore.hasDraft(sessionId);
+  }
+
+  /** 记一条草稿（可选同步保存待发送引用）；空文本/空列表即删除，避免脏数据堆积。 */
+  saveDraft(sessionId: string, text: string, quotes?: string[]): void {
     if (sessionId.length === 0) {
       return;
     }
-    const next: Record<string, string> = {};
-    for (const key of Object.keys(this.drafts)) {
-      if (key !== sessionId) {
-        next[key] = this.drafts[key];
-      }
+    this.drafts = this.draftStore.saveText(sessionId, text);
+    this.store.saveDrafts(this.drafts);
+    if (quotes !== undefined) {
+      this.draftQuotes = this.draftStore.saveQuotes(sessionId, quotes);
+      this.store.saveDraftQuotes(this.draftQuotes);
     }
-    if (text.trim().length > 0) {
-      next[sessionId] = text;
-    }
-    this.drafts = next;
-    this.store.saveDrafts(next);
   }
 
   /** 提示词库增删（纯本地）。 */
@@ -3143,6 +3153,25 @@ export class AppRuntime {
         this.submitPrompt(harness, item, images, mode);
       });
       this.notify();
+    }
+  }
+
+  /**
+   * 本地先发的图片带 base64 预览；收到 Host 的 user/message 后气泡同时有预览和 attachmentId。
+   * 把预览按附件 id 放进缓存，补水时就不会把同一张图再追加一遍（手机上短暂显示两张）。
+   */
+  private seedLocalImagePreviews(): void {
+    for (const item of this.messages) {
+      if (item.kind !== 'user' || item.imageAttachmentIds.length === 0 || item.images.length === 0) {
+        continue;
+      }
+      for (let i = 0; i < item.imageAttachmentIds.length && i < item.images.length; i += 1) {
+        const id: string = item.imageAttachmentIds[i];
+        const body: string = item.images[i];
+        if (id.length > 0 && body.length > 0 && !this.attachmentCache.has(id)) {
+          this.attachmentCache.set(id, body);
+        }
+      }
     }
   }
 
@@ -5248,6 +5277,9 @@ export class AppRuntime {
       this.turnSteps += 1;
     }
     this.messages = applySessionEvent(this.messages, event);
+    if (event.type === 'user/message') {
+      this.seedLocalImagePreviews();
+    }
     if (event.type === 'user/message' || event.type === 'turn/end') {
       this.scheduleImageHydration();
     }

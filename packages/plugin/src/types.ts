@@ -21,6 +21,7 @@ export interface AuthenticatedPeerChannel {
   readonly maxSecureMessageBytes?: number
   enableLargeSecureMessages?(): void
   send(message: RemoteMessage): Promise<void>
+  sendEncoded?(message: RemoteMessage, encoded: Uint8Array): Promise<void>
   onMessage(handler: (message: RemoteMessage) => void): () => void
   close(code?: string): Promise<void>
 }

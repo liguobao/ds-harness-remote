@@ -21,6 +21,8 @@ export interface Theme {
   paletteId: ThemePaletteId
   appearance: ChatAppearance
   highContrast: boolean
+  /** False until the first OS high-contrast query lands; the splash gate waits on it for `system`. */
+  systemHighContrastResolved?: boolean
 }
 
 const ThemeContext = createContext<Theme>({
@@ -29,13 +31,14 @@ const ThemeContext = createContext<Theme>({
   paletteId: DEFAULT_CHAT_APPEARANCE.accent,
   appearance: DEFAULT_CHAT_APPEARANCE,
   highContrast: false,
+  systemHighContrastResolved: true,
 })
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const themePreference = useAppStore(state => state.themePreference)
   const appearance = useAppStore(state => state.chatAppearance)
   const highContrastPreference = useAppStore(state => state.highContrastPreference)
-  const systemHighContrast = useSystemHighContrast()
+  const { enabled: systemHighContrast, resolved: systemHighContrastResolved } = useSystemHighContrast()
   const highContrast = resolveHighContrast(highContrastPreference, systemHighContrast)
   const systemScheme = useColorScheme()
   const scheme = resolveColorScheme(themePreference, systemScheme === 'dark' ? 'dark' : systemScheme === 'light' ? 'light' : undefined)
@@ -47,8 +50,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       paletteId,
       appearance,
       highContrast,
+      systemHighContrastResolved,
     }
-  }, [scheme, appearance, highContrast])
+  }, [scheme, appearance, highContrast, systemHighContrastResolved])
 
   useEffect(() => {
     if (typeof SystemUI?.setBackgroundColorAsync === 'function') {

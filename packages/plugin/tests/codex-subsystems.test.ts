@@ -177,6 +177,42 @@ describe('CodexWorkspaceAuthorityService workspace-path-guard enforcement', () =
     })))
   })
 
+  it('revalidates a previous provider’s fallback workspace and busy thread on page 33', async () => {
+    const cwd = makeTempDir('codex-provider-')
+    const service = new CodexWorkspaceAuthorityService(async (method, params) => {
+      if (method === 'project/list') return { data: [] }
+      if (method === 'thread/read') throw new RpcError('CODEX_THREAD_BUSY', 'Busy')
+      expect(method).toBe('thread/list')
+      expect(params).toMatchObject({ modelProviders: [], archived: false })
+      const page = Number((params as { cursor?: string }).cursor ?? 0)
+      return page < 32 ? { data: [], nextCursor: String(page + 1) } : { data: [{ id: 'previous', cwd }] }
+    })
+    expect((await service.readWorkspaceAuthority()).roots).toEqual([cwd])
+    await expect(service.readKnownThread('previous')).resolves.toMatchObject({ cwd })
+    await expect(service.readKnownThread('unknown')).rejects.toMatchObject({ code: 'CODEX_THREAD_NOT_ALLOWED' })
+  })
+
+  it('rejects cyclic or incomplete thread scans without granting partial workspace authority', async () => {
+    const cwd = makeTempDir('codex-pages-')
+    await runScenarios([
+      { name: 'fallback roots', project: false, cycle: true },
+      { name: 'busy thread lookup', project: true, cycle: true },
+      { name: 'page budget exhausted', project: false, cycle: false },
+    ].map(({ name, project, cycle }) => ({ name, run: async () => {
+      let calls = 0
+      const service = new CodexWorkspaceAuthorityService(async method => {
+        if (method === 'project/list') return { data: project ? [{ id: 'p', name: 'P', roots: [{ path: cwd }] }] : [] }
+        if (method === 'thread/read') throw new RpcError('CODEX_THREAD_BUSY', 'Busy')
+        expect(method).toBe('thread/list')
+        calls += 1
+        return { data: [{ id: 'partial', cwd }], nextCursor: String(cycle ? calls % 2 : calls) }
+      })
+      const result = project ? service.readKnownThread('missing') : service.readWorkspaceAuthority()
+      await expect(result).rejects.toMatchObject({ code: 'CODEX_INVALID_RESPONSE' })
+      expect(calls).toBe(cycle ? 3 : 256)
+    } })))
+  })
+
   it('enforces workspace-path-guard across thread/start, dsh/directoryList, thread/list, thread/read, and resolveThreadWorkspace', async () => {
     const fakeHome = makeTempDir('codex-guard-home-')
     const fakeDshHome = join(fakeHome, '.dsh')
@@ -808,7 +844,7 @@ describe('dispatchCodexRpcCall connection lifecycle', () => {
       rememberThread: vi.fn(),
       rememberThreadMeta: vi.fn(),
       rememberPermission: vi.fn(),
-      getPermissionPreset: () => undefined,
+      getPermissionSnapshot: () => ({ permissionPreset: null }),
       publishPermission: vi.fn(async () => undefined),
       getThreadGoalActive: () => undefined,
       readThreadGoal: vi.fn(async () => ({ active: false, goalActive: false })),

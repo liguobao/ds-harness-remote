@@ -180,6 +180,7 @@ export const ACP_OPENCODE_CAPABILITY = 'agent.acp.opencode.v1' as const
 export const ACP_OPENCODE_ARCHIVE_CAPABILITY = 'agent.acp.opencode.archive.v1' as const
 export const ACP_SESSION_TOOLS_CAPABILITY = 'agent.acp.session.tools.v1' as const
 export const ACP_HISTORY_PAGE_CAPABILITY = 'agent.acp.history.page.v1' as const
+export const ACP_FORK_MESSAGE_CAPABILITY = 'agent.acp.fork.message.v1' as const
 export const ACP_TOOL_CALL_ENDPOINTS = ['workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
   'terminal/environment', 'terminal/shells', 'terminal/list', 'terminal/create', 'terminal/write', 'terminal/resize', 'terminal/rename', 'terminal/close'] as const
 export const ACP_TOOL_STREAM_ENDPOINTS = ['workspaceFiles/changes', 'terminal/follow', 'terminal/retain'] as const
@@ -749,7 +750,7 @@ export interface RpcRequestPayload<TParams = unknown> {
   params: TParams
 }
 
-export type AcpBackend = 'cursor' | 'claude' | 'opencode' | 'pi' | 'hermes' | 'kimi' | 'antigravity' | (string & {})
+export type AcpBackend = 'cursor' | 'claude' | 'opencode' | 'pi' | 'hermes' | 'kimi' | 'copilot' | 'antigravity' | (string & {})
 export interface AcpInitializeParams { protocolVersion: 1; backend?: AcpBackend }
 export interface AcpInitializeResult { protocolVersion: 1; capability: typeof ACP_CAPABILITY; backend: AcpBackend; capabilities: string[]; availableBackends?: AcpBackend[] }
 export interface AcpSessionParams { sessionId?: string; cwd?: string; mode?: string; backend?: AcpBackend }
@@ -1029,6 +1030,8 @@ export type CodexPermissionPreset = 'workspace-write' | 'danger-full-access'
 /** Optional dsh/sessionHistory metadata; null means the Host has no confirmed preset. */
 export interface CodexPermissionSnapshot {
   permissionPreset?: CodexPermissionPreset | null
+  /** Display only when permissionPreset is null. Never send as an execution policy. */
+  lastConfirmedPermissionPreset?: CodexPermissionPreset
 }
 
 /** Fixed allowlisted Codex App Server call carried inside Remote. */

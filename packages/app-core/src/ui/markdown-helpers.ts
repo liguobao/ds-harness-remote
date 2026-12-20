@@ -178,6 +178,12 @@ export function createMarkdownStyles(
   colors: ThemeColors,
   appearance: ChatAppearance = DEFAULT_CHAT_APPEARANCE,
 ) {
+  // Android preserves inline span colors under the selection highlight.
+  const highContrast = colors.outlineWidth > 0
+  const link = highContrast
+    ? { color: colors.ink, textDecorationLine: 'underline' as const }
+    : { color: colors.primary }
+  const secondaryInk = highContrast ? colors.ink : colors.muted
   const t = compactType
   const m = resolveChatMetrics(appearance)
   return StyleSheet.create({
@@ -206,12 +212,12 @@ export function createMarkdownStyles(
     strong: { fontWeight: '700' },
     emphasis: { fontStyle: 'italic' },
     strike: { textDecorationLine: 'line-through' },
-    link: { color: colors.primary, fontWeight: '500' },
-    linkExternal: { color: colors.primary, fontWeight: '500' },
-    linkExternalIcon: { fontSize: 11, color: colors.primary, fontWeight: '600' },
+    link: { ...link, fontWeight: '500' },
+    linkExternal: { ...link, fontWeight: '500' },
+    linkExternalIcon: { fontSize: 11, color: link.color, fontWeight: '600' },
     citationBadge: { backgroundColor: colors.surfaceStrong, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, marginHorizontal: 2 },
-    citationText: { fontSize: 11, fontWeight: '600', color: colors.primary },
-    blockedLink: { color: colors.muted, textDecorationLine: 'line-through' },
+    citationText: { fontSize: 11, fontWeight: '600', color: link.color },
+    blockedLink: { color: secondaryInk, textDecorationLine: 'line-through' },
     inlineCode: {
       fontFamily: monoFontFamily,
       fontSize: m.inlineCodeFontSize,
@@ -224,8 +230,8 @@ export function createMarkdownStyles(
       borderRadius: 5,
       includeFontPadding: false,
     },
-    mentionCode: { color: colors.primary, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
-    imageAlt: { color: colors.muted, fontStyle: 'italic' },
+    mentionCode: { ...link, backgroundColor: colors.primarySoft, borderRadius: 5, paddingHorizontal: 5 },
+    imageAlt: { color: secondaryInk, fontStyle: 'italic' },
     codeBlock: {
       alignSelf: 'stretch',
       borderRadius: 16,
@@ -237,7 +243,7 @@ export function createMarkdownStyles(
     code: { fontFamily: monoFontFamily, fontSize: m.codeFontSize, lineHeight: m.codeLineHeight, letterSpacing: m.codeLetterSpacing, color: colors.ink, includeFontPadding: false },
     blockquote: {
       borderLeftWidth: 3,
-      borderLeftColor: colors.border,
+      borderLeftColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       backgroundColor: colors.toolSurface ?? colors.surfaceStrong,
       paddingHorizontal: 12,
       paddingVertical: Math.max(8, Math.round(m.paragraphGap * 0.85)),
@@ -247,7 +253,7 @@ export function createMarkdownStyles(
     blockquoteContent: {
       marginBottom: -m.paragraphGap,
     },
-    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.border, borderRadius: 6, marginVertical: m.listGap },
+    blockquotePreview: { backgroundColor: colors.surfaceStrong, borderColor: 'transparent', borderLeftWidth: 3, borderLeftColor: colors.outlineWidth > 0 ? colors.outline : colors.border, borderRadius: 6, marginVertical: m.listGap },
     calloutCard: { borderRadius: radius.md, borderWidth: 1, padding: 10, marginVertical: m.paragraphGap, alignSelf: 'stretch' },
     calloutHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
     calloutIconWrap: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
@@ -267,9 +273,9 @@ export function createMarkdownStyles(
     rule: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginTop: m.headingTopGap, marginBottom: m.paragraphGap },
     tableContainer: { alignSelf: 'stretch', flexGrow: 0, flexShrink: 0, marginVertical: m.paragraphGap },
     tableScrollContent: { minWidth: '100%' },
-    table: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: radius.sm, overflow: 'hidden', minWidth: '100%' },
+    table: { borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, borderRadius: radius.sm, overflow: 'hidden', minWidth: '100%' },
     tableRow: { flexDirection: 'row', minWidth: '100%' },
-    tableCell: { minWidth: 80, paddingHorizontal: 9, paddingVertical: 7, borderRightWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border, justifyContent: 'center' },
+    tableCell: { minWidth: 80, paddingHorizontal: 9, paddingVertical: 7, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border, justifyContent: 'center' },
     tableHeader: { backgroundColor: colors.surfaceStrong },
     tableHeaderText: { ...t.smallStrong, fontSize: m.tableFontSize, lineHeight: m.tableLineHeight, letterSpacing: m.letterSpacing, fontWeight: '600', color: colors.ink },
     tableText: { ...t.small, fontSize: m.tableFontSize, lineHeight: m.tableLineHeight, letterSpacing: m.letterSpacing, color: colors.ink },
@@ -300,7 +306,7 @@ export function createCompactMarkdownStyles(
         ...base.paragraph,
         fontSize: bodySize,
         lineHeight: bodyLineHeight,
-        color: colors.muted,
+        color: colors.outlineWidth > 0 ? colors.ink : colors.muted,
         marginBottom: gap,
       },
       heading: {

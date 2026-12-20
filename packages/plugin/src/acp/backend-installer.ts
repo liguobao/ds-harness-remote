@@ -8,7 +8,7 @@ import { isWindowsExecutablePath, selectWindowsExecutable, selectWindowsExecutab
 
 const execFileAsync = promisify(execFile)
 
-export type BuiltinAcpBackend = 'codex' | 'cursor' | 'antigravity' | 'pi' | 'claude' | 'opencode' | 'hermes' | 'kimi'
+export type BuiltinAcpBackend = 'codex' | 'cursor' | 'antigravity' | 'pi' | 'claude' | 'opencode' | 'hermes' | 'kimi' | 'copilot'
 
 export interface BackendInstallSpec {
   id: BuiltinAcpBackend
@@ -71,6 +71,13 @@ export const BUILTIN_ACP_SPECS: Readonly<Record<BuiltinAcpBackend, Readonly<Back
     kind: 'npm_package',
     npmPackage: '@moonshot-ai/kimi-code',
     downloadUrl: 'https://www.kimi.com/code/docs/kimi-code-cli/guides/getting-started.html',
+  }),
+  copilot: Object.freeze({
+    id: 'copilot',
+    name: 'Copilot',
+    kind: 'npm_package',
+    npmPackage: '@github/copilot',
+    downloadUrl: 'https://github.com/github/copilot-cli',
   }),
 })
 
@@ -307,6 +314,16 @@ function buildCandidateBinaryPaths(
           candidates.push(pJoin(dir, 'opencode.exe'), pJoin(dir, 'opencode.cmd'))
         }
         break
+      case 'copilot':
+        candidates.push(
+          pJoin(localAppData, 'Microsoft', 'WinGet', 'Links', 'copilot.exe'),
+          pJoin(localAppData, 'Programs', 'copilot', 'copilot.exe'),
+          pJoin(home, '.local', 'bin', 'copilot.exe'),
+        )
+        for (const dir of npmBinDirs) {
+          candidates.push(pJoin(dir, 'copilot.exe'), pJoin(dir, 'copilot.cmd'))
+        }
+        break
     }
   } else {
     // macOS / Linux
@@ -372,6 +389,12 @@ function buildCandidateBinaryPaths(
           ...npmBinDirs.map(dir => pJoin(dir, 'kimi')),
         )
         break
+      case 'copilot':
+        candidates.push(
+          pJoin(home, '.local', 'bin', 'copilot'),
+          ...npmBinDirs.map(dir => pJoin(dir, 'copilot')),
+        )
+        break
     }
   }
 
@@ -388,6 +411,7 @@ const DEFAULT_BACKEND_COMMANDS: Readonly<Record<string, string>> = {
   opencode: 'opencode',
   hermes: 'hermes',
   kimi: 'kimi',
+  copilot: 'copilot',
 }
 
 /** Check PATH using where (Win) or which (Unix) with timeout and return full path if found. */

@@ -208,7 +208,7 @@ export const JobLogPanel = memo(function JobLogPanel({
 
       {output.length > 0 ? (
         <ScrollView style={styles.logScroll} nestedScrollEnabled keyboardShouldPersistTaps="handled">
-          <Text selectable style={styles.logText} testID={`${testID}-text`}>
+          <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.logText} testID={`${testID}-text`}>
             {output}
           </Text>
         </ScrollView>
@@ -492,8 +492,8 @@ const createStyles = (colors: ThemeColors) =>
     },
     jobItem: {
       paddingVertical: spacing.xs,
-      borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: colors.separator,
+      borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     jobItemMainRow: {
       flexDirection: 'row',
@@ -554,10 +554,10 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.dangerSoft,
     },
     stopBtnPressed: {
-      opacity: 0.7,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.7,
     },
     stopBtnDisabled: {
-      opacity: 0.5,
+      opacity: colors.outlineWidth > 0 ? 0.85 : 0.5,
     },
     stopBtnText: {
       ...typography.caption,
@@ -571,7 +571,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     logsBtnPressed: {
-      opacity: 0.7,
+      opacity: colors.outlineWidth > 0 ? 0.92 : 0.7,
     },
     logsBtnText: {
       ...typography.caption,
@@ -582,7 +582,7 @@ const createStyles = (colors: ThemeColors) =>
       borderRadius: radius.md,
       backgroundColor: colors.surfaceStrong,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
       padding: spacing.xs,
       gap: spacing.xxs,
     },

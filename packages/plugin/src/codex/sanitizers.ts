@@ -436,12 +436,6 @@ export function isActiveWriterMessage(message: string): boolean {
   return message.toLowerCase().includes('active writer')
 }
 
-export function isUnpersistedThreadError(error: unknown): boolean {
-  return error instanceof RpcError
-    && error.code === 'CODEX_UPSTREAM_ERROR'
-    && error.message.toLowerCase().includes('not persisted yet')
-}
-
 export function extractFrameTurnId(params: unknown): string | undefined {
   if (!isRecord(params)) return undefined
   if (typeof params.turnId === 'string' && params.turnId.length > 0) return params.turnId

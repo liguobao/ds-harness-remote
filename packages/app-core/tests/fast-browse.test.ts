@@ -26,7 +26,7 @@ const { client, proxy } = vi.hoisted(() => ({
   },
 }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Light: 'light' } }))
-vi.mock('../src/services/storage', () => ({ loadCodexPermissionPresets: async () => ({}), saveCodexPermissionPreset: vi.fn(), saveRecentWorkspaces: vi.fn() }))
+vi.mock('../src/services/storage', () => ({ saveRecentWorkspaces: vi.fn() }))
 vi.mock('../src/services/remote-runtime', () => ({ AndroidRemoteRuntime: class {
   async configureHistory(value: boolean) { await client.configureHistory(value) }
   requireCodex() { return client }
@@ -37,7 +37,6 @@ import { createSessionActions } from '../src/state/session-actions'
 import { createPromptActions } from '../src/state/prompt-actions'
 import { createSessionEventActions } from '../src/state/session-event-actions'
 import { mergeHarnessActiveSessions, mergeHarnessArchivedSessions } from '../src/lib/workspace-sessions'
-import { saveCodexPermissionPreset } from '../src/services/storage'
 
 describe('Tracked /compact', () => {
   it('treats an unconfirmed observation as accepted instead of a failed compaction', async () => {
@@ -130,9 +129,38 @@ describe('Codex permission inheritance', () => {
     expect(await state.openSession(target)).toBe(true)
   }
 
+  it('uses only Host history and current thread events when viewing an existing thread', async () => {
+    await runScenarios([null, 'workspace-write', 'danger-full-access'].map(permissionPreset => ({
+      name: String(permissionPreset),
+      run: async () => {
+        state.defaultPermissionPreset = 'danger-full-access'
+        client.request.mockImplementation(async (method, args) => method === 'thread/read'
+          ? { thread: thread(args.threadId) } : { ...page(args.threadId), permissionPreset })
+        const expectPreset = (currentValue: string) => expect(state.selectedSession?.projections?.values?.permissions)
+          .toMatchObject({ currentValue })
+        const opening = openWithCachedPermission('danger-full-access')
+        expectPreset('host-settings')
+        await opening
+        expectPreset(permissionPreset ?? 'host-settings')
+        const settings = (threadId: string, type: string) => ({ method: 'thread/settings/updated',
+          params: { threadId, threadSettings: { approvalPolicy: 'never', sandboxPolicy: { type } } } })
+        state.handleCodexFrame(settings('a', 'dangerFullAccess'))
+        expectPreset('danger-full-access')
+        state.handleCodexFrame(settings('other', 'readOnly'))
+        expectPreset('danger-full-access')
+        state.handleCodexFrame(settings('a', 'readOnly'))
+        expectPreset('host-settings')
+        state.handleCodexFrames([settings('a', 'dangerFullAccess'), { method: 'thread/closed', params: { threadId: 'a' } }])
+        expectPreset('host-settings')
+        expect(client.request.mock.calls.some(([method]) => method === 'thread/resume')).toBe(false)
+      },
+    })), prepareScenario)
+  })
+
   it('inherits the Host permission when the phone cached a different preset', async () => {
     await runScenarios(['workspace-write', 'danger-full-access'].map(cached => ({name: cached, run: async () => {
       await openWithCachedPermission(cached)
+      expect(state.selectedSession?.projections?.values?.permissions).toMatchObject({currentValue: 'host-settings'})
       const original = cached === 'workspace-write' ? 'danger-full-access' : 'workspace-write'
       let effective = original
       client.request.mockImplementation(async (method, args) => {
@@ -162,7 +190,7 @@ describe('Codex permission inheritance', () => {
       client.request.mockClear()
       expect(await state.selectPermission(selected)).toBe(true)
       expect(client.request).toHaveBeenCalledWith('thread/resume', {threadId: 'a', permissionPreset: selected})
-      expect(saveCodexPermissionPreset).toHaveBeenCalledWith('host', 'a', selected)
+      expect(state.selectedSession?.projections?.values?.permissions).toMatchObject({currentValue: selected})
       expect(await state.sendMessage('continue')).toBe('sent')
       expect(client.request.mock.calls.filter(([, args]) => args.permissionPreset !== undefined)).toHaveLength(1)
       expect(effective).toBe(selected)
@@ -279,6 +307,54 @@ describe('fast browsing without changing writer ownership', () => {
     expect(client.request).not.toHaveBeenCalled()
   })
 
+
+  it('prefetches beyond a single Codex prompt and pages past activity without losing the retry cursor', async () => {
+    const target = session('long')
+    const cursors: Array<number | undefined> = []
+    const prompt = (seq: number) => ({ type: 'event', event: {
+      type: 'user/message', seq, time: 1, data: {
+        id: `q${seq}`, source: { kind: 'user' }, content: [{ type: 'text', text: 'question' }],
+      },
+    } })
+    client.request.mockImplementation(async (method, args) => {
+      if (method === 'thread/read') return { thread: thread('long') }
+      const before = args.beforeSeq
+      cursors.push(before)
+      if (before === undefined) return { ...page('long', [], true), records: [prompt(50)] }
+      if (before === 20 && cursors.length === 5) return page('long', [], true)
+      if (before === 20) return { ...page('long', [], true), records: [
+        { type: 'event', event: { type: 'tool/call', seq: 10, time: 1, data: { name: 'shell', callId: 'tool' } } },
+      ] }
+      if (before === 10) return { ...page('long'), records: [prompt(0)] }
+      return page('long', [before - 10], true)
+    })
+    expect(await state.openSession(target)).toBe(true)
+    await vi.waitFor(() => expect(state.oldestLoadedSeq).toBe(20))
+    expect(cursors).toEqual([undefined, 50, 40, 30])
+    await state.loadOlderHistory()
+    expect(state.oldestLoadedSeq).toBe(20)
+    expect(state.historyHasMore).toBe(true)
+    await state.loadOlderHistory()
+    expect(cursors.slice(4)).toEqual([20, 20, 10])
+    expect(state.historyHasMore).toBe(false)
+    expect(state.messages[target.sessionId]?.map(item => item.id)).toEqual(['q0', 'tool', 'm20', 'm30', 'm40', 'q50'])
+  })
+
+  it('does not let a live Codex echo hide missing pages between a cached prefix and the new tail', async () => {
+    const a = session('a')
+    state.selectedSession = a
+    state.messages[a.sessionId] = [...foldHistory([event(1)], a.sessionId), {
+      kind: 'message', role: 'assistant', id: 'm40', text: 'live', sessionId: a.sessionId, createdAt: 1,
+    }]
+    state.oldestLoadedSeq = 1
+    state.historyHasMore = false
+    client.request.mockImplementation(async (method, args) => method === 'thread/read'
+      ? { thread: thread(args.threadId) } : page('a', [40, 41], true))
+    await state.openSession(a, { fillCompletedTurn: false })
+    expect(state.oldestLoadedSeq).toBe(40)
+    expect(state.historyHasMore).toBe(true)
+    expect(state.messages[a.sessionId]?.map(item => item.id)).toEqual(['m40', 'm41'])
+  })
 
   it('shows the tail first, caps background reads at three and resumes to the human prompt', async () => {
     const target = session('long', false)

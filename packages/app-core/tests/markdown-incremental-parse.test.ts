@@ -1,3 +1,5 @@
+import { buildChatSearchIndex, createChatSearchIndexer } from '../src/screens/chat/chat-search'
+import type { DisplayChatSection } from '../src/screens/chat/transcript-chunks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.hoisted(() => {
@@ -617,4 +619,25 @@ describe('no-blank-line block interruption streaming AST equivalence', () => {
     expect(sNodes3[2]).toBe(sNodes2[2])
     expect(serializeAst(sNodes3)).toEqual(serializeAst(parseMarkdownBlocks(step3, { current: undefined })))
   })
+})
+
+it('recounts replaced messages and moves existing search hits when older history arrives', () => {
+  const row = (key: string, text: string): DisplayChatSection => ({
+    key, kind: 'item',
+    item: { id: key, kind: 'message', sessionId: 's', role: 'assistant', text, createdAt: 1 },
+  })
+  const parse = vi.fn((text: string) => parseMarkdownBlocks(text))
+  const search = createChatSearchIndexer(' word ', parse)
+  const head = row('a', 'no match')
+  const reply = row('b', '**Word** and word')
+  const first = search([head, reply])
+  expect(first.matches.map(hit => hit.sectionIndex)).toEqual([1, 1])
+  parse.mockClear()
+  const paged = [row('older', 'word'), head, reply]
+  expect(search(paged)).toEqual(buildChatSearchIndex(paged, 'word', parseMarkdownBlocks))
+  expect(parse).toHaveBeenCalledTimes(1)
+  const replaced = [head, row('b', 'new text')]
+  expect(search(replaced).matches).toEqual([])
+  expect(first.countBySectionKey.get('b')).toBe(2)
+  expect(createChatSearchIndexer('match', parseMarkdownBlocks)(replaced).matches[0]?.sectionKey).toBe('a')
 })

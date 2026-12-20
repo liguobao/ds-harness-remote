@@ -160,22 +160,25 @@ Harness 主机无需开放公网监听端口。只要能够访问互联网，就
 
 Host 启动本机支持ACP 的Agent，通过ds-harness-remote 通道传递 Prompt、流式回复和审批。所有Agent都使用自身工作区和会话，只做DSH 会话翻译转换，不写入 Harness 存储。
 
+所有 Agent 后端默认关闭，使用前需在 Host 的 Remote 设置中逐项开启。
+
 当前已支持：
 
 - **Codex**：通过 App Server 接入，使用统一工作区入口。
 - **Cursor**：通过 CLI 的 ACP 接口接入。
 - **Antigravity（AGY）**：通过 CLI 的 stream-json 接口适配接入。
-- **Pi Agent（实验性）**：安装并配置 Pi 与 `pi-acp` 后自动检测，可在设置中关闭；工具按主机用户权限执行，默认无逐工具确认。
+- **Pi Agent（实验性）**：在设置中开启后检测已安装并配置的 Pi 与 `pi-acp`；工具按主机用户权限执行，默认无逐工具确认。
 - **OpenCode**：通过 `opencode acp` 接入，支持工作区与历史；会话归档需版本提供认证 API，暂不支持恢复归档。
 - **Claude**：通过本机已授权的 `claude-agent-acp` 接入，需在设置中开启；支持文字与审批，暂不支持图片。
 - **Hermes**：通过 `hermes acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型选择。
 - **Kimi**：通过 `kimi acp` 接入，需在设置中开启；支持文字、图片、流式输出、审批与模型/思考强度/模式选择。
+- **Copilot**：通过 `copilot --acp` 接入，需在设置中开启；支持文字、流式输出、逐次审批与模型/推理强度/模式选择（禁用 Autopilot）。
 
-Claude、Hermes 和 Kimi 均支持直接 Files/Terminal 访问，复用 Host 的工作区路径隔离与终端权限设置。
+Claude、Hermes、Kimi 和 Copilot 均支持直接 Files/Terminal 访问，复用 Host 的工作区路径隔离与终端权限设置。
 
 配置与后端适配开发见 [Agent 工作区接入指南](acp-remote.md)。
 
-Desktop/Android 的 Cursor、Claude、Hermes、Kimi、Pi、OpenCode、AGY 模型选择使用 Host 实际模型目录，由Agent ACP决定
+Desktop/Android 的 Cursor、Claude、Hermes、Kimi、Copilot、Pi、OpenCode、AGY 模型选择使用 Host 实际模型目录，由Agent ACP决定
 
 思考强度选项以上游实际提供为准。Cursor 每个会话使用独立进程，切换模型不会影响其他会话。
 

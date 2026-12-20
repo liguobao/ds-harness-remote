@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import {
   Bot,
   CalendarClock,
@@ -81,6 +82,7 @@ export function DsBotConnectorsSubpage({
   const styles = useThemedStyles(createSubStyles)
   const sharedStyles = useThemedStyles(createDsBotSettingsSharedStyles)
   const [connectorQuery, setConnectorQuery] = useState('')
+  const searchFocus = useInputFocus()
   const [connectorCat, setConnectorCat] = useState('all')
   const [selectedConnector, setSelectedConnector] = useState<ConnectorCatalogItem | null>(null)
   const [customConnectorGuideOpen, setCustomConnectorGuideOpen] = useState(false)
@@ -112,7 +114,7 @@ export function DsBotConnectorsSubpage({
           style={({ pressed }) => [
             styles.connectBtn,
             isConnected && styles.connectBtnConnected,
-            pressed && { opacity: 0.75 },
+            pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
           ]}
         >
           <Text style={[styles.connectBtnText, isConnected && { color: colors.ink }]}>
@@ -128,10 +130,10 @@ export function DsBotConnectorsSubpage({
   return (
     <>
       <View style={styles.searchToolbar}>
-        <View style={styles.searchBox}>
+        <View style={[styles.searchBox, searchFocus.frameStyle]}>
           <Search size={16} color={colors.muted} />
           <TextInput
-            selectionColor={colors.selectionBg}
+            {...searchFocus.inputProps}
             value={connectorQuery}
             onChangeText={setConnectorQuery}
             placeholder={s.dsBotSettings.searchConnectors}
@@ -147,7 +149,7 @@ export function DsBotConnectorsSubpage({
         <Pressable
           accessibilityRole="button"
           onPress={() => setCustomConnectorGuideOpen(true)}
-          style={({ pressed }) => [sharedStyles.inlineCreateBtn, pressed && { opacity: 0.75 }]}
+          style={({ pressed }) => [sharedStyles.inlineCreateBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
         >
           <Plus size={15} color={colors.ink} />
           <Text style={sharedStyles.inlineCreateBtnText}>{s.dsBotSettings.custom}</Text>
@@ -404,7 +406,7 @@ export function DsBotImSubpage({
                 style={({ pressed }) => [
                   styles.connectBtn,
                   configuredCount > 0 && styles.connectBtnConnected,
-                  pressed && { opacity: 0.75 },
+                  pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 },
                 ]}
               >
                 <Text style={[styles.connectBtnText, configuredCount > 0 && { color: colors.ink }]}>
@@ -1030,7 +1032,7 @@ export function DsBotSecretsSubpage({
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void perform?.('secret-refresh-external', { resolve: true })}
-              style={({ pressed }) => [styles.inlineCreateBtn, busy && { opacity: 0.45 }, pressed && { opacity: 0.75 }]}
+              style={({ pressed }) => [styles.inlineCreateBtn, busy && { opacity: colors.outlineWidth > 0 ? 0.85 : 0.45 }, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.75 }]}
             >
               <RefreshCw size={14} color={colors.ink} />
               <Text style={styles.inlineCreateBtnText}>{s.dsBotSettings.secretRefreshExternal}</Text>
@@ -1116,8 +1118,8 @@ const createSubStyles = (colors: ThemeColors) =>
       height: 40,
       borderRadius: radius.lg,
       backgroundColor: colors.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     searchInput: {
       flex: 1,
@@ -1148,12 +1150,12 @@ const createSubStyles = (colors: ThemeColors) =>
       paddingVertical: 6,
       borderRadius: radius.lg,
       backgroundColor: colors.grouped,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     connectBtnConnected: {
       backgroundColor: colors.surfaceStrong,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     connectBtnText: {
       fontSize: 12.5,

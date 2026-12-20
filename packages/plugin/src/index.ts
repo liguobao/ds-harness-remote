@@ -27,6 +27,7 @@ import { HostLogStore, resolveHostLogPath } from './host-log-store.js'
 import { SafeLogger, type LogLevel } from './logging.js'
 import { safeStartupError } from './safe-error.js'
 import { HostPluginRuntime } from './service.js'
+import { bindHarnessTaskEvents } from './attention-tracker.js'
 // Cross-device model sharing: the lending side plus the borrow coordinator.
 import {
   ModelShareHost,
@@ -469,7 +470,7 @@ async function activate(
         })
       }
       const lendingFactory = modelShareEnabled
-        ? (deviceId: string) => {
+        ? (deviceId: string, localHostId?: string) => {
             const llm = ctx.get('llm', false) as LlmLike | undefined
             if (llm === undefined) return undefined
             const host = new ModelShareHost(
@@ -479,6 +480,7 @@ async function activate(
               deviceId,
               lendingConcurrency,
               isHostControlAllowed,
+              localHostId,
             )
             // Track it so disabling lending can revoke streams already running,
             // and drop it again when the connection closes so the registry only
@@ -513,11 +515,6 @@ async function activate(
           const attachments = (safeGetService(ctx, 'attachments') ?? safeGetService(rootContext(ctx), 'attachments')) as
             { fileHostPath?(ref: MessageFileAttachment): string | undefined } | undefined
           return attachments?.fileHostPath?.(ref)
-        },
-        () => {
-          const presets = (safeGetService(ctx, 'permissionPresets') ?? safeGetService(rootContext(ctx), 'permissionPresets')) as
-            { resolve?(name: string): { sandbox?: string } } | undefined
-          return presets?.resolve?.('danger-full-access')?.sandbox === 'danger-full-access'
         },
         // Lending factory for this Host connection.
         lendingFactory,
@@ -706,6 +703,10 @@ async function activate(
   }
 
   await ctx.effect(async () => {
+    // Resolve the tracker on every event so a Server switch cannot retain the old inbox.
+    const bus = rootContext(ctx)?.events ?? ctx.events
+    const disposeTaskEvents = bus?.on === undefined ? undefined
+      : bindHarnessTaskEvents(bus, () => closed ? undefined : runtime?.attentionTracker())
     const disposeVolatileUpdate = (pluginCtx as {
       on?: (event: string, listener: () => void) => (() => void) | undefined
     }).on?.('loader/volatile-update', () => {
@@ -767,6 +768,7 @@ async function activate(
     return async () => {
       closed = true
       clientActive = false
+      disposeTaskEvents?.()
       updateChecker.stop()
       try { borrowCoordinator?.close() } catch { /* best-effort */ }
       borrowCoordinator = undefined

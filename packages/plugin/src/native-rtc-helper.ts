@@ -683,6 +683,7 @@ async function handle(command) {
     }
     if (method === 'addIceCandidate') {
       await pc.addIceCandidate(payload.candidate)
+      emitState()
       respond(id, true, {})
       return
     }

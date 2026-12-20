@@ -25,8 +25,8 @@ import type {
 
 const PAGE_LIMIT = 100
 const MAX_PAGES = 32
+const MAX_THREAD_PAGES = 256
 const CODEX_PROVIDER = 'codex'
-const CODEX_PERMISSION_DEFAULT: CodexPermissionPreset = 'workspace-write'
 const CODEX_EFFORTS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
 
 interface CodexProject {
@@ -101,7 +101,6 @@ export async function loadCodexCatalog(client: CodexRemoteClient): Promise<Codex
 export async function readCodexSession(
   client: CodexRemoteClient,
   threadId: string,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
   signal?: AbortSignal,
 ): Promise<CodexSessionRead> {
   const params = { threadId, includeTurns: false }
@@ -111,7 +110,7 @@ export async function readCodexSession(
   const thread = record(result.thread)
   const display = projectCodexThread(thread)
   if (display === undefined || display.nativeId !== threadId) throw new Error(strings.runtime.codexInvalidResponse)
-  const session = codexSession(display, permissionPreset)
+  const session = codexSession(display)
   const agent = codexThreadSubagent(thread)
   if (agent?.parentThreadId !== undefined) {
     session.origin = 'subagent'
@@ -142,19 +141,22 @@ export async function readCodexHistoryPage(
   if (header.id !== `codex:${threadId}` || !Array.isArray(page.records) || typeof page.hasMore !== 'boolean') {
     throw new Error(strings.runtime.codexInvalidResponse)
   }
-  const events = page.records.flatMap(value => {
+  const events = page.records.map(value => {
     const entry = record(value)
     const event = record(entry.event)
     if (entry.type !== 'event'
       || typeof event.type !== 'string'
-      || !Number.isSafeInteger(event.seq)
+      || typeof event.seq !== 'number' || !Number.isSafeInteger(event.seq) || event.seq < 0
+      || (beforeSeq !== undefined && event.seq >= beforeSeq)
       || !Number.isFinite(event.time)
-      || !isRecord(event.data)) return []
-    return [{
+      || !isRecord(event.data)) throw new Error(strings.runtime.codexInvalidResponse)
+    return {
       event: event as unknown as NativeSessionEvent,
       ...(isRecord(entry.view) ? { view: entry.view as HistoryEntry['view'] } : {}),
-    } satisfies HistoryEntry]
+    } satisfies HistoryEntry
   })
+  // A non-advancing page must not clear the caller's retry cursor.
+  if (page.hasMore && events.length === 0) throw new Error(strings.runtime.codexInvalidResponse)
   const activeTurnId = string(page.activeTurnId)
   const preset = string(page.permissionPreset)
   const permissionPreset = preset !== undefined && isCodexPermissionPreset(preset) ? preset : undefined
@@ -241,7 +243,7 @@ export function codexGoalFrame(threadId: string, goal: CodexThreadGoal | null) {
 
 export function codexSession(
   display: DisplaySession,
-  permissionPreset = CODEX_PERMISSION_DEFAULT,
+  permissionPreset?: CodexPermissionPreset,
 ): RemoteSession {
   return {
     sessionId: display.id,
@@ -302,8 +304,8 @@ export function updateCodexSession(
   }
 }
 
-export function withCodexPermission(session: RemoteSession, preset: string): RemoteSession {
-  if (session.backend !== 'codex' || !isCodexPermissionPreset(preset)) return session
+export function withCodexPermission(session: RemoteSession, preset?: CodexPermissionPreset): RemoteSession {
+  if (session.backend !== 'codex') return session
   return {
     ...session,
     projections: {
@@ -315,9 +317,10 @@ export function withCodexPermission(session: RemoteSession, preset: string): Rem
   }
 }
 
-export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset {
+export function codexPermissionPreset(session: RemoteSession): CodexPermissionPreset | undefined {
   const permissions = record(session.projections?.values?.permissions)
-  return permissions.currentValue === 'danger-full-access' ? 'danger-full-access' : 'workspace-write'
+  const value = permissions.currentValue
+  return typeof value === 'string' && isCodexPermissionPreset(value) ? value : undefined
 }
 
 export function codexPermissionPresetFromResponse(value: unknown): CodexPermissionPreset | undefined {
@@ -571,10 +574,14 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
   // Native catalogs can list several rollout snapshots of the same thread,
   // including across page boundaries. Project only its newest complete row.
   const threads = new Map<string, Record<string, unknown>>()
+  const seen = new Set<string>()
   let cursor: string | undefined
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  for (let page = 0; page < MAX_THREAD_PAGES; page += 1) {
     const result = record(await client.request('thread/list', {
       limit: PAGE_LIMIT,
+      // Omitting this filter restricts local App Server history to the
+      // current provider. Keep the default interactive source filter.
+      modelProviders: [],
       sortKey: 'updated_at',
       sortDirection: 'desc',
       archived: false,
@@ -589,9 +596,12 @@ async function loadThreads(client: CodexRemoteClient): Promise<Record<string, un
       if (previous === undefined || timestamp(thread.updatedAt) > timestamp(previous.updatedAt)) threads.set(id, thread)
     }
     cursor = string(result.nextCursor)
-    if (cursor === undefined) break
+    if (cursor === undefined) return [...threads.values()]
+    if (seen.has(cursor)) throw new Error(strings.runtime.codexInvalidResponse)
+    seen.add(cursor)
   }
-  return [...threads.values()]
+  // Never replace a complete catalog with a partial scan.
+  throw new Error(strings.runtime.codexInvalidResponse)
 }
 
 function projectWorkspace(project: CodexProject): WorkspaceView {
@@ -624,7 +634,7 @@ function findThreadWorkspace(
   return match === undefined ? undefined : byProjectId.get(match.project.id)
 }
 
-function codexPermissions(currentValue: string) {
+function codexPermissions(currentValue: string = 'host-settings') {
   return {
     currentValue,
     options: [
@@ -635,12 +645,14 @@ function codexPermissions(currentValue: string) {
 }
 
 function codexImageLimits() {
+  const maxImagePixels = 40_000_000
   return {
     maxImageBytes: 20 * 1024 * 1024,
     maxImagesPerMessage: 16,
     maxMessageImageBytes: 100 * 1024 * 1024,
-    maxImagePixels: 40_000_000,
-    maxImageDimension: 8_192,
+    maxImagePixels,
+    // Keep the required projection field without imposing a separate side limit.
+    maxImageDimension: maxImagePixels,
     mediaTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
   }
 }

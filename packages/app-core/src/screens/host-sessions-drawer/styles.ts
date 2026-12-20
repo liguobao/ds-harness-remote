@@ -4,10 +4,14 @@ import { DRAWER_FULL_CONTENT_MAX_WIDTH } from '../../ui/responsive'
 import { floatingShadow, radius, spacing, type } from '../../ui/theme'
 import type { ThemeColors } from '../../ui/theme-context'
 
+// Android can ellipsize single-line text at its measured intrinsic width.
+// Give names the space left after the fixed controls and counts.
+const nameWidth = Platform.OS === 'android' ? { flex: 1, minWidth: 0 } : { flexShrink: 1 }
+
 export const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     searchStatus: { color: colors.muted, padding: spacing.md },
-    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
+    searchResult: { padding: spacing.md, gap: spacing.xs, borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     drawerHost: { zIndex: 20 },
     drawerHostHidden: { opacity: 0 },
     overlayContainer: { flex: 1 },
@@ -31,7 +35,7 @@ export const createStyles = (colors: ThemeColors) =>
     drawerHiddenShadow: { elevation: 0, shadowOpacity: 0 },
     drawerClip: { flex: 1, overflow: 'hidden' },
     drawerClipCapped: { borderTopRightRadius: radius.xl, borderBottomRightRadius: radius.xl },
-    inlineDrawer: { width: '100%', maxWidth: '100%', borderRadius: 0, borderRightWidth: StyleSheet.hairlineWidth, borderRightColor: colors.separator },
+    inlineDrawer: { width: '100%', maxWidth: '100%', borderRadius: 0, borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
     container: { flex: 1 },
     centeredColumn: { width: '100%', maxWidth: DRAWER_FULL_CONTENT_MAX_WIDTH, alignSelf: 'center' },
 
@@ -57,7 +61,7 @@ export const createStyles = (colors: ThemeColors) =>
       columnGap: spacing.xs,
       rowGap: 2,
     },
-    brandTitle: { ...type.heading, maxWidth: '100%', fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
+    brandTitle: { ...type.heading, flexGrow: Platform.OS === 'android' ? 1 : 0, maxWidth: '100%', fontSize: 20, lineHeight: 25, fontWeight: '700', letterSpacing: -0.2, color: colors.ink, textAlign: 'left' },
     brandTitleCompact: { fontSize: 16, lineHeight: 19 },
     // Wrap the entire chip below the title before truncating its label.
     membershipChip: {
@@ -133,13 +137,15 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
       flexShrink: 1,
       minWidth: 0,
+      ...(Platform.OS === 'android' && { flexGrow: 1, maxWidth: 120 }),
     },
     platformChipText: {
       ...type.caption,
       fontSize: 12.5,
       fontWeight: '600',
       color: colors.ink,
-      flexShrink: 1,
+      ...nameWidth,
+      textAlign: Platform.OS === 'android' ? 'center' : 'auto',
     },
     toolbarActions: { flexDirection: 'row', alignItems: 'center', gap: 2, flexShrink: 0 },
 
@@ -164,7 +170,7 @@ export const createStyles = (colors: ThemeColors) =>
     inlineFooterBar: { flexDirection: 'column', alignItems: 'stretch' },
     inlineHostRow: { flex: 0, minHeight: 36 },
     inlineHostNameRow: { flex: 1 },
-    inlineToolbar: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, paddingTop: spacing.xs },
+    inlineToolbar: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, paddingTop: spacing.xs },
     inlineToolSlot: {
       flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center',
       ...continuousRadius(Platform.OS === 'ios' ? radius.md : radius.pill),
@@ -174,8 +180,8 @@ export const createStyles = (colors: ThemeColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       backgroundColor: 'transparent',
       paddingHorizontal: spacing.md,
       paddingTop: 6,
@@ -198,8 +204,8 @@ export const createStyles = (colors: ThemeColors) =>
       height: 36,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRightWidth: StyleSheet.hairlineWidth,
-      borderRightColor: colors.separator,
+      borderRightWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderRightColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     hostFooterInfo: {
       flex: 1,
@@ -210,8 +216,8 @@ export const createStyles = (colors: ThemeColors) =>
       gap: 6,
       paddingHorizontal: spacing.sm,
     },
-    hostFooterNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0, flexShrink: 1 },
-    hostFooterName: { ...type.bodyStrong, fontSize: 13.5, lineHeight: 18, color: colors.ink, flexShrink: 1 },
+    hostFooterNameRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0, ...nameWidth },
+    hostFooterName: { ...type.bodyStrong, fontSize: 13.5, lineHeight: 18, color: colors.ink, ...nameWidth },
     hostFooterStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0 },
     hostFooterDot: { width: 6, height: 6, borderRadius: 3 },
     hostFooterStatusText: { ...type.caption, fontSize: 12, color: colors.muted },
@@ -219,8 +225,8 @@ export const createStyles = (colors: ThemeColors) =>
       width: 36,
       height: 36,
       borderRadius: radius.pill,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: colors.card,
@@ -237,17 +243,24 @@ export const createStyles = (colors: ThemeColors) =>
       marginTop: spacing.xs,
       backgroundColor: colors.card,
       overflow: 'hidden',
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outline,
     },
     workspaceRowCardSingle: {
+      // Keep borderBottomWidth numeric across expand/collapse transitions:
+      // removing it passes Float.NaN into RN Android BorderInsets and blanks
+      // overflow: 'hidden' views during clipToPaddingBox.
+      borderBottomWidth: colors.outlineWidth,
       ...continuousRadius(radius.xl),
     },
     workspaceRowCardTop: {
+      borderBottomWidth: 0,
       borderTopLeftRadius: radius.xl,
       borderTopRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
     workspaceRowLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flex: 1, minWidth: 0 },
-    workspaceRowTitle: { ...type.bodyStrong, fontSize: 15, color: colors.ink, flexShrink: 1 },
+    workspaceRowTitle: { ...type.bodyStrong, fontSize: 15, color: colors.ink, ...nameWidth },
     workspaceCountText: {
       ...type.caption,
       fontSize: 12,
@@ -276,10 +289,22 @@ export const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       marginHorizontal: spacing.md,
       backgroundColor: colors.card,
-      borderTopColor: colors.separator,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderColor: colors.outline,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderRightWidth: 0,
+      borderBottomWidth: 0,
+      borderLeftWidth: 0,
       overflow: 'hidden',
     },
+    groupedSessionRow: {
+      borderColor: colors.outline,
+      borderLeftWidth: colors.outlineWidth,
+      borderRightWidth: colors.outlineWidth,
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    groupedSessionTop: { borderTopWidth: colors.outlineWidth },
+    groupedSessionBottom: { borderBottomWidth: colors.outlineWidth },
     sessionRowCardTop: {
       marginTop: spacing.xs,
       borderTopWidth: 0,
@@ -292,12 +317,26 @@ export const createStyles = (colors: ThemeColors) =>
       borderBottomRightRadius: radius.xl,
       ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : {}),
     },
-    sessionRowSelected: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth, borderColor: colors.outline },
+    sessionRowSelected: {
+      backgroundColor: colors.primarySoft,
+      ...(colors.outlineWidth > 0
+        ? {
+            borderRightWidth: colors.outlineWidth,
+            borderBottomWidth: colors.outlineWidth,
+            borderLeftWidth: colors.outlineWidth,
+            borderColor: colors.outline,
+          }
+        : {}),
+    },
     sessionRowDragging: {
       backgroundColor: colors.surfaceStrong,
       borderRadius: radius.lg,
-      borderWidth: 1,
+      borderTopWidth: 1,
+      borderRightWidth: 1,
+      borderBottomWidth: 1,
+      borderLeftWidth: 1,
       borderColor: colors.primary,
+      borderTopColor: colors.primary,
       opacity: 0.9,
     },
     dropTargetAbove: {
@@ -322,7 +361,8 @@ export const createStyles = (colors: ThemeColors) =>
       justifyContent: 'center',
       marginHorizontal: spacing.md,
       backgroundColor: colors.card,
-      borderTopColor: colors.separator,
+      borderWidth: colors.outlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderBottomLeftRadius: radius.xl,
       borderBottomRightRadius: radius.xl,
@@ -331,7 +371,7 @@ export const createStyles = (colors: ThemeColors) =>
     showMoreText: { ...type.caption, color: colors.ink, fontWeight: '500' },
 
     pressedBg: { backgroundColor: colors.surfaceStrong },
-    pressedFade: { opacity: 0.72 },
+    pressedFade: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 },
 
     // 浮窗覆盖层：铺满抽屉内容区，作为唯一命中层，避免跨父级层级问题
     popoverLayer: {
@@ -344,8 +384,8 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surface,
       borderRadius: radius.xl,
       padding: spacing.md,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       ...floatingShadow(colors, 'high'),
       zIndex: 1000,
     },
@@ -385,8 +425,8 @@ export const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surface,
       borderRadius: radius.xl,
       padding: spacing.lg,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       ...floatingShadow(colors, 'high'),
     },
     renameModalTitle: {
@@ -403,7 +443,7 @@ export const createStyles = (colors: ThemeColors) =>
       color: colors.ink,
       backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: colors.border,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     renameErrorText: {
       ...type.caption,
@@ -438,7 +478,7 @@ export const createStyles = (colors: ThemeColors) =>
       fontWeight: '600',
     },
     btnDisabled: {
-      opacity: 0.5,
+      opacity: colors.outlineWidth > 0 ? 0.85 : 0.5,
     },
 
     toastContainer: {
@@ -496,8 +536,8 @@ export const createStyles = (colors: ThemeColors) =>
       paddingVertical: spacing.md,
     },
     harnessOptionDivider: {
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: colors.separator,
+      borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     harnessOptionInfo: {
       flex: 1,

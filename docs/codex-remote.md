@@ -97,13 +97,19 @@ Project create、Thread create、rename、archive、restore、prompt、interrupt
 的固定白名单方法。Remote 不能通过反射、任意 method name、process/config 入口或通用文件系统协议
 扩权。
 
-Web 与 Desktop Remote 的审批模式按 Thread 显示 Host 已确认的设置。尚未获知时显示沿用 Host
-设置，不把 `workspace-write` 误报为已有会话的当前值。显式切换需 Host 成功确认，并同步观察者；
-普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取 Host 的
-内存快照，不恢复会话；Host 重启后，尚未再次获知的模式回到未知状态。
+Host 仅将 Codex 已确认的当前权限作为 Thread 的生效设置。显式切换需上游确认，并同步给观察者。
+普通发送和 fork 不重放缓存的 preset，新 Thread 使用 `workspace-write`。纯查看只读取已授权的历史和
+Host 内存快照，不恢复会话。线程卸载后当前权限回到未知，Web 可单独显示上次确认的值。
+这项提示由 Host 在内存中按线程保存，最多 256 项，App Server 重置后清空，不能用于执行或文件授权。
+
+文件预览与执行权限分开。Host 对每次读取和下载分块校验连接及 Thread 工作区，允许按绝对路径
+读取 Host 用户主目录中的普通文件，例如 Downloads 中的图片。工作区和 POSIX 临时目录沿用原有读取范围。
+外部文件拒绝隐藏路径、系统及应用数据目录、常见凭据和密钥文件、受保护存储及符号链接。
+外部列目录和变更订阅仍被拒绝，写入和终端授权不变。
 
 Codex 支持文本 Prompt，以及 Desktop 剪贴板粘贴或 Android 系统图片选择器提供的 PNG、JPEG、WebP、
-GIF 图片 Prompt。图片走受限的加密分块传输。Desktop 普通文件通过专用工作区上传通道写入当前
+GIF 图片 Prompt。长截图按单张总像素（最多 4000 万）和文件大小校验，图片走受限的加密分块传输。
+Desktop 普通文件通过专用工作区上传通道写入当前
 Codex 会话的工作目录，发送时将同一会话的上传回执转换为相对路径引用。上传不会覆盖已有文件。
 外部图片 URL 和由 Client 指定 Host 上传目录的操作不开放。
 
@@ -113,12 +119,12 @@ Harness 日志或第二份 Codex 数据存储。
 
 ## 配置
 
-Codex 默认开启，可在 Remote 的 Agent 后端设置中关闭。保存后热更新该后端，不需要重启整个 DSH。
+Codex 默认关闭。可在 Remote 的 Agent 后端设置中开启。保存后热更新该后端，不需要重启整个 DSH。
 
 ```yaml
 ds-harness-remote:
   codex:
-    enabled: false
+    enabled: true
     binary: codex
 ```
 

@@ -2,6 +2,7 @@ import { imageFrameReceiver } from '@ds-harness-remote/protocol'
 import { isImageBase64 } from './inline-image.js'
 import type {
   AcpAvailableCommand,
+  AcpContextUsage,
   AcpModelSelection,
   AcpSessionModels,
   AcpSessionModes,
@@ -14,6 +15,7 @@ import type {
   AcpSessionArchivedData,
 } from '@ds-harness-remote/protocol'
 import {
+  ACP_FORK_MESSAGE_CAPABILITY,
   ACP_HISTORY_PAGE_CAPABILITY,
   AGENT_ACP_TRANSFER_CHUNK_BYTES,
   MAX_AGENT_ACP_TRANSFER_BYTES,
@@ -25,7 +27,7 @@ const REPLAYABLE_WORKSPACE_READS = new Set<AcpWorkspaceToolCallEndpoint>([
   'workspaceFiles/list', 'workspaceFiles/stat', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/readAll',
 ])
 
-export type AcpAgentBackend = 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | (string & {})
+export type AcpAgentBackend = 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | 'copilot' | (string & {})
 
 /**
  * `session/prompt` blocks until the upstream turn finishes. Keep this well above
@@ -53,7 +55,7 @@ export interface AcpStream {
   close(): Promise<void>
 }
 
-const STRICT_CATALOG_BACKENDS = new Set<string>(['antigravity', 'pi', 'claude', 'hermes', 'kimi'])
+const STRICT_CATALOG_BACKENDS = new Set<string>(['antigravity', 'pi', 'claude', 'hermes', 'kimi', 'copilot'])
 
 /** Shared Web/Android client for the generic Agent ACP domain in Remote. */
 export class AgentAcpClient {
@@ -73,6 +75,10 @@ export class AgentAcpClient {
 
   supportsHistoryPagination(): boolean {
     return this.capabilities.includes(ACP_HISTORY_PAGE_CAPABILITY)
+  }
+
+  supportsMessageFork(): boolean {
+    return this.capabilities.includes(ACP_FORK_MESSAGE_CAPABILITY)
   }
 
   onSessionArchived(handler: (data: AcpSessionArchivedData) => void): () => void {
@@ -164,11 +170,44 @@ export class AgentAcpClient {
     ))
   }
 
-  async forkSession(sessionId: string, backend: AcpAgentBackend, signal?: AbortSignal): Promise<{ sessionId: string }> {
-    const result = await this.call('session/fork', { sessionId, backend }, signal)
+  async forkSession(
+    sessionId: string,
+    backend: AcpAgentBackend,
+    signal?: AbortSignal,
+    options?: { messageId?: string },
+  ): Promise<{ sessionId: string }> {
+    let messageId: string | undefined
+    if (options?.messageId !== undefined) {
+      const trimmed = options.messageId.trim()
+      if (trimmed.length === 0 || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) {
+        throw new RemoteGatewayError('INVALID_MESSAGE', 'ACP session/fork messageId must be a non-empty single-line identifier.')
+      }
+      messageId = trimmed
+    }
+    const result = await this.call('session/fork', {
+      sessionId,
+      backend,
+      ...(messageId !== undefined ? { messageId } : {}),
+    }, signal)
     const forkedId = readString(result, 'sessionId')
     if (forkedId === undefined) throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP session/fork did not return sessionId.')
     return { sessionId: forkedId }
+  }
+
+  async renameSession(
+    sessionId: string,
+    backend: AcpAgentBackend,
+    title: string,
+    signal?: AbortSignal,
+  ): Promise<{ sessionId: string; title: string }> {
+    const trimmed = title.trim()
+    if (!trimmed) throw new RemoteGatewayError('INVALID_MESSAGE', 'The session title must not be empty.')
+    const result = await this.call('dsh/sessionRename', { backend, sessionId, title: trimmed }, signal)
+    const confirmedTitle = readString(result, 'title')
+    if (confirmedTitle === undefined || confirmedTitle.trim().length === 0) {
+      throw new RemoteGatewayError('INVALID_RESPONSE', 'ACP did not confirm the renamed session title.')
+    }
+    return { sessionId: readString(result, 'sessionId') ?? sessionId, title: confirmedTitle }
   }
 
   async createWorkspace(path: string, backend: AcpAgentBackend, title?: string, signal?: AbortSignal): Promise<{ path: string; title?: string }> {
@@ -249,7 +288,7 @@ export class AgentAcpClient {
     backend?: AcpAgentBackend,
     limit?: number,
     signal?: AbortSignal,
-  ): Promise<Array<{ conversationId: string; title: string; createdAt: number; updatedAt: number }>> {
+  ): Promise<Array<{ conversationId: string; title: string; titleOverridden?: boolean; createdAt: number; updatedAt: number }>> {
     const strict = backend !== undefined && STRICT_CATALOG_BACKENDS.has(backend)
     const result = await this.call('dsh/sessionList', {
       path,
@@ -265,6 +304,7 @@ export class AgentAcpClient {
     return isRecord(result) && Array.isArray(result.items) ? result.items as Array<{
       conversationId: string
       title: string
+      titleOverridden?: boolean
       createdAt: number
       updatedAt: number
     }> : []
@@ -290,6 +330,7 @@ export class AgentAcpClient {
     models?: AcpSessionModels
     modes?: AcpSessionModes
     commands?: AcpAvailableCommand[]
+    contextUsage?: AcpContextUsage
     running?: boolean
     hasMore?: boolean
     oldestSeq?: number
@@ -347,12 +388,18 @@ export class AgentAcpClient {
             : []
         ))
       : undefined
+    const contextUsage = isRecord(result.contextUsage)
+      && typeof result.contextUsage.used === 'number' && Number.isFinite(result.contextUsage.used) && result.contextUsage.used >= 0
+      && typeof result.contextUsage.size === 'number' && Number.isFinite(result.contextUsage.size) && result.contextUsage.size > 0
+      ? { used: result.contextUsage.used, size: result.contextUsage.size }
+      : undefined
     return {
       events,
       ...(permissionPreset ? { permissionPreset } : {}),
       ...(models ? { models } : {}),
       ...(modes ? { modes } : {}),
       ...(commands ? { commands } : {}),
+      ...(contextUsage ? { contextUsage } : {}),
       ...(running !== undefined ? { running } : {}),
       ...(hasMore !== undefined ? { hasMore } : {}),
       ...(oldestSeq !== undefined ? { oldestSeq } : {}),

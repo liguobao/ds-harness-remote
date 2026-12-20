@@ -1,4 +1,5 @@
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { Check, MessageSquarePlus, Pencil, Send, Trash2, X } from 'lucide-react-native'
 import type { WorkspaceGitTurnSummary, WorkspaceGitTurnsResult } from '@ds-harness-remote/protocol'
 import { formatDiffLineAnchorLabel, type DiffReviewComment } from '../../lib/unified-diff'
@@ -104,7 +105,7 @@ export function ChangesDrawers({
               )}
             </View>
 
-            <View style={[styles.snippetPreviewBox, { backgroundColor: codeSurfaceColor, borderColor: colors.border }]}>
+            <View style={[styles.snippetPreviewBox, { backgroundColor: codeSurfaceColor, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border }]}>
               {(commentDrawer.mode === 'create' ? commentDrawer.hunkSnippet : commentDrawer.comment.hunkSnippet)
                 .split('\n')
                 .slice(0, 4)
@@ -128,13 +129,12 @@ export function ChangesDrawers({
                 })}
             </View>
 
-            <TextInput
-              selectionColor={colors.selectionBg}
+            <ThemedTextInput
               style={[
                 styles.commentInput,
                 {
                   backgroundColor: colors.background,
-                  borderColor: colors.border,
+                  borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
                   color: colors.ink,
                 },
               ]}
@@ -158,7 +158,7 @@ export function ChangesDrawers({
                   style={({ pressed }) => [
                     styles.secondaryBarButton,
                     { backgroundColor: colors.dangerSoft },
-                    pressed && styles.pressed,
+                    pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                   ]}
                 >
                   <Trash2 size={14} color={colors.danger} />
@@ -176,7 +176,7 @@ export function ChangesDrawers({
                   onPress={onCloseCommentDrawer}
                   style={({ pressed }) => [
                     styles.ghostBarButton,
-                    pressed && styles.pressed,
+                    pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                   ]}
                 >
                   <Text style={[styles.secondaryBarButtonText, { color: colors.muted }]}>
@@ -190,8 +190,8 @@ export function ChangesDrawers({
                   style={({ pressed }) => [
                     styles.primaryBarButton,
                     { backgroundColor: colors.primary },
-                    commentDrawer.body.trim().length === 0 && styles.disabledButton,
-                    pressed && commentDrawer.body.trim().length > 0 && styles.pressed,
+                    commentDrawer.body.trim().length === 0 && [styles.disabledButton, colors.outlineWidth > 0 && { opacity: 0.85 }],
+                    pressed && commentDrawer.body.trim().length > 0 && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                   ]}
                 >
                   <Check size={14} color={onPrimaryColor} />
@@ -227,7 +227,7 @@ export function ChangesDrawers({
                 style={({ pressed }) => [
                   styles.clearDraftButton,
                   { backgroundColor: colors.dangerSoft },
-                  pressed && styles.pressed,
+                  pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                 ]}
               >
                 <Text style={[styles.clearDraftText, { color: colors.danger }]}>
@@ -250,7 +250,7 @@ export function ChangesDrawers({
               key={comment.id}
               style={[
                 styles.draftItemCard,
-                { backgroundColor: colors.background, borderColor: colors.border },
+                { backgroundColor: colors.background, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
               ]}
             >
               <View style={styles.draftItemTop}>
@@ -310,7 +310,7 @@ export function ChangesDrawers({
               style={({ pressed }) => [
                 styles.secondaryBarButton,
                 { backgroundColor: colors.surfaceStrong },
-                pressed && styles.pressed,
+                pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               <MessageSquarePlus size={14} color={colors.ink} />
@@ -327,8 +327,8 @@ export function ChangesDrawers({
               style={({ pressed }) => [
                 styles.primaryBarButton,
                 { backgroundColor: colors.primary },
-                submittingReview && styles.disabledButton,
-                pressed && !submittingReview && styles.pressed,
+                submittingReview && [styles.disabledButton, colors.outlineWidth > 0 && { opacity: 0.85 }],
+                pressed && !submittingReview && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
               ]}
             >
               {submittingReview
@@ -387,7 +387,7 @@ export function ChangesDrawers({
                         borderColor: active ? colors.primary : colors.separator,
                         borderWidth: active ? 1 : StyleSheet.hairlineWidth,
                       },
-                      pressed && styles.pressed,
+                      pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }],
                     ]}
                   >
                     <View style={styles.turnDrawerRowMain}>

@@ -1,0 +1,171 @@
+diff --git a/lib/ice/src/ice.js b/lib/ice/src/ice.js
+index 814782e3f4a6cc1e733549b5d5c36d4e58ec7198..5b4945346cc6b782aac916997b37623f40dcf8d0 100644
+--- a/lib/ice/src/ice.js
++++ b/lib/ice/src/ice.js
+@@ -51,8 +51,7 @@ const tcpProtocol_1 = require("./stun/tcpProtocol");
+ const protocol_2 = require("./turn/protocol");
+ const utils_1 = require("./utils");
+ const log = (0, common_1.debug)("werift-ice : packages/ice/src/ice.ts : log");
+-/** Fallback STUN server when none is configured (constructor / setIceServers). */
+-const DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
++/** No fallback STUN server: none configured means host candidates only. */
+ class Connection {
+     constructor(_iceControlling, options) {
+         Object.defineProperty(this, "_iceControlling", {
+@@ -791,7 +790,7 @@ class Connection {
+      */
+     applyStunTurnServersFromOptions() {
+         this.stunServer =
+-            (0, iceBase_1.validateAddress)(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
++            (0, iceBase_1.validateAddress)(this.options.stunServer);
+         this.turnServer = (0, iceBase_1.validateAddress)(this.options.turnServer);
+     }
+     get iceControlling() {
+diff --git a/lib/ice/src/utils.js b/lib/ice/src/utils.js
+index c6e3b6b941ec9060bdb413675c8e87eb9eb641ea..fed4f51e04bad041e8f1372664cba5dab180feb3 100644
+--- a/lib/ice/src/utils.js
++++ b/lib/ice/src/utils.js
+@@ -46,10 +46,11 @@ const message_1 = require("./stun/message");
+ const protocol_1 = require("./stun/protocol");
+ const logger = (0, common_1.debug)("werift-ice : packages/ice/src/utils.ts");
+ async function getGlobalIp(stunServer, interfaceAddresses) {
++    if (!stunServer) throw new Error("getGlobalIp requires an explicit STUN server");
+     const protocol = new protocol_1.StunProtocol();
+     await protocol.connectionMade(true, undefined, interfaceAddresses);
+     const request = new message_1.Message(const_1.methods.BINDING, const_1.classes.REQUEST);
+-    const [response] = await protocol.request(request, stunServer ?? ["stun.l.google.com", 19302]);
++    const [response] = await protocol.request(request, stunServer);
+     await protocol.close();
+     const address = response.getAttributeValue("XOR-MAPPED-ADDRESS");
+     return address[0];
+diff --git a/lib/index.mjs b/lib/index.mjs
+index 22fe4751597f6f99016108a540cf0c86e4b806ea..98c2efcf821a3e3852f6abfb1936631e453c9f97 100644
+--- a/lib/index.mjs
++++ b/lib/index.mjs
+@@ -12711,12 +12711,13 @@ function selectAddressesFromInterfaces(interfaces, family, options = {}, isLinkL
+ // ../ice/src/utils.ts
+ var logger = debug("werift-ice : packages/ice/src/utils.ts");
+ async function getGlobalIp(stunServer, interfaceAddresses) {
++  if (!stunServer) throw new Error("getGlobalIp requires an explicit STUN server");
+   const protocol = new StunProtocol();
+   await protocol.connectionMade(true, void 0, interfaceAddresses);
+   const request = new Message(1 /* BINDING */, 0 /* REQUEST */);
+   const [response] = await protocol.request(
+     request,
+-    stunServer ?? ["stun.l.google.com", 19302]
++    stunServer
+   );
+   await protocol.close();
+   const address = response.getAttributeValue("XOR-MAPPED-ADDRESS");
+@@ -12755,7 +12756,6 @@ var url2Address = (url) => {
+ 
+ // ../ice/src/ice.ts
+ var log24 = debug("werift-ice : packages/ice/src/ice.ts : log");
+-var DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
+ var Connection = class {
+   constructor(_iceControlling, options) {
+     this._iceControlling = _iceControlling;
+@@ -12916,7 +12916,7 @@ var Connection = class {
+    * default identically.
+    */
+   applyStunTurnServersFromOptions() {
+-    this.stunServer = validateAddress(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
++    this.stunServer = validateAddress(this.options.stunServer);
+     this.turnServer = validateAddress(this.options.turnServer);
+   }
+   get iceControlling() {
+@@ -21559,7 +21559,7 @@ function generateDefaultPeerConfig() {
+     },
+     iceTransportPolicy: "all",
+     iceLite: false,
+-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
++    iceServers: [],
+     icePortRange: void 0,
+     iceInterfaceAddresses: void 0,
+     iceAdditionalHostAddresses: void 0,
+diff --git a/lib/nonstandard/index.mjs b/lib/nonstandard/index.mjs
+index 1296dd8ff2aeddabb0f6faf2481f16e043b2b491..7744641af0e69c2b55278bb732de1759276d6a2b 100644
+--- a/lib/nonstandard/index.mjs
++++ b/lib/nonstandard/index.mjs
+@@ -13425,7 +13425,7 @@ function generateDefaultPeerConfig() {
+     },
+     iceTransportPolicy: "all",
+     iceLite: false,
+-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
++    iceServers: [],
+     icePortRange: void 0,
+     iceInterfaceAddresses: void 0,
+     iceAdditionalHostAddresses: void 0,
+diff --git a/lib/polyfill/dom.mjs b/lib/polyfill/dom.mjs
+index 983b542b81b6dbb0fb50456a1fb2cdf597a8b8fb..9eb63bf0581250af806ec82dcb7fa4632bbc3aa5 100644
+--- a/lib/polyfill/dom.mjs
++++ b/lib/polyfill/dom.mjs
+@@ -12468,7 +12468,6 @@ function getHostAddresses(useIpv4, useIpv6, options = {}) {
+ 
+ // ../ice/src/ice.ts
+ var log25 = debug("werift-ice : packages/ice/src/ice.ts : log");
+-var DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
+ var Connection = class {
+   constructor(_iceControlling, options) {
+     this._iceControlling = _iceControlling;
+@@ -12629,7 +12628,7 @@ var Connection = class {
+    * default identically.
+    */
+   applyStunTurnServersFromOptions() {
+-    this.stunServer = validateAddress(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
++    this.stunServer = validateAddress(this.options.stunServer);
+     this.turnServer = validateAddress(this.options.turnServer);
+   }
+   get iceControlling() {
+@@ -19110,7 +19109,7 @@ function generateDefaultPeerConfig() {
+     },
+     iceTransportPolicy: "all",
+     iceLite: false,
+-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
++    iceServers: [],
+     icePortRange: void 0,
+     iceInterfaceAddresses: void 0,
+     iceAdditionalHostAddresses: void 0,
+diff --git a/lib/polyfill/index.mjs b/lib/polyfill/index.mjs
+index 983b542b81b6dbb0fb50456a1fb2cdf597a8b8fb..9eb63bf0581250af806ec82dcb7fa4632bbc3aa5 100644
+--- a/lib/polyfill/index.mjs
++++ b/lib/polyfill/index.mjs
+@@ -12468,7 +12468,6 @@ function getHostAddresses(useIpv4, useIpv6, options = {}) {
+ 
+ // ../ice/src/ice.ts
+ var log25 = debug("werift-ice : packages/ice/src/ice.ts : log");
+-var DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
+ var Connection = class {
+   constructor(_iceControlling, options) {
+     this._iceControlling = _iceControlling;
+@@ -12629,7 +12628,7 @@ var Connection = class {
+    * default identically.
+    */
+   applyStunTurnServersFromOptions() {
+-    this.stunServer = validateAddress(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
++    this.stunServer = validateAddress(this.options.stunServer);
+     this.turnServer = validateAddress(this.options.turnServer);
+   }
+   get iceControlling() {
+@@ -19110,7 +19109,7 @@ function generateDefaultPeerConfig() {
+     },
+     iceTransportPolicy: "all",
+     iceLite: false,
+-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
++    iceServers: [],
+     icePortRange: void 0,
+     iceInterfaceAddresses: void 0,
+     iceAdditionalHostAddresses: void 0,
+diff --git a/lib/webrtc/src/api/peerConfig.js b/lib/webrtc/src/api/peerConfig.js
+index 002278c4cfb1044dd821023bd9d0873a9d8efecc..2ead437a865a853c8f6f31d7804ba3aaa37c3dc5 100644
+--- a/lib/webrtc/src/api/peerConfig.js
++++ b/lib/webrtc/src/api/peerConfig.js
+@@ -57,7 +57,7 @@ function generateDefaultPeerConfig() {
+         },
+         iceTransportPolicy: "all",
+         iceLite: false,
+-        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
++        iceServers: [],
+         icePortRange: undefined,
+         iceInterfaceAddresses: undefined,
+         iceAdditionalHostAddresses: undefined,

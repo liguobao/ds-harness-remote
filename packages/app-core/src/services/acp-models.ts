@@ -13,7 +13,7 @@ export async function loadAcpModels(client: AgentAcpClient, sessionId: string, b
 export function normalizeAcpModels(result: unknown, backend: ModelBackend): SessionModels | undefined {
   if (!record(result) || !record(result.current) || result.current.provider !== backend
     || typeof result.current.model !== 'string' || !Array.isArray(result.groups)) return undefined
-  const labels: Record<string, string> = { cursor: 'Cursor', claude: 'Claude', pi: 'Pi', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', kimi: 'Kimi' }
+  const labels: Record<string, string> = { cursor: 'Cursor', claude: 'Claude', pi: 'Pi', opencode: 'OpenCode', antigravity: 'Antigravity', hermes: 'Hermes', kimi: 'Kimi', copilot: 'Copilot' }
   const groups = result.groups.flatMap(group => {
     if (!record(group) || group.id !== backend || !Array.isArray(group.models)) return []
     const models = group.models.flatMap(model => {

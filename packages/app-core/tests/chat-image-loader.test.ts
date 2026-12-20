@@ -48,7 +48,12 @@ describe('chat image reads', () => {
         expect(await load({ uri: 'file:///workspace/a%20b.png' }, controller.signal)).toBe(uri)
         expect(workspace).toHaveBeenCalledWith('/workspace/a b.png', controller.signal)
       } },
-      ...['https://example.test/a.png', '//server/a.png', '\\\\server\\a.png', 'file://server/a.png', 'content://phone/a.png', 'data:image/svg+xml;base64,AAAA', '%68ttps%3A%2F%2Fexample.test/a.png', 'x%00.png'].map(value => ({
+      { name: 'Downloads path through the active session', run: async () => {
+        const { load, workspace, controller } = setup()
+        expect(await load({ uri: '/Users/example/Downloads/2MB%20photo.png' }, controller.signal)).toBe(uri)
+        expect(workspace).toHaveBeenCalledWith('/Users/example/Downloads/2MB photo.png', controller.signal)
+      } },
+      ...['file:///home/user/%2e%2e/a.png', '/home/user/../a.png', 'https://example.test/a.png', '//server/a.png', '\\\\server\\a.png', 'file://server/a.png', 'content://phone/a.png', 'data:image/svg+xml;base64,AAAA', '%68ttps%3A%2F%2Fexample.test/a.png', 'x%00.png'].map(value => ({
         name: `reject untrusted source ${value}`, run: async () => {
           const { load, attachment, workspace, controller } = setup()
           await expect(load({ uri: value }, controller.signal)).rejects.toThrow()

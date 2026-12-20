@@ -39,6 +39,7 @@ export interface ClientControlContext {
   readonly openCursorWorkspace: (targetDeviceId: string, workspaceId: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly createCursorWorkspace: (targetDeviceId: string, path: string, signal?: AbortSignal, backend?: string) => Promise<Record<string, unknown>>
   readonly consumeWorkspaceSelection: (selection: RemoteWorkspaceSelection) => Record<string, unknown>
+  readonly ackAttentionUnread: (payload: unknown) => Promise<{ ok: true }>
   readonly activeCodexRemote: () => ConnectedRemote | undefined
   readonly requireLocalCodex: () => Required<Pick<HostAuthorizationControl, "codexCall" | "codexRespond" | "codexOpenStream" | "codexCloseStream">>
   readonly localCodexAvailable: () => boolean
@@ -64,6 +65,7 @@ const BACKEND_DISPLAY_LABELS: ReadonlyMap<string, string> = new Map([
   ['opencode', 'OpenCode'],
   ['claude', 'Claude'],
   ['hermes', 'Hermes'],
+  ['copilot', 'Copilot'],
 ])
 
 async function probeRemoteCodexSupport(context: ClientControlContext, local: boolean): Promise<boolean> {
@@ -165,6 +167,7 @@ function buildWorkspaceHandlers(context: ClientControlContext): readonly Control
       }
       return context.createCursorWorkspace(value.targetDeviceId, value.path, signal, value.backend.trim())
     }],
+    ['attention.ackUnread', (payload) => context.ackAttentionUnread(payload)],
     ['workspace.selection.consume', (payload) => {
       const value = record(payload)
       if (typeof value.targetDeviceId !== 'string' || typeof value.workspaceId !== 'string') {

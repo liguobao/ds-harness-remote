@@ -766,6 +766,31 @@ Plugin Host 的 Harness 业务路由只接受 capability 对应的官方 Typert 
 `permissions.respond`、`connection.ping` 与 `sync.from` 已退出 Plugin 协议，Host 必须返回
 `METHOD_NOT_FOUND`。Android 旧原型不是兼容目标。
 
+Host 本地显式启用 [DSH Go 蜂巢](design/plugin/functional-design.md#dsh-go-蜂巢实验性) 时，已有的
+`harness.remote.call` 和 `harness.remote.stream.open` 分别接受兼容端点 `agentBackends/call` 和
+`agentBackends/watch`。两者使用 `payload.args.request`，由当前连接的兼容层校验，禁转发到任意 Gateway 方法。
+调用结果的业务值为 `{ok:true,result}` 或 `{ok:false,error}`。订阅传 `{node}`，首项 `{v:1,node}`，
+后续项 `{frames}`。客户端经 `op:frames` 发送节点声明、订阅控制和订阅数据。
+DSH Go 的 `sessions` 操作以 Unix 毫秒返回 Codex 会话的 `updatedAt`。转换仅在 Go 兼容层执行，原生 `thread/list` 保留上游时间单位。
+Go 使用 `codex/<threadId>`、`claude/<sessionId>` 或 `acp:<backend>/<sessionId>` 作为会话键。ACP 列表沿用网关的毫秒时间戳。恢复前由网关校验后端、会话及工作区，使用原生 `session/load`，失败时不新建会话。每次重新打开都有独立的 `instanceId` 和订阅地址。`attach` 在当前连接找不到会话时返回 `not-live`，客户端可以调用只读的 `preview` 或发送 `open` 并指定 `target.kind=resume`。预览和恢复都通过当前连接的 `dsh/sessionHistory` 校验访问权限并读取近期文本。预览返回 `{events,hasEarlier}`，恢复时先将历史事件写入连接内的订阅流，不重发消息、工具调用或审批。
+审批请求 `permission` 使用 `{key,requestId,decision}`。单次决定的 `kind` 为 `allow-once` 或 `reject`，可选的 `optionId` 必须匹配当前请求提供的同名选项。拒绝时可带 `message`。
+蜂巢的 `ask-answer {key,ask,option,text?}` 与聊天卡片共享同一待审批项。两者只有一次响应机会，客户端不能指定上游选项 ID。拒绝说明不转交后端。
+本机 ACP 的 `open`、`mode`、`room-open.modes` 和 `room-seat-mode` 可显式选择 `bypassPermissions`。该模式仅在当前连接的指定会话生效，允许在运行中启用或撤回。
+会话能力和蜂巢索引用 `syntheticBypass` 标记，`mode.changed` 和 `mode` 回执用 `synthetic` 标记。插件对当前及后续可识别的普通工具请求逐条选择唯一的 `allow_once`，排除计划与问答。对已自动批准的请求再次选择单次允许只返回 `{already:"allowed"}`，不重发审批。
+本机 DSH 也支持 `bypassPermissions`。仅在蜂巢请求 ID 与本轮用户消息匹配且 `approval/asked` 与当前连接的 `approval/request` 对应同一工具及调用 ID 时，插件才通过 `$events/result` 单次答复 `allowed-once`。用户问答和其他调用者的请求保持原样。
+本机 Codex 支持 `auto` 和 `full-access`。建群时若明确选择完全访问，`thread/start` 必须同时确认关闭沙箱及免审批，否则不发送开场消息。席位切换也需要 Codex 确认。
+建群请求 `room-open` 的 `agents` 和可选的 `first` 各限 1 至 16 项，`modes` 按所选成员的完整地址指定初始权限。
+仅群主连接可通过 `room-seat-mode {room,seat,mode}` 修改本机成员权限，切换原生模式须等待成员空闲。群记录用 `seat.mode` 表示初始模式，
+用 `seatMode {seat,mode}` 通知已生效的切换。外部成员限默认模式，不能通过群记录发起切换。
+未指定 `first` 且未开启 `each` 时，只有第一个席位开场。显式指定地址会选中所有同地址席位。开场分派后返回 `{room}`，个别发送失败通过群记录 `trouble` 报告，不自动重发。
+`room-stop {room}` 暂停，`room-delete {room}` 释放当前连接的群成员，群记录和索引发布 `deleted: true`。删除标记仅在当前连接内有界保留，不删除后端会话历史。
+`room-seat-remove {room,seat}` 和 `room-seat-rebind {room,seat,agent?,session?,cwd?,mode?}` 分别发布 `seatRemove` 和 `seatRebind`。重绑本机席位时须空闲，指定的历史会话键必须匹配目标后端且未在本连接打开。外部成员不接受会话键或提权。
+同一会话的自动审批串行提交，每次仅允许一次，撤销或失败后停止后续自动审批，不重试结果未知的决定。
+跨设备时，Host 仅跟随当前手机声明的邻居索引和本机已邀请该设备的群。邻居身份由手机转述，不作为授权依据。
+群数据只接收对应成员的回复、错误和匹配当前分派版本的任务结果或进度，按记录 ID 去重。
+转发帧不能作为群主命令，不能触发本机任务、权限变更或审批。
+流关闭后原节点的读者失效。混合读写端点不自动重试。未启用时两个端点均拒绝。外层 RPC 和加密协议不变。
+
 Harness Remote 固定白名单允许官方 CoT 翻译插件的 `cotTranslation/limits` 与
 `cotTranslation/translate` unary 调用；不开放该命名空间的其他方法或 stream。
 Host 必须启用对应官方插件，原生 Gateway 的不可用或翻译失败结果原样返回。
@@ -1388,8 +1413,10 @@ Harness `0.1.6-alpha.2` 原生侧栏通过现有 `harness.remote.*` carrier 传�
 `officeKit/generation|render`、`officeToPdf/generation|render`。Host 官方 Session lookup、组合文件系统、分页与大小限制继续生效。
 Remote Host 对所有原生 Harness 版本的 `workspaceFiles/list` / `workspaceFiles/changes` 统一以物理工作区为边界，仅转发解析到工作区内的规范路径（包括 Harness 0.2.3-alpha.3 起上游目录树可跟随外部链接的场景，以及旧版 Host 忽略非目录目标边界的场景）。原生 `workspaceFiles/read*`（含 `readRelated`）、`stat`
 与非消息附件的 `officeKit/render` / `officeToPdf/render` 可读取会话工作区中的普通文件。POSIX Host 还允许按绝对路径读取 `/tmp` 中的文件（macOS 也接受 `/private/tmp`）。
-原生 DSH 会话选用 `danger-full-access` 且 Host 为该预设配置了完整文件访问权限时，预览和下载也接受其他本地目录的绝对文件路径。
-Host 在读取这些文件及处理每个原文件下载块时重新查询会话权限，迁移缓存不能授权。各入口沿用原有大小限制。
+原生 Harness、ACP 和 Codex 的文件只读权限独立于执行预设。Web 和 App 使用当前会话请求预览或下载，由 Host 校验授权。
+已授权连接可按明确的绝对路径读取 Host 用户主目录中的普通文件。工作区外的读取范围限于该主目录和上述 POSIX 临时目录，
+拒绝隐藏路径、系统和应用数据目录、常见凭据和密钥、受保护存储及符号链接。目录列表、变更订阅、写入和终端仍受原工作区约束。
+Host 在每次文件读取和原文件下载分块时重新校验会话、工作区和路径。各入口沿用原有大小限制。
 路径包含性以 `realpath` 后的规范根目录计算。当 Host 尚未迁移或已迁移包名时，桥接层仅在收到 `gateway/invocation-unavailable` 时在 `officeKit/*` 与 `officeToPdf/*` 之间做只读回退。拒绝结果可在
 `rpc.error.details.reason` 中携带稳定的安全分类（`scope-missing`、`authority-unavailable`、`root-invalid`、
 `outside-root`、`symlink`、`not-regular-file`、`not-found`、`too-large`、`io`），不得包含路径、文件名、
@@ -1401,8 +1428,11 @@ Host 仅接受同一加密连接上通过官方 `session/follow` 或 `session/pa
 
 对 `codex:<threadId>` scope，Host 使用 CodeX thread 当前 `cwd` 作为独立根目录，并与 ACP 会话一样允许显式读取 POSIX /tmp 内的文件；
 该映射不改变 Harness Session 的既有工作区权限。CodeX 终端同样按 thread 建立独立 context。
-ACP 会话显式选用 `danger-full-access` 且 Host 启用完整文件访问预设时，当前会话的拥有连接可按绝对路径读取工作区外的普通文件。CodeX 同样仅在 Host 已从 App Server 确认当前 Thread 为该预设时允许读取。
-Host 每次读取和分块下载都重查会话权限，目录列表、变更订阅和终端仍使用会话工作区。
+ACP 和 Codex 通过当前连接及会话归属校验后，适用上述只读规则。预览无需恢复线程或切换执行预设。
+
+Codex `dsh/sessionHistory` 的 `permissionPreset` 为当前已确认的权限，未知时为 `null`。
+此时可附带只用于展示的 `lastConfirmedPermissionPreset`（`workspace-write` 或 `danger-full-access`）。
+客户端不得将提示视为当前权限、用于授权或作为下一轮的参数。旧 Host 可省略这些字段。
 
 `terminal.enabled` 默认 true。Host 本地开关切换即保存并更新拦截，在后续加密 capability 探测中宣告 `harness.terminal.v1`。
 只允许 unary `terminal/environment|shells|list|create|write|resize|rename|close` 与 stream
@@ -1471,7 +1501,7 @@ HTTP 请求/响应和 WS 消息在端到端加密通道中传输，Relay 只处�
 
 Agent ACP 是现有 Remote Plugin 内部的通用业务面（见 #65），不是第二个 Plugin，也不是
 Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cursor / Antigravity / Pi
-以及 OpenCode / Claude / Hermes / Kimi adapter 的启用、command、args 与 cwd；旧 `cursor.enabled` / `cursor.binary` 仅兼容 Cursor。
+以及 OpenCode / Claude / Hermes / Kimi / Copilot adapter 的启用、command、args 与 cwd；旧 `cursor.enabled` / `cursor.binary` 仅兼容 Cursor。
 `agent.acp.v1`、`agent.acp.transfer.v1` 与 `agent.acp.<backend>.v1` 表示启用且已实现的协议；
 实际就绪状态见 `workspaceTypes.available`，后台初始化不得阻塞 Harness Remote。
 现有 `harness.api.*` / `harness.remote.*` 和 `codex.app.*` 的线协议、路由与能力不受影响。
@@ -1493,7 +1523,13 @@ Codex 专用 API。Host 通过 `acp.enabled` 和 `acp.backends` 独立配置 Cur
 读取不得取得或转移 live session owner。Pi / Claude / OpenCode 使用独立 history reader，
 不向 live stream 重放历史。`session/load`、Prompt、cancel、模型切换、审批和工具的既有
 归属与权限检查保持不变。若上游回放提供模型目录，响应可附带 `models`，其结构与
-`dsh/sessionModels` 响应一致。
+`dsh/sessionModels` 响应一致；若上游回放提供 `usage_update`，响应可附带 `contextUsage: { used, size }`。
+主交互进程在后端宣告 `sessionCapabilities.resume` 时可内部改用 `session/resume` 恢复会话（不重放历史），
+独立历史 reader 仍始终调用 `session/load`；`AntigravityNativeAcpClient` 采用延迟鉴权确认（`deferAuthConfirmation`），
+在真实会话调用成功或返回鉴权错误前保持 `authStatus: "unknown"`。
+Host 声明 `agent.acp.fork.message.v1` 时，`session/fork` 支持可选参数 `messageId`（1–256 字符非空且不含 `\r\n\0`）：
+`antigravity` 后端将其映射为上游 `_meta.jetbrains.air.fork.messageId` 精确按轮次分叉；不支持的后端收到 `messageId`
+时必须 fail-closed 返回 `METHOD_NOT_ALLOWED`，不得静默退回整会话分叉。
 
 OpenCode 原生归档要求 `agent.acp.opencode.archive.v1`。`dsh/sessionArchive` 的严格参数
 为 `{ backend: "opencode", sessionId: nativeId }`，不接受 Client cwd、URL 或附加 payload。
@@ -1651,8 +1687,8 @@ preset，Host 仍必须重新映射为 canonical 策略，不能接受 Client �
 CodeX App Server 可把 `turn/start` 的部分配置覆盖作为同一 Thread 后续 turn 的默认值；Remote 可从
 `thread/start|resume|fork` 响应或 `thread/settings/updated` 事件里的有效 `approvalPolicy` 与
 `sandbox/sandboxPolicy` 反推上述两个固定 preset。`thread/list` / `thread/read` 的 `Thread` 元数据本身
-不携带该设置，所以 Android Client 仍可以把用户显式选择的 CodeX preset 作为本地 UI 偏好，按 Host
-设备与 Thread 维度保存，并在之后需要显式覆盖时继续提交同一个 preset。
+不携带该设置。Android 和 iOS 只保存新对话默认权限，不再保存或回填单个 Thread 的旧权限。已有对话
+以 Host 历史快照和实时设置为准，未确认时显示沿用 Host 设置。
 
 Web 与 Desktop Remote 的审批控件按 Thread 回显 Host 已确认的 preset，不能把客户端默认值或
 同工作区其它 Thread 的选择当成当前策略。`dsh/sessionHistory` 可附带
@@ -1754,7 +1790,7 @@ resume；如果 App Server 因 Thread 已在本进程加载而拒绝重复 resum
 | Harness Session V3 | 原生 Session ID | 当前已认证官方 Peer 的 `session/list` 中，精确匹配可见会话的绝对 `cwd` |
 | CodeX | `codex:<threadId>` | CodeX 领域验证过的 Thread workspace |
 | Antigravity | `acp:<nativeSessionId>` | ACP 领域已记录的同一 backend/session 的可信 `cwd` |
-| 其他已启用 ACP 后端（含 Cursor、Pi、OpenCode、Claude、Hermes、Kimi） | 后端 ID 加 `:` 和原生会话 ID | ACP 领域已记录的同一 backend/session 的可信 `cwd` |
+| 其他已启用 ACP 后端（含 Cursor、Pi、OpenCode、Claude、Hermes、Kimi、Copilot） | 后端 ID 加 `:` 和原生会话 ID | ACP 领域已记录的同一 backend/session 的可信 `cwd` |
 
 ACP 同时要求调用连接的 peer 仍有效、backend 可用、session owner 匹配；拥有者断开后，
 按已有 ACP 规则重新取得会话归属。Harness 旧 carrier、未知或不可见会话、缺失绝对目录、
@@ -2223,7 +2259,7 @@ resolved by the Host; they are never looked up as Harness agents. The Host obtai
 the current CodeX thread `cwd`, creates an independent workspace-file scope and
 terminal context per thread, and applies the same path normalization, realpath,
 symlink, size, terminal ownership, and Remote settings checks as Harness sessions.
-A CodeX scope cannot access paths outside that thread's `cwd`; invalid, ended, or
+CodeX directory and terminal scopes stay within the thread workspace. Authorized sessions can also read ordinary files by absolute path under the Host user’s home and POSIX temporary directory, subject to the protected path checks, independently of execution permissions. Invalid, ended, or
 cwd-less threads return stable `CODEX_SESSION_INVALID`, `CODEX_THREAD_UNAVAILABLE`,
 or `CODEX_WORKSPACE_UNAVAILABLE` errors. Server transport only forwards encrypted
 RPC and does not perform this mapping or authorization.
@@ -2291,14 +2327,14 @@ allowlist，也不提供文件写入能力。
 ### ACP shared workspace tools and live AGY models
 
 `agent.acp.workspace-files.v1` enables readonly workspace files. `agent.acp.terminal.v1`
-is advertised only while the Host Remote terminal setting is enabled. These shared workspace tools cover the implemented ACP backends, including Cursor, Antigravity, Pi, OpenCode, Claude, Hermes and Kimi; session scope is supplied by the backend, never a client cwd.
+is advertised only while the Host Remote terminal setting is enabled. These shared workspace tools cover the implemented ACP backends, including Cursor, Antigravity, Pi, OpenCode, Claude, Hermes, Kimi and Copilot; session scope is supplied by the backend, never a client cwd.
 `agent.acp.antigravity.models.v1` enables the live installed AGY model catalog and
 confirmed per-conversation model/effort selection. Remote versions below `0.5.0`
 continue to ignore `workspaceTypes`; newer clients require these optional capabilities.
 
 - `agent.acp.call` method `dsh/toolCall` takes `{sessionId,backend,endpoint,args}`.
   `sessionId` is the native ID; every scope in `args` must equal its UI ID
-  (the matching backend prefix, such as `cursor:<nativeId>`, `acp:<nativeId>`, `claude:<nativeId>`, `hermes:<nativeId>` or `kimi:<nativeId>`). The fixed unary endpoints are
+  (the matching backend prefix, such as `cursor:<nativeId>`, `acp:<nativeId>`, `claude:<nativeId>`, `hermes:<nativeId>`, `kimi:<nativeId>` or `copilot:<nativeId>`). The fixed unary endpoints are
   `workspaceFiles/list|stat|read|readBytes|readAll` and
   `terminal/environment|shells|list|create|write|resize|rename|close`.
 - `agent.acp.stream.open` accepts an optional `tool:{backend,endpoint,args}` with
@@ -2334,15 +2370,16 @@ continue to ignore `workspaceTypes`; newer clients require these optional capabi
   earlier replies after a model change. AGY transcripts without model metadata
   must not be assigned a fabricated historical model.
 
-ACP model selection also accepts `backend:"cursor"|"claude"|"pi"|"opencode"|"hermes"|"kimi"` through the same
+ACP model selection also accepts `backend:"cursor"|"claude"|"pi"|"opencode"|"hermes"|"kimi"|"copilot"` through the same
 `dsh/sessionModels` / `dsh/selectModel` envelope, alongside `dsh/sessionModes` / `session/set_mode` (using upstream
 `session/set_mode` or `mode` `configOptions`). Pi uses its wrapper's reported
-model/thinking options. Cursor, Claude, OpenCode, Hermes and Kimi use the session's `configOptions` (including
+model/thinking options. Cursor, Claude, OpenCode, Hermes, Kimi and Copilot use the session's `configOptions` (including
 grouped model choices), or legacy `models.availableModels`; no static catalog
 is advertised. The Host loads saved sessions only with catalog-validated cwd,
 deduplicates live loads, and excludes history replay from live streams.
-Cursor, Claude, OpenCode, Hermes and Kimi changes use upstream `session/set_config_option` keys `model`
+Cursor, Claude, OpenCode, Hermes, Kimi and Copilot changes use upstream `session/set_config_option` keys `model`
 and `effort` / `thinking` (`thought_level` category), or legacy `session/set_model` when only legacy models are reported.
+Copilot filters out `#autopilot` / `autopilot` modes on `session/new`, `session/load`, `session/fork`, `dsh/sessionModes`, and `session/set_mode`.
 These upstream methods are not exposed as generic Remote RPC. Selection is
 per session, rejected during prompts/another change, and acknowledged only
 after upstream success; modern config responses/updates must confirm the value.

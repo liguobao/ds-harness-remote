@@ -1,6 +1,8 @@
+import { BusySendActions, type BusyActions } from './busy-send-actions'
 import { ArrowUp, CircleStop } from 'lucide-react-native'
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../../locales/i18n'
 import type { RemoteSession } from '../../types'
@@ -15,6 +17,7 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { type ComposerInputBridge } from './composer'
 import { useComposerDraftMirror } from './composer-input-mirror'
 import { ComposerQuoteList } from './composer-quote-list'
+import { resolveHardwareEnterAction, useHardwareEnterSend } from './hardware-enter'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -29,6 +32,7 @@ const BACKEND_CHAT_TEXT_KEYS: Partial<Record<string, BackendChatTextKeys>> & { h
   claude: { generating: 'claudeGenerating', messageLabel: 'claudeMessageLabel', placeholder: 'claudePlaceholder', policyHint: 'claudePolicyHint' },
   hermes: { generating: 'hermesGenerating', messageLabel: 'hermesMessageLabel', placeholder: 'hermesPlaceholder', policyHint: 'hermesPolicyHint' },
   kimi: { generating: 'kimiGenerating', messageLabel: 'kimiMessageLabel', placeholder: 'kimiPlaceholder', policyHint: 'kimiPolicyHint' },
+  copilot: { generating: 'copilotGenerating', messageLabel: 'copilotMessageLabel', placeholder: 'copilotPlaceholder', policyHint: 'copilotPolicyHint' },
   opencode: { generating: 'opencodeGenerating', messageLabel: 'opencodeMessageLabel', placeholder: 'opencodePlaceholder', policyHint: 'opencodePolicyHint' },
   pi: { generating: 'piGenerating', messageLabel: 'piMessageLabel', placeholder: 'piPlaceholder', policyHint: 'piPolicyHint' },
   antigravity: { generating: 'antigravityGenerating', messageLabel: 'antigravityMessageLabel', placeholder: 'antigravityPlaceholder', policyHint: 'antigravityPolicyHint' },
@@ -50,6 +54,7 @@ export type ExpandedComposerProps = {
   stopping: boolean
   sending?: boolean
   sendDisabled: boolean
+  busyActions?: BusyActions
   onSubmit: () => void
   onStop: () => void
 }
@@ -80,10 +85,12 @@ function ExpandedComposerContent({
   stopping,
   sending = false,
   sendDisabled,
+  busyActions,
   onSubmit,
   onStop,
 }: ExpandedComposerProps & { onExitComplete: () => void }) {
   const { colors } = useTheme()
+  const focus = useInputFocus({ cursorColor: colors.accent })
   const styles = useThemedStyles(createStyles)
   const insets = useSafeAreaInsets()
   // Same display mirror as the inline composer: the store round-trip can
@@ -100,6 +107,51 @@ function ExpandedComposerContent({
   const reduceMotion = useReduceMotion()
   const [mounted, setMounted] = useState(visible)
   const entrance = useRef(new Animated.Value(visible ? 1 : 0)).current
+  const inputRef = useRef<TextInput | null>(null)
+  const dual = busyActions !== undefined && hasContent && !sending
+  const hardwareEnterActionRef = useRef({
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  })
+  hardwareEnterActionRef.current = {
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  }
+  const hardwareEnter = useHardwareEnterSend({
+    inputRef,
+    enabled: visible,
+    onTrigger: () => {
+      const state = hardwareEnterActionRef.current
+      const action = resolveHardwareEnterAction({
+        editable: state.visible,
+        sendDisabled: state.sendDisabled,
+        sending: state.sending,
+        stopping: state.stopping,
+        busyActionsActive: state.dual,
+      })
+      if (action === 'ignore') return
+      if (action === 'busy-preferred' && state.busyActions) {
+        void state.busyActions.submit(state.busyActions.preferred).then(sent => {
+          if (sent) state.onClose()
+        })
+        return
+      }
+      state.onSubmit()
+      state.onClose()
+    },
+  })
 
   useEffect(() => {
     if (visible) {
@@ -183,8 +235,9 @@ function ExpandedComposerContent({
           </View>
         )}
 
-        <View style={styles.expandedInputContainer}>
+        <View style={[styles.expandedInputContainer, focus.frameStyle]}>
           <TextInput
+            ref={inputRef}
             accessibilityLabel={resolvedLabel}
             style={styles.expandedTextInput}
             value={showTokenHighlight ? undefined : localDraft}
@@ -195,13 +248,20 @@ function ExpandedComposerContent({
             placeholderTextColor={colors.muted}
             multiline
             autoFocus
-            selectionColor={colors.selectionBg}
-            cursorColor={colors.accent}
+            {...focus.inputProps}
+            onFocus={event => {
+              focus.inputProps.onFocus?.(event)
+              hardwareEnter.onFocus()
+            }}
+            onBlur={event => {
+              focus.inputProps.onBlur?.(event)
+              hardwareEnter.onBlur()
+            }}
           >
             {showTokenHighlight ? (
               <Text>
                 {draftSegments.map((segment, index) => (
-                  <Text key={index} style={{ color: segment.token ? colors.primary : colors.ink }}>
+                  <Text key={index} style={segment.token ? styles.draftReference : styles.draftText}>
                     {segment.text}
                   </Text>
                 ))}
@@ -210,8 +270,8 @@ function ExpandedComposerContent({
           </TextInput>
         </View>
 
-        <View style={styles.expandedFooter}>
-          {replyActive && !hasContent && !sending ? (
+        <View style={[styles.expandedFooter, busyActions && styles.busySendTrailing]}>
+          {replyActive && (!hasContent || busyActions) && !sending && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.stop}
@@ -221,7 +281,7 @@ function ExpandedComposerContent({
                 triggerLightHaptic()
                 onStop()
               }}
-              style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed, stopping && styles.sendDisabled]}
+              style={({ pressed }) => [styles.stopButton, pressed && !stopping && styles.stopPressed]}
             >
               {stopping ? (
                 <ActivityIndicator size="small" color={colors.onInverse} />
@@ -229,7 +289,10 @@ function ExpandedComposerContent({
                 <CircleStop size={20} color={colors.onInverse} />
               )}
             </Pressable>
-          ) : (
+          )}
+          {busyActions && hasContent && !sending ? (
+            <BusySendActions actions={busyActions} disabled={sendDisabled || stopping} onClose={onClose} />
+          ) : (!replyActive || hasContent || sending) && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={strings.chat.send}

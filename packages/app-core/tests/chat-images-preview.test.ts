@@ -79,6 +79,8 @@ describe('chat images and attachment preview (Issue #159)', () => {
       expect(limits?.maxImagesPerMessage).toBe(4)
       expect(limits?.mediaTypes).toContain('image/png')
     }
+    const copilotSession = createAcpSession({ backend: 'copilot', acpSessionId: 'copilot-1', cwd: '/work' })
+    expect(sessionImageLimits(copilotSession)).toBeUndefined()
   })
 
   it('preserves images in assistant messages in foldHistory', () => {

@@ -529,6 +529,7 @@ describe('sessionToolsError workspace git codes', () => {
     applyLanguagePreference('zh-CN')
     try {
       const globalGitCases = [
+        ['WORKSPACE_PATH_DENIED', strings.tools.accessDenied],
         ['WORKSPACE_GIT_UNAVAILABLE', strings.tools.changesGitUnavailable],
         ['WORKSPACE_GIT_UNSAFE_REPO', strings.tools.changesUnsafeRepo],
       ] as const
@@ -539,7 +540,6 @@ describe('sessionToolsError workspace git codes', () => {
       }
       const changesOnlyCases = [
         ['WORKSPACE_UNAVAILABLE', strings.tools.changesWorkspaceUnavailable],
-        ['WORKSPACE_PATH_DENIED', strings.tools.accessDenied],
         ['RATE_LIMITED', strings.tools.changesRateLimited],
       ] as const
       for (const [code, expected] of changesOnlyCases) {

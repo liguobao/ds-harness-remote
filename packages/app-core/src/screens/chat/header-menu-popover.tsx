@@ -406,13 +406,13 @@ const createStyles = (colors: ThemeColors) =>
     },
     cardLight: {
       backgroundColor: colors.elevated,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
     },
     cardDark: {
       backgroundColor: colors.elevated,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.border,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
     },
     captionWrap: {
       paddingHorizontal: 14,
@@ -443,7 +443,7 @@ const createStyles = (colors: ThemeColors) =>
       backgroundColor: colors.surfaceStrong,
     },
     rowDisabled: {
-      opacity: 0.4,
+      opacity: colors.outlineWidth > 0 ? 0.8 : 0.4,
     },
     rowLabel: {
       flex: 1,

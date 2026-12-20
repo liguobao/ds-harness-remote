@@ -17,6 +17,7 @@ import type {
 } from '../types'
 import { foldHistory, imageDataUri } from '../state/event-reducer'
 import { commandDescription, isCommandTool } from '../lib/command-description'
+import { strings } from '../locales/i18n'
 import { createNativeRpcId } from './rpc-id'
 import { insertTerminalLocalMessages, isSettledEphemeralInteraction, isTerminalLocalMessage } from '../state/message-helpers'
 
@@ -58,11 +59,20 @@ export function acpPermissionsValue(currentValue = 'workspace-write') {
   }
 }
 
+const OPENCODE_DEFAULT_TITLE = /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+export function normalizeAcpNativeTitle(backend: AgentBackend | undefined, title: string | undefined): string | undefined {
+  const next = title?.trim()
+  if (!next || next === 'Untitled Session' || (backend === 'opencode' && OPENCODE_DEFAULT_TITLE.test(next))) return undefined
+  return next
+}
+
 export function createAcpSession(input: {
   backend: AcpManagedBackend
   acpSessionId: string
   cwd?: string
   title?: string
+  titleOverridden?: boolean
 }): RemoteSession {
   const supportsImages = input.backend === 'antigravity' || input.backend === 'hermes' || input.backend === 'kimi'
   return {
@@ -73,6 +83,7 @@ export function createAcpSession(input: {
     running: false,
     blank: input.title === undefined,
     ...(input.title === undefined ? {} : { title: input.title }),
+    ...(input.titleOverridden ? { titleOverridden: true } : {}),
     ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
     projections: {
       values: {
@@ -101,6 +112,7 @@ export const ACP_BUILT_IN_BACKENDS = [
   'claude',
   'hermes',
   'kimi',
+  'copilot',
 ] as const
 
 export async function readAcpHistory(
@@ -114,6 +126,7 @@ export async function readAcpHistory(
   models?: unknown
   modes?: { currentModeId?: string; availableModes?: Array<{ id: string; name?: string; description?: string }> }
   availableCommands?: Array<{ name: string; description?: string; input?: { hint?: string } }>
+  contextUsage?: { used: number; size: number }
   permissionPreset?: string
   running?: boolean
   hasMore?: boolean
@@ -131,6 +144,7 @@ export async function readAcpHistory(
       ...(details.models !== undefined ? { models: details.models } : {}),
       ...(details.modes !== undefined ? { modes: details.modes } : {}),
       ...(details.commands !== undefined ? { availableCommands: details.commands } : {}),
+      ...(details.contextUsage !== undefined ? { contextUsage: details.contextUsage } : {}),
       ...(details.permissionPreset !== undefined ? { permissionPreset: details.permissionPreset } : {}),
       ...(details.running !== undefined ? { running: details.running } : {}),
       ...(details.hasMore !== undefined ? { hasMore: details.hasMore } : {}),
@@ -581,12 +595,14 @@ export function mergeAcpHistoryAndLive(history: ChatItem[], live: ChatItem[]): C
           const preserveImages = previous.images !== undefined && previous.images.length > 0
             && (item.images === undefined || !item.images.some(img => img.attachmentId !== undefined || img.uri?.startsWith('data:')))
           const mergedFiles = item.files !== undefined && item.files.length > 0 ? item.files : previous.files
-          if (preserveImages || mergedFiles !== item.files) {
+          const mergedAcpMessageId = item.acpMessageId ?? previous.acpMessageId
+          if (preserveImages || mergedFiles !== item.files || mergedAcpMessageId !== item.acpMessageId) {
             return {
               ...item,
               ...(nativeTime === undefined ? {} : { nativeTime }),
               ...(preserveImages ? { images: previous.images } : {}),
               ...(mergedFiles === undefined ? {} : { files: mergedFiles }),
+              ...(mergedAcpMessageId === undefined ? {} : { acpMessageId: mergedAcpMessageId }),
             }
           }
         }
@@ -624,8 +640,9 @@ function applySessionUpdate(messages: ChatItem[], sessionId: string, params: Rec
   if (thought || kind === 'agent_message_chunk' || kind === 'agent_message') {
     const text = extractText(update) ?? ''
     const images = thought ? [] : inlineImages(acpReplyImages(update))
+    const acpMessageId = sanitizeAcpMessageId(update.messageId)
     if (!text && !images.length) return messages
-    return appendAssistantDelta(messages, sessionId, text, thought, images)
+    return appendAssistantDelta(messages, sessionId, text, thought, images, acpMessageId)
   }
   if (kind === 'prompt_completed' || kind === 'prompt_failed') {
     let next = messages
@@ -873,11 +890,17 @@ function upsertApproval(
     : method === 'cursor/ask_question'
       ? (stringValue(params.title) ?? 'question')
       : (stringValue(params.toolName) ?? stringValue(toolCall.title) ?? 'permission')
-  const reason = method === 'cursor/create_plan'
+  const autoReviewNotice = method === 'session/request_permission'
+    ? extractAcpAutoReviewNotice(params, toolCall)
+    : undefined
+  const baseReason = method === 'cursor/create_plan'
     ? [stringValue(params.overview), stringValue(params.plan)].filter(Boolean).join('\n\n') || undefined
     : method === 'cursor/ask_question'
       ? summarizeQuestions(params)
-      : boundedDetail(stringValue(params.reason) ?? stringValue(rawInput.message) ?? toolCall.rawInput)
+      : (formatAcpApprovalDiff(toolCall) ?? boundedDetail(stringValue(params.reason) ?? stringValue(rawInput.message) ?? toolCall.rawInput))
+  const reason = autoReviewNotice !== undefined
+    ? (baseReason !== undefined ? `${autoReviewNotice}\n\n${baseReason}` : autoReviewNotice).slice(0, 16_000)
+    : baseReason
   const item: ApprovalActivity = {
     kind: 'approval',
     id,
@@ -907,16 +930,32 @@ function inlineImages(blocks: Record<string, unknown>[]): ChatImage[] {
   })
 }
 
-function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: string, thought: boolean, images: ChatImage[]): ChatItem[] {
+function appendAssistantDelta(
+  messages: ChatItem[],
+  sessionId: string,
+  delta: string,
+  thought: boolean,
+  images: ChatImage[],
+  acpMessageId?: string,
+): ChatItem[] {
   const index = messages.findLastIndex(isStreamingAcpAssistant)
   if (index >= 0 && index === messages.length - 1) {
     const current = messages[index] as ChatMessage
+    const nextMessageId = acpMessageId ?? current.acpMessageId
     const copy = messages.slice()
     copy[index] = thought
-      ? { ...current, reasoning: (current.reasoning ?? '') + delta, streamingPhase: current.text ? 'text' : 'reasoning' }
+      ? {
+          ...current,
+          reasoning: (current.reasoning ?? '') + delta,
+          streamingPhase: current.text ? 'text' : 'reasoning',
+          ...(nextMessageId === undefined ? {} : { acpMessageId: nextMessageId }),
+        }
       : {
-          ...current, text: current.text + delta, streamingPhase: 'text',
+          ...current,
+          text: current.text + delta,
+          streamingPhase: 'text',
           ...(images.length ? { images: [...(current.images ?? []), ...images] } : {}),
+          ...(nextMessageId === undefined ? {} : { acpMessageId: nextMessageId }),
         }
     return copy
   }
@@ -930,6 +969,7 @@ function appendAssistantDelta(messages: ChatItem[], sessionId: string, delta: st
     role: 'assistant',
     turn: acpTurn(messages),
     text: thought ? '' : delta,
+    ...(acpMessageId === undefined ? {} : { acpMessageId }),
     ...(images.length ? { images } : {}),
     ...(thought ? { reasoning: delta } : {}),
     createdAt: Date.now(),
@@ -997,6 +1037,77 @@ function boundedDetail(value: unknown): string | undefined {
   } catch { return undefined }
 }
 
+function formatDiffBlock(item: Record<string, unknown>): string | undefined {
+  if (
+    item.type !== 'diff'
+    || typeof item.path !== 'string'
+    || typeof item.newText !== 'string'
+    || (item.oldText !== null && item.oldText !== undefined && typeof item.oldText !== 'string')
+  ) {
+    return undefined
+  }
+  return `File: ${item.path}\n--- before\n${item.oldText ?? ''}\n+++ after\n${item.newText}`
+}
+
+function formatAcpApprovalDiff(toolCall: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(toolCall.content)) return undefined
+  const limit = 16_000
+  let combined = ''
+  for (const entry of toolCall.content) {
+    if (!isRecord(entry)) continue
+    const formatted = formatDiffBlock(entry)
+    if (formatted === undefined) continue
+    const piece = combined.length > 0 ? `\n\n${formatted}` : formatted
+    const remaining = limit - combined.length
+    if (remaining <= 0) break
+    combined += piece.length > remaining ? piece.slice(0, remaining) : piece
+    if (combined.length >= limit) break
+  }
+  return combined.length > 0 ? combined : undefined
+}
+
+function extractAcpAutoReviewNotice(params: Record<string, unknown>, toolCall: Record<string, unknown>): string | undefined {
+  const paramsMeta = isRecord(params._meta) ? params._meta : undefined
+  const toolMeta = isRecord(toolCall._meta) ? toolCall._meta : undefined
+  const candidates: unknown[] = [
+    isRecord(paramsMeta?.antigravity) ? paramsMeta.antigravity.autoReview : undefined,
+    paramsMeta?.autoReview,
+    isRecord(toolMeta?.antigravity) ? toolMeta.antigravity.autoReview : undefined,
+    toolMeta?.autoReview,
+  ]
+  for (const candidate of candidates) {
+    if (candidate === undefined || candidate === null || candidate === false) continue
+    if (typeof candidate === 'string') {
+      const trimmed = candidate.trim()
+      if (trimmed.length > 0) return strings.bots.autoReviewStatus(trimmed).slice(0, 2_000)
+      continue
+    }
+    if (candidate === true) {
+      return strings.bots.autoReviewStatus('escalated')
+    }
+    if (isRecord(candidate)) {
+      const status = trimmedStringValue(candidate.status) ?? trimmedStringValue(candidate.decision)
+      const detail = trimmedStringValue(candidate.reason) ?? trimmedStringValue(candidate.trigger)
+      if (status === undefined && detail === undefined) continue
+      const header = status !== undefined ? strings.bots.autoReviewStatus(status) : undefined
+      return [header, detail].filter((part): part is string => part !== undefined && part.length > 0).join(' · ').slice(0, 2_000)
+    }
+  }
+  return undefined
+}
+
+function sanitizeAcpMessageId(value: unknown): string | undefined {
+  const trimmed = trimmedStringValue(value)
+  if (trimmed === undefined || trimmed.length > 256 || /[\r\n\0]/u.test(trimmed)) return undefined
+  return trimmed
+}
+
+function trimmedStringValue(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : undefined
+}
+
 function decodeAcpToolOutput(update: Record<string, unknown>, hasImageBlocks: boolean): string | undefined {
   if (Array.isArray(update.content)) {
     const decoded = update.content.flatMap(item => {
@@ -1004,14 +1115,8 @@ function decodeAcpToolOutput(update: Record<string, unknown>, hasImageBlocks: bo
       if (item.type === 'content' && isRecord(item.content) && item.content.type === 'text' && typeof item.content.text === 'string') {
         return [item.content.text]
       }
-      if (
-        item.type === 'diff'
-        && typeof item.path === 'string'
-        && typeof item.newText === 'string'
-        && (item.oldText === null || item.oldText === undefined || typeof item.oldText === 'string')
-      ) {
-        return [`File: ${item.path}\n--- before\n${item.oldText ?? ''}\n+++ after\n${item.newText}`]
-      }
+      const diff = formatDiffBlock(item)
+      if (diff !== undefined) return [diff]
       if (item.type === 'text' && typeof item.text === 'string') {
         return [item.text]
       }

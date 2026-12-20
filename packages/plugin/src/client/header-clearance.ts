@@ -10,9 +10,6 @@ export const HEADER_OVERLAY_NARROW_MIN_RIGHT = 104
 /** Traffic lights and the collapsed-sidebar leading controls. */
 export const HEADER_OVERLAY_MIN_LEFT = 120
 
-/** Keep enough titlebar width for the remote mode, link, encryption, and exit labels. */
-export const HEADER_OVERLAY_MIN_STRIP = 320
-
 export interface HeaderBox {
   left: number
   right: number
@@ -62,8 +59,7 @@ export function measureHeaderOverlayClearance(input: {
   const measuredRight = chromeLeft < input.viewportWidth
     ? Math.max(minRight, Math.ceil(input.viewportWidth - chromeLeft + HEADER_OVERLAY_GAP))
     : minRight
-  const maxRight = Math.max(minRight, input.viewportWidth - left - HEADER_OVERLAY_MIN_STRIP)
-  return { left, right: Math.min(measuredRight, maxRight) }
+  return { left, right: measuredRight }
 }
 
 function boxOf(element: Element): HeaderBox {
@@ -121,10 +117,19 @@ export function installHeaderOverlayClearance(): () => void {
     ? new ResizeObserver(() => schedule())
     : undefined
 
-  const watch = (element: Element): void => {
-    if (observed.has(element) || resize === undefined) return
-    observed.add(element)
-    resize.observe(element)
+  const syncObserved = (elements: Element[]): void => {
+    if (resize === undefined) return
+    const current = new Set(elements)
+    for (const element of observed) {
+      if (current.has(element)) continue
+      resize.unobserve(element)
+      observed.delete(element)
+    }
+    for (const element of current) {
+      if (observed.has(element)) continue
+      resize.observe(element)
+      observed.add(element)
+    }
   }
 
   const update = (): void => {
@@ -132,13 +137,13 @@ export function installHeaderOverlayClearance(): () => void {
     const header = document.querySelector<HTMLElement>('.dshRemoteSessionHeader:not(.dshRemoteHeaderSeat)')
     const hidden = header !== null && typeof getComputedStyle === 'function' && getComputedStyle(header).display === 'none'
     if (header === null || hidden) {
+      syncObserved([])
       applyClearance(root, undefined)
       return
     }
     const overlay = header.getBoundingClientRect()
     const chrome = collectChrome(document)
-    for (const element of chrome) watch(element)
-    watch(header)
+    syncObserved([header, ...chrome])
     applyClearance(root, measureHeaderOverlayClearance({
       viewportWidth: window.innerWidth,
       narrow: window.innerWidth <= 760,
@@ -161,6 +166,7 @@ export function installHeaderOverlayClearance(): () => void {
     if (frame !== 0 && typeof window.cancelAnimationFrame === 'function') window.cancelAnimationFrame(frame)
     mutations.disconnect()
     resize?.disconnect()
+    observed.clear()
     window.removeEventListener('resize', schedule)
     applyClearance(root, undefined)
   }

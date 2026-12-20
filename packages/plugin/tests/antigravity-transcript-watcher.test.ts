@@ -32,8 +32,6 @@ describe('TranscriptWatcher', () => {
     watcher.on('toolCall', e => toolCalls.push(...e.toolCalls))
     watcher.on('complete', id => completed.push(id))
 
-    watcher.start(50)
-
     const transcriptFile = join(brainDir, 'transcript.jsonl')
 
     // Step 1: USER_INPUT
@@ -44,10 +42,6 @@ describe('TranscriptWatcher', () => {
       created_at: '2026-10-04T10:00:00Z',
       content: 'Hello Antigravity',
     }
-    await fs.appendFile(transcriptFile, `${JSON.stringify(userStep)}\n`)
-
-    await new Promise(r => setTimeout(r, 120))
-    expect(messages).toEqual(['Hello Antigravity'])
 
     // Step 2: PLANNER_RESPONSE with thinking and toolCall
     const plannerStep: StepLogRecord = {
@@ -59,16 +53,21 @@ describe('TranscriptWatcher', () => {
       tool_calls: [{ name: 'view_file', args: { path: '/tmp' }, status: 'SUCCESS' }],
       content: 'I have found the file.',
     }
-    await fs.appendFile(transcriptFile, `${JSON.stringify(plannerStep)}\n`)
 
-    await new Promise(r => setTimeout(r, 150))
-    expect(thinkings).toEqual(['Thinking about the user question...'])
-    expect(toolCalls).toHaveLength(1)
-    expect(toolCalls[0].name).toBe('view_file')
-    expect(messages).toEqual(['Hello Antigravity', 'I have found the file.'])
-    expect(completed).toEqual([conversationId])
+    watcher.start(50)
+    try {
+      await fs.appendFile(transcriptFile, `${JSON.stringify(userStep)}\n`)
+      await vi.waitFor(() => expect(messages).toEqual(['Hello Antigravity']))
 
-    watcher.stop()
+      await fs.appendFile(transcriptFile, `${JSON.stringify(plannerStep)}\n`)
+      await vi.waitFor(() => expect(completed).toEqual([conversationId]))
+      expect(thinkings).toEqual(['Thinking about the user question...'])
+      expect(toolCalls).toHaveLength(1)
+      expect(toolCalls[0].name).toBe('view_file')
+      expect(messages).toEqual(['Hello Antigravity', 'I have found the file.'])
+    } finally {
+      watcher.stop()
+    }
   })
 
   it('dispatches each record once when multiple flushes overlap', async () => {

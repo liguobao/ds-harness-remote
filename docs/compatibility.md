@@ -9,7 +9,7 @@
 | Harness 0.3+ | 0.3 and later versions use the official Typert / Session V3 path, subject to Gateway capability checks on connection. Validated against the 0.3.0-alpha.1 source runtime; npm development dependencies remain pinned to the published 0.2.3-alpha.4 |
 | Older Harness | Official Typert / Session V3 paths for 0.2.2 RCs, 0.2.1-rc.5 and 0.2.0-rc.2 / rc.1 |
 | Peer range | 0.2.1 / 0.2.2 / 0.2.3 and 0.3.0-alpha.1 or later, without a DSH upper version bound; range acceptance is not runtime validation of every version |
-| TUI | Matching standalone `ds-harness-remote-tui`; core Android Relay flow validated with dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 |
+| TUI | Matching standalone `ds-harness-remote-tui` using official Host API modules from the DSH installation; core Android Relay flow validated with dsh-TUI 0.20.1 + Harness 0.2.2-rc.1 |
 | DS-Bot | Fixed named routes aligned with 0.4.6 (plus legacy compat for <0.4.6); background-task endpoints return `bot/unsupported` on 0.4.5+ Hosts; route coverage is not full mobile E2E coverage |
 
 Harness 0.2.3-alpha.4 uses React 19 for Web and Desktop. Remote uses the React and slot registry supplied by Harness. The cross-device Relay validation above used 0.2.2-rc.1.
@@ -36,7 +36,7 @@ The Host, bundled Remote Client and Android use the official Typert carrier. Hos
 
 ## CodeX, ACP and platforms
 
-CodeX uses its independent App Server domain. Cursor, AGY, Pi, OpenCode, Claude, Hermes and Kimi use the ACP gateway. Catalog, models, tools and history depend on the actual CLI; see [backend integration](acp-remote.md). A failed backend never falls back to a different backend.
+CodeX uses its independent App Server domain. Cursor, AGY, Pi, OpenCode, Claude, Hermes, Kimi and Copilot use the ACP gateway. Catalog, models, tools and history depend on the actual CLI; see [backend integration](acp-remote.md). A failed backend never falls back to a different backend.
 
 OpenCode v1 native archive requires its authenticated private HTTP API. Pure stdio / v2 builds without that API return unavailable; deletion must not substitute for archive. See the [archive design](acp-remote.md#opencode-与原生归档).
 

@@ -29,7 +29,7 @@ import { codexBinaryCandidates, codexBinaryCandidatesAsync } from './codex/domai
 import { cursorBinaryCandidates } from './acp/gateway.js'
 import { isValidAcpBackendId } from './acp/method-policy.js'
 import { defaultCheckExecutable, defaultCheckExecutableAsync, installOrConfigureBackend, isBuiltinAcpBackend, lookupSystemPath, lookupSystemPathAsync } from './acp/backend-installer.js'
-import type { AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
+import { attentionAckUnreadRequestSchema, type AcpAuthDiagnostic } from '@ds-harness-remote/protocol'
 import type { HostLogSnapshot, HostLogStore, PluginLogFilter } from './host-log-store.js'
 import {
   normalizeStore,
@@ -240,6 +240,7 @@ export class PluginControlRuntime {
       }
       if (endpoint === 'settings.development.set') return ok(await this.setDevelopment(payload))
       if (endpoint === 'settings.appearance.set') return ok(await this.setAppearance(payload))
+      if (endpoint === 'settings.notifications.set') return ok(await this.setNotifications(payload))
       if (endpoint === 'settings.get') return ok(await this.settingsView())
       if (endpoint === 'settings.configure') return ok(await this.configure(payload))
       if (endpoint === 'settings.server.set') return ok(await this.setServer(payload))
@@ -340,6 +341,9 @@ export class PluginControlRuntime {
         const authorization = await this.host.authorizeHostWithCode(value.code)
         await this.persistHostControlEnabled(true, { onlyIfChanged: true })
         return ok(authorization)
+      }
+      if (endpoint === 'attention.ackUnread' && this.localAttentionMode()) {
+        return ok(this.ackLocalAttentionUnread(payload))
       }
       if (this.client !== undefined) return this.client.handleControl(endpoint, payload, signal)
 
@@ -645,17 +649,20 @@ export class PluginControlRuntime {
     const value = record(payload)
     if (value.debugLogging !== undefined && typeof value.debugLogging !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The debug logging switch must be a boolean.')
     if (value.remoteToolsEnabled !== undefined && typeof value.remoteToolsEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Remote Tools switch must be a boolean.')
+    if (value.hiveEnabled !== undefined && typeof value.hiveEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The Hive switch must be a boolean.')
     if (value.terminalEnabled !== undefined && typeof value.terminalEnabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The terminal switch must be a boolean.')
     if (value.ports !== undefined && (!Array.isArray(value.ports) || value.ports.some((port) => !Number.isInteger(port)))) throw new ClientModeError('INVALID_MESSAGE', 'Loopback ports must be integers.')
-    if (value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
+    if (value.hiveEnabled === undefined && value.terminalEnabled === undefined && value.remoteToolsEnabled === undefined && value.ports === undefined && value.debugLogging === undefined) throw new ClientModeError('INVALID_MESSAGE', 'A development setting is required.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     const next = resolveConfig({ ...current,
       logLevel: value.debugLogging === undefined ? current.logLevel : value.debugLogging ? 'debug' : 'info',
+      hive: { enabled: value.hiveEnabled ?? current.hive?.enabled ?? false },
       terminal: { enabled: value.terminalEnabled === undefined ? (current.terminal?.enabled ?? true) : value.terminalEnabled },
       remoteTools: { enabled: value.remoteToolsEnabled === undefined ? (current.remoteTools?.enabled ?? true) : value.remoteToolsEnabled },
       loopback: { ports: value.ports === undefined ? (current.loopback?.ports ?? []) : value.ports },
     })
     await this.settings.replace(editableConfig(next))
+    if (value.hiveEnabled !== undefined) this.host?.setHiveEnabled?.(value.hiveEnabled)
     if (value.terminalEnabled !== undefined) this.host?.setTerminalEnabled?.(value.terminalEnabled)
     if (value.ports !== undefined) this.host?.setLoopbackPorts?.(value.ports)
     return this.settingsView()
@@ -667,6 +674,15 @@ export class PluginControlRuntime {
     if (entry !== 'standard' && entry !== 'compact') throw new ClientModeError('INVALID_MESSAGE', 'The sidebar entry style must be Standard or Compact.')
     const current = editableConfig(resolveConfig(this.settings.get()))
     await this.settings.replace(editableConfig(resolveConfig({ ...current, sidebar: { entry } })))
+    return this.settingsView()
+  }
+
+  private async setNotifications(payload: unknown): Promise<PluginSettingsView> {
+    if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
+    const enabled = record(payload).enabled
+    if (typeof enabled !== 'boolean') throw new ClientModeError('INVALID_MESSAGE', 'The task notification switch must be a boolean.')
+    const current = editableConfig(resolveConfig(this.settings.get()))
+    await this.settings.replace(editableConfig(resolveConfig({ ...current, notifications: { enabled } })))
     return this.settingsView()
   }
 
@@ -747,7 +763,7 @@ export class PluginControlRuntime {
   private async removeAcp(payload: unknown): Promise<PluginSettingsView> {
     if (this.settings === undefined) throw new ClientModeError('SETTINGS_UNAVAILABLE', 'DSH user settings are unavailable in this profile.')
     const id = record(payload).id
-    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
+    if (typeof id !== 'string' || ['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'].includes(id)) throw new ClientModeError('INVALID_MESSAGE', 'Only custom ACP backends can be removed.')
     const current = resolveConfig(this.settings.get())
     const backends = (current.acp?.backends ?? []).filter(item => item.id !== id)
     await this.settings.replace(editableConfig({ ...current, acp: { enabled: current.acp?.enabled ?? true, backends } }))
@@ -784,6 +800,7 @@ export class PluginControlRuntime {
       antigravity: ['acp'],
       hermes: ['acp'],
       kimi: ['acp'],
+      copilot: ['--acp'],
       opencode: ['acp'],
       pi: [],
       claude: [],
@@ -1180,10 +1197,30 @@ export class PluginControlRuntime {
   private statusResult(result: ControlResult<unknown>): ControlResult<unknown> {
     const merged = withUpdate(result, this.updates?.snapshot())
     if (!merged.ok || !isRecord(merged.value)) return merged
-    return ok({
+    const value: Record<string, unknown> = {
       ...merged.value,
       remoteToolsEnabled: this.currentEditableConfig().remoteTools?.enabled !== false,
-    })
+      taskNotificationsEnabled: this.currentEditableConfig().notifications?.enabled !== false,
+    }
+    if (value.mode === 'local') {
+      const attention = this.host?.localAttentionSnapshot?.()
+      if (attention !== undefined) value.attention = attention
+    }
+    return ok(value)
+  }
+
+  private localAttentionMode(): boolean {
+    if (this.client === undefined) return true
+    return this.client.status().mode !== 'remote'
+  }
+
+  private ackLocalAttentionUnread(payload: unknown): { ok: true } {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload)
+    if (!parsed.success) throw new ClientModeError('INVALID_MESSAGE', 'Attention unread acknowledgement is invalid.')
+    if (this.host?.ackLocalAttentionUnread === undefined) {
+      throw new ClientModeError('METHOD_NOT_ALLOWED', 'Local Host attention inbox is unavailable.')
+    }
+    return this.host.ackLocalAttentionUnread(parsed.data.itemIds)
   }
 
   private hostOnlyStatus(): Record<string, unknown> {
@@ -1202,7 +1239,7 @@ async function backendCommandAvailableAsync(backend: string, command: string): P
   const trimmed = command.trim()
   if (await defaultCheckExecutableAsync(trimmed)) return true
   const candidates = backend === 'codex' ? await codexBinaryCandidatesAsync(trimmed)
-    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' ? cursorBinaryCandidates(trimmed) : [trimmed]
+    : backend === 'cursor' || backend === 'antigravity' || backend === 'opencode' || backend === 'kimi' || backend === 'copilot' ? cursorBinaryCandidates(trimmed) : [trimmed]
   for (const candidate of candidates) {
     if (await defaultCheckExecutableAsync(candidate)) return true
     if (!hasPathSeparator(candidate) && await lookupSystemPathAsync(candidate) !== undefined) return true
@@ -1227,8 +1264,10 @@ function editableConfig(config: ResolvedConfig): Config {
     ...(config.serverUrl === undefined ? {} : { serverUrl: config.serverUrl }),
     httpServerAllowlist: config.httpServerAllowlist,
     terminal: config.terminal,
+    hive: config.hive,
     remoteTools: config.remoteTools,
     sidebar: config.sidebar,
+    notifications: config.notifications ?? { enabled: true },
     hostControl: config.hostControl ?? { enabled: true },
     loopback: config.loopback,
     forceRelay: config.forceRelay,

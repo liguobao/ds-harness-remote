@@ -1,3 +1,4 @@
+import type { UpgradeRoute } from './relay-upgrade'
 import { AndroidRemoteConnection } from './connection'
 import type { AndroidConnectionOptions, MuxFrameHandler } from './connection'
 import type { DeviceIdentity, RemoteDevice } from '../types'
@@ -91,6 +92,7 @@ export class AndroidRemoteRuntime {
   hasSessionEvents() { return typeof this.client.hasSessionEvents === 'function' ? this.client.hasSessionEvents() : false }
   hasWorkspaceGit() { return typeof this.client.hasWorkspaceGit === 'function' ? this.client.hasWorkspaceGit() : false }
   hasWorkspaceGitTurns() { return typeof this.client.hasWorkspaceGitTurns === 'function' ? this.client.hasWorkspaceGitTurns() : false }
+  hasAcpMessageFork() { return typeof this.client.hasAcpMessageFork === 'function' ? this.client.hasAcpMessageFork() : false }
   hasCodex() { return this.client.hasCodex() }
   requireCursor() { return this.client.requireCursor() }
   hasCursor() { return this.client.hasCursor() }
@@ -106,14 +108,16 @@ export class AndroidRemoteRuntime {
   hasHermes() { return this.client.hasHermes() }
   requireKimi() { return this.client.requireKimi() }
   hasKimi() { return this.client.hasKimi() }
+  requireCopilot() { return this.client.requireCopilot() }
+  hasCopilot() { return this.client.hasCopilot() }
   acpBackendIds() { return this.client.acpBackendIds?.() ?? [] }
   customAcpBackends() { return this.client.customAcpBackends?.() ?? [] }
   hasAcpBackend(backend: string) { return this.client.hasAcpBackend?.(backend) ?? false }
   requireAcpBackend(backend: string) { return this.client.requireAcpBackend(backend) }
   getStats() { return this.client.getStats() }
   getNetworkDetails() { return this.client.getNetworkDetails() }
-  promoteTransport(options?: { preferLan?: boolean }) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
-  checkHealth(timeoutMs?: number) { return this.client.checkHealth(timeoutMs) }
+  promoteTransport(options?: UpgradeRoute) { return this.client.promoteTransport?.(options) ?? Promise.resolve(false) }
+  checkHealth(timeoutMs?: number, options?: { confirm?: boolean; fresh?: boolean }) { return this.client.checkHealth(timeoutMs, options) }
 
   async close(options: { preserveRecovery?: boolean } = {}): Promise<void> {
     const generation = ++this.generation

@@ -24,6 +24,24 @@ afterEach(async () => {
 })
 
 describe('PluginControlRuntime settings setup', () => {
+  it('changes live Hive access only after the profile switch has been saved', async () => {
+    const settings = settingsBinding({ terminal: { enabled: false } })
+    const setHiveEnabled = vi.fn()
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(),
+      settings, undefined, { setHiveEnabled } as unknown as HostAuthorizationControl))
+    const set = (hiveEnabled: unknown) => handler('settings.development.set', { hiveEnabled }, signal())
+    expect(await set('true')).toMatchObject({ ok: false })
+    vi.spyOn(settings, 'replace').mockRejectedValueOnce(new Error('read-only'))
+    expect(await set(true)).toMatchObject({ ok: false })
+    expect(setHiveEnabled).not.toHaveBeenCalled()
+    expect(await set(true)).toMatchObject({ ok: true, value: { config: { hive: { enabled: true } } } })
+    await handler('settings.development.set', { debugLogging: true }, signal())
+    expect(settings.get()).toMatchObject({ hive: { enabled: true }, terminal: { enabled: false } })
+    expect(await set(false)).toMatchObject({ ok: true })
+    expect(settings.get().hive?.enabled).toBe(false)
+    expect(setHiveEnabled.mock.calls).toEqual([[true], [false]])
+  })
+
   it('persists debug logging and rejects invalid switches without changing other settings', async () => {
     const settings = settingsBinding({ terminal: { enabled: false }, logLevel: 'warn' })
     const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
@@ -33,6 +51,86 @@ describe('PluginControlRuntime settings setup', () => {
     expect(settings.get().logLevel).toBe('debug')
     expect(await handler('settings.development.set', { debugLogging: false }, signal())).toMatchObject({ ok: true })
     expect(settings.get().logLevel).toBe('info')
+  })
+
+  it('persists the Desktop task notification switch and rejects a non-boolean value', async () => {
+    const settings = settingsBinding({})
+    const handler = register(new PluginControlRuntime(resolveConfig(settings.get()), await temporaryDirectory(), settings, undefined, undefined))
+    expect(await handler('settings.get', {}, signal())).toMatchObject({
+      ok: true,
+      value: { config: { notifications: { enabled: true } } },
+    })
+    expect(await handler('settings.notifications.set', { enabled: 'false' }, signal())).toMatchObject({ ok: false })
+    expect(settings.get().notifications).toBeUndefined()
+    expect(await handler('settings.notifications.set', { enabled: false }, signal())).toMatchObject({
+      ok: true,
+      value: { config: { notifications: { enabled: false } } },
+    })
+    expect(settings.get()).toMatchObject({ notifications: { enabled: false } })
+    expect(await handler('status', {}, signal())).toMatchObject({
+      ok: true,
+      value: { taskNotificationsEnabled: false },
+    })
+  })
+
+  it('publishes the local Host inbox and acks unread rows without a remote follow', async () => {
+    const settings = settingsBinding({})
+    const inbox = {
+      hostId: 'local-host',
+      revision: 4,
+      items: [{
+        id: 'item-1',
+        backend: 'harness',
+        mode: 'agent',
+        sessionId: 'sess-1',
+        sessionTitle: 'Fix login',
+        status: 'waiting_approval',
+        updatedAt: 1,
+      }],
+    }
+    const ackLocalAttentionUnread = vi.fn((itemIds: readonly string[]) => ({ ok: true as const, itemIds }))
+    const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
+      ok: true as const,
+      value: { mode: 'local' },
+    }))
+    const host = {
+      hostStatus: () => ({ deviceId: 'local-host' }),
+      localAttentionSnapshot: () => inbox,
+      ackLocalAttentionUnread,
+    } as unknown as HostAuthorizationControl
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()),
+      await temporaryDirectory(),
+      settings,
+      { handleControl: clientControl, status: () => ({ mode: 'local' }) } as unknown as ClientModeRuntime,
+      host,
+    ))
+    expect(await handler('status', {}, signal())).toMatchObject({
+      ok: true,
+      value: { mode: 'local', attention: inbox },
+    })
+    expect(await handler('attention.ackUnread', { itemIds: ['item-1'] }, signal())).toMatchObject({ ok: true })
+    expect(ackLocalAttentionUnread).toHaveBeenCalledWith(['item-1'])
+    expect(clientControl.mock.calls.some(([endpoint]) => endpoint === 'attention.ackUnread')).toBe(false)
+    expect(await handler('attention.ackUnread', { itemIds: [1] }, signal())).toMatchObject({ ok: false })
+    expect(ackLocalAttentionUnread).toHaveBeenCalledTimes(1)
+  })
+
+  it('forwards remote attention acknowledgements to the connected follow', async () => {
+    const settings = settingsBinding({})
+    const clientControl = vi.fn(async (_endpoint: string, _payload: unknown, _signal: AbortSignal) => ({
+      ok: true as const,
+      value: { ok: true },
+    }))
+    const handler = register(new PluginControlRuntime(
+      resolveConfig(settings.get()),
+      await temporaryDirectory(),
+      settings,
+      { handleControl: clientControl, status: () => ({ mode: 'remote' }) } as unknown as ClientModeRuntime,
+      undefined,
+    ))
+    expect(await handler('attention.ackUnread', { itemIds: ['item-1'] }, signal())).toMatchObject({ ok: true })
+    expect(clientControl).toHaveBeenCalledWith('attention.ackUnread', { itemIds: ['item-1'] }, expect.any(AbortSignal))
   })
 
   it('reflects live remoteToolsEnabled updates in status after settings.development.set', async () => {

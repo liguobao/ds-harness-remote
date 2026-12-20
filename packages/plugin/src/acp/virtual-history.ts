@@ -35,7 +35,7 @@ import {
 import { contextPressureProjection } from './virtual-live.js'
 
 const VIRTUAL_ACP_HOST_PAGE_SIZE = 60
-const STRICT_HISTORY_BACKENDS = new Set<string>(['pi', 'claude', 'opencode', 'hermes', 'kimi'])
+const STRICT_HISTORY_BACKENDS = new Set<string>(['pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot'])
 const IMAGE_ATTACHMENT_BACKENDS = new Set<string>(['antigravity', 'hermes', 'kimi'])
 
 export type NativeEventEntry = { type: 'event'; event: NativeEvent }
@@ -208,6 +208,7 @@ export class AcpVirtualHistory {
     }
     const commands = details.availableCommands ?? details.commands
     if (commands !== undefined) session.availableCommands = commands
+    if (details.contextUsage !== undefined) session.contextUsage = details.contextUsage
     if (details.permissionPreset !== undefined && isAcpPermissionPreset(details.permissionPreset) && !this.ctx.selectedPermissions.has(session.sessionId)) {
       this.ctx.selectedPermissions.set(session.sessionId, details.permissionPreset)
     }

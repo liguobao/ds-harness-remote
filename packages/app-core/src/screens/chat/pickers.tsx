@@ -1,6 +1,7 @@
 import { Check, ChevronLeft, ChevronRight, Folder, GitCompareArrows, Pencil, Plus, Terminal, Trash2, X, Zap } from 'lucide-react-native'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { strings as zhCN } from '../../locales/i18n'
 import type { CustomPrompt, QuickPromptActionMode } from '../../services/storage'
 import type {
@@ -320,8 +321,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
         </View>
         <ScrollView style={{ flexShrink: 1, maxHeight: listMaxHeight }} keyboardShouldPersistTaps="handled">
           <Text style={styles.promptInputLabel}>{zhCN.chat.toolPromptTitlePlaceholder}</Text>
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             accessibilityLabel={zhCN.chat.toolPromptTitlePlaceholder}
             placeholder={zhCN.chat.toolPromptTitlePlaceholder}
             placeholderTextColor={colors.muted}
@@ -330,8 +330,7 @@ export function PromptEditor({ visible, prompt, promptsLoading, onBack, onClose,
             style={styles.promptInput}
           />
           <Text style={[styles.promptInputLabel, { marginTop: 12 }]}>{zhCN.chat.toolPromptTextPlaceholder}</Text>
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             accessibilityLabel={zhCN.chat.toolPromptTextPlaceholder}
             placeholder={zhCN.chat.toolPromptTextPlaceholder}
             placeholderTextColor={colors.muted}
@@ -503,6 +502,7 @@ function agentPresetDescription(option: AgentPresetOption): string | undefined {
 /** Official Chinese copy for the permission presets (DSH "ui-permission-presets"). */
 export function permissionDisplayName(value: string, fallback?: string): string {
   switch (value) {
+    case 'host-settings': return zhCN.chat.codexHostSettings
     case 'read-only': return zhCN.chat.permissionReadOnly
     case 'workspace-write': return zhCN.chat.permissionWorkspaceWrite
     case 'danger-full-access': return zhCN.chat.permissionFullAccess

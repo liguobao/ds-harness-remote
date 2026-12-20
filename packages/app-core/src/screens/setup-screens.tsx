@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as IntentLauncher from 'expo-intent-launcher'
-import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, AppState, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ThemedTextInput } from '../ui/themed-text-input'
 import { Mail, MoreVertical, QrCode as QrCodeIcon } from 'lucide-react-native'
 import Svg, { Path } from 'react-native-svg'
 import { Alert } from '../ui/alert'
@@ -457,8 +458,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
   const emailContent = (
     <View style={styles.emailForm}>
       {challenge === undefined ? <>
-        <TextInput
-          selectionColor={colors.selectionBg}
+        <ThemedTextInput
           style={styles.loginInput}
           value={email}
           onChangeText={setEmail}
@@ -470,8 +470,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           placeholderTextColor={colors.muted}
           accessibilityLabel={zhCN.setup.email}
         />
-        <TextInput
-          selectionColor={colors.selectionBg}
+        <ThemedTextInput
           style={styles.loginInput}
           value={password}
           onChangeText={setPassword}
@@ -483,8 +482,7 @@ export function ServerSetupScreen({ onComplete, onBack, onMore, serverExpanded, 
           placeholderTextColor={colors.muted}
           accessibilityLabel={zhCN.setup.password}
         />
-      </> : <TextInput
-        selectionColor={colors.selectionBg}
+      </> : <ThemedTextInput
         style={styles.loginInput}
         value={code}
         onChangeText={setCode}
@@ -670,11 +668,11 @@ function createStyles(colors: ThemeColors) {
     heroLead: { ...type.small, color: colors.muted, textAlign: 'center', marginTop: spacing.xs, maxWidth: 340 },
     loginCard: { width: '100%', maxWidth: 400, alignSelf: 'center', marginTop: spacing.xxl, gap: spacing.sm, paddingHorizontal: spacing.lg },
     loginLoading: { minHeight: 172, alignItems: 'center', justifyContent: 'center' },
-    providerButton: { minHeight: 52, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 52, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+    providerButton: { minHeight: 52, borderRadius: radius.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 52, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
     providerIcon: { position: 'absolute', left: spacing.md + 2, width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
     providerButtonText: { ...type.smallStrong, fontSize: 16, color: colors.ink },
-    providerButtonPressed: { opacity: 0.7 },
-    providerButtonDisabled: { opacity: 0.5 },
+    providerButtonPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.7 },
+    providerButtonDisabled: { opacity: colors.outlineWidth > 0 ? 0.8 : 0.5 },
     oauthHint: { ...type.caption, color: colors.muted, textAlign: 'center', marginTop: spacing.xxs },
     passwordHint: { ...type.caption, color: colors.muted, textAlign: 'center', marginTop: spacing.xs },
     retryRow: { alignSelf: 'stretch' },
@@ -692,7 +690,7 @@ function createStyles(colors: ThemeColors) {
     emailSubmitTextReady: { color: colors.onPrimary ?? colors.white },
     textLink: { minHeight: 40, justifyContent: 'center', paddingHorizontal: spacing.sm },
     textLinkLabel: { ...type.smallStrong, color: colors.primary },
-    textLinkDisabled: { opacity: 0.5 },
+    textLinkDisabled: { opacity: colors.outlineWidth > 0 ? 0.8 : 0.5 },
     loginFooter: { marginTop: 'auto', paddingTop: spacing.lg, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
     loginCreditLink: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.xs },
     loginCreditName: { ...type.caption, color: colors.primary, textDecorationLine: 'underline' },
@@ -704,13 +702,13 @@ function createStyles(colors: ThemeColors) {
     qrPanel: { alignItems: 'center', gap: spacing.md },
     qrTitle: { ...type.heading, fontSize: 18, color: colors.ink, textAlign: 'center' },
     qrSegment: { flex: 1, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: radius.sm, paddingHorizontal: spacing.sm },
-    qrFrame: { width: 264, height: 264, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', padding: spacing.md, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: colors.border },
+    qrFrame: { width: 264, height: 264, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center', padding: spacing.md, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
     qrActions: { flexDirection: 'row', justifyContent: 'center', gap: spacing.lg },
     qrHint: { ...type.caption, color: colors.muted, textAlign: 'center', maxWidth: 420 },
     qrMessage: { ...type.small, color: colors.muted, textAlign: 'center', maxWidth: 420 },
     preferenceError: { ...type.caption, color: colors.danger },
     segmentRow: { flexDirection: 'row', padding: 3, borderRadius: radius.pill, backgroundColor: colors.surfaceStrong, borderWidth: colors.outlineWidth, borderColor: colors.outline },
-    segmentButtonActive: { backgroundColor: colors.primarySoft, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.primary },
+    segmentButtonActive: { backgroundColor: colors.primarySoft, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.primary },
     segmentButtonText: { ...type.small, fontSize: 15, color: colors.muted, textAlign: 'center' },
     segmentButtonTextActive: { color: colors.primaryStrong ?? colors.primary, fontWeight: '600' },
   })

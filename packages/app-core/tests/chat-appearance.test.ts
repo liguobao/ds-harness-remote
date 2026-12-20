@@ -391,6 +391,12 @@ describe('chat appearance settings and syntax highlighting', () => {
             border: info.border,
             dot: info.dot,
           })
+          expect(attention.running).toEqual({
+            fg: colors.primaryStrong ?? colors.primary,
+            bg: colors.primarySoft,
+            border: colors.primary,
+            dot: colors.primaryStrong ?? colors.primary,
+          })
           expect(attention.completed).toEqual({
             fg: success.success,
             bg: success.successSoft,
@@ -434,7 +440,7 @@ describe('chat appearance settings and syntax highlighting', () => {
             expect(contrastRatio(semanticPair.border, semanticPair.soft)).toBeGreaterThanOrEqual(3.0)
           }
 
-          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+          for (const state of [attention.approval, attention.question, attention.running, attention.completed, attention.failed] as const) {
             expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(4.5)
             expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
             expect(contrastRatio(state.border, state.bg, colors.card)).toBeGreaterThanOrEqual(3.0)
@@ -580,6 +586,10 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.brand!, colors.brandSoft!)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.searchMatchFg!, colors.searchMatchBg!)).toBeGreaterThanOrEqual(7.0)
           expect(contrastRatio(colors.searchMatchActiveFg!, colors.searchMatchActiveBg!)).toBeGreaterThanOrEqual(7.0)
+          for (const backdrop of [colors.background, colors.codeSurface!, colors.surfaceStrong]) {
+            expect(contrastRatio(colors.searchMatchBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+            expect(contrastRatio(colors.searchMatchActiveBg!, backdrop)).toBeGreaterThanOrEqual(3.0)
+          }
           expect(contrastRatio(colors.border, colors.background)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.surface)).toBeGreaterThanOrEqual(3.0)
           expect(contrastRatio(colors.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
@@ -602,7 +612,7 @@ describe('chat appearance settings and syntax highlighting', () => {
           expect(contrastRatio(colors.progressActive!, colors.border)).toBeGreaterThanOrEqual(2.25)
 
           const attention = attentionSurfacePalette(colors, scheme, true)
-          for (const state of [attention.approval, attention.question, attention.completed, attention.failed] as const) {
+          for (const state of [attention.approval, attention.question, attention.running, attention.completed, attention.failed] as const) {
             expect(contrastRatio(state.fg, state.bg, colors.card)).toBeGreaterThanOrEqual(7.0)
             expect(contrastRatio(state.border, colors.grouped)).toBeGreaterThanOrEqual(3.0)
           }
@@ -743,6 +753,7 @@ describe('chat appearance settings and syntax highlighting', () => {
             for (const kind of tokenKinds) {
               expect(palette[kind], `${paletteId}:${scheme}:${codeTheme}:${highContrast ? 'hc' : 'normal'} ${kind}`).toBe(base[kind])
               if (highContrast) {
+                expect(contrastRatio(palette[kind], palette.selectionBg!), `${kind} selected in ${codeScheme}`).toBeGreaterThanOrEqual(4.5)
                 expect(
                   contrastRatio(palette[kind], palette.background),
                   `${paletteId}:${scheme}:${codeTheme}:${kind} on ${palette.background}`,
@@ -750,6 +761,8 @@ describe('chat appearance settings and syntax highlighting', () => {
               }
             }
             if (highContrast) {
+              expect(contrastRatio(palette.selectionBg!, palette.background)).toBeGreaterThanOrEqual(3.0)
+              expect(contrastRatio(palette.plain, palette.selectionBg!)).toBeGreaterThanOrEqual(4.5)
               expect(contrastRatio(palette.plain, palette.background)).toBeGreaterThanOrEqual(7.0)
               expect(contrastRatio(palette.headerText, palette.headerBackground)).toBeGreaterThanOrEqual(7.0)
             }
@@ -935,6 +948,12 @@ describe('chat appearance settings and syntax highlighting', () => {
             border: info.border,
             dot: info.dot,
           })
+          expect(attention.running).toEqual({
+            fg: built.primaryStrong ?? built.primary,
+            bg: built.primarySoft,
+            border: built.primary,
+            dot: built.primaryStrong ?? built.primary,
+          })
           expect(attention.completed).toEqual({
             fg: success.success,
             bg: success.successSoft,
@@ -997,7 +1016,7 @@ describe('chat appearance settings and syntax highlighting', () => {
         { backend: 'harness' as const },
         { backend: 'codex' as const },
         { backend: 'ds-bot' as const },
-        ...(['antigravity', 'hermes', 'kimi', 'cursor', 'claude', 'opencode', 'pi', 'custom-agent'] as const).map(
+        ...(['antigravity', 'hermes', 'kimi', 'copilot', 'cursor', 'claude', 'opencode', 'pi', 'custom-agent'] as const).map(
           acpAdapter => ({ backend: 'acp' as const, acpAdapter }),
         ),
       ]

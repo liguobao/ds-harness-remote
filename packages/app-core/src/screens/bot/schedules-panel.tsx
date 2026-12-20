@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native'
+import { ThemedTextInput } from '../../ui/themed-text-input'
 import { CalendarClock, Pause, Play, Plus, Trash2 } from 'lucide-react-native'
 import { strings as s } from '../../locales/i18n'
 import {
@@ -366,8 +367,7 @@ function ScheduleCreateForm({
   return (
     <View style={[styles.groupCard, { padding: 14, gap: 12 }]}>
       <Text style={styles.sectionSubHeader}>{s.bots.newScheduledTask}</Text>
-      <TextInput
-        selectionColor={colors.selectionBg}
+      <ThemedTextInput
         value={title}
         onChangeText={onChangeTitle}
         placeholder={s.bots.name}
@@ -386,8 +386,7 @@ function ScheduleCreateForm({
 
       <View style={{ gap: 6 }}>
         <Text style={styles.fieldLabel}>{s.bots.scheduleWhatToDo}</Text>
-        <TextInput
-          selectionColor={colors.selectionBg}
+        <ThemedTextInput
           value={prompt}
           onChangeText={onChangePrompt}
           placeholder={s.bots.scheduleWhatToDo}
@@ -425,8 +424,7 @@ function ScheduleCreateForm({
         )}
 
         {kind === 'every' ? (
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             value={everyMinutes}
             onChangeText={onChangeEveryMinutes}
             keyboardType="number-pad"
@@ -435,8 +433,7 @@ function ScheduleCreateForm({
             style={styles.input}
           />
         ) : (
-          <TextInput
-            selectionColor={colors.selectionBg}
+          <ThemedTextInput
             value={timeText}
             onChangeText={onChangeTimeText}
             placeholder="09:00"
@@ -571,7 +568,7 @@ export function BotSchedulesPanel({
           <Pressable
             accessibilityRole="button"
             onPress={() => controller.setCreating(true)}
-            style={({ pressed }) => [styles.softActionBtn, pressed && { opacity: 0.8 }]}
+            style={({ pressed }) => [styles.softActionBtn, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.8 }]}
           >
             <Plus size={15} color={colors.ink} />
             <Text style={styles.softActionBtnText}>{s.bots.newScheduledTask}</Text>

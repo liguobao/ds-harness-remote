@@ -6,7 +6,7 @@ import type { AcpClientLike, AcpSessionState, JsonRecord } from './virtual-contr
 import { contextPressureProjection } from './virtual-live.js'
 import type { AcpSessionTitles } from './virtual-titles.js'
 
-const STRICT_DISCOVERY_BACKENDS = new Set<string>(['pi', 'claude', 'hermes', 'kimi'])
+const STRICT_DISCOVERY_BACKENDS = new Set<string>(['pi', 'claude', 'hermes', 'kimi', 'copilot'])
 type DiscoveredSessionItem = { conversationId: string; title: string; createdAt: number; updatedAt: number; pinned?: boolean }
 
 export interface AcpWorkspaceSessionsContext {

@@ -76,7 +76,7 @@ export function ComposerQuoteList({ quotes, onRemoveQuote, maxListHeight = 168 }
               styles.card,
               {
                 backgroundColor: colors.surfaceStrong,
-                borderColor: colors.border,
+                borderColor: colors.outlineWidth > 0 ? colors.outline : colors.border,
               },
             ]}
           >
@@ -86,7 +86,7 @@ export function ComposerQuoteList({ quotes, onRemoveQuote, maxListHeight = 168 }
                 accessibilityLabel={`${toggleLabel}: ${formatQuoteDraftSnippet(quoteText, 40)}`}
                 accessibilityState={{ expanded }}
                 onPress={() => handleToggle(index)}
-                style={({ pressed }) => [styles.toggleArea, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.toggleArea, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
               >
                 <View style={styles.marker} aria-hidden>
                   <QuoteMarkIcon size={13} color={colors.muted} />
@@ -110,14 +110,14 @@ export function ComposerQuoteList({ quotes, onRemoveQuote, maxListHeight = 168 }
                   accessibilityLabel={`${strings.chat.removeQuote}: ${formatQuoteDraftSnippet(quoteText, 40)}`}
                   hitSlop={6}
                   onPress={() => handleRemove(index)}
-                  style={({ pressed }) => [styles.removeButton, pressed && styles.pressed]}
+                  style={({ pressed }) => [styles.removeButton, pressed && [styles.pressed, colors.outlineWidth > 0 && { opacity: 0.92 }]]}
                 >
                   <X size={14} color={colors.muted} />
                 </Pressable>
               )}
             </View>
             {expanded && (
-              <View style={[styles.expandedBody, { borderTopColor: colors.separator }]}>
+              <View style={[styles.expandedBody, { borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.separator }]}>
                 <ScrollView
                   style={styles.expandedScroll}
                   contentContainerStyle={styles.expandedScrollContent}

@@ -21,9 +21,12 @@ export interface Config {
   httpServerAllowlist?: string[]
   deviceName?: string
   terminal?: { enabled?: boolean }
+  hive?: { enabled?: boolean }
   remoteTools?: { enabled?: boolean }
   /** Where the Desktop client shows the Remote entry: beside Settings or in the account row. */
   sidebar?: { entry?: SidebarEntryStyle }
+  /** Desktop completion and failure alerts while a Remote Host stays connected. */
+  notifications?: { enabled?: boolean }
   hostControl?: { enabled?: boolean }
   loopback?: { ports?: number[] }
   forceRelay?: boolean
@@ -107,8 +110,10 @@ export interface ResolvedConfig {
     jitter: number
   }
   terminal: { enabled: boolean }
+  hive?: { enabled: boolean }
   remoteTools?: { enabled: boolean }
   sidebar: { entry: SidebarEntryStyle }
+  notifications?: { enabled: boolean }
   hostControl?: { enabled: boolean }
   loopback: { ports: number[] }
   codex: ResolvedCodexConfig
@@ -140,8 +145,10 @@ export const entryConfigSchema: s<Config> = s.object({
   httpServerAllowlist: s.array(s.string()),
   deviceName: s.string(),
   terminal: s.object({ enabled: s.boolean() }),
+  hive: s.object({ enabled: s.boolean() }),
   remoteTools: s.object({ enabled: s.boolean() }),
   sidebar: s.object({ entry: s.union(['standard', 'compact'] as const) }),
+  notifications: s.object({ enabled: s.boolean() }),
   hostControl: s.object({ enabled: s.boolean() }),
   loopback: s.object({ ports: s.array(s.number()) }),
   forceRelay: s.boolean(),
@@ -201,8 +208,10 @@ const configSchema = z.object({
   httpServerAllowlist: z.array(z.string().trim().min(1).max(128)).max(64).optional(),
   deviceName: z.string().trim().min(1).max(80).optional(),
   terminal: z.object({ enabled: z.boolean().optional() }).strict().optional(),
+  hive: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   remoteTools: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   sidebar: z.object({ entry: z.enum(['standard', 'compact']).optional() }).strict().optional(),
+  notifications: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   hostControl: z.object({ enabled: z.boolean().optional() }).strict().optional(),
   loopback: z.object({ ports: z.array(z.number().int().min(1024).max(65535)).max(16).optional() }).strict().optional(),
   forceRelay: z.boolean().optional(),
@@ -233,7 +242,7 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     ?? legacyCursorEnabled
     ?? false
   const codexBackend = parsed.acp?.backends?.find(item => item.id === 'codex')
-  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? true
+  const codexEnabled = codexBackend?.enabled ?? parsed.codex?.enabled ?? false
   const acpEnabled = parsed.acp?.enabled ?? true
   const reconnect = typeof parsed.reconnect === 'object' ? parsed.reconnect : {}
   const configuredServerUrl = parsed.serverUrl ?? env.DSH_REMOTE_SERVER
@@ -254,8 +263,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     deviceName: parsed.deviceName ?? env.DSH_REMOTE_DEVICE_NAME ?? hostname(),
     hostControl: { enabled: parsed.hostControl?.enabled ?? true },
     terminal: { enabled: parsed.terminal?.enabled ?? (env.DSH_REMOTE_TERMINAL_ENABLED === undefined || env.DSH_REMOTE_TERMINAL_ENABLED === 'true') },
+    hive: { enabled: parsed.hive?.enabled ?? (env.DSH_REMOTE_HIVE === '1') },
     remoteTools: { enabled: parsed.remoteTools?.enabled ?? true },
     sidebar: { entry: parsed.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY },
+    notifications: { enabled: parsed.notifications?.enabled ?? true },
     loopback: { ports: [...new Set(parsed.loopback?.ports ?? [])] },
     forceRelay: parsed.forceRelay ?? false,
     detachedApprovalGraceSec: clampDetachedApprovalGraceSec(parsed.detachedApprovalGraceSec),
@@ -277,10 +288,10 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
     },
     acp: {
       enabled: acpEnabled,
-      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
+      backends: [...new Set(['codex', 'cursor', 'antigravity', 'pi', 'claude', 'opencode', 'hermes', 'kimi', 'copilot', ...(parsed.acp?.backends?.map(item => item.id) ?? [])])].map(id => {
         const configured = parsed.acp?.backends?.find(item => item.id === id)
         const legacy = parsed.acp?.backend === id ? parsed.acp : undefined
-        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi' }
+        const defaults: Record<string, string> = { codex: 'codex', cursor: 'agent', antigravity: 'agy', pi: 'pi-acp', claude: 'claude-agent-acp', opencode: 'opencode', hermes: 'hermes', kimi: 'kimi', copilot: 'copilot' }
         const cursorCommand = id === 'codex' ? parsed.codex?.binary : id === 'cursor'
           ? parsed.cursor?.binary ?? env.DSH_REMOTE_CURSOR_BINARY ?? env.DSH_REMOTE_ACP_BINARY
           : undefined
@@ -288,12 +299,11 @@ export function resolveConfig(input: ConfigInput = {}, env: NodeJS.ProcessEnv = 
         return {
           id,
           enabled: configured?.enabled ?? legacy?.enabled
-            // Hermes and Kimi opt in explicitly: a Host without them installed must not spawn them by default.
-            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : id === 'pi' ? true : id === 'claude' ? true
-              : id === 'opencode' ? true : id === 'hermes' || id === 'kimi' ? false : parsed.acp !== undefined),
+            // Keep installed Agent CLIs idle until the Host enables a backend.
+            ?? (id === 'codex' ? codexEnabled : id === 'cursor' ? cursorEnabled : false),
           command: configured?.command ?? legacy?.command ?? cursorCommand ?? defaults[id] ?? id,
           args: id === 'codex' ? ['app-server'] : configured?.args ?? legacy?.args
-            ?? (id === 'pi' || id === 'claude' ? [] : ['acp']),
+            ?? (id === 'pi' || id === 'claude' ? [] : id === 'copilot' ? ['--acp'] : ['acp']),
           ...(cwd === undefined ? {} : { cwd }),
         }
       }),

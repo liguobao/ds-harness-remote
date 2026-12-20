@@ -130,11 +130,14 @@ vi.mock('../src/ui/use-themed-styles', () => ({
 
 vi.mock('../src/ui/responsive', () => ({
   resolveTopInset: (inset: number) => inset,
+  DRAWER_FULL_CONTENT_MAX_WIDTH: 560,
 }))
 
 import { buildThemeFromPalette } from '../src/ui/theme'
 import { Button, Field, GroupCard } from '../src/ui/components'
+import { createStyles as createDrawerStyles } from '../src/screens/host-sessions-drawer/styles'
 import { Toggle } from '../src/ui/toggle'
+import { ThemedTextInput } from '../src/ui/themed-text-input'
 import { DshFileTypeIcon } from '../src/ui/dsh-icons'
 import { getDshCategoryTheme } from '../src/ui/file-glyph'
 import { CHARACTER_COLORS, resolveAvatarFill } from '../src/screens/bot/avatar-look'
@@ -254,6 +257,21 @@ describe('high-contrast component branches', () => {
     expect(onFocus).toHaveBeenCalledTimes(1)
   })
 
+  it('preserves validation and forwards native focus events through themed inputs', () => {
+    const hc = setTheme('dark', true)
+    const onFocus = vi.fn()
+    const onBlur = vi.fn()
+    const input = ThemedTextInput({ invalid: true, onFocus, onBlur, style: { borderColor: hc.border } })
+    const props = findNodes(input, 'TextInput')[0]!.props!
+    expect(flattenStyle(props.style).borderColor).toBe(hc.danger)
+    expect(props.selectionColor).toBe(hc.selectionBg)
+    expect(props.cursorColor).toBe(hc.focusRing)
+    const event = { nativeEvent: { target: 1 } }
+    for (const handler of [props.onFocus, props.onBlur]) (handler as (event: unknown) => void)(event)
+    expect(onFocus).toHaveBeenCalledWith(event)
+    expect(onBlur).toHaveBeenCalledWith(event)
+  })
+
   it('keeps the disabled Toggle opacity floor at 0.75 in high contrast', () => {
     setTheme('dark', true)
     const hcTree = expandNode(Toggle({ value: true, disabled: true }))
@@ -342,6 +360,71 @@ describe('high-contrast component branches', () => {
     for (const rect of findNodes(normalBarTree, 'Rect')) {
       expect(rect.props?.stroke).toBeUndefined()
       expect(rect.props?.strokeWidth).toBe(0)
+    }
+  })
+
+  it('keeps border widths numeric across overflow-hidden drawer row state toggles', () => {
+    const isBorderWidthKey = (key: string) => /^border(?:Top|Right|Bottom|Left|Start|End)?Width$/.test(key)
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const highContrast of [false, true] as const) {
+        const colors = setTheme(scheme, highContrast)
+        const styles = createDrawerStyles(colors)
+        const label = `${scheme} hc=${highContrast}`
+
+        // workspaceRow toggles between workspaceRowCardTop (expanded) and workspaceRowCardSingle (collapsed).
+        expect(styles.workspaceRow.overflow, label).toBe('hidden')
+        const expanded = flattenStyle([styles.workspaceRow, styles.workspaceRowCardTop])
+        const collapsed = flattenStyle([styles.workspaceRow, styles.workspaceRowCardSingle])
+        for (const key of Object.keys(expanded).filter(isBorderWidthKey)) {
+          expect(typeof collapsed[key], `${label} workspaceRow.${key}`).toBe('number')
+          expect(Number.isFinite(collapsed[key]), `${label} workspaceRow.${key}`).toBe(true)
+        }
+        expect(expanded.borderBottomWidth, label).toBe(0)
+        expect(collapsed.borderBottomWidth, label).toBe(colors.outlineWidth)
+
+        // sessionRow toggles conditional modifiers; none may introduce a border*Width absent from the base style
+        // or mix shorthand borderWidth with per-edge widths.
+        expect(styles.sessionRow.overflow, label).toBe('hidden')
+        const baseRow = styles.sessionRow as Record<string, unknown>
+        const modifiers: Array<[string, Record<string, unknown>]> = [
+          ['groupedSessionRow', styles.groupedSessionRow as Record<string, unknown>],
+          ['groupedSessionTop', styles.groupedSessionTop as Record<string, unknown>],
+          ['groupedSessionBottom', styles.groupedSessionBottom as Record<string, unknown>],
+          ['sessionRowCardTop', styles.sessionRowCardTop as Record<string, unknown>],
+          ['sessionRowSelected', styles.sessionRowSelected as Record<string, unknown>],
+          ['sessionRowDragging', styles.sessionRowDragging as Record<string, unknown>],
+          ['dropTargetAbove', styles.dropTargetAbove as Record<string, unknown>],
+          ['dropTargetBelow', styles.dropTargetBelow as Record<string, unknown>],
+        ]
+        for (const [name, mod] of modifiers) {
+          expect(mod.borderWidth, `${label} ${name} must not use shorthand borderWidth`).toBeUndefined()
+          for (const key of Object.keys(mod).filter(isBorderWidthKey)) {
+            expect(typeof baseRow[key], `${label} sessionRow.${key} (from ${name})`).toBe('number')
+            expect(Number.isFinite(baseRow[key]), `${label} sessionRow.${key} (from ${name})`).toBe(true)
+          }
+        }
+        expect(baseRow.borderWidth, `${label} sessionRow must not use shorthand borderWidth`).toBeUndefined()
+        if (!highContrast) {
+          const selected = flattenStyle([styles.sessionRow, styles.sessionRowSelected])
+          expect(selected.borderTopWidth, `${label} normal selected keeps top separator`).toBe(0.5)
+        }
+      }
+    }
+  })
+
+  it('keeps borderWidth numeric on overflow-hidden Button variants in high contrast', () => {
+    const hc = setTheme('dark', true)
+    for (const variant of ['primary', 'quiet', 'inverse'] as const) {
+      const enabledTree = expandNode(Button({ label: 'Go', variant, onPress: () => undefined }))
+      const enabledStyleFn = findNodes(enabledTree, 'Pressable')[0]!.props!.style as (state: { pressed: boolean }) => unknown
+      const resting = flattenStyle(enabledStyleFn({ pressed: false }))
+      const pressed = flattenStyle(enabledStyleFn({ pressed: true }))
+      expect(resting.borderWidth, `${variant} resting`).toBe(0)
+      expect(pressed.borderWidth, `${variant} pressed`).toBe(hc.outlineWidth)
+
+      const disabledTree = expandNode(Button({ label: 'Go', variant, onPress: () => undefined, disabled: true }))
+      const disabled = flattenStyle(findNodes(disabledTree, 'Pressable')[0]!.props!.style)
+      expect(disabled.borderWidth, `${variant} disabled`).toBe(hc.outlineWidth)
     }
   })
 })

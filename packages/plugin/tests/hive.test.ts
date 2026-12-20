@@ -1,0 +1,801 @@
+import { describe, expect, it, vi } from 'vitest'
+import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
+import { SafeLogger } from '../src/logging.js'
+import { paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-history.js'
+import { HiveHost } from '../src/hive/host.js'
+import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
+
+const envelope = (request: unknown) => ({ args: { request } })
+const call = (request: unknown) => ({ endpoint: 'agentBackends/call', payload: envelope(request) })
+const watch = { streamId: 'watch', endpoint: 'agentBackends/watch', payload: envelope({ node: 'phone' }) }
+
+function fixture(enabled = true) {
+  const gateway: LocalTypertGateway = {
+    invoke: vi.fn(), dispatch: vi.fn(), open: vi.fn(), failure: vi.fn(), supportsCarrier: true,
+  }
+  const publish = vi.fn(async (_event: string, _data: unknown) => {})
+  const codex = { call: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
+  const acp = { hasStreamFor: vi.fn(() => false), call: vi.fn(), callHive: vi.fn(), respond: vi.fn(), openStream: vi.fn(), closeStream: vi.fn() }
+  const hive = new HiveHost(codex, () => true, acp, () => ['claude'])
+  const bridge = new HarnessRemoteBridge(gateway, publish, undefined, undefined, undefined,
+    undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined,
+    undefined, undefined, enabled ? hive : undefined)
+  return { hive, gateway, codex, acp, bridge, publish }
+}
+
+describe('DSH Go Hive', () => {
+  it('rejects disabled endpoints, wrong carriers and non-owner operations before any dispatch', async () => {
+    const off = fixture(false)
+    const on = fixture()
+    await expect(off.bridge.call(call({ op: 'list' }))).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(off.bridge.openStream(watch)).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await expect(on.bridge.call(watch)).rejects.toThrow()
+    await expect(on.bridge.openStream({ ...call({ op: 'list' }), streamId: 's' })).rejects.toThrow()
+    await runScenarios([
+      { name: 'persistent permission', request: { op: 'permission', key: 'x', requestId: 'a', decision: { kind: 'allow-always' } } },
+      { name: 'guest permission override', request: { op: 'room-open', agents: ['claude', 'claude@guest'], text: 'x', modes: { 'claude@guest': 'bypassPermissions' } } },
+      { name: 'full access guest', request: { op: 'room-open', agents: ['claude', 'codex@guest'], text: 'x', modes: { 'codex@guest': 'full-access' } } },
+      { name: 'full access ACP', request: { op: 'open', backend: 'claude', mode: 'full-access', feed: true, target: { kind: 'create' } } },
+      { name: 'operator command', request: { op: 'install', backend: 'codex' } },
+      { name: 'unconfigured adapter', request: { op: 'open', backend: 'acp:unknown', feed: true, target: { kind: 'create' } } },
+      { name: 'foreign node', request: { op: 'frames', node: 'other', frames: [['close', 1]] } },
+    ].map(({ name, request }) => ({ name, run: async () => {
+      expect(await on.bridge.call(call(request))).toMatchObject({ ok: true, value: { ok: false } })
+    } })))
+    expect(on.gateway.dispatch).not.toHaveBeenCalled()
+    expect(on.gateway.open).not.toHaveBeenCalled()
+    expect(on.codex.call).not.toHaveBeenCalled()
+    expect(on.acp.call).not.toHaveBeenCalled()
+    expect(on.acp.callHive).not.toHaveBeenCalled()
+  })
+
+  it('reports rejected sends without leaking values, arbitrary keys or operation names', async () => {
+    const { hive, codex } = fixture()
+    const logger = new SafeLogger({ warn: vi.fn(), info: vi.fn(), debug: vi.fn(), error: vi.fn() })
+    const warn = vi.spyOn(logger, 'warn')
+    const secret = 'sensitive-test-data'
+    const open = { op: 'room-open', agents: ['codex'], text: secret }
+    await runScenarios([
+      { name: 'mode', request: { ...open, modes: { [secret]: secret } }, field: 'modes' },
+      { name: 'extra key', request: { ...open, [secret]: secret }, field: 'request' },
+      { name: 'members', request: { ...open, agents: Array(17).fill('codex') }, field: 'agents' },
+      { name: 'length', request: { op: 'room-say', room: secret, text: secret.repeat(1000) }, field: 'text' },
+      { name: 'unknown operation', request: { op: secret } },
+    ].map(({ name, request, field }) => ({ name, run: async () => {
+      warn.mockClear()
+      const reply = await hive.call(envelope(request), logger)
+      expect(reply).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+      if (field) expect(warn.mock.calls[0]?.[1]).toMatchObject({ operation: request.op, field })
+      else expect(warn).not.toHaveBeenCalled()
+      expect(JSON.stringify([reply, warn.mock.calls])).not.toContain(secret)
+    } })))
+    expect(codex.call).not.toHaveBeenCalled()
+    hive.close()
+  })
+
+  it('omits the Codex directory filter when Go has not selected a workspace', async () => {
+    await runScenarios([
+      { name: 'home placeholder', target: { cwd: '~' } },
+      { name: 'missing directory', target: {} },
+    ].map(({ name, target }) => ({ name, run: async () => {
+      const { bridge, codex } = fixture()
+      const threads = [{ id: 'a', cwd: '/first' }, { id: 'b', cwd: '/second' }]
+      codex.call.mockResolvedValueOnce({ data: threads })
+      const response = await bridge.call(call({ op: 'sessions', backend: 'codex', ...target }))
+      expect(codex.call.mock.calls).toStrictEqual([[{ method: 'thread/list', params: { archived: false, limit: 100 } }]])
+      expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: threads } } })
+      await bridge.closeAll()
+    } })))
+  })
+
+  it('returns milliseconds only in Go Codex session summaries without changing upstream threads', async () => {
+    const { bridge, codex } = fixture()
+    const cwd = '/project'
+    const data = [1_780_000_001, 1_780_000_001_234, 0, undefined, 'bad', Infinity].map((updatedAt, i) =>
+      Object.freeze({ id: String(i), cwd, preview: 'title', updatedAt }))
+    codex.call.mockResolvedValueOnce({ data })
+    const response = await bridge.call(call({ op: 'sessions', backend: 'codex', cwd }))
+    expect(codex.call).toHaveBeenCalledWith({ method: 'thread/list', params: { cwd, archived: false, limit: 100 } })
+    expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: [
+      { id: '0', title: 'title', cwd, updatedAt: 1_780_000_001_000 },
+      { updatedAt: 1_780_000_001_234 }, { updatedAt: 0 },
+      { updatedAt: undefined }, { updatedAt: undefined }, { updatedAt: undefined },
+    ] } } })
+    expect(data[0]!.updatedAt).toBe(1_780_000_001)
+    await bridge.closeAll()
+  })
+
+  it('restores a Go Codex conversation after restart, then attaches without replaying any prompt', async () => {
+    const { hive, codex } = fixture()
+    const send = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 'saved', cwd: '/project', turns: [{ id: 'one', status: 'completed', items: [
+      { id: 'user', type: 'userMessage', content: [{ type: 'text', text: 'question' }] },
+      { id: 'hidden', type: 'reasoning', summary: [{ type: 'summaryText', text: 'private' }] },
+      { id: 'tool', type: 'commandExecution', command: 'private', aggregatedOutput: 'private' },
+      { id: 'reply', type: 'agentMessage', text: 'answer' },
+    ] }] }
+    const page = paginateCodexNativeHistory(projectCodexNativeHistory(thread, 'codex:saved'), { maxMessages: 100 })
+    const key = 'codex/saved'
+    const attach = { op: 'attach', key, feed: true }
+    const saved = { sessionId: thread.id, cwd: thread.cwd }
+    const resume = { op: 'open', backend: 'codex', feed: true, target: { kind: 'resume', ...saved } }
+    expect(await send(attach)).toMatchObject({ ok: false, error: { code: 'not-live' } })
+    expect(codex.call).not.toHaveBeenCalled()
+    codex.call.mockResolvedValueOnce(page).mockResolvedValueOnce(page).mockResolvedValueOnce({ thread })
+    const preview = (await send({ op: 'preview', backend: 'codex', ...saved })).result as { events: unknown[] }
+    expect(preview).toMatchObject({ hasEarlier: false, events: [
+      { type: 'turn.start' }, { type: 'user.message', text: 'question' },
+      { type: 'assistant.message', blocks: [{ type: 'text', text: 'answer' }] },
+      { type: 'turn.end', reason: { kind: 'completed' } },
+    ] })
+    expect(JSON.stringify(preview)).not.toContain('private')
+    expect(codex.openStream).not.toHaveBeenCalled()
+    const opened = await send(resume)
+    expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle' } })
+    expect(await send(attach)).toEqual(opened)
+    expect(await send(resume)).toEqual(opened)
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    await stream.next()
+    await stream.next()
+    const { feed } = opened.result as { feed: string }
+    await send({ op: 'frames', node: 'phone', frames: [['open', 1, feed, {}]] })
+    const { frames } = (await stream.next()).value as { frames: [string, number, [number, { type: string }][]][] }
+    expect(frames[0]![2].map(([, row]) => row).filter(row => row.type !== 'host.state')).toEqual(preview.events)
+    expect(codex.call.mock.calls.map(([req]) => req.method)).toEqual(['dsh/sessionHistory', 'dsh/sessionHistory', 'thread/resume'])
+    expect(codex.openStream).toHaveBeenCalledOnce()
+    expect(codex.respond).not.toHaveBeenCalled()
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
+
+  it('keeps unavailable or mismatched Codex history from replacing a saved chat with an empty feed', async () => {
+    const { hive, codex } = fixture()
+    const saved = { sessionId: 'saved', cwd: '/project' }
+    const page = { cursor: 1, nextTurn: 1, records: [], hasMore: false }
+    codex.call.mockRejectedValueOnce(new Error('not allowed'))
+      .mockResolvedValueOnce({ ...page, header: { id: 'codex:other', cwd: '/project' } })
+      .mockResolvedValueOnce({ ...page, header: { id: 'codex:saved', cwd: '/other' } })
+    expect((await hive.call(envelope({ op: 'preview', backend: 'codex', ...saved }))).ok).toBe(false)
+    const resume = envelope({ op: 'open', backend: 'codex', feed: true, target: { kind: 'resume', ...saved } })
+    expect((await hive.call(resume)).ok).toBe(false)
+    expect((await hive.call(resume)).ok).toBe(false)
+    expect(codex.call.mock.calls.every(([req]) => req.method === 'dsh/sessionHistory')).toBe(true)
+    expect(codex.openStream).not.toHaveBeenCalled()
+    hive.close()
+  })
+
+  it('blocks sends while a permission change is pending or unconfirmed', async () => {
+    const { hive, codex } = fixture()
+    const run = (request: unknown) => hive.call(envelope(request))
+    const thread = { id: 't', cwd: '/project' }
+    const open = { op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: thread.cwd } }
+    codex.call.mockResolvedValueOnce({ thread }).mockResolvedValueOnce({ thread })
+    expect(await run({ ...open, mode: 'full-access' })).toMatchObject({ ok: false })
+    expect(codex.closeStream).toHaveBeenCalledOnce()
+    codex.call.mockResolvedValueOnce({ thread })
+    const { key } = (await run(open)).result as { key: string }
+    const submit = { op: 'submit', key, input: { clientMessageId: 'one', text: 'sample' } }
+    let finish!: (value: unknown) => void
+    codex.call.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const pending = run({ op: 'mode', key, mode: 'full-access' })
+    expect(await run(submit)).toMatchObject({ ok: false })
+    finish({ thread: { id: 'other' }, sandbox: 'danger-full-access', approvalPolicy: 'never' })
+    expect(await pending).toMatchObject({ ok: false })
+    expect(await run(submit)).toMatchObject({ ok: false })
+    expect(codex.call).toHaveBeenCalledTimes(4)
+    codex.call.mockResolvedValueOnce({ thread, sandbox: 'workspace-write', approvalPolicy: 'on-request' })
+    expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: true })
+    codex.call.mockResolvedValueOnce({ turn: { id: 'turn' } })
+    expect(await run(submit)).toMatchObject({ ok: true, result: { accepted: true } })
+    hive.close()
+  })
+
+  it('requires Codex to confirm full access before any room prompt, without replaying the change', async () => {
+    const { hive, codex } = fixture()
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' },
+      sandbox: 'workspace-write', approvalPolicy: 'on-request' })
+    const result = await hive.call(envelope({ op: 'room-open', agents: ['codex'], text: 'x', cwd: '/project',
+      modes: { codex: 'full-access' } }))
+    expect(result.ok).toBe(false)
+    expect(codex.call.mock.calls).toEqual([[{ method: 'thread/start', params: {
+      cwd: '/project', permissionPreset: 'danger-full-access',
+    } }]])
+    expect(codex.closeStream).toHaveBeenCalledOnce()
+    hive.close()
+  })
+
+  it('restores Go ACP history as text and submits only new input to the selected backend', async () => {
+    await runScenarios(['pi', 'antigravity', 'claude'].map(id => ({ name: id, run: async () => {
+      const { acp, codex } = fixture()
+      const host = new HiveHost(codex, () => true, acp, () => [id])
+      const send = (request: unknown) => host.call(envelope(request))
+      const backend = id === 'claude' ? id : 'acp:' + id
+      const sessionId = 's'.repeat(256)
+      const cwd = '/project'
+      const key = backend + '/' + sessionId
+      const updatedAt = 1794000000000
+      const event = (seq: number, type: string, data: unknown) => ({ type: 'event', event: { type, seq, time: 0, data } })
+      acp.call.mockImplementation(async ({ method }) => {
+        if (method === 'dsh/sessionList') return { items: [
+          { conversationId: sessionId, title: 'saved', cwd, updatedAt }, { conversationId: 'other', cwd: '/other' },
+        ] }
+        if (method === 'dsh/sessionHistory') return { running: false, hasMore: true, events: [
+          event(10, 'turn/start', { turn: 4 }),
+          event(11, 'user/message', { content: [{ type: 'text', text: 'question' }] }),
+          event(12, 'tool/result', { text: 'hidden' }),
+          event(13, 'assistant/message', { message: { content: [{ type: 'thinking', text: 'hidden' }, { type: 'text', text: 'reply' }] } }),
+          event(14, 'turn/end', { reason: { kind: 'completed' } }),
+        ] }
+        if (method === 'session/load') return {}
+        throw new Error('unexpected')
+      })
+      expect(await send({ op: 'list', only: [backend] })).toMatchObject({ result: { backends: [{ id: backend, resumable: true }] } })
+      expect(await send({ op: 'sessions', backend, cwd })).toEqual({ ok: true, result: { sessions: [
+        { id: sessionId, title: 'saved', cwd, updatedAt },
+      ] } })
+      const attach = { op: 'attach', key, feed: true }
+      expect(await send(attach)).toMatchObject({ error: { code: 'not-live' } })
+      const preview = await send({ op: 'preview', backend, sessionId, limit: 250 })
+      expect(preview).toMatchObject({ result: { hasEarlier: true, events: [
+        { type: 'turn.start', turn: 4 }, { type: 'user.message', text: 'question' },
+        { type: 'assistant.message', blocks: [{ type: 'text', text: 'reply' }] }, { type: 'turn.end', seq: 15 },
+      ] } })
+      expect(JSON.stringify(preview)).not.toContain('hidden')
+      expect(acp.call).toHaveBeenLastCalledWith({ method: 'dsh/sessionHistory', params: {
+        backend: id, sessionId: id + ':' + sessionId, workspacePath: cwd, maxMessages: 200,
+      } })
+      expect(acp.openStream).not.toHaveBeenCalled()
+      acp.callHive.mockResolvedValueOnce({})
+      const resume = { op: 'open', backend, feed: true, target: { kind: 'resume', sessionId, cwd } }
+      const opened = await send(resume)
+      expect(opened).toMatchObject({ ok: true, result: { key, status: 'idle', cwd } })
+      expect(await send(attach)).toEqual(opened)
+      expect(await send(resume)).toEqual(opened)
+      expect(acp.call.mock.calls.filter(([r]) => r.method === 'session/load')).toEqual([
+        [{ method: 'session/load', params: { backend: id, sessionId } }],
+      ])
+      expect(acp.openStream).toHaveBeenCalledOnce()
+      expect(acp.callHive.mock.calls.map(([r]) => r.method)).toEqual(['dsh/sessionModes'])
+      acp.callHive.mockResolvedValueOnce({ accepted: true })
+      expect(await send({ op: 'submit', key, input: { clientMessageId: 'next', text: 'continue' } }))
+        .toMatchObject({ result: { accepted: true } })
+      expect(acp.callHive).toHaveBeenLastCalledWith({ method: 'session/prompt', params: {
+        backend: id, sessionId, prompt: [{ type: 'text', text: 'continue' }],
+      } })
+      expect(acp.respond).not.toHaveBeenCalled()
+      expect(codex.call).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('never replaces or takes over unavailable ACP sessions', async () => {
+    await runScenarios(['workspace', 'running', 'subscribed', 'invalid', 'mismatch', 'owned'].map(name => ({ name, run: async () => {
+      const { hive, acp } = fixture()
+      acp.hasStreamFor.mockReturnValue(name === 'subscribed')
+      if (name === 'workspace') acp.call.mockRejectedValueOnce(new Error('workspace-mismatch'))
+      else acp.call.mockResolvedValueOnce({ events: name === 'invalid' ? [{}] : [], running: name === 'running', hasMore: false })
+      if (name === 'mismatch') acp.call.mockResolvedValueOnce({ sessionId: 'different' })
+      if (name === 'owned') acp.call.mockRejectedValueOnce(new Error('owned'))
+      const result = await hive.call(envelope({ op: 'open', backend: 'claude', feed: true,
+        target: { kind: 'resume', cwd: '/project', sessionId: 'saved' } }))
+      expect(result.ok).toBe(false)
+      expect(acp.call).toHaveBeenNthCalledWith(1, { method: 'dsh/sessionHistory', params: {
+        backend: 'claude', workspacePath: '/project', sessionId: 'claude:saved', maxMessages: 100,
+      } })
+      expect(acp.call).toHaveBeenCalledTimes(['mismatch', 'owned'].includes(name) ? 2 : 1)
+      expect(acp.callHive).not.toHaveBeenCalled()
+      expect(acp.openStream).not.toHaveBeenCalled()
+      expect(acp.closeStream).not.toHaveBeenCalled()
+      hive.close()
+    } })))
+  })
+
+  it('uses only the selected ACP session catalog and requires the adapter to confirm the mode', async () => {
+    await runScenarios([
+      { id: 'kimi', mode: 'plan' },
+      { id: 'claude', mode: 'acceptEdits' },
+      { id: 'antigravity', mode: 'accept-edits' },
+      { id: 'cursor', mode: 'ask' },
+      { id: 'opencode', mode: 'build' },
+      { id: 'hermes', mode: 'agent' },
+      { id: 'hermes', mode: 'accept_edits' },
+      { id: 'copilot', mode: 'plan' },
+    ].map(({ id, mode }) => ({ name: id + '-' + mode, run: async () => {
+      const { codex, acp } = fixture()
+      const host = new HiveHost(codex, () => false, acp, () => [id])
+      const run = (req: unknown) => host.call(envelope(req))
+      const backend = id === 'claude' ? id : 'acp:' + id
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
+        currentModeId: 'default', availableModes: ['default', mode, 'autopilot', 'yolo', 'bypassPermissions', 'dont_ask', 'full-access', ...(id === 'hermes' ? [] : ['accept_edits'])].map(id => ({ id })),
+      }).mockResolvedValueOnce({ currentModeId: mode })
+      const open = await run({ op: 'open', backend, mode, feed: true, target: { kind: 'create', cwd: '/project' } })
+      expect(open).toMatchObject({ ok: true, result: { capabilities: { modes: {
+        current: mode, options: [{ id: 'default' }, { id: mode }, { id: 'bypassPermissions', label: 'Bypass permissions' }],
+      } } } })
+      expect(acp.callHive).toHaveBeenLastCalledWith({
+        method: 'session/set_mode', params: { sessionId: 's', backend: id, modeId: mode },
+      })
+      const { key } = open.result as { key: string }
+      expect(await run({ op: 'mode', key, mode: 'full-access' })).toMatchObject({ ok: false })
+      expect(await run({ op: 'mode', key, mode: 'auto' })).toMatchObject({ ok: false })
+      expect(acp.callHive).toHaveBeenCalledTimes(3)
+      acp.callHive.mockResolvedValueOnce({ currentModeId: mode })
+      expect(await run({ op: 'mode', key, mode: 'default' })).toMatchObject({ ok: false })
+      expect(codex.call).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('does not offer Pi thinking levels as permission modes', async () => {
+    const { codex, acp } = fixture()
+    const host = new HiveHost(codex, () => false, acp, () => ['pi'])
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
+      currentModeId: 'off', availableModes: [{ id: 'off' }, { id: 'low' }, { id: 'high' }],
+    })
+    const open = await host.call(envelope({ op: 'open', backend: 'acp:pi', mode: 'default', feed: true,
+      target: { kind: 'create', cwd: '/project' } }))
+    expect(open.ok).toBe(true)
+    expect(open.result).toMatchObject({ capabilities: { syntheticBypass: false, modes: {
+      current: 'default', options: [{ id: 'default' }, { id: 'bypassPermissions' }],
+    } } })
+    expect(acp.callHive).toHaveBeenCalledTimes(2)
+    host.close()
+  })
+
+  it('settles pending and future ordinary ACP tools once for the selected conversation', async () => {
+    await runScenarios(['antigravity', 'agy', 'claude', 'pi', 'hermes', 'cursor', 'kimi', 'copilot', 'opencode'].map(id => ({
+      name: id, run: async () => {
+        const { codex, acp } = fixture()
+        const host = new HiveHost(codex, () => false, acp, () => [id])
+        const send = (req: unknown) => host.call(envelope(req))
+        const backend = id === 'claude' ? id : 'acp:' + id
+        acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+        const open = await send({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: '/project' } })
+        const { key } = open.result as { key: string }
+        await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+        const once = { kind: 'allow_once', optionId: 'local' }
+        const ask = (requestHandle: string, tool = {}, options = [once], sessionId = 's') =>
+          host.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission', params: {
+            sessionId, requestHandle, options, toolCall: { kind: 'read', toolCallId: requestHandle, ...tool },
+          } } })
+        host.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update',
+          params: { sessionUpdate: 'current_mode_update', currentModeId: 'bypassPermissions' } } })
+        ask('a')
+        ask('b', { kind: 'bash' })
+        expect(acp.respond).not.toHaveBeenCalled()
+        const enable = { op: 'mode', key, mode: 'bypassPermissions' }
+        expect(await send(enable)).toMatchObject({ ok: true, result: { mode: enable.mode, synthetic: true } })
+        expect(await send({ op: 'permission', key, requestId: 'a', decision: { kind: 'allow-once' } }))
+          .toMatchObject({ ok: true, result: { already: 'allowed' } })
+        ask('a')
+        ask('c', { kind: 'edit' })
+        ask('plan', { title: 'ExitPlanMode' })
+        ask('user', { rawInput: { name: 'AskUserQuestion' } })
+        ask('unknown', { kind: 'other' })
+        ask('permanent', {}, [{ kind: 'allow_always', optionId: 'always' }])
+        ask('ambiguous', {}, [once, once])
+        ask('foreign', {}, [once], 'other')
+        expect(await send({ ...enable, mode: 'default' })).toMatchObject({ ok: true, result: { mode: 'default', synthetic: false } })
+        ask('d')
+        expect(acp.respond.mock.calls).toEqual(['a', 'b', 'c'].map(requestHandle => [{ requestHandle, decision: 'allow-once' }]))
+        acp.respond.mockRejectedValueOnce(new Error('unconfirmed'))
+        expect((await send(enable)).ok).toBe(false)
+        expect(await send({ op: 'attach', key, feed: true })).toMatchObject({ result: { capabilities: { syntheticBypass: false } } })
+        ask('d')
+        ask('e')
+        expect(acp.respond).toHaveBeenCalledTimes(4)
+        expect(acp.callHive).toHaveBeenCalledTimes(3)
+        host.close()
+        expect(ask('closed')).toBe(false)
+      },
+    })))
+  })
+
+  it('scopes automatic approvals to a local seat and supports revocation during a turn', async () => {
+    const { acp, codex } = fixture()
+    const host = new HiveHost(codex, () => false, acp, () => ['claude', 'antigravity'])
+    const send = (req: unknown) => host.call(envelope(req))
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: params.backend }
+      if (method === 'dsh/sessionModes') return {}
+      return { accepted: true }
+    })
+    const agents = ['claude', 'acp:antigravity']
+    const opened = await send({ op: 'room-open', agents, first: agents, modes: { claude: 'bypassPermissions' },
+      text: 'sample', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    const ask = (id: string, requestHandle: string) => host.consumeAcp({ streamId: 'session:' + id,
+      frame: { method: 'session/request_permission', params: { requestHandle,
+        toolCall: { kind: 'execute', toolCallId: requestHandle }, options: [{ kind: 'allow_once', optionId: 'local' }] } } })
+    ask('claude', 'a')
+    ask('antigravity', 'b')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    const change = { op: 'room-seat-mode', room, seat: 'antigravity', mode: 'bypassPermissions' }
+    expect((await send(change)).ok).toBe(true)
+    expect((await send({ ...change, seat: 'claude', mode: 'default' })).ok).toBe(true)
+    ask('claude', 'c')
+    ask('antigravity', 'd')
+    expect(acp.respond.mock.calls).toEqual(['a', 'b', 'd'].map(requestHandle => [{ requestHandle, decision: 'allow-once' }]))
+    host.close()
+  })
+
+  it('revokes Hive on an existing connection and starts fresh when enabled again', async () => {
+    const { bridge, hive, codex, publish } = fixture(false)
+    bridge.setHive(hive)
+    await bridge.openStream(watch)
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    expect(await bridge.call(call({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })))
+      .toMatchObject({ value: { ok: true } })
+    bridge.setHive(undefined)
+    await expect(bridge.call(call({ op: 'list' }))).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith('harness.remote.stream.closed', expect.objectContaining({ streamId: 'watch' })))
+    expect(codex.closeStream).toHaveBeenCalledTimes(1)
+    bridge.setHive(new HiveHost(codex, () => true))
+    await bridge.openStream(watch)
+    expect(await bridge.call(call({ op: 'list' }))).toMatchObject({ value: { result: { live: [] } } })
+    await bridge.closeAll()
+  })
+
+  it('binds a reader to its watch, enforces ACK and tears it down on stream close', async () => {
+    const { bridge, publish } = fixture()
+    await bridge.openStream(watch)
+    await vi.waitFor(() => expect(publish.mock.calls.length).toBeGreaterThanOrEqual(2))
+    const hello = publish.mock.calls[0]![1] as { value: { node: string } }
+    const frames = (frames: unknown[]) => bridge.call(call({ op: 'frames', node: 'phone', frames }))
+    const name = hello.value.node + '/hive'
+    await frames([['open', 1, name, {}]])
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(3))
+    const response = publish.mock.calls[2]![1] as { value: { frames: [string, number, unknown[], { epoch: string }][] } }
+    const [type, ch, rows, pos] = response.value.frames[0]!
+    expect([type, ch, rows.length]).toEqual(['data', 1, 1])
+    expect(await frames([['ack', 1, pos.epoch, 1]])).toMatchObject({ value: { ok: true } })
+    bridge.closeStream({ streamId: watch.streamId })
+    expect(await frames([['open', 2, name, {}]])).toMatchObject({ value: { ok: false } })
+    await bridge.closeAll()
+  })
+
+  it('follows only invited devices and accepts results without executing relayed commands', async () => {
+    const { hive, codex, acp } = fixture()
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    const next = async () => ((await stream.next()).value as { frames: unknown[][] }).frames
+    await next()
+    const send = (req: unknown) => hive.call(envelope(req))
+    const frames = (...frames: unknown[][]) => send({ op: 'frames', node: 'phone', frames })
+    const open = { op: 'room-open', agents: ['codex', 'dsh@guest'], first: ['dsh@guest'], text: 'hello', cwd: '/project' }
+    await frames(['node', 'phone', 1, [self, 'far'], 'boot'])
+    expect(await next()).toEqual([['open', 1, 'far/hive', {}]])
+    expect((await send(open)).ok).toBe(false)
+    expect(codex.call).not.toHaveBeenCalled()
+    await frames(['data', 1, [[1, { here: { id: 'guest', agents: [{ id: 'dsh' }] } }]], { epoch: 'index' }])
+    expect(await next()).toEqual([['ack', 1, 'index', 1]])
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    expect((await send({ ...open, modes: { 'dsh@guest': 'plan' } })).ok).toBe(false)
+    const { room } = (await send(open)).result as { room: string }
+    expect((await send({ op: 'room-seat-mode', room, seat: 'dsh', mode: 'default' })).ok).toBe(false)
+    await frames(['data', 1, [[2, { room: 'unknown', nodes: [self] }], [3, { room, nodes: [self] }]]])
+    expect(await next()).toEqual([['open', 2, 'far/t/' + room, {}], ['ack', 1, 'index', 3]])
+    const { task } = (await send({ op: 'room-add', room, title: 'test', to: 'dsh' })).result as { task: string }
+    expect((await send({ op: 'room-add', room, title: 'second', to: 'dsh' })).ok).toBe(false)
+    const result = { seatMode: { seat: 'codex', mode: 'full-access' }, id: '7.guest.abc', by: 'dsh', at: [7, 'guest'], time: 1, say: 'reply', wake: 'codex', to: ['codex'] }
+    await frames(['data', 2, [
+      [1, { ...result, by: 'you' }], [2, { ...result, at: [7, self] }],
+      [3, { ...result, by: 'codex' }], [4, result], [5, result],
+    ], { epoch: 'room' }], ['open', 9, self + '/t/' + room, {}])
+    const [ack, data] = await next()
+    expect(ack).toEqual(['ack', 2, 'room', 5])
+    const rows = data![2] as [number, { id: string }][]
+    expect(rows).toHaveLength(7)
+    expect(rows[3]![1]).toMatchObject({ by: 'you', to: ['dsh'], say: 'hello', start: false })
+    expect(rows[6]![1]).toEqual({ id: result.id, at: result.at, time: 1, by: 'dsh', say: 'reply', to: ['you'] })
+    const done = { id: '8.guest.done', at: [8, 'guest'], by: 'dsh', task, time: 2, change: { state: 'done', result: 'ok' } }
+    await frames(['ack', 9, (data![3] as { epoch: string }).epoch, 7],
+      ['data', 2, [[6, { ...done, on: 'stale' }], [7, { ...done, on: rows[5]![1].id }]]])
+    expect((await next())[1]![2]).toMatchObject([[8, { task, change: { state: 'done', result: 'ok' } }, {}]])
+    await frames(['node', 'phone', 2, [self], 'boot'], ['node', 'phone', 1, [self, 'far'], 'boot'])
+    expect(await next()).toEqual([['close', 1], ['close', 2]])
+    expect((await send({ op: 'room-say', room, to: 'dsh', text: 'offline' })).ok).toBe(false)
+    expect(codex.call).toHaveBeenCalledTimes(1)
+    expect(codex.respond).not.toHaveBeenCalled()
+    expect(acp.callHive).not.toHaveBeenCalled()
+    controller.abort()
+    await stream.return?.()
+  })
+
+  it('keeps partial starts addressable, cancels live work and exposes only a deletion marker', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    let count = 0
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: 's' + ++count }
+      if (method === 'dsh/sessionModes') return {}
+      return { accepted: params.sessionId === 's1' }
+    })
+    const opened = await send({ op: 'room-open', agents: ['claude', 'claude'], first: ['claude'], text: 'hello', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    expect(room).toBeTruthy()
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/prompt')).toHaveLength(2)
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    await stream.next()
+    const remove = { op: 'room-delete', room }
+    expect((await send(remove)).ok).toBe(true)
+    expect((await send(remove)).ok).toBe(true)
+    expect(acp.call).toHaveBeenCalledOnce()
+    expect(acp.call).toHaveBeenCalledWith({ method: 'session/cancel', params: { sessionId: 's1' } })
+    expect(acp.closeStream).toHaveBeenCalledTimes(2)
+    expect(await send({ op: 'list' })).toMatchObject({ result: { live: [] } })
+    expect((await send({ op: 'room-say', room, text: 'no' })).ok).toBe(false)
+    await send({ op: 'frames', node: 'phone', frames: [['open', 1, self + '/t/' + room, {}]] })
+    const data = (await stream.next()).value as { frames: unknown[][] }
+    expect(data.frames[0]![2]).toMatchObject([[expect.any(Number), { deleted: true }, expect.anything()]])
+    controller.abort()
+    hive.close()
+  })
+
+  it('starts only the first identical seat by default and swaps idle seats without taking over another session', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    let count = 0
+    acp.callHive.mockImplementation(async ({ method }) => {
+      if (method === 'session/new') return { sessionId: 's' + ++count }
+      return { accepted: true }
+    })
+    const opened = await send({ op: 'room-open', agents: ['claude', 'claude'], text: 'hello', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    expect(acp.callHive.mock.calls.filter(([r]) => r.method === 'session/prompt')).toHaveLength(1)
+    const change = { op: 'room-seat-rebind', room, seat: 'claude-2' }
+    expect((await send({ ...change, session: 'codex/s1' })).ok).toBe(false)
+    expect((await send({ ...change, session: 'claude/s1' })).ok).toBe(false)
+    expect((await send({ ...change, seat: 'claude' })).ok).toBe(false)
+    acp.callHive.mockRejectedValueOnce(new Error('unavailable'))
+    expect((await send(change)).ok).toBe(false)
+    expect(acp.closeStream).not.toHaveBeenCalled()
+    expect((await send(change)).ok).toBe(true)
+    expect(acp.closeStream).toHaveBeenCalledOnce()
+    expect((await send({ op: 'room-seat-remove', room, seat: 'claude' })).ok).toBe(true)
+    expect((await send({ op: 'room-say', room, text: 'next' })).ok).toBe(true)
+    expect(acp.callHive).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'session/prompt',
+      params: expect.objectContaining({ sessionId: 's3' }) }))
+    hive.close()
+  })
+
+  it('reuses room and member capacity after repeated deletion and removal, but not pause', async () => {
+    const { hive, acp } = fixture()
+    let id = 0
+    acp.callHive.mockImplementation(async ({ method }) => method === 'session/new' ? { sessionId: String(++id) } : { accepted: true })
+    const send = (req: unknown) => hive.call(envelope(req))
+    const open = () => send({ op: 'room-open', agents: ['claude'], cwd: '/project', text: 'hi' })
+    for (let cycle = 0; cycle < 5; cycle++) {
+      const rooms = []
+      for (let i = 0; i < 16; i++) rooms.push(((await open()).result as { room: string }).room)
+      expect((await send({ op: 'room-stop', room: rooms[0] })).ok).toBe(true)
+      expect((await open()).ok).toBe(false)
+      expect((await send({ op: 'room-seat-remove', room: rooms[0], seat: 'claude' })).ok).toBe(true)
+      expect((await open()).ok).toBe(false)
+      for (const room of rooms) expect((await send({ op: 'room-delete', room })).ok).toBe(true)
+    }
+    expect(acp.closeStream).toHaveBeenCalledTimes(80)
+    hive.close()
+  })
+
+  it('stops automatic approval at the first unconfirmed response without replaying it', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const key = 'claude/s'
+    await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+    const ask = (requestHandle: string) => hive.consumeAcp({ streamId: 'session:s',
+      frame: { method: 'session/request_permission', params: { requestHandle,
+        toolCall: { kind: 'read', toolCallId: requestHandle }, options: [{ kind: 'allow_once', optionId: 'local' }] } } })
+    ask('one')
+    ask('two')
+    let fail!: () => void
+    acp.respond.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject(new Error('unknown')) }))
+    const mode = send({ op: 'mode', key, mode: 'bypassPermissions' })
+    ask('three')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    fail()
+    expect((await mode).ok).toBe(false)
+    ask('one')
+    expect(acp.respond).toHaveBeenCalledOnce()
+    const allow = { op: 'permission', key, decision: { kind: 'allow-once' } }
+    expect((await send({ ...allow, requestId: 'one' })).ok).toBe(false)
+    expect((await send({ ...allow, requestId: 'two' })).ok).toBe(true)
+    hive.close()
+  })
+
+  it('opens all 16 local seats with first speakers even alongside a direct session', async () => {
+    const { codex, acp } = fixture()
+    const ids = Array.from({ length: 16 }, (_, i) => 'member' + i)
+    const agents = ids.map(id => 'acp:' + id)
+    const host = new HiveHost(codex, () => true, acp, () => ids)
+    const send = (req: unknown) => host.call(envelope(req))
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    expect((await send({ op: 'open', backend: 'codex', feed: true, target: { kind: 'create', cwd: '/project' } })).ok).toBe(true)
+    acp.callHive.mockImplementation(async ({ method, params }) => {
+      if (method === 'session/new') return { sessionId: params.backend }
+      if (method === 'dsh/sessionModes') return { availableModes: [] }
+      return { accepted: true }
+    })
+    const request = { op: 'room-open', agents, first: agents, text: 'hello', cwd: '/project' }
+    expect((await send({ ...request, first: [...agents, agents[0]] })).ok).toBe(false)
+    expect(acp.callHive).not.toHaveBeenCalled()
+    expect((await send(request)).ok).toBe(true)
+    const prompts = acp.callHive.mock.calls.filter(([req]) => req.method === 'session/prompt')
+    expect(prompts.map(([req]) => req.params.sessionId)).toEqual(ids)
+    expect(await send({ ...request, agents: [agents[0]], first: [agents[0]] })).toMatchObject({ ok: false, error: { code: 'busy' } })
+    expect(acp.openStream).toHaveBeenCalledTimes(16)
+    host.close()
+  })
+
+  it('confirms each room mode before sending, publishes changes and rejects unconfirmed sends', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    await stream.next()
+    const catalog = { currentModeId: 'default', availableModes: ['default', 'plan', 'acceptEdits'].map(id => ({ id })) }
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce(catalog)
+      .mockResolvedValueOnce({ currentModeId: 'plan' }).mockResolvedValueOnce({ accepted: true })
+    const opened = await send({ op: 'room-open', agents: ['claude'], modes: { claude: 'plan' }, text: 'hello', cwd: '/project' })
+    const { room } = opened.result as { room: string }
+    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes', 'session/set_mode', 'session/prompt'])
+    const change = { op: 'room-seat-mode', room, seat: 'claude', mode: 'acceptEdits' }
+    expect((await send(change)).ok).toBe(false)
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update', params: { update: { sessionUpdate: 'prompt_completed' } } } })
+    const live = (await send({ op: 'list' })).result as { live: { key: string }[] }
+    expect((await send({ op: 'mode', key: live.live[0]!.key, mode: 'default' })).ok).toBe(false)
+    expect((await send({ ...change, seat: 'unknown' })).ok).toBe(false)
+    expect((await send({ ...change, mode: 'allow-always' })).ok).toBe(false)
+    expect(acp.callHive).toHaveBeenCalledTimes(4)
+    acp.callHive.mockResolvedValueOnce({ currentModeId: 'plan' })
+    expect((await send(change)).ok).toBe(false)
+    expect((await send({ op: 'room-say', room, text: 'wait' })).ok).toBe(false)
+    acp.callHive.mockResolvedValueOnce({ currentModeId: 'acceptEdits' })
+    expect((await send(change)).ok).toBe(true)
+    expect(acp.callHive).toHaveBeenLastCalledWith({ method: 'session/set_mode',
+      params: { sessionId: 's', backend: 'claude', modeId: 'acceptEdits' } })
+    await send({ op: 'frames', node: 'phone', frames: [['open', 1, self + '/t/' + room, {}]] })
+    const { frames } = (await stream.next()).value as { frames: [string, number, [number, unknown][]][] }
+    const records = frames[0]![2].map(([, row]) => row)
+    expect(records[1]).toMatchObject({ seat: { id: 'claude', mode: 'plan' } })
+    expect(records.filter(row => Object.hasOwn(row as object, 'seatMode'))).toMatchObject([
+      { seatMode: { seat: 'claude', mode: 'acceptEdits' } },
+    ])
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
+
+  it('rolls back every opened seat before the first prompt if another adapter refuses its mode', async () => {
+    const { hive, codex, acp } = fixture()
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } })
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({
+      currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'plan' }],
+    }).mockResolvedValueOnce({ currentModeId: 'default' })
+    const result = await hive.call(envelope({ op: 'room-open', agents: ['codex', 'claude'], cwd: '/project',
+      text: 'test', modes: { claude: 'plan' } }))
+    expect(result.ok).toBe(false)
+    expect(codex.call).toHaveBeenCalledTimes(1)
+    expect(codex.closeStream).toHaveBeenCalledOnce()
+    expect(acp.closeStream).toHaveBeenCalledOnce()
+    expect((await hive.call(envelope({ op: 'list' }))).result).toMatchObject({ live: [] })
+    hive.close()
+  })
+
+  it('accepts Go option IDs on every ACP adapter without trusting upstream IDs or consuming mismatches', async () => {
+    const backends = ['antigravity', 'claude', 'pi', 'opencode', 'cursor', 'hermes', 'kimi', 'copilot']
+    await runScenarios(backends.map(id => ({ name: id, run: async () => {
+      const { codex, acp } = fixture()
+      const host = new HiveHost(codex, () => false, acp, () => [id])
+      const send = (req: unknown) => host.call(envelope(req))
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({})
+      const backend = id === 'claude' ? id : 'acp:' + id
+      const { key } = (await send({ op: 'open', backend, feed: true, target: { kind: 'create', cwd: '/project' } })).result as { key: string }
+      const options = [{ kind: 'allow_once', optionId: 'native-1' }, { kind: 'reject_once', optionId: 'native-2' },
+        { kind: 'allow_always', optionId: 'native-3' }]
+      const ask = (requestHandle: string, choices = options) => host.consumeAcp({ streamId: 'session:s',
+        frame: { method: 'session/request_permission', params: { requestHandle, options: choices } } })
+      ask('read')
+      ask('bash')
+      const reply = (requestId: string, decision: unknown) => send({ op: 'permission', key, requestId, decision })
+      const allow = { kind: 'allow-once', optionId: 'allow-once' }
+      const reject = { kind: 'reject', optionId: 'reject', message: 'no' }
+      for (const decision of [{ ...allow, optionId: 'native-1' }, { ...allow, optionId: 'reject' },
+        { ...reject, optionId: 'allow-once' }, { ...allow, unexpected: true }, { kind: 'allow-always', optionId: 'native-3' }]) {
+        expect((await reply('read', decision)).ok).toBe(false)
+      }
+      expect(acp.respond).not.toHaveBeenCalled()
+      const both = await Promise.all([reply('read', allow), reply('read', allow)])
+      expect(both.map(r => r.ok)).toEqual([true, false])
+      expect((await reply('bash', reject)).ok).toBe(true)
+      ask('limited', options.slice(1))
+      expect((await reply('limited', allow)).ok).toBe(false)
+      expect((await reply('limited', { kind: 'reject' })).ok).toBe(true)
+      expect(acp.respond.mock.calls).toEqual([
+        [{ requestHandle: 'read', decision: 'allow-once' }],
+        [{ requestHandle: 'bash', decision: 'reject-once' }],
+        [{ requestHandle: 'limited', decision: 'reject-once' }],
+      ])
+      expect(codex.respond).not.toHaveBeenCalled()
+      host.close()
+    } })))
+  })
+
+  it('shares pending handles between Go chat and Hive, and settles leftover cards when a turn ends', async () => {
+    const { hive, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValueOnce({}).mockResolvedValueOnce({ accepted: true })
+    const opened = await send({ op: 'open', backend: 'claude', feed: true, target: { kind: 'create', cwd: '/project' } })
+    const { key, feed } = opened.result as { key: string; feed: string }
+    await send({ op: 'submit', key, input: { text: 'sample', clientMessageId: 'one' } })
+    const controller = new AbortController()
+    const stream = hive.watch(envelope({ node: 'phone' }), controller.signal)[Symbol.asyncIterator]()
+    const self = ((await stream.next()).value as { node: string }).node
+    await stream.next()
+    const rows = async (ch: number, name: string) => {
+      await send({ op: 'frames', node: 'phone', frames: [['open', ch, name, {}]] })
+      const { frames } = (await stream.next()).value as { frames: [string, number, [number, Record<string, unknown>][]][] }
+      return frames[0]![2].map(([, row]) => row)
+    }
+    for (const requestHandle of ['a', 'b']) {
+      hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission',
+        params: { requestHandle, toolCall: { kind: 'read', title: 'Read a file' },
+          options: [{ kind: 'allow_once', optionId: 'private' }, { kind: 'reject_once', optionId: 'no' }] } } })
+    }
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission',
+      params: { requestHandle: 'c', toolCall: { kind: 'read', toolCallId: 'tool' },
+        options: [{ kind: 'allow_once', optionId: 'private' }] } } })
+    const index = (await rows(1, self + '/hive'))[0]!.here as { sessions: { asks: { id: string }[] }[] }
+    const ask = index.sessions[0]!.asks[0]!.id
+    expect((await send({ op: 'ask-answer', key, ask, option: 'reject', text: 'not now' })).ok).toBe(true)
+    expect((await send({ op: 'permission', key, requestId: 'a', decision: { kind: 'allow-once' } })).ok).toBe(false)
+    expect((await send({ op: 'mode', key, mode: 'bypassPermissions' })).ok).toBe(true)
+    const fallback = { op: 'ask-answer', key, ask: index.sessions[0]!.asks[2]!.id, option: 'allow-once' }
+    expect(await send(fallback)).toMatchObject({ ok: true, result: { already: 'allowed' } })
+    expect((await send({ ...fallback, option: 'reject' })).ok).toBe(false)
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/update', params: { sessionUpdate: 'prompt_failed' } } })
+    const events = await rows(2, feed)
+    expect(events.find(row => row.type === 'permission.request')).toMatchObject({ request: {
+      description: 'Read a file', options: [{ id: 'allow-once' }, { id: 'reject' }],
+    } })
+    expect(events.find(row => row.type === 'mode.changed')).toMatchObject({ modeId: 'bypassPermissions', synthetic: true })
+    expect(events.filter(row => row.type === 'permission.settled')).toMatchObject([
+      { requestId: 'a', outcome: 'rejected' }, { requestId: 'c', outcome: 'allowed' }, { requestId: 'b', outcome: 'cancelled' },
+    ])
+    expect(acp.respond.mock.calls).toEqual([[{ requestHandle: 'a', decision: 'reject-once' }], [{ requestHandle: 'c', decision: 'allow-once' }]])
+    controller.abort()
+    await stream.return?.()
+    hive.close()
+  })
+
+  it('routes room tasks only to the chosen live adapter and limits permission replies to its own handle', async () => {
+    const { hive, codex, acp } = fixture()
+    const send = (req: unknown) => hive.call(envelope(req))
+    codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' }, sandbox: 'workspace-write', approvalPolicy: 'on-request' }).mockResolvedValue({ turn: { id: 'turn' } })
+    acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValue({ accepted: true })
+    const created = await send({ op: 'room-open', agents: ['codex', 'claude'], modes: { codex: 'auto', claude: 'default' }, cwd: '/project', text: 'plan' })
+    expect(created.ok).toBe(true)
+    expect(acp.callHive.mock.calls.map(([req]) => req.method)).toEqual(['session/new', 'dsh/sessionModes'])
+    const { room } = created.result as { room: string }
+    expect(await send({ op: 'room-add', room, title: 'review', to: 'claude' })).toMatchObject({ ok: true })
+    expect(acp.callHive).toHaveBeenCalledWith({ method: 'session/prompt', params: { sessionId: 's', backend: 'claude', prompt: [{ type: 'text', text: 'review' }] } })
+    const live = (await send({ op: 'list' })).result as { live: { key: string }[] }
+    const respond = (key: string, kind: string) => send({ op: 'permission', key, requestId: 'p', decision: { kind } })
+    hive.consumeAcp({ streamId: 'session:s', frame: { method: 'session/request_permission', params: { requestHandle: 'p' } } })
+    expect((await respond(live.live[0]!.key, 'allow-once')).ok).toBe(false)
+    expect((await respond(live.live[1]!.key, 'allow-always')).ok).toBe(false)
+    expect((await respond(live.live[1]!.key, 'allow-once')).ok).toBe(true)
+    expect((await respond(live.live[1]!.key, 'allow-once')).ok).toBe(false)
+    expect(acp.respond).toHaveBeenCalledTimes(1)
+    expect(codex.respond).not.toHaveBeenCalled()
+  })
+})

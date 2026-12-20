@@ -1,4 +1,4 @@
-import * as Haptics from 'expo-haptics'
+import { triggerSelectionHaptic } from '../ui/haptics'
 import { friendlyError } from '../lib/errors'
 import { catalogMutationVersion, invalidateCatalogMetadata, mergeBackendPinnedSessionIds } from '../lib/session-backend'
 import {
@@ -12,13 +12,12 @@ import { strings as zhCN } from '../locales/i18n'
 import { loadAcpBackendCatalog, mergeAcpBackendCatalog } from '../services/acp-backends'
 import * as browseMemory from '../services/browse-memory'
 import { createNativeRpcId } from '../services/rpc-id'
-import { createCodexWorkspace, loadCodexCatalog } from '../services/codex'
+import { codexPermissionPreset, createCodexWorkspace, loadCodexCatalog, withCodexPermission } from '../services/codex'
 import { createAcpWorkspace } from '../services/cursor'
 import type { AndroidRemoteRuntime } from '../services/remote-runtime'
 import { saveFavoriteWorkspaces, saveRecentWorkspaces } from '../services/storage'
 import type { RemoteSession, WorkspaceView } from '../types'
 import { acpClientForBackend, acpUnavailableMessage, hasAcpBackendFor } from './acp-backend-helpers'
-import { loadSavedCodexPermissions, withBestCodexPermission } from './codex-session-state'
 import type { AppState, StoreAccess } from './store-state'
 
 interface WorkspaceAccess extends StoreAccess {
@@ -112,9 +111,15 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
       const refresh = ++refreshGeneration
       const metadataVersion = catalogMutationVersion(connection, backend)
       const mutation = mutationGeneration
-      const busyAction = get().busyAction
+      // Cold start restores the last Codex thread concurrently with the drawer
+      // refresh. Starting or finishing that read must not discard the catalog.
+      const blockingAction = () => {
+        const action = get().busyAction
+        return backend === 'codex' && action?.startsWith('session:codex:') ? undefined : action
+      }
+      const busyAction = blockingAction()
       const current = () => scope.current() && refresh === refreshGeneration
-        && mutation === mutationGeneration && get().busyAction === busyAction
+        && mutation === mutationGeneration && blockingAction() === busyAction
       set({ workspaceCatalog: { backend, loading: true } })
       try {
         await connection.refreshBackends()
@@ -134,10 +139,11 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           }
           case 'codex': {
             catalog = await loadCodexCatalog(scope.bind(() => connection.requireCodex()))
-            const saved = await loadSavedCodexPermissions(get().selectedDevice?.deviceId)
-            catalog.sessions = catalog.sessions.map(session => withBestCodexPermission(session,
-              get().sessions.find(item => item.sessionId === session.sessionId)
-                ?? (get().selectedSession?.sessionId === session.sessionId ? get().selectedSession : undefined), saved))
+            const current = get().selectedSession
+            if (current?.backend === 'codex' && get().codexReadySessionId === current.sessionId) {
+              catalog.sessions = catalog.sessions.map(session => session.sessionId === current.sessionId
+                ? withCodexPermission(session, codexPermissionPreset(current)) : session)
+            }
             break
           }
           default: {
@@ -188,6 +194,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
           return {
             hostWorkspaceGit: connection.hasWorkspaceGit?.() ?? false,
             hostWorkspaceGitTurns: connection.hasWorkspaceGitTurns?.() ?? false,
+            acpMessageForkSupported: connection.hasAcpMessageFork?.() ?? false,
             codexAvailable: connection.hasCodex(),
             cursorAvailable: connection.hasCursor(),
             antigravityAvailable: connection.hasAntigravity(),
@@ -196,6 +203,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
             claudeAvailable: connection.hasClaude(),
             hermesAvailable: connection.hasHermes(),
             kimiAvailable: connection.hasKimi(),
+            copilotAvailable: connection.hasCopilot(),
             customAcpBackends: connection.customAcpBackends?.() ?? [],
             workspaces: [...state.workspaces.filter(item => (item.backend ?? 'harness') !== backend), ...catalog.workspaces],
             sessions: backend === 'harness'
@@ -416,9 +424,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return existing
       }
       set({ favoriteWorkspaces: next })
-      await Haptics.notificationAsync(existing
-        ? Haptics.NotificationFeedbackType.Warning
-        : Haptics.NotificationFeedbackType.Success)
+      triggerSelectionHaptic()
       return !existing
     },
 
@@ -433,6 +439,7 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
         return false
       }
       set({ favoriteWorkspaces: next })
+      triggerSelectionHaptic()
       return true
     },
 
@@ -488,7 +495,13 @@ export function createWorkspaceActions({ set, get, connection, getConnectionGene
                   ? 'create-opencode-workspace'
                   : backend === 'claude'
                     ? 'create-claude-workspace'
-                    : backend === 'hermes' ? 'create-hermes-workspace' : backend === 'kimi' ? 'create-kimi-workspace' : 'create-workspace',
+                    : backend === 'hermes'
+                      ? 'create-hermes-workspace'
+                      : backend === 'kimi'
+                        ? 'create-kimi-workspace'
+                        : backend === 'copilot'
+                          ? 'create-copilot-workspace'
+                          : 'create-workspace',
         error: undefined,
       })
       const scope = beginMutation()

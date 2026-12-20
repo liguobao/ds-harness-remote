@@ -23,6 +23,8 @@ const FIRST_CONNECT_RETRY_COUNT = 2
 /** Recover a previously connected Host while its runtime is retained; never replay a mutation. */
 export class ForegroundConnectionRecovery {
   private active = false
+  private background = false
+  private backgroundAttempts = 0
   private hostId?: string
   private armed = false
   private attempts = 0
@@ -36,6 +38,18 @@ export class ForegroundConnectionRecovery {
     private readonly reconnect: (options: { forceRelay?: boolean }) => Promise<boolean>,
     private readonly onExhausted: () => void = () => undefined,
   ) {}
+
+  setBackground(background: boolean): void {
+    if (background === this.background) return
+    this.background = background
+    this.backgroundAttempts = 0
+    this.cancelTimer()
+    if (!background) {
+      this.attempts = 0
+      this.exhausted = false
+    }
+    this.update()
+  }
 
   setActive(active: boolean): void {
     if (this.active === active) return
@@ -57,6 +71,7 @@ export class ForegroundConnectionRecovery {
     if (hostId !== this.hostId || state.connection.phase === 'disconnected' || state.reauthRequired) {
       this.cancelTimer()
       this.hostId = hostId
+      this.backgroundAttempts = 0
       this.armed = false
       this.attempts = 0
       this.exhausted = false
@@ -64,6 +79,7 @@ export class ForegroundConnectionRecovery {
     }
     if (state.reauthRequired) return
     if (state.connection.phase === 'connected') {
+      this.backgroundAttempts = 0
       this.armed = true
       this.lastMode = state.connection.stats.mode
       if (!this.inFlight) {
@@ -91,7 +107,8 @@ export class ForegroundConnectionRecovery {
     // established retries immediately over Relay before giving up.
     const hostOffline = state.connection.errorCode === 'HOST_OFFLINE' || state.connection.errorCode === 'DEVICE_OFFLINE'
     const maxAttempts = this.armed ? RETRY_DELAYS_MS.length : FIRST_CONNECT_RETRY_COUNT
-    if (this.attempts >= maxAttempts) {
+    const backgroundLimit = this.background && this.backgroundAttempts >= 3
+    if (backgroundLimit || this.attempts >= maxAttempts) {
       if (!this.exhausted) {
         this.exhausted = true
         this.onExhausted()
@@ -100,7 +117,7 @@ export class ForegroundConnectionRecovery {
       // keep a low-frequency probe (60s jittered for HOST_OFFLINE/DEVICE_OFFLINE,
       // 120s for other retryable transport failures) so prolonged Host/Server
       // outages recover automatically without manual intervention.
-      if (!this.armed) {
+      if (this.background || !this.armed) {
         return
       }
     }
@@ -115,6 +132,7 @@ export class ForegroundConnectionRecovery {
       const current = this.read()
       if (!this.active || current.selectedDevice?.deviceId !== hostId
         || current.connection.phase !== 'offline' || current.connection.retryable === false || current.reauthRequired) return
+      if (this.background) this.backgroundAttempts += 1
       this.attempts += 1
       const forceRelay = current.transportPreference === 'auto'
         && (this.lastMode !== 'Relay' || this.attempts > 1)

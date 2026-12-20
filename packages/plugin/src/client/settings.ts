@@ -35,6 +35,7 @@ import type {
   RemoteStatus,
   RemoteToolsPreference,
   SidebarEntryPreference,
+  TaskNotificationsPreference,
 } from './types.js'
 
 type SettingsLoginMethod = LoginMethod | 'device_pairing'
@@ -61,6 +62,7 @@ const BUILTIN_AGENT_BACKENDS: Record<string, { name: string; implementation: str
   opencode: { name: 'OpenCode', implementation: 'OpenCode CLI (opencode acp)' },
   hermes: { name: 'Hermes', implementation: 'Hermes Agent (hermes acp)' },
   kimi: { name: 'Kimi', implementation: 'Kimi Code CLI (kimi acp)' },
+  copilot: { name: 'Copilot', implementation: 'GitHub Copilot CLI (copilot --acp)' },
 }
 
 const BUILTIN_ACP_SCAN_ONLY = new Set(['cursor', 'antigravity', 'hermes'])
@@ -78,6 +80,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     preferredQrProvider?: string
     sidebarEntry?: SidebarEntryPreference
     remoteTools?: RemoteToolsPreference
+    taskNotifications?: TaskNotificationsPreference
     t: Translate
     view?: 'summary' | 'page'
   }): unknown {
@@ -119,6 +122,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
     const [retryStartupBusy, setRetryStartupBusy] = React.useState(false)
     const [terminalBusy, setTerminalBusy] = React.useState(false)
     const [sidebarEntry, setSidebarEntry] = React.useState<SidebarEntryStyle>(() => props.sidebarEntry?.read?.() ?? DEFAULT_SIDEBAR_ENTRY)
+    const [taskNotifications, setTaskNotifications] = React.useState(() => props.taskNotifications?.read?.() ?? true)
+    const [taskNotificationsBusy, setTaskNotificationsBusy] = React.useState(false)
     const [sidebarEntryBusy, setSidebarEntryBusy] = React.useState(false)
     const [acpBackends, setAcpBackends] = React.useState<Array<{ id: string; enabled: boolean }>>([])
     const [acpAvailability, setAcpAvailability] = React.useState<Record<string, boolean>>({})
@@ -191,6 +196,9 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       const nextSidebarEntry = view.config.sidebar?.entry ?? DEFAULT_SIDEBAR_ENTRY
       setSidebarEntry(nextSidebarEntry)
       props.sidebarEntry?.publish(nextSidebarEntry)
+      const nextTaskNotifications = view.config.notifications?.enabled !== false
+      setTaskNotifications(nextTaskNotifications)
+      props.taskNotifications?.publish(nextTaskNotifications)
       setAcpBackends((view.config.acp?.backends ?? []).map(item => ({ id: item.id, enabled: item.enabled !== false })))
       setAcpAvailability(view.acpAvailability ?? {})
       setAcpDiagnostics(view.acpDiagnostics ?? {})
@@ -566,6 +574,26 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
       }
     }
 
+    const setTaskNotificationAlerts = async (enabled: boolean): Promise<void> => {
+      const previous = taskNotifications
+      setTaskNotifications(enabled)
+      props.taskNotifications?.publish(enabled)
+      setTaskNotificationsBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        const view = await props.control<PluginSettingsView>('settings.notifications.set', { enabled })
+        applyView(view)
+        setNotice({ key: 'taskNotificationsSaved' })
+      } catch (reason) {
+        setTaskNotifications(previous)
+        props.taskNotifications?.publish(previous)
+        reportError(reason)
+      } finally {
+        setTaskNotificationsBusy(false)
+      }
+    }
+
     const setRemoteTools = async (enabled: boolean): Promise<void> => {
       setRemoteToolsBusy(true); setError(undefined); setNotice(undefined)
       try {
@@ -672,7 +700,7 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         const view = await props.control<PluginSettingsView>('settings.acp.installOrConfigure', { backend })
         applyView(view)
         if (view.acpInstallResult?.action === 'download_required' && view.acpInstallResult.downloadUrl) {
-          const name = backend === 'cursor' ? 'Cursor' : backend === 'antigravity' ? 'Antigravity' : backend === 'hermes' ? 'Hermes' : backend === 'kimi' ? 'Kimi' : backend
+          const name = backend === 'cursor' ? 'Cursor' : backend === 'antigravity' ? 'Antigravity' : backend === 'hermes' ? 'Hermes' : backend === 'kimi' ? 'Kimi' : backend === 'copilot' ? 'Copilot' : backend
           setNotice({
             key: 'acpDownloadRequired',
             params: { backend: name, url: view.acpInstallResult.downloadUrl },
@@ -1061,6 +1089,37 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
         onClick: () => void setSidebarEntryStyle(choice.value),
       }, t(choice.label)))))
 
+    const taskNotificationSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+      React.createElement('div', null,
+        React.createElement('strong', null, t('taskNotifications')),
+        React.createElement('p', null, t('taskNotificationsHint'))),
+      React.createElement('input', {
+        type: 'checkbox', role: 'switch', checked: taskNotifications,
+        disabled: taskNotificationsBusy || !writable, 'aria-label': t('taskNotifications'),
+        onChange: (event: Event) => void setTaskNotificationAlerts((event.target as HTMLInputElement).checked),
+      }))
+
+    const saveHive = async (enabled: boolean): Promise<void> => {
+      if (busy || !writable) return
+      setBusy(true)
+      setError(undefined)
+      setNotice(undefined)
+      try {
+        applyView(await props.control<PluginSettingsView>('settings.development.set', { hiveEnabled: enabled }))
+      } catch (reason) { reportError(reason) }
+      finally { setBusy(false) }
+    }
+
+    const hiveSetting = React.createElement('div', { className: 'dshRemoteAuthorizationSetting' },
+      React.createElement('div', null,
+        React.createElement('strong', null, t('hiveTitle')),
+        React.createElement('p', null, t('hiveHint'))),
+      React.createElement('input', {
+        type: 'checkbox', role: 'switch', checked: settingsView?.config.hive?.enabled === true,
+        disabled: busy || !writable, 'aria-label': t('hiveTitle'),
+        onChange: (event: Event) => void saveHive((event.target as HTMLInputElement).checked),
+      }))
+
     const acpEnabledCount = settingsView?.config.acp?.enabled === true
       ? acpBackends.filter(item => item.enabled && acpAvailability[item.id] === true).length
       : 0
@@ -1411,6 +1470,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
               startupErrorBanner,
               developmentSetting,
               sidebarEntrySetting,
+              taskNotificationSetting,
+              hiveSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,
@@ -1472,6 +1533,8 @@ export function createRemotePluginOptions(React: ClientReact, portal?: PortalRen
                   React.createElement('code', null, hostDeviceId || '—'))),
               developmentSetting,
               sidebarEntrySetting,
+              taskNotificationSetting,
+              hiveSetting,
               acpSetting,
               React.createElement(ModelSharingSection, {
                 control: props.control,

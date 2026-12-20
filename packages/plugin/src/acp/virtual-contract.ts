@@ -27,6 +27,7 @@ const SESSION_PREFIXES: Record<string, string> = {
   claude: 'claude:',
   hermes: 'hermes:',
   kimi: 'kimi:',
+  copilot: 'copilot:',
 }
 
 export type JsonRecord = Record<string, unknown>
@@ -190,6 +191,7 @@ export interface AcpClientLike {
     modes?: AcpSessionModes
     availableCommands?: AcpAvailableCommand[]
     commands?: AcpAvailableCommand[]
+    contextUsage?: AcpContextUsage
     permissionPreset?: string
     running?: boolean
     hasMore?: boolean

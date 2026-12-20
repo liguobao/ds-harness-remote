@@ -10,8 +10,10 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
-import { SelectableText } from './selectable-text'
+import { copyText } from './copy-text'
+import { TextSelect } from 'lucide-react-native'
+import { strings } from '../locales/i18n'
+import { SelectableText, TextSelectionSheet } from './selectable-text'
 import { useTheme } from './theme-context'
 import {
   HIGH_CONTRAST_SEARCH_HIGHLIGHT_TOKENS,
@@ -84,6 +86,35 @@ function getPaletteTokenStyles(palette: SyntaxPalette): Record<SyntaxTokenKind, 
   return map
 }
 
+/**
+ * Returns true when a token requires a distinct foreground color span instead of
+ * coalescing into surrounding plain text.
+ */
+function isDistinctColoredToken(token: SyntaxToken, palette: SyntaxPalette): boolean {
+  if (token.kind === 'plain' || token.text.trim().length === 0) return false
+  return palette[token.kind] !== palette.plain
+}
+
+/** Count rendered styled spans after folding tokens whose color equals `palette.plain`. */
+export function countRenderedStyledSpans(tokens: readonly SyntaxToken[], palette: SyntaxPalette): number {
+  let count = 0
+  for (let i = 0; i < tokens.length; i += 1) {
+    if (isDistinctColoredToken(tokens[i]!, palette)) count += 1
+  }
+  return count
+}
+
+function countNewlinesInTokens(tokens: readonly SyntaxToken[]): number {
+  let lines = 1
+  for (let i = 0; i < tokens.length; i += 1) {
+    const text = tokens[i]!.text
+    for (let j = 0; j < text.length; j += 1) {
+      if (text.charCodeAt(j) === 10) lines += 1
+    }
+  }
+  return lines
+}
+
 function renderCoalescedCodeTokens(tokens: readonly SyntaxToken[], palette: SyntaxPalette) {
   const tokenStyles = getPaletteTokenStyles(palette)
   const out: React.ReactNode[] = []
@@ -96,7 +127,7 @@ function renderCoalescedCodeTokens(tokens: readonly SyntaxToken[], palette: Synt
   }
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]!
-    if (token.kind === 'plain' || token.text.trim().length === 0) {
+    if (!isDistinctColoredToken(token, palette)) {
       plainBuffer += token.text
       continue
     }
@@ -121,9 +152,7 @@ function renderHighlightedLineTokens(
 ): React.ReactNode[] {
   const tokenStyles = getPaletteTokenStyles(palette)
   if (ranges.length === 0) {
-    return lineTokens.map((token, i) =>
-      token.kind === 'plain' ? token.text : <Text key={i} style={tokenStyles[token.kind]}>{token.text}</Text>,
-    )
+    return renderCoalescedCodeTokens(lineTokens, palette)
   }
   const activeBg = searchTokens.activeBg
   const activeFg = searchTokens.activeFg
@@ -191,7 +220,6 @@ function splitHighlightedLines(
   searchTokens: SearchHighlightTokens,
   searchHighlight?: CodeBlockSearchHighlight,
 ): React.ReactNode[][] {
-  const tokenStyles = getPaletteTokenStyles(palette)
   const tokenChunks = partitionHighlightedCodeTokens(tokens)
   let lineBase = searchHighlight?.baseIndex ?? 0
   return tokenChunks.map(chunkTokens => {
@@ -210,24 +238,17 @@ function splitHighlightedLines(
       lineBase += ranges.length
       return nodes
     }
-    const nodes: React.ReactNode[] = []
-    for (let i = 0; i < chunkTokens.length; i += 1) {
-      const token = chunkTokens[i]!
-      if (token.kind === 'plain') {
-        nodes.push(token.text)
-      } else {
-        nodes.push(
-          <Text key={i} style={tokenStyles[token.kind]}>
-            {token.text}
-          </Text>,
-        )
-      }
-    }
-    return nodes
+    return renderCoalescedCodeTokens(chunkTokens, palette)
   })
 }
 
-const ANDROID_SPLIT_LINE_TOKEN_THRESHOLD = 24
+export const ANDROID_SPLIT_STYLED_SPAN_THRESHOLD = 128
+export const ANDROID_SPLIT_LINE_COUNT_THRESHOLD = 48
+
+export function shouldSplitCodeBlockByLine(tokens: readonly SyntaxToken[], palette: SyntaxPalette): boolean {
+  return countRenderedStyledSpans(tokens, palette) > ANDROID_SPLIT_STYLED_SPAN_THRESHOLD
+    || countNewlinesInTokens(tokens) > ANDROID_SPLIT_LINE_COUNT_THRESHOLD
+}
 
 export { formatCodeLanguageLabel }
 
@@ -250,12 +271,13 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
     }
   }, [codeColors, codeScheme, highContrast])
   const [copied, setCopied] = useState<boolean>(false)
+  const [selectionSnapshot, setSelectionSnapshot] = useState<string>()
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const cleanCode = (code || '').replace(/\n+$/u, '')
   const label = formatCodeLanguageLabel(language)
   const tokens = React.useMemo(() => highlightCodeCached(cleanCode, language), [cleanCode, language])
-  const splitByLine = Platform.OS === 'android' && tokens.length > ANDROID_SPLIT_LINE_TOKEN_THRESHOLD
+  const splitByLine = Platform.OS === 'android' && shouldSplitCodeBlockByLine(tokens, palette)
   const tokenChildren = React.useMemo(() => {
     if (splitByLine) return null
     if (searchHighlight === undefined) return renderCoalescedCodeTokens(tokens, palette)
@@ -282,7 +304,7 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
 
   const handleCopy = useCallback(async () => {
     try {
-      await Clipboard.setStringAsync(cleanCode)
+      await copyText(cleanCode)
       setCopied(true)
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
       timeoutRef.current = setTimeout(() => setCopied(false), COPY_RESET_MS)
@@ -305,65 +327,92 @@ export const CodeBlockView = memo(function CodeBlockView({ code, language, style
   const renderedTokens = highlightedLines !== null ? (
     <View style={styles.codeLinesScroll}>
       {highlightedLines.map((lineNodes, lineIdx) => (
-        <Text key={lineIdx} selectable style={codeTextStyle}>
+        <Text key={lineIdx} selectable selectionColor={palette.selectionBg} style={codeTextStyle}>
           {lineNodes}
         </Text>
       ))}
     </View>
   ) : (
-    <SelectableText selectionText={cleanCode} style={codeTextStyle}>
+    <SelectableText selectionText={cleanCode} monospace selectionColor={palette.selectionBg} style={codeTextStyle}>
       {tokenChildren}
     </SelectableText>
   )
 
   return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: palette.background,
-          borderColor: palette.border,
-          marginTop: Math.max(2, Math.round(metrics.paragraphGap * 0.25)),
-          marginBottom: metrics.paragraphGap,
-        },
-        style,
-      ]}
-    >
-      <View style={styles.header}>
-        <Text numberOfLines={1} style={[styles.language, { color: palette.headerText }]}>
-          {label}
-        </Text>
-        <Pressable
-          onPress={handleCopy}
-          accessibilityRole="button"
-          accessibilityLabel={copied ? 'Copied' : 'Copy code'}
-          hitSlop={8}
-          style={({ pressed }) => [
-            styles.actionButton,
-            { opacity: pressed ? 0.6 : 1 },
-          ]}
-        >
-          {copied ? (
-            <IconCheckOutline size={16} color={codeColors.success} />
-          ) : (
-            <IconCopyOutline size={16} color={palette.headerText} />
-          )}
-        </Pressable>
-      </View>
-
-      <ScrollView
-        horizontal
-        nestedScrollEnabled
-        showsHorizontalScrollIndicator
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
+    <>
+      <View
+        style={[
+          styles.container,
+          {
+            backgroundColor: palette.background,
+            borderColor: palette.border,
+            marginTop: Math.max(2, Math.round(metrics.paragraphGap * 0.25)),
+            marginBottom: metrics.paragraphGap,
+          },
+          style,
+        ]}
       >
-        {renderedTokens}
-      </ScrollView>
-    </View>
+        <View style={styles.header}>
+          <Text numberOfLines={1} style={[styles.language, { color: palette.headerText }]}>
+            {label}
+          </Text>
+          <View style={styles.headerActions}>
+            {cleanCode.length > 0 && (
+              <Pressable
+                onPress={() => setSelectionSnapshot(cleanCode)}
+                accessibilityRole="button"
+                accessibilityLabel={strings.messageActions.selectText}
+                hitSlop={actionHitSlop}
+                style={({ pressed }) => [
+                  styles.actionButton,
+                  { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 },
+                ]}
+              >
+                <TextSelect size={15} color={palette.headerText} />
+              </Pressable>
+            )}
+            <Pressable
+              onPress={handleCopy}
+              accessibilityRole="button"
+              accessibilityLabel={copied ? strings.messageActions.copied : strings.tools.copyCode}
+              hitSlop={actionHitSlop}
+              style={({ pressed }) => [
+                styles.actionButton,
+                { opacity: pressed ? (colors.outlineWidth > 0 ? 0.92 : 0.6) : 1 },
+              ]}
+            >
+              {copied ? (
+                <IconCheckOutline size={16} color={codeColors.success} />
+              ) : (
+                <IconCopyOutline size={16} color={palette.headerText} />
+              )}
+            </Pressable>
+          </View>
+        </View>
+
+        <ScrollView
+          horizontal
+          nestedScrollEnabled
+          showsHorizontalScrollIndicator
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {renderedTokens}
+        </ScrollView>
+      </View>
+      {selectionSnapshot !== undefined && (
+        <TextSelectionSheet
+          text={selectionSnapshot}
+          monospace
+          onClosed={() => setSelectionSnapshot(undefined)}
+        />
+      )}
+    </>
   )
 })
+
+const actionHitSlop = Platform.OS === 'ios' ? 0 : { top: 6, bottom: 6, left: 3, right: 3 }
 
 const styles = StyleSheet.create({
   container: {
@@ -380,13 +429,18 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 4,
   },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Platform.OS === 'ios' ? 4 : 6,
+  },
   language: {
     fontSize: 13,
     fontWeight: '400',
   },
   actionButton: {
-    width: 28,
-    height: 28,
+    width: Platform.OS === 'ios' ? 36 : 28,
+    height: Platform.OS === 'ios' ? 36 : 28,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',

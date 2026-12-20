@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Image, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from './haptics'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../locales/i18n'
 import type { ChatImage } from '../types'
@@ -57,7 +57,7 @@ export function ChatImageView({ image, remoteSource = false }: { image: ChatImag
     saveController.current = controller
     setSaving(destination)
     try {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {})
+      triggerLightHaptic()
       const outcome = await saver(current.originalUri?.() ?? current.uri, image.name, destination, controller.signal)
       if (controller.signal.aborted) return
       if (outcome === 'downloads') showNotice(strings.tools.savedToDownloads)

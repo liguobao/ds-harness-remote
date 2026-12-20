@@ -36,6 +36,7 @@ const KEYS = {
   activityDockMode: 'dshremote.activity-dock-mode.v1',
   quickPromptActionMode: 'dshremote.quick-prompt-action-mode.v1',
   busySendMode: 'dshremote.busy-send-mode.v1',
+  hapticsEnabled: 'dshremote.haptics.v1',
   compactHistory: 'dshremote.compact-history.v1',
   memberShortcutScopes: 'dshremote.member-shortcut-scopes.v1',
   membershipLinkHiddenUntil: 'dshremote.membership-link-hidden.v1',
@@ -430,29 +431,7 @@ export function saveWorkspaceBackend(deviceId: string, backend: AgentBackend): P
   return workspaceBackendsWrite
 }
 
-export async function loadCodexPermissionPresets(hostDeviceId: string): Promise<Record<string, CodexPermissionPreset>> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? stored.byHost : {}
-  const raw = isRecord(byHost[hostDeviceId]) ? byHost[hostDeviceId] : {}
-  return Object.fromEntries(Object.entries(raw).flatMap(([threadId, value]) => {
-    const preset = codexPermissionPreset(value)
-    return preset === undefined ? [] : [[threadId, preset]]
-  }))
-}
-
-export async function saveCodexPermissionPreset(
-  hostDeviceId: string,
-  threadId: string,
-  preset: CodexPermissionPreset,
-): Promise<void> {
-  const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
-  const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}
-  const current = await loadCodexPermissionPresets(hostDeviceId)
-  current[threadId] = preset
-  byHost[hostDeviceId] = current
-  await writeJson(KEYS.codexPermissionPresets, { byHost })
-}
-
+// Remove legacy per-thread preferences when a Host is forgotten. Never apply them.
 export async function clearCodexPermissionPresets(hostDeviceId: string): Promise<void> {
   const stored = await readJson<{ byHost?: Record<string, unknown> }>(KEYS.codexPermissionPresets)
   const byHost = isRecord(stored?.byHost) ? { ...stored.byHost } : {}
@@ -534,7 +513,7 @@ function workspaceShortcut(value: unknown): WorkspaceShortcut | undefined {
 
 function agentBackend(value: unknown): AgentBackend {
   return value === 'harness' || value === 'codex' || value === 'cursor' || value === 'antigravity'
-    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi'
+    || value === 'pi' || value === 'opencode' || value === 'claude' || value === 'hermes' || value === 'kimi' || value === 'copilot'
     ? value
     : 'harness'
 }
@@ -640,6 +619,15 @@ export function saveCustomPrompts(items: readonly CustomPrompt[], removed: reado
   })
   customPromptsWrite = nextWrite.catch(() => undefined)
   return nextWrite
+}
+
+export async function loadHapticsEnabled(): Promise<boolean> {
+  const stored = await readJson<{ value: unknown }>(KEYS.hapticsEnabled)
+  return stored?.value !== false
+}
+
+export async function saveHapticsEnabled(value: boolean): Promise<void> {
+  await writeJson(KEYS.hapticsEnabled, { value })
 }
 
 export async function loadCompactHistory(): Promise<boolean> {

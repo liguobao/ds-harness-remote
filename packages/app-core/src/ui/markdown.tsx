@@ -16,6 +16,7 @@ import type { ThemeColors } from './theme-context'
 import { getCachedThemedStyles } from './use-themed-styles'
 import { CodeBlockView, type CodeBlockSearchHighlight } from './code-block'
 import { SelectableText } from './selectable-text'
+import { markdownToSelectableText } from './selection-helpers'
 import { PresentedFileGroup } from './file-card'
 import { QuotePreview } from './quote-preview'
 import { DshLinkIcon, classifyDshLinkPath, type DshLinkIconKind } from './dsh-icons'
@@ -450,6 +451,11 @@ export function parseMarkdownBlocks(
   return parseBlocks(cacheRef, text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text)
 }
 
+/** Project raw Markdown into readable multi-line plain text reusing the block parse cache. */
+export function markdownPlainText(text: string): string {
+  return markdownToSelectableText(text, parseMarkdownBlocks)
+}
+
 /**
  * Rendered-element cache keyed by block node: block objects carried over from
  * the incremental parse return their previous element, so React bails out of
@@ -752,7 +758,7 @@ const MarkdownTable = memo(function MarkdownTable({
                   key={cell.key}
                   style={[styles.tableCell, { width: (plan[column] ?? minCellWidth) * fillScale }, isHeader && styles.tableHeader]}
                 >
-                  <SelectableText selectionText={selectableBlockText(cell)} style={isHeader ? styles.tableHeaderText : styles.tableText}>
+                  <SelectableText selectionColor={colors.selectionBg} selectionText={selectableBlockText(cell)} style={isHeader ? styles.tableHeaderText : styles.tableText}>
                     {renderInlineChildren(cell.children, styles, colors, onLinkPress, cellSearch)}
                   </SelectableText>
                 </View>
@@ -787,7 +793,7 @@ function renderBlock(
         const run = tokens.slice(start, end)
         if (!run.length) return
         const text = run.map(part => part.type === 'softbreak' || part.type === 'hardbreak' ? '\n' : part.content).join('')
-        parts.push(<SelectableText key={start} selectionText={text} style={styles.paragraph}>
+        parts.push(<SelectableText selectionColor={colors.selectionBg} key={start} selectionText={text} style={styles.paragraph}>
           {renderInline(run, styles, colors, `p:${key}:${start}`, onLinkPress, search)}
         </SelectableText>)
       }
@@ -800,11 +806,12 @@ function renderBlock(
       flushText(tokens.length)
       return <View key={key}>{parts}</View>
     }
-    return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</SelectableText>
+    return <SelectableText selectionColor={colors.selectionBg} key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInlineChildren(children, styles, colors, onLinkPress, search)}</SelectableText>
   }
   if (token.type === 'heading_open') {
     return (
       <SelectableText
+        selectionColor={colors.selectionBg}
         key={key}
         selectionText={selectableBlockText(node)}
         style={[styles.heading, isFirstBlock && styles.firstHeading, headingStyle(token.tag, styles)]}
@@ -874,9 +881,9 @@ function renderBlock(
   }
   if (token.type === 'hr') return <View key={key} style={styles.rule} />
   if (token.type === 'table_open') return renderTable(node, styles, colors, onLinkPress, search)
-  if (token.type === 'inline') return <SelectableText key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, colors, `block:${key}`, onLinkPress, search)}</SelectableText>
+  if (token.type === 'inline') return <SelectableText selectionColor={colors.selectionBg} key={key} selectionText={selectableBlockText(node)} style={styles.paragraph}>{renderInline(token.children ?? [], styles, colors, `block:${key}`, onLinkPress, search)}</SelectableText>
   if (children.length > 0) return <View key={key}>{children.map(child => renderBlock(child, styles, colors, onLinkPress, search))}</View>
-  if (token.content.length > 0) return <SelectableText key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, colors, `block:${key}`)}</SelectableText>
+  if (token.content.length > 0) return <SelectableText selectionColor={colors.selectionBg} key={key} selectionText={token.content} style={styles.paragraph}>{renderSearchHighlightedRuns(token.content, search, colors, `block:${key}`)}</SelectableText>
   return null
 }
 

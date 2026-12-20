@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import { ActivityIndicator, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useInputFocus } from '../../ui/themed-text-input'
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { strings } from '../../locales/i18n'
@@ -38,6 +39,7 @@ export function ChatSearchBar({
 }: ChatSearchBarProps) {
   const insets = useSafeAreaInsets()
   const { colors } = useTheme()
+  const focus = useInputFocus()
   const styles = useThemedStyles(createStyles)
   const navDisabled = locating || matchCount === 0
   const countLabel = matchCount > 0 && activeIndex >= 0
@@ -54,7 +56,7 @@ export function ChatSearchBar({
       ]}
     >
       <HeaderBlurBackdrop />
-      <View style={styles.pill}>
+      <View style={[styles.pill, focus.frameStyle]}>
         <Search size={18} color={colors.muted} strokeWidth={2} />
         <TextInput
           ref={inputRef}
@@ -62,7 +64,7 @@ export function ChatSearchBar({
           onChangeText={onChangeQuery}
           placeholder={strings.chat.searchInChat}
           placeholderTextColor={colors.muted}
-          selectionColor={colors.selectionBg}
+          {...focus.inputProps}
           returnKeyType="search"
           autoCapitalize="none"
           autoCorrect={false}
@@ -117,8 +119,8 @@ const createStyles = (colors: ThemeColors) =>
       minHeight: 46,
       ...continuousRadius(radius.pill),
       backgroundColor: colors.elevated,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: colors.separator,
+      borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth,
+      borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator,
       flexDirection: 'row',
       alignItems: 'center',
       paddingLeft: 14,

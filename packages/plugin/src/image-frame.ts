@@ -5,6 +5,12 @@ import {
   type CodexAppFrameData,
 } from '@ds-harness-remote/protocol'
 import { isImageBase64 } from '@ds-harness-remote/client-core'
+import type { EncodedRemoteMessage } from './encoded-message.js'
+
+export interface EncodedImageFramePart<T extends CodexAppFrameData> {
+  readonly data: T
+  readonly encoded: EncodedRemoteMessage
+}
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -55,9 +61,9 @@ function imageLengthInFrame(method: string, params: Record<string, unknown>): nu
 }
 
 /** Called only for oversized, ordered notifications. Non-image content must still fit a single event. */
-export function imageFrameParts<T extends CodexAppFrameData>(
+export function encodeImageFrameParts<T extends CodexAppFrameData>(
   event: 'agent.acp.frame' | 'codex.app.frame', data: T, limit: number,
-): T[] | undefined {
+): EncodedImageFramePart<T>[] | undefined {
   const { method, params } = data.frame
   const id = randomUUID()
   const meta = imageFragmentSchema.safeParse({ method, id, index: 0, count: 2 }).data
@@ -73,14 +79,22 @@ export function imageFrameParts<T extends CodexAppFrameData>(
   if (size <= 0) return
   const count = Math.ceil(json.length / size)
   if (count < 2 || count > MAX_IMAGE_FRAME_PARTS) return
-  const parts: T[] = []
+  const parts: EncodedImageFramePart<T>[] = []
   for (let index = 0; index < count; index++) {
     const part = {
       ...data, imageFragment: { ...meta, index, count },
       frame: { method: 'dsh/imageFragment', params: json.slice(index * size, (index + 1) * size) },
     }
-    if (encodeMessage(createEvent(event, part)).length > limit) return
-    parts.push(part)
+    const message = createEvent(event, part)
+    const bytes = encodeMessage(message)
+    if (bytes.byteLength > limit) return
+    parts.push({ data: part, encoded: { message, bytes } })
   }
   return parts
+}
+
+export function imageFrameParts<T extends CodexAppFrameData>(
+  event: 'agent.acp.frame' | 'codex.app.frame', data: T, limit: number,
+): T[] | undefined {
+  return encodeImageFrameParts(event, data, limit)?.map(part => part.data)
 }

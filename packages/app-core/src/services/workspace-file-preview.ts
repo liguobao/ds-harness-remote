@@ -306,12 +306,34 @@ function parseMissingFonts(value: unknown): string[] {
   return value.slice(0, MAX_MISSING_FONTS)
 }
 
-// Keep the encoder's temporary array bounded even for a full-size download.
-// Every non-final slice must end on a Base64 triplet boundary.
+const PREVIEW_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+
+// Fill a bounded ASCII buffer instead of allocating a string per triplet.
+// Keep canonical padding and the no-TextDecoder fallback in the shared codec.
 function encodePreview(bytes: Uint8Array): string {
   const stride = 3 * 64 * 1024
   const parts: string[] = []
-  for (let offset = 0; offset < bytes.length; offset += stride) {
+  const end = bytes.length - bytes.length % 3
+  let offset = 0
+  if (end >= 4096 && typeof TextDecoder !== 'undefined') {
+    const ascii = new Uint8Array(Math.min(stride, end) / 3 * 4)
+    while (offset < end) {
+      const stop = Math.min(offset + stride, end)
+      let written = 0
+      for (let i = offset; i < stop; i += 3) {
+        const value = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt(value >>> 18)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt((value >>> 12) & 63)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt((value >>> 6) & 63)
+        ascii[written++] = PREVIEW_ALPHABET.charCodeAt(value & 63)
+      }
+      const part = decodeUtf8Bytes(ascii.subarray(0, written))
+      if (part === undefined) break
+      parts.push(part)
+      offset = stop
+    }
+  }
+  for (; offset < bytes.length; offset += stride) {
     parts.push(bytesToBase64(bytes.subarray(offset, offset + stride)))
   }
   return parts.join('')

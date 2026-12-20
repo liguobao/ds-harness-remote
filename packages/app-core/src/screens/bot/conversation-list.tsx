@@ -16,6 +16,7 @@ import { useAppStore } from '../../state/store'
 import type { UiArtifact } from '../../state/ui-artifacts'
 import type { ChatItem, ToolActivity } from '../../types'
 import { NativeMarkdown } from '../../ui/markdown'
+import { useTheme } from '../../ui/theme-context'
 import { useThemedStyles } from '../../ui/use-themed-styles'
 import { ChatActivityGroup, ChatItemView } from '../chat/messages'
 import { reachedHistoryEdge } from '../chat/history-gesture'
@@ -332,6 +333,7 @@ export function BotConversationList({
   onDownloadPresented,
   perform,
 }: BotConversationListProps) {
+  const { colors } = useTheme()
   const styles = useThemedStyles(createBotStyles)
   const canLoadOlder = showLoadOlder && !olderLoading && !olderBusy && ready && connected
   const loadPreviousPage = () => {
@@ -404,7 +406,7 @@ export function BotConversationList({
                 accessibilityLabel={s.bots.loadOlder}
                 disabled={!canLoadOlder}
                 onPress={loadPreviousPage}
-                style={({ pressed }) => [styles.earlierPill, pressed && { opacity: 0.72 }]}
+                style={({ pressed }) => [styles.earlierPill, pressed && { opacity: colors.outlineWidth > 0 ? 0.92 : 0.72 }]}
               >
                 <Text style={styles.earlierPillText}>{s.bots.loadOlder}</Text>
               </Pressable>

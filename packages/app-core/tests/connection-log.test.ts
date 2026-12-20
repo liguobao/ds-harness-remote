@@ -15,6 +15,16 @@ describe('connection diagnostics', () => {
     expect(text).toContain('"closeCode":4001')
     expect(text).toContain('"transport":"p2p"')
     for (const secret of ['secret-token', 'private prompt', 'password', 'https://']) expect(text).not.toContain(secret)
+    connectionLog('upgrade-probe', {
+      phase: 'backoff', preferLan: true, delayMs: 30_000, reason: 'turn:secret-host',
+      sdp: 'private-sdp', candidate: 'private-candidate', identity: 'private-identity',
+    })
+    connectionLog('carrier-check', { reason: 'route-change', outcome: 'kept', durationMs: 124, from: '10.0.0.2' })
+    const diagnostics = connectionLogEntries().slice(-2).join()
+    expect(diagnostics).toContain('"preferLan":true')
+    expect(diagnostics).toContain('"delayMs":30000')
+    expect(diagnostics).toContain('"reason":"route-change","outcome":"kept"')
+    for (const value of ['secret-host', 'private-', '10.0.0.2']) expect(diagnostics).not.toContain(value)
     const received: string[] = []
     const unsubscribe = subscribeConnectionLog(line => received.push(line))
     connectionLog('devices', { listed: 2, resolved: 1, unpinned: 0, keyMismatch: 1, lookupFailed: 0, missingTrusted: 0, deviceId: 'secret-host-id' })

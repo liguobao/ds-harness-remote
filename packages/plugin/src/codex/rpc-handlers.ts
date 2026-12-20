@@ -1,4 +1,4 @@
-import type { CodexPermissionPreset } from '@ds-harness-remote/protocol'
+import type { CodexPermissionSnapshot } from '@ds-harness-remote/protocol'
 import type { AttentionBackendObserver } from '../attention-tracker.js'
 import { RpcError } from '../safe-error.js'
 import {
@@ -21,7 +21,6 @@ import {
   extractThread,
   extractTurnId,
   isRecord,
-  isUnpersistedThreadError,
   mapAppServerError,
   optionalInteger,
   sanitizeAccount,
@@ -53,7 +52,7 @@ export interface CodexRpcContext {
   rememberThread: (connectionId: string, threadId: string, releaseDetached?: boolean) => void
   rememberThreadMeta: (threadId: string, thread: Record<string, unknown> | undefined, cwd?: string) => void
   rememberPermission: (threadId: string, value: unknown) => void
-  getPermissionPreset: (threadId: string) => CodexPermissionPreset | undefined
+  getPermissionSnapshot: (threadId: string) => CodexPermissionSnapshot
   publishPermission: (threadId: string, value: unknown) => Promise<void>
   getThreadGoalActive: (threadId: string) => boolean | undefined
   readThreadGoal: (threadId: string) => Promise<{ active: boolean; goalActive?: boolean }>
@@ -165,6 +164,7 @@ async function handleSessionHistory(
     diagnosticScope.authorized = true
   })
   assertCurrent()
+  if (isRecord(thread.status) && thread.status.type === 'notLoaded') ctx.rememberPermission(threadId, undefined)
   if (watermark !== undefined) ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
   let page: ReturnType<typeof paginateCodexNativeHistory>
   try {
@@ -201,7 +201,7 @@ async function handleSessionHistory(
     ...page,
     ...(goalActive === undefined ? {} : { goalActive }),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
-    permissionPreset: ctx.getPermissionPreset(threadId) ?? null,
+    ...ctx.getPermissionSnapshot(threadId),
   }
 }
 
@@ -301,8 +301,11 @@ async function handleThreadRead(
   const watermark = params.includeTurns === true ? ctx.frameBuffer.currentSeq() : undefined
   const result = await ctx.callUpstream('thread/read', params)
   assertCurrent()
+  const thread = extractThread(result)
+  if (thread?.id === threadId && isRecord(thread.status) && thread.status.type === 'notLoaded') {
+    ctx.rememberPermission(threadId, undefined)
+  }
   if (watermark !== undefined) {
-    const thread = extractThread(result)
     if (thread !== undefined && thread.id === threadId) {
       ctx.frameBuffer.pruneAgainstHistory(threadId, thread, watermark)
     }
@@ -380,17 +383,11 @@ async function changeThreadPermission(
     await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
     assertCanMutate()
     result = { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
-  } catch (error) {
+  } catch {
     assertCanMutate()
-    // Threads created in this App Server process may not be persisted yet;
-    // the resume contract rejects them even though the thread is usable.
-    // Treating that as a loaded thread keeps new-session permission changes
-    // working while genuine upstream failures still fail closed.
-    if (isUnpersistedThreadError(error)) {
-      return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
-    }
-    // Unloaded threads and older App Servers still use the resume contract.
     try {
+      // An unpersisted draft can reject both calls. Only a successful upstream
+      // operation can confirm a policy, even before the first turn.
       result = await ctx.callUpstream('thread/resume', {
         ...permission.params,
         ...(allowed.cwd === undefined ? {} : { cwd: allowed.cwd }),
@@ -398,19 +395,15 @@ async function changeThreadPermission(
         excludeTurns: true,
       })
       assertCanMutate()
-    } catch (resumeError) {
+      await ctx.workspaceAuthority.assertResultThreadAllowed(result)
       assertCanMutate()
-      if (isUnpersistedThreadError(resumeError)) {
-        return { thread: allowed.thread, ...settings, sandbox: settings.sandboxPolicy }
+      if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
+        await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+        result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
       }
-      throw resumeError
-    }
-    await ctx.workspaceAuthority.assertResultThreadAllowed(result)
-    assertCanMutate()
-    if (codexPermissionPresetFromResponse(result) !== params.permissionPreset) {
-      await ctx.callUpstream('thread/settings/update', { threadId, ...settings })
+    } finally {
+      // A failed RPC may carry upstream diagnostics for a thread now owned by another peer.
       assertCanMutate()
-      result = { ...(isRecord(result) ? result : {}), ...settings, sandbox: settings.sandboxPolicy }
     }
   }
   await ctx.publishPermission(threadId, result)

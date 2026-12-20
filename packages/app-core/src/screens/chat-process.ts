@@ -67,6 +67,17 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
   return segments
 }
 
+/** Use one visible process section so a user row always bounds the copied reply. */
+export function turnResponseText(items: readonly ChatItem[]): string {
+  const parts: string[] = []
+  for (const item of items) {
+    if (item.kind === 'message' && item.role === 'assistant' && hasVisibleMessageText(item.text)) {
+      parts.push(item.text)
+    }
+  }
+  return parts.join('\n\n')
+}
+
 /**
  * Only the final response of a settled turn owns the turn footer (copy,
  * branch, turn usage, timestamp). Rendering it on intermediate preamble text
@@ -197,6 +208,34 @@ export function aggregateTurnUsageByTurn(items: readonly ChatItem[]): Map<string
     if (usage !== undefined) aggregated.set(turn, usage)
   }
   return aggregated
+}
+
+/** Keep FlatList's render callback stable when only reply text changes. */
+export function createTurnUsageSelector() {
+  let previous: Pick<ChatMessage, 'turn' | 'usage'>[] = []
+  let totals = new Map<string, NonNullable<ChatMessage['usage']>>()
+  return (items: readonly ChatItem[]) => {
+    let index = 0
+    for (const item of items) {
+      if (item.kind !== 'message' || item.role !== 'assistant' || item.context || !item.usage) continue
+      const old = previous[index]
+      if (!old || (item.turn ?? item.replyGroup) !== old.turn || !sameUsage(item.usage, old.usage)) {
+        index = -1
+        break
+      }
+      index++
+    }
+    if (index !== previous.length) {
+      totals = aggregateTurnUsageByTurn(items)
+      previous = []
+      for (const item of items) {
+        if (item.kind === 'message' && item.role === 'assistant' && !item.context && item.usage) {
+          previous.push({ turn: item.turn ?? item.replyGroup, usage: item.usage })
+        }
+      }
+    }
+    return totals
+  }
 }
 
 export type ProcessActivity = 'thinking' | 'read' | 'readImage' | 'write' | 'search' | 'edit' | 'commands'

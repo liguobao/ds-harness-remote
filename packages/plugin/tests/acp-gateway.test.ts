@@ -47,6 +47,30 @@ function readyAcp(): CursorAcpLike {
 }
 
 describe('AcpRemoteGateway', () => {
+  it('passes Host-configured MCP servers only to Hive sessions through the authenticated ACP peer', async () => {
+    const cwd = await realpath(process.cwd())
+    const backend = 'claude'
+    const servers = [{ name: 'local', command: 'fixture', args: [], env: [] }]
+    const adapter = readyAcp()
+    adapter.call = vi.fn(async method => method === 'session/list' ? { sessions: [{ sessionId: 'saved', cwd }] } : { sessionId: randomUUID() })
+    const gateway = new AcpRemoteGateway({ enabled: true, backends: [{ id: backend, enabled: true, command: 'fixture', args: [] }] },
+      silentLogger(), () => adapter)
+    vi.stubEnv('DSH_REMOTE_HIVE_MCP_SERVERS', JSON.stringify(servers))
+    try {
+      await gateway.start()
+      const peer = gateway.createPeer({ connectionId: 'phone', peerDeviceId: 'device' } as never, async () => undefined)!
+      const input = { method: 'session/new', params: { cwd, backend } }
+      await peer.callHive(input)
+      await peer.call(input)
+      await expect(peer.callHive({ ...input, params: { cwd, backend, mcpServers: servers } })).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+      expect(vi.mocked(adapter.call).mock.calls.filter(([method]) => method === 'session/new').map(([, params]) => params))
+        .toEqual([{ cwd, mcpServers: servers }, { cwd, mcpServers: [] }])
+    } finally {
+      vi.unstubAllEnvs()
+      await gateway.close()
+    }
+  })
+
   it('routes ACP session tools across temporary peers with workspace checks and one dispatch per operation', async () => {
     const cwd = await realpath(process.cwd())
     const backend = 'claude'
@@ -438,12 +462,13 @@ describe('AcpRemoteGateway', () => {
     } })))
   })
 
-  it('auto-initializes PI, respects explicit disable and isolates unavailable PI startup', async () => {
+  it('starts PI only when enabled and isolates unavailable PI startup', async () => {
     await runScenarios([
-      { name: 'default PI becomes ready after initialization', input: {}, disabled: false, missing: false },
+      { name: 'default PI stays off', input: {}, disabled: true, missing: false },
+      { name: 'enabled PI becomes ready after initialization', input: { acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: false },
       { name: 'explicit backend disable prevents startup', input: { acp: { backends: [{ id: 'pi', enabled: false }] } }, disabled: true, missing: false },
       { name: 'ACP master disable prevents startup', input: { acp: { enabled: false } }, disabled: true, missing: false },
-      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true } }, disabled: false, missing: true },
+      { name: 'missing PI does not prevent Cursor becoming ready', input: { cursor: { enabled: true }, acp: { backends: [{ id: 'pi', enabled: true }] } }, disabled: false, missing: true },
     ].map(scenario => ({ name: scenario.name, run: async () => {
       const pi = readyAcp(), cursor = readyAcp()
       if (scenario.missing) vi.mocked(pi.start).mockRejectedValue(new Error('PI executable unavailable'))
@@ -945,7 +970,7 @@ describe('AcpRemoteGateway', () => {
     }
   })
 
-  it.each(['antigravity', 'kimi', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
+  it.each(['antigravity', 'kimi', 'copilot', 'pi', 'cursor', 'opencode', 'claude', 'hermes'])('cancels abandoned %s history transfers while preserving other waiters and the reader slot', async backend => {
     const cwd = await realpath(process.cwd())
     const ids = ['shared', 'skipped', 'reopened']
     const activeReads: Array<{ sessionId: string; signal?: AbortSignal; finish: (events: unknown[]) => void }> = []
@@ -3730,6 +3755,104 @@ describe('AcpRemoteGateway', () => {
       })).resolves.toMatchObject({ accepted: true })
     } finally {
       await gateway.close()
+    }
+  })
+
+  it('reports separated Copilot diagnostics, maps one-time approvals only, and leaves allow_all/#autopilot untouched', async () => {
+    const fixture = await approvalFixture('copilot')
+    const setConfigCalls: unknown[] = []
+    let diagState = {
+      authStatus: 'unknown' as 'unknown' | 'authenticated' | 'auth_required',
+      loginCommand: 'copilot login',
+    }
+    fixture.acp.capabilities = () => ({ loadSession: true, promptCapabilities: { image: true } })
+    fixture.acp.diagnostics = () => ({ ...diagState })
+    const baseCall = fixture.acp.call
+    fixture.acp.call = vi.fn(async (method: string, params: unknown) => {
+      if (method === 'session/set_config_option') setConfigCalls.push(params)
+      if (method === 'dsh/sessionModes') {
+        return {
+          currentModeId: 'https://agentclientprotocol.com/protocol/session-modes#agent',
+          availableModes: [
+            { id: 'https://agentclientprotocol.com/protocol/session-modes#agent', name: 'Agent' },
+            { id: 'https://agentclientprotocol.com/protocol/session-modes#plan', name: 'Plan' },
+          ],
+        }
+      }
+      if (method === 'session/load') return { sessionId: 'session' }
+      return baseCall(method, params)
+    })
+    try {
+      expect(fixture.gateway.diagnostics().copilot).toMatchObject({
+        state: 'ready',
+        auth: { authStatus: 'unknown', loginCommand: 'copilot login' },
+      })
+
+      diagState = { authStatus: 'auth_required', loginCommand: 'copilot login' }
+      expect(fixture.gateway.diagnostics().copilot).toMatchObject({
+        state: 'ready',
+        auth: { authStatus: 'auth_required', loginCommand: 'copilot login' },
+      })
+
+      const handle = await fixture.request()
+      await fixture.peer.respond({ requestHandle: handle, decision: 'allow-once' })
+      expect(fixture.acp.respond).toHaveBeenCalledWith(7, { outcome: { outcome: 'selected', optionId: 'real-allow' } })
+
+      await expect(fixture.gateway.call('owner', {
+        method: 'dsh/selectPermission',
+        params: { backend: 'copilot', sessionId: 'session', preset: 'danger-full-access' },
+      })).resolves.toEqual({ preset: 'danger-full-access' })
+      expect(setConfigCalls).toEqual([])
+      expect(fixture.acp.call).not.toHaveBeenCalledWith('session/set_mode', expect.objectContaining({
+        modeId: expect.stringContaining('autopilot'),
+      }))
+
+      // Copilot stays text-only in v1 even if upstream advertises promptCapabilities.image: true.
+      await expect(fixture.gateway.call('owner', {
+        method: 'initialize',
+        params: { protocolVersion: 1, backend: 'copilot' },
+      })).resolves.toMatchObject({
+        backend: 'copilot',
+        capabilities: { promptTypes: ['text'] },
+      })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{
+            type: 'image',
+            mimeType: 'image/png',
+            data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=',
+          }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox /etc/passwd' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/cwd /tmp' }],
+        },
+      })).rejects.toMatchObject({ code: 'METHOD_NOT_ALLOWED' })
+      await expect(fixture.gateway.call('owner', {
+        method: 'session/prompt',
+        params: {
+          backend: 'copilot',
+          sessionId: 'session',
+          prompt: [{ type: 'text', text: '/sandbox/foo.ts' }],
+        },
+      })).resolves.toMatchObject({ accepted: true, stopReason: 'in_progress' })
+    } finally {
+      await fixture.gateway.close()
     }
   })
 })

@@ -32,6 +32,7 @@ export const DEFAULT_ACP_IDES: readonly AcpIdeConfig[] = [
   { id: 'pi', command: 'pi-acp', args: [] },
   { id: 'cursor', command: 'agent', args: ['acp'] },
   { id: 'kimi', command: 'kimi', args: ['acp'] },
+  { id: 'copilot', command: 'copilot', args: ['--acp'] },
   { id: 'antigravity', command: 'agy', args: ['acp'] },
 ]
 

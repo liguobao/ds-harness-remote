@@ -1,3 +1,4 @@
+import { triggerResultHaptic } from '../ui/haptics'
 import { useEffect, useRef, useState } from 'react'
 import { dshWebServicePortsSchema } from '@ds-harness-remote/protocol'
 import { AnimatedEllipsis } from '../ui/animated-ellipsis'
@@ -71,10 +72,11 @@ export function useLiveSessionStatus(enabled = true): void {
 const connectionStages = ['authenticating', 'transport', 'secure', 'loading'] as const satisfies readonly ConnectionStage[]
 const CONNECTION_STUCK_MS = 3000
 
-export function ConnectionScreen({ device, onBack, onConnected, embedded = false }: {
+export function ConnectionScreen({ device, onBack, onConnected, manual = false, embedded = false }: {
   device: RemoteDevice
   onBack: () => void
   onConnected: () => void
+  manual?: boolean
   embedded?: boolean
 }) {
   const selectedDevice = useAppStore(state => state.selectedDevice)
@@ -88,6 +90,7 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const [stuck, setStuck] = useState(false)
   const launchedAttempt = useRef(-1)
   const completedAttempt = useRef(-1)
+  const reportedAttempt = useRef(-1)
   const leaving = useRef(false)
   const onConnectedRef = useRef(onConnected)
   onConnectedRef.current = onConnected
@@ -106,12 +109,23 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
   const compactHero = landscape || compactHeight
 
   useEffect(() => {
+    // The store can publish 'connected' before connect() finishes saving the device.
+    // Report once, before navigation unmounts this screen. Automatic retries stay quiet.
+    const report = (result: 'success' | 'error') => {
+      if ((!manual && attempt === 0) || leaving.current || launchedAttempt.current !== attempt
+        || reportedAttempt.current === attempt) return
+      reportedAttempt.current = attempt
+      triggerResultHaptic(result)
+    }
+    const complete = () => {
+      if (completedAttempt.current === attempt) return
+      completedAttempt.current = attempt
+      report('success')
+      onConnectedRef.current()
+    }
     const current = useAppStore.getState()
     if (current.selectedDevice?.deviceId === device.deviceId && current.connection.phase === 'connected') {
-      if (completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      complete()
       return
     }
     if (current.selectedDevice?.deviceId === device.deviceId
@@ -120,17 +134,19 @@ export function ConnectionScreen({ device, onBack, onConnected, embedded = false
     launchedAttempt.current = attempt
     let active = true
     void connect(device).then(async connected => {
-      if (!connected) return
+      if (!connected) {
+        const state = useAppStore.getState()
+        if (state.selectedDevice?.deviceId === device.deviceId && state.connection.phase === 'offline'
+          && state.connection.error) report('error')
+        return
+      }
       // Match the Plugin hand-off: let assistive technology and the visible
       // progress state announce completion before replacing this screen.
       await new Promise(resolve => setTimeout(resolve, 220))
-      if (active && !leaving.current && completedAttempt.current !== attempt) {
-        completedAttempt.current = attempt
-        onConnectedRef.current()
-      }
+      if (active && !leaving.current) complete()
     })
     return () => { active = false }
-  }, [attempt, connect, connection.phase, device, selectedDevice?.deviceId])
+  }, [attempt, connect, connection.phase, device, manual, selectedDevice?.deviceId])
 
   const currentStage = connectionStage ?? 'authenticating'
   const selectedProbe = probeTransportForMode(connection.stats.mode)
@@ -359,7 +375,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                     <View style={styles.trustIcon}><ShieldCheck size={22} color={colors.muted} /></View>
                     <View style={styles.trustCopy}>
                       <Text style={styles.connectCopy}>{zhCN.devices.trustExplanation}</Text>
-                      {device.fingerprint !== undefined && <Text selectable style={styles.fingerprint}>{device.fingerprint}</Text>}
+                      {device.fingerprint !== undefined && <Text selectable selectionColor={colors.outlineWidth > 0 ? colors.selectionBg : undefined} style={styles.fingerprint}>{device.fingerprint}</Text>}
                     </View>
                   </View>
                   <Button label={zhCN.devices.trust} onPress={() => void trustAndContinue()} />
@@ -595,10 +611,10 @@ function createStyles(colors: ThemeColors) {
   homeFooter: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: spacing.md },
   homeFooterText: { ...type.small, color: colors.muted, textAlign: 'center' },
   favoriteRow: { flexDirection: 'row', alignItems: 'center', paddingRight: spacing.xs },
-  favoriteRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  favoriteRowDivider: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
   favoriteLink: { flex: 1, minWidth: 0, minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingLeft: spacing.md, paddingRight: spacing.xs },
   favoriteRemove: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.pill },
-  favoriteLinkPressed: { opacity: 0.6 },
+  favoriteLinkPressed: { opacity: colors.outlineWidth > 0 ? 0.92 : 0.6 },
   favoriteLinkContent: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.sm },
   favoriteLinkText: { ...type.body, color: colors.ink, flex: 1, minWidth: 0 },
   favoriteLinkMeta: { ...type.caption, color: colors.muted, maxWidth: '45%', textAlign: 'right' },
@@ -622,14 +638,14 @@ function createStyles(colors: ThemeColors) {
   deviceRow: { minHeight: 64, flexDirection: 'row' },
   deviceRowInner: { flex: 1, flexDirection: 'row', alignItems: 'center', paddingLeft: spacing.md, paddingRight: spacing.md, paddingVertical: spacing.md, gap: spacing.md },
   deviceRowCopy: { flex: 1, minWidth: 0, justifyContent: 'center', gap: 3 },
-  deviceRowDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  deviceRowDivider: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
   deviceGlyph: { width: 24, height: 24, alignItems: 'center', justifyContent: 'center' },
   deviceStatusPill: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   deviceStatusDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.disabled },
   deviceStatusDotOnline: { backgroundColor: colors.onlineDot },
   swipeContentInner: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  swipeContentBusy: { opacity: 0.55 },
-  listRow: { minHeight: 82, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.separator },
+  swipeContentBusy: { opacity: colors.outlineWidth > 0 ? 0.85 : 0.55 },
+  listRow: { minHeight: 82, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm, borderBottomWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderBottomColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
   listRowPressed: { backgroundColor: colors.surface },
   compactStatusSlot: { width: 24, marginRight: spacing.sm, alignItems: 'center', justifyContent: 'center' },
   statusDotFailed: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.danger },
@@ -649,11 +665,11 @@ function createStyles(colors: ThemeColors) {
   compactSessionPressed: { backgroundColor: colors.surfaceStrong },
   compactSessionRow: { flexDirection: 'row', alignItems: 'stretch' },
   compactSessionCopy: { flex: 1, minWidth: 0, gap: 4, justifyContent: 'center', paddingVertical: spacing.sm },
-  compactSessionDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  compactSessionDivider: { borderTopWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderTopColor: colors.outlineWidth > 0 ? colors.outline : colors.border },
   compactSessionTitle: { ...type.body, fontSize: 16, color: colors.ink, flex: 1 },
   compactSessionMeta: { ...type.small, fontSize: 13, color: colors.subtle },
   compactSessionRunning: { color: colors.muted },
-  connectionBack: { position: 'absolute', top: spacing.sm, left: spacing.md, zIndex: 2, width: 46, height: 46, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, ...floatingShadow(colors) },
+  connectionBack: { position: 'absolute', top: spacing.sm, left: spacing.md, zIndex: 2, width: 46, height: 46, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.elevated, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator, ...floatingShadow(colors) },
   connectionHero: { flexGrow: 1, alignItems: 'center', justifyContent: 'flex-end', paddingTop: spacing.xl, paddingBottom: spacing.xxl + spacing.xs, gap: spacing.xl },
   connectionHeroEmbedded: { flexGrow: 0, paddingTop: spacing.sm, paddingBottom: spacing.lg, gap: spacing.sm },
   connectionBottomSpace: { flexGrow: 1.4 },
@@ -703,7 +719,7 @@ function createStyles(colors: ThemeColors) {
   connectionError: { padding: spacing.md, borderRadius: radius.xl, backgroundColor: colors.dangerSoft, gap: spacing.sm },
   connectionErrorTitle: { ...type.bodyStrong, color: colors.ink },
   connectionErrorBody: { ...type.small, color: colors.muted },
-  group: { borderRadius: radius.xl, backgroundColor: colors.card, paddingHorizontal: spacing.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
+  group: { borderRadius: radius.xl, backgroundColor: colors.card, paddingHorizontal: spacing.md, borderWidth: colors.outlineWidth > 0 ? colors.outlineWidth : StyleSheet.hairlineWidth, borderColor: colors.outlineWidth > 0 ? colors.outline : colors.separator },
   membershipAction: { marginBottom: spacing.sm },
   quickActions: { gap: spacing.sm, marginBottom: spacing.xs },
   primaryArea: { marginTop: spacing.xxl },

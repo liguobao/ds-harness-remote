@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Keyboard, Pressable, RefreshControl, SectionList, Text, View } from 'react-native'
-import * as Haptics from 'expo-haptics'
+import { triggerLightHaptic } from '../../ui/haptics'
 import { Star, X } from 'lucide-react-native'
 import { useAppStore } from '../../state/store'
 import { dispatchSessionCatalogCommand } from '../../state/session-catalog-commands'
@@ -457,7 +457,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
       if (inline) {
         closeDrawer()
       } else {
-        smoothClose(true, true, true)
+        smoothClose(true, true)
       }
       return
     }
@@ -477,7 +477,6 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [justDraggedRef, inline, gate, closeDrawer, smoothClose, releaseFreeze])
 
   const handleRowMorePress = useCallback((item: RemoteSession) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
     setMenuSession(item)
   }, [setMenuSession])
 
@@ -486,7 +485,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
   }, [])
 
   const handleWorkspaceLongPress = useCallback((workspace: WorkspaceView) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => undefined)
+    triggerLightHaptic()
     setWorkspaceActionsEverOpened(true)
     setWorkspaceActionTarget(workspace)
   }, [setWorkspaceActionsEverOpened, setWorkspaceActionTarget])
@@ -664,7 +663,8 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
           accountKey={section.workspaceId ? `workspace:${backend}:${section.workspaceId}` : section.id}
           index={index}
           isSelected={isSelected}
-          isFirstInList={prefs.groupBy === 'list' && index === 0}
+          outlinedGroup={prefs.groupBy !== 'list' && colors.outlineWidth > 0}
+          isFirstInCard={index === 0 && (prefs.groupBy === 'list' || (!section.title && colors.outlineWidth > 0))}
           isLastInCard={index === section.data.length - 1 && !hasFooter}
           attentionStatus={attentionStatus}
           scheme={scheme}
@@ -798,7 +798,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
                   closeDrawer()
                 } else {
                   overlays.clearTransientOverlays()
-                  smoothClose(false, true, true)
+                  smoothClose(true, true)
                 }
               } finally {
                 if (!inline) releaseFreeze()
@@ -906,6 +906,7 @@ export const HostSessionsDrawerBody = memo(function HostSessionsDrawerBody({
         claudeAvailable={store.claudeAvailable}
         hermesAvailable={store.hermesAvailable}
         kimiAvailable={store.kimiAvailable}
+        copilotAvailable={store.copilotAvailable}
         customAcpBackends={store.customAcpBackends}
         selected={store.selected}
         workspaces={store.workspaces}

@@ -35,8 +35,7 @@ export interface DshParsedFileLink {
 }
 
 /**
- * 1:1 Official DeepSeek Harness desktop `ow(e)` implementation:
- * Resolves local file targets, Windows drive letters (D:/...), angle-bracket paths (<...>),
+ * Resolves session file targets, absolute POSIX and Windows paths, angle-bracket paths (<...>),
  * and line anchors (#L24, #L1-L7).
  */
 export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined {
@@ -69,7 +68,7 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
 
   // 5. Strict safety constraints:
   // - Cannot be empty
-  // - Cannot start with '/' or '\\' (absolute POSIX/UNC paths forbidden, Windows drive letters C:/ are allowed)
+  // - Absolute paths go to the session Host. Never interpret them as device URLs.
   // - Cannot contain '?' (query parameters are strictly forbidden on local files, even if %3F encoded)
   // - Cannot contain control characters
   // - Cannot start with UNC path: // or \\
@@ -77,7 +76,7 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
   // - Cannot start with URI scheme (except Windows drive letters e.g. C:/ or D:\)
   if (
     cleanPath.length === 0 ||
-    cleanPath.startsWith('/') ||
+    (cleanPath.startsWith('/') && !decoded.startsWith('/')) ||
     cleanPath.startsWith('\\') ||
     cleanPath.includes('?') ||
     /[\u0000-\u001f\u007f]/.test(cleanPath) ||
@@ -106,20 +105,12 @@ export function parseDshFileLink(rawHref: string): DshParsedFileLink | undefined
 
 export function markdownFilePath(href: string): string | undefined {
   const value = href?.trim() ?? ''
-  if (value.length === 0 || value.startsWith('#') || /^(?:https?|mailto|data|javascript|dsh-session):/iu.test(value)) return undefined
-  if (value.startsWith('file://')) {
-    try {
-      const url = new URL(value)
-      if (url.protocol !== 'file:') return undefined
-      const path = decodeURIComponent(url.pathname)
-      return path.length > 0 ? ( /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path ) : undefined
-    } catch { return undefined }
-  }
-  try {
-    let path = decodeURIComponent(value.split(/[?#]/u, 1)[0] ?? '')
-    if (path.startsWith('./')) path = path.slice(2)
-    return path.length > 0 && !path.startsWith('//') ? path : undefined
-  } catch { return undefined }
+  if (/^workspace:/iu.test(value)) return parseWorkspaceTarget(value.slice('workspace:'.length))?.path
+  // Extract only local file URLs. Preserve traversal segments for the path validator.
+  const fileUrl = value.startsWith('file:///')
+  const rawPath = (fileUrl ? value.slice('file://'.length) : value).split(/[?#]/u, 1)[0] ?? ''
+  const path = parseDshFileLink(rawPath)?.path
+  return fileUrl && path && /^\/[A-Za-z]:\//u.test(path) ? path.slice(1) : path
 }
 
 /**

@@ -6,6 +6,8 @@ import { workspaceUploadMaxBytes } from './workspace-transfer-limits.js'
 import { uploadLocalMentions } from './local-mention-upload.js'
 import type { ControlResult } from './control-result.js'
 import { AgentAcpClient, CodexRemoteClient } from '@ds-harness-remote/client-core'
+import { attentionAckUnreadRequestSchema } from '@ds-harness-remote/protocol'
+import { ClientAttentionFollow } from './client-attention.js'
 import { dshWebServicePortsSchema, type PluginRouteCallResult } from '@ds-harness-remote/protocol'
 import type { RtcPeerConnectionFactory } from '@ds-harness-remote/webrtc'
 import type { AcpVirtualWorkspaceView } from './acp/virtual-harness.js'
@@ -171,6 +173,7 @@ export class ClientModeRuntime {
   private defaultHostAuthorization?: Promise<void>
   private clientAuthorizationEpoch = 0
   private connected?: ConnectedRemote
+  private readonly attentionFollow: ClientAttentionFollow
   private pendingWorkspaceSelection?: RemoteWorkspaceSelection
   private codexVirtual?: CodexVirtualHarness
   private codexVirtualSelection?: { targetDeviceId: string; workspaceId: string }
@@ -515,6 +518,7 @@ export class ClientModeRuntime {
       openCursorWorkspace: (...args) => owner.openCursorWorkspace(...args),
       createCursorWorkspace: (...args) => owner.createCursorWorkspace(...args),
       consumeWorkspaceSelection: (...args) => owner.consumeWorkspaceSelection(...args),
+      ackAttentionUnread: (...args) => owner.ackAttentionUnread(...args),
       activeCodexRemote: (...args) => owner.codexStreamBridge.activeCodexRemote(...args),
       requireLocalCodex: (...args) => owner.codexStreamBridge.requireLocalCodex(...args),
       localCodexAvailable: (...args) => owner.codexStreamBridge.localCodexAvailable(...args),
@@ -533,6 +537,7 @@ export class ClientModeRuntime {
     })
 
     this.gatewaySwitch = new TypertGatewaySwitch(typertGateway)
+    this.attentionFollow = new ClientAttentionFollow(logger)
   }
 
   async start(): Promise<void> {
@@ -628,6 +633,7 @@ export class ClientModeRuntime {
         },
       }),
       remoteFeatures: this.connected?.features ?? remoteHostFeatures(),
+      ...(this.attentionFollow.snapshot() === undefined ? {} : { attention: this.attentionFollow.snapshot() }),
       ...(this.pendingWorkspaceSelection === undefined
         ? {}
         : { workspaceSelection: { ...this.pendingWorkspaceSelection } }),
@@ -888,6 +894,7 @@ export class ClientModeRuntime {
       this.pinUiRemote(next)
       committed = true
       this.connected = next
+      this.attentionFollow.sync(next)
       this.connection.clearConnectionProgress(next.progressRunId)
       this.pendingWorkspaceSelection = undefined
       await this.closeCodexVirtual()
@@ -953,7 +960,7 @@ export class ClientModeRuntime {
       if (remote.features.codex) {
         await read('codex', () => discoverCodexVirtualWorkspaces(new CodexRemoteClient(remote.client), activeSignal))
       }
-      const knownAcpBackends = new Set<string>(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi'])
+      const knownAcpBackends = new Set<string>(['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot'])
       for (const wt of remote.features.workspaceTypes ?? []) {
         if (wt.id !== 'codex' && wt.id !== 'harness' && wt.available) knownAcpBackends.add(wt.id)
       }
@@ -1243,6 +1250,12 @@ export class ClientModeRuntime {
     }
   }
 
+  private async ackAttentionUnread(payload: unknown): Promise<{ ok: true }> {
+    const parsed = attentionAckUnreadRequestSchema.safeParse(payload)
+    if (!parsed.success) throw new ClientModeError('INVALID_MESSAGE', 'Attention unread acknowledgement is invalid.')
+    return this.attentionFollow.ackUnread(parsed.data.itemIds)
+  }
+
   private consumeWorkspaceSelection(selection: RemoteWorkspaceSelection): Record<string, unknown> {
     const pending = this.pendingWorkspaceSelection
     if (pending?.targetDeviceId === selection.targetDeviceId
@@ -1275,6 +1288,7 @@ export class ClientModeRuntime {
     this.remoteLifetime = new AbortController()
     const previous = this.connected
     this.connected = undefined
+    this.attentionFollow.stop()
     this.connectionProgress = undefined
     this.pendingWorkspaceSelection = undefined
     this.gatewaySwitch.selectLocal()
@@ -1577,6 +1591,7 @@ export class ClientModeRuntime {
       this.pinUiRemote(next)
       committed = true
       this.connected = next
+      this.attentionFollow.sync(next)
       this.connection.clearConnectionProgress(next.progressRunId)
       if (previous !== undefined && previous !== next) {
         await this.unpinUiRemote(previous, true).catch(() => undefined)
@@ -1661,6 +1676,7 @@ export class ClientModeRuntime {
     const recover = this.recoverable === remote
     this.recoverable = undefined
     this.connected = undefined
+    this.attentionFollow.stop()
     if (this.connectionProgress?.targetDeviceId === remote.target.deviceId) {
       this.connectionProgress = undefined
     }
@@ -1686,6 +1702,7 @@ export class ClientModeRuntime {
         this.pinUiRemote(next)
         committed = true
         this.connected = next
+        this.attentionFollow.sync(next)
         this.connection.clearConnectionProgress(next.progressRunId)
         this.recoveryGeneration += 1
       } finally {

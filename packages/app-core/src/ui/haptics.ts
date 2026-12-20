@@ -1,14 +1,14 @@
-import { Platform } from 'react-native'
-import * as Haptics from 'expo-haptics'
-import { invokeNativeHaptic } from './haptics-gate'
+export type Feedback = 'selection' | 'light' | 'medium' | 'success' | 'error'
 
-/** Trigger a light tactile tap without propagating unsupported-device errors. */
-export function triggerLightHaptic(): void {
-  invokeNativeHaptic(Platform.OS, () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light))
+// The app entry point connects the native adapter to the live preference.
+// Actions can run without React Native (including before initialization).
+let trigger: (kind: Feedback) => void = () => {}
+
+export function bindHaptics(play: (kind: Feedback) => void): void {
+  trigger = play
 }
 
-/** Trigger a subtle selection tick (ideal for toggling disclosure cards and pills). */
-export function triggerSelectionHaptic(): void {
-  invokeNativeHaptic(Platform.OS, () => Haptics.selectionAsync())
-}
-
+export const triggerSelectionHaptic = () => trigger('selection')
+export const triggerLightHaptic = () => trigger('light')
+export const triggerMediumHaptic = () => trigger('medium')
+export const triggerResultHaptic = (result: 'success' | 'error') => trigger(result)

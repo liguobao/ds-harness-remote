@@ -74,6 +74,9 @@ export class SecureTransport implements RemoteTransport, UpgradeableSecureChanne
     this[direction].enableLargeMessages()
   }
 
+  /** Only advances after Noise authentication, including across a leg switch. */
+  get authenticatedReceiveCount(): bigint { return this.noise?.receivingCounter() ?? 0n }
+
   get outboundCounter(): number { return this.noise ? Number(this.noise.sendingCounter()) : 0 }
 
   relayTrafficBytes(): { sent: number; received: number } {

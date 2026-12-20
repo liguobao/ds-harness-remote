@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem, ToolActivity } from '../src/types'
-import { placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
+import { createUiArtifactProjector, placeUiArtifacts, projectUiArtifacts } from '../src/state/ui-artifacts'
 import { chatSections } from '../src/state/message-helpers'
 import { foldHistory } from '../src/state/event-reducer'
 
@@ -65,6 +65,45 @@ const snapshotV3 = {
 }
 
 describe('portable UI artifact projection (Issue #124 & #126)', () => {
+  it('reuses only unchanged, ordered tool snapshots within the current identity scope', () => {
+    const project = createUiArtifactProjector()
+    const render = tool('ui-1', 'ui_render', 1, tree, { ok: true })
+    const update = tool('patch', 'ui_patch', 2, patch, { ok: true, ui: snapshot })
+    const first = project([render], 'hostA', 's1')
+    const text: ChatItem = { kind: 'message', id: 'live', sessionId: 's1', role: 'assistant', text: 'a', createdAt: 3 }
+    expect(project([render, text], 'hostA', 's1')).toBe(first)
+    expect(project([render, { ...text, text: 'ab' }], 'hostA', 's1')).toBe(first)
+    const scenarios = [
+      { rows: [render, update], host: 'hostA', session: 's1' },
+      { rows: [update, render], host: 'hostA', session: 's1' },
+      { rows: [render, { ...update, uiResultMeta: { ok: false } }], host: 'hostA', session: 's1' },
+      { rows: [update], host: 'hostA', session: 's1' },
+      { rows: [render], host: 'hostB', session: 's1' },
+      { rows: [render], host: 'hostB', session: 's2' },
+      { rows: [], host: 'hostB', session: 's2' },
+      { rows: [render], host: '', session: 's1' },
+    ]
+    for (const { rows, host, session } of scenarios) {
+      expect(project(rows, host, session)).toEqual(projectUiArtifacts(rows, host, session))
+    }
+    expect(first[0]).toMatchObject({ hostId: 'hostA', version: 1 })
+  })
+
+  it('prefers a creating tool id over an earlier matching coordinate and isolates turn indexes', () => {
+    const render = tool('ui-1', 'ui_render', 11, tree, { ok: true })
+    const collision = tool('other', 'ui_render', 11, tree, { ok: true })
+    const artifact = projectUiArtifacts([render], 'hostA', 's1')[0]!
+    const sections = [
+      { kind: 'process' as const, key: 'other-turn', turn: '2', items: [render] },
+      { kind: 'process' as const, key: 'coordinate', turn: '1', items: [collision] },
+      { kind: 'process' as const, key: 'owner', turn: '1', items: [render] },
+      { kind: 'process' as const, key: 'duplicate', turn: '1', items: [render] },
+    ]
+    expect([...placeUiArtifacts([artifact], sections).keys()]).toEqual(['owner'])
+    expect([...placeUiArtifacts([{ ...artifact, uiId: 'paged-out' }], sections).keys()]).toEqual(['coordinate'])
+    expect([...placeUiArtifacts([{ ...artifact, turn: 'missing' }], sections).keys()]).toEqual([])
+  })
+
   it('keeps a single actionable owner across queue-split turns, patches and paged recovery', () => {
     const message = (id: string, role: 'user' | 'assistant', turn?: string): ChatItem => ({
       kind: 'message', id, role, turn, sessionId: 's1', text: id, createdAt: 0,

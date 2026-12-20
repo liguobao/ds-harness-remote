@@ -12,12 +12,14 @@ const HERMES_WORKSPACE_PREFIX = 'hermes:cwd:'
 
 const KIMI_WORKSPACE_PREFIX = 'kimi:cwd:'
 
+const COPILOT_WORKSPACE_PREFIX = 'copilot:cwd:'
+
 const CURSOR_PROVIDER = 'cursor'
 
 const OPENCODE_PROVIDER = 'opencode'
 
 /** Every ACP backend the Host can project into the Client's virtual Harness. */
-export type AcpCatalogBackend = 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | (string & {})
+export type AcpCatalogBackend = 'cursor' | 'antigravity' | 'pi' | 'opencode' | 'claude' | 'hermes' | 'kimi' | 'copilot' | (string & {})
 
 const WORKSPACE_PREFIXES: Record<string, string> = {
   cursor: CURSOR_WORKSPACE_PREFIX,
@@ -27,6 +29,7 @@ const WORKSPACE_PREFIXES: Record<string, string> = {
   claude: CLAUDE_WORKSPACE_PREFIX,
   hermes: HERMES_WORKSPACE_PREFIX,
   kimi: KIMI_WORKSPACE_PREFIX,
+  copilot: COPILOT_WORKSPACE_PREFIX,
 }
 
 const BACKEND_LABELS: Record<string, string> = {
@@ -37,6 +40,7 @@ const BACKEND_LABELS: Record<string, string> = {
   claude: 'Claude',
   hermes: 'Hermes',
   kimi: 'Kimi',
+  copilot: 'Copilot',
 }
 
 const BACKEND_PROVIDERS: Record<string, string> = {
@@ -47,6 +51,7 @@ const BACKEND_PROVIDERS: Record<string, string> = {
   claude: 'claude',
   hermes: 'hermes',
   kimi: 'kimi',
+  copilot: 'copilot',
 }
 
 export function acpWorkspacePrefix(backend: AcpCatalogBackend): string {
@@ -61,7 +66,7 @@ export function acpBackendProvider(backend: AcpCatalogBackend): string {
   return BACKEND_PROVIDERS[backend] ?? backend
 }
 
-export const ACP_CATALOG_BACKENDS: readonly AcpCatalogBackend[] = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi']
+export const ACP_CATALOG_BACKENDS: readonly AcpCatalogBackend[] = ['cursor', 'antigravity', 'pi', 'opencode', 'claude', 'hermes', 'kimi', 'copilot']
 
 export interface AcpVirtualWorkspaceView {
   workspaceId: string
@@ -112,7 +117,7 @@ export async function discoverAcpVirtualWorkspaces(
           })
       }
     } catch (error) {
-      if (backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi') throw error
+      if (backend === 'pi' || backend === 'claude' || backend === 'hermes' || backend === 'kimi' || backend === 'copilot') throw error
       // Discovery is optional for legacy backends; an unavailable Host returns no workspaces.
     }
   }
