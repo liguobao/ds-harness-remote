@@ -2278,7 +2278,7 @@ var require_websocket = __commonJS({
     var http2 = __require("http");
     var net2 = __require("net");
     var tls3 = __require("tls");
-    var { randomBytes: randomBytes18, createHash: createHash11 } = __require("crypto");
+    var { randomBytes: randomBytes18, createHash: createHash12 } = __require("crypto");
     var { Duplex, Readable: Readable2 } = __require("stream");
     var { URL: URL2 } = __require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2946,7 +2946,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest = createHash11("sha1").update(key + GUID).digest("base64");
+        const digest = createHash12("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3315,7 +3315,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter3 = __require("events");
     var http2 = __require("http");
     var { Duplex } = __require("stream");
-    var { createHash: createHash11 } = __require("crypto");
+    var { createHash: createHash12 } = __require("crypto");
     var extension3 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3622,7 +3622,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest = createHash11("sha1").update(key + GUID).digest("base64");
+        const digest = createHash12("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -8989,6 +8989,7 @@ function selectAddressesFromInterfaces(interfaces, family, options = {}, isLinkL
   return Object.values(all).flatMap((entry2) => entry2.addresses);
 }
 async function getGlobalIp(stunServer, interfaceAddresses) {
+  if (!stunServer) throw new Error("getGlobalIp requires an explicit STUN server");
   const protocol = new StunProtocol();
   await protocol.connectionMade(true, void 0, interfaceAddresses);
   const request2 = new Message(
@@ -8998,7 +8999,7 @@ async function getGlobalIp(stunServer, interfaceAddresses) {
   );
   const [response] = await protocol.request(
     request2,
-    stunServer ?? ["stun.l.google.com", 19302]
+    stunServer
   );
   await protocol.close();
   const address2 = response.getAttributeValue("XOR-MAPPED-ADDRESS");
@@ -9817,7 +9818,7 @@ function generateDefaultPeerConfig() {
     },
     iceTransportPolicy: "all",
     iceLite: false,
-    iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+    iceServers: [],
     icePortRange: void 0,
     iceInterfaceAddresses: void 0,
     iceAdditionalHostAddresses: void 0,
@@ -10167,7 +10168,7 @@ function sameCodecList(a, b) {
     (codec2, index) => codec2.payloadType === b[index].payloadType && codec2.mimeType.toLowerCase() === b[index].mimeType.toLowerCase() && (codec2.parameters ?? "") === (b[index].parameters ?? "")
   );
 }
-var import_multicast_dns, __defProp2, __export2, EventTarget, BitWriter, BitWriter2, BufferChain, dumpBuffer, BitStream, binaryData_exports, NotEnoughDataError, BinaryReader, BinaryWriter, isObject3, isType, isPlainObject3, createContext, cloneContext, assertSchema, encodeCommon, encodeSchema, decodeCommon, decodeSchema, createUIntBE, assertLengthSpec, checkLength, checkLengthType, types, POLY_CRC32, POLY_CRC32C, table32, tables32By16, table32c, tables32cBy16, Event2, EventDisposer, WeriftError, colors, stateKey, state, debugFactory, debug, interfaceAddress, int2, PromiseQueue, FifoQueue, log, DEFAULT_CONNECT_TIMEOUT_MS, UdpTransport, TcpTransport, TlsTransport, StreamTransport, log2, RTCDataChannel, RTCDataChannelParameters, SignatureAlgorithm, HashAlgorithm, CipherSuite, CipherSuiteList, NamedCurveAlgorithm, NamedCurveAlgorithmList, CurveType, SignatureScheme, certificateTypes, signatures, SessionType, AbstractCipher, Asn1Tag, dumpBuffer2, getObjectSummary, decode22, encode22, types2, FragmentedHandshake, types3, uint16be, uint24be, buffer2, array22, uint8, string22, Extension, ExtensionList, ASN11Cert, ClientCertificateType, DistinguishedName, SignatureHashAlgorithm, ProtocolVersion, decode32, encode32, types4, DtlsRandom, decode4, encode4, types5, ClientHello, decode5, encode5, types6, MACHeader, DtlsPlaintext, createFragments, createPlaintext, AlertDesc, warn, err, Flight, Flight1, log3, Flight3, signTypes, keyTypes, kxTypes, KeyExchange, p256Keypair, p256PreMasterSecret, x25519Oid, x25519RawKeyLength, x25519AlgorithmIdentifier, emptyX25519RawKey, x25519PrivateKeyPrefix, x25519PublicKeyPrefix, err2, AEADCipher, cipherSuites, AEAD_AES_128_GCM, AEAD_AES_256_GCM, RSA_KEY_EXCHANGE, ECDHE_RSA_KEY_EXCHANGE, ECDHE_ECDSA_KEY_EXCHANGE, PSK_KEY_EXCHANGE, ECDHE_PSK_KEY_EXCHANGE, SrtpContext, ExtendedMasterSecret, decode6, encode6, types7, RenegotiationIndication, decode7, encode7, types8, UseSRTP, decode8, encode8, types9, Certificate, decode9, encode9, types10, ChangeCipherSpec, decode10, encode10, types11, CertificateVerify, decode11, encode11, types12, ClientKeyExchange, Finished, decode12, encode12, types13, ServerCertificateRequest, decode13, encode13, types14, ServerHello, decode14, encode14, ServerHelloDone, encode15, decode15, types15, ServerKeyExchange, MTU, ExtensionProfiles, seqNumOffset, timestampOffset, ssrcOffset, csrcOffset, csrcSize, RtpHeader, RtpPacket, DePacketizerBase, PacketizerBase, log4, AV1RtpPayload, AV1Obu, OBU_TYPES, OBU_TYPE_IDS, MAX_W_ELEMENTS, OBU_SEQUENCE_HEADER, OBU_TEMPORAL_DELIMITER, Av1Packetizer, PCMU_PAYLOAD_TYPE, PCMA_PAYLOAD_TYPE, G711_CLOCK_RATE, DEFAULT_FRAME_DURATION_MS, PcmuRtpPayload, PcmaRtpPayload, G711Packetizer, PcmuPacketizer, PcmaPacketizer, G722_PAYLOAD_TYPE, G722_CLOCK_RATE, G722_OCTET_RATE, DEFAULT_FRAME_DURATION_MS2, G722RtpPayload, G722Packetizer, H265_PAYLOAD_TYPE_AP, H265_PAYLOAD_TYPE_FU, H265_PAYLOAD_TYPE_PACI, H265_IRAP_NAL_TYPES, H265_NAL_TYPE, annexBStartCode, H265RtpPayload, H265AnnexBParser, H265Packetizer, H264RtpPayload, NalUnitType, annex_bNALUStartCode, stap_aHeaderSize, stap_aNALULengthSize, H264_MIN_NAL_LENGTH, H264Packetizer, MPEG4_GENERIC_ENCODING_NAME, AAC_HBR_SIZE_LENGTH, AAC_HBR_INDEX_LENGTH, AAC_HBR_INDEX_DELTA_LENGTH, AAC_HBR_AU_HEADER_BITS, FRAG_SIZE_PREFIX, AacHbrRtpPayload, AacHbrPacketizer, OPUS_CLOCK_RATE, OpusRtpPayload, OpusPacketizer, Vp8RtpPayload, VP8_PAYLOAD_DESCRIPTOR_LENGTH, VP8_PICTURE_ID_MASK, Vp8Packetizer, Vp9RtpPayload, Vp9Packetizer, TELEPHONE_EVENT_DEFAULT_PAYLOAD_TYPE, TELEPHONE_EVENT_DEFAULT_CLOCK_RATE, PAYLOAD_SIZE, TelephoneEventRtpPayload, TelephoneEventPacketizer, depacketizerCodecs, timer, RTCP_HEADER_SIZE, RtcpHeader, FullIntraRequest, PictureLossIndication, ReceiverEstimatedMaxBitrate, log5, RtcpPayloadSpecificFeedback, RtcpRrPacket, RtcpReceiverInfo, RtcpTransportLayerFeedbackType, GenericNack, log6, TransportWideCC, RunLengthChunk, StatusVectorChunk, RecvDelta, PacketChunk, PacketStatus, PacketResult, log7, RtcpTransportLayerFeedback, RtcpSourceDescriptionPacket, SourceDescriptionChunk, SourceDescriptionItem, RtcpSrPacket, RtcpSenderInfo, ntpTime2Sec, log8, RtcpPacketConverter, RTP_EXTENSION_URI, UINT32_MODULO, SLOT_EPSILON, RtpMediaTimeline, defaultScheduler, RtpMediaClock, RtpMediaPacer, log9, Red, RedHeader, RedEncoder, Max14Uint, RedHandler, ProtectionProfileAes128CmHmacSha1_80, ProtectionProfileAeadAes128Gcm, Profiles, keyLength, saltLength, SrtpAuthenticationError, minRtpHeaderSize, minRtcpPacketSize, CipherAesBase, CipherAesCtr, srtcpIndexSize, CipherAesGcm, srtcpIndexSize2, rtcpEncryptionFlag, Context, SrtpRolloverCounterOverflowError, SequenceNumberCycle, HalfSequenceNumberCycle, MaxRolloverCounter, packetIndex, guessRolloverCounter, SrtcpContext, maxSRTCPIndex, Session, SrtcpSession, SrtpContext2, SrtpSession, UINT32_MODULO2, RtpBuilder, log10, Flight5, handlers, decode16, encode16, types16, ServerHelloVerifyRequest, signatureAlgorithms, attributeTypes, encode17, types17, generateKeyPairAsync, CipherContext, log11, DtlsContext, TransportContext, decode17, encode18, types18, EllipticCurves, decode18, encode19, types19, Signature, decode19, encode20, types20, Alert, log12, err3, parsePacket, parsePlainText, decode20, types21, log13, err4, DtlsSocket, log14, DtlsClient, log15, flight2, log16, Flight4, log17, Flight6, handlers2, log18, DtlsServer, Candidate, UDP_TYPE_PREFERENCE, TCP_TYPE_PREFERENCE, ACTIVE_PASSIVE_DIRECTION_PREFERENCE, REFLEXIVE_DIRECTION_PREFERENCE, MdnsLookup, TransactionError, TransactionFailed, TransactionTimeout, TransactionCancelled, AddressFamilyMismatch, TurnRedirectError, PQueue, cancelable, COOKIE, FINGERPRINT_LENGTH, FINGERPRINT_XOR, HEADER_LENGTH, INTEGRITY_LENGTH, IPV4_PROTOCOL, IPV6_PROTOCOL, RETRY_MAX, RETRY_RTO, AttributeKeys, classes, methods, TCP_CHECK_RESPONSE_TIMEOUT_MS, cookieBuffer, packUnsigned, unpackUnsigned, packUnsignedShort, unpackUnsignedShort, packUnsigned64, unpackUnsigned64, packString, unpackString, packSoftware, packBytes, unpackBytes, packNone, unpackNone, ATTRIBUTES, AttributeRepository, ATTRIBUTES_BY_TYPE, ATTRIBUTES_BY_NAME, Message, setBodyLength, log19, CandidatePair, ICE_COMPLETED, ICE_FAILED, CONSENT_INTERVAL, CONSENT_FAILURES, CONSENT_TIMEOUT, CONSENT_RESPONSE_TIMEOUT, CONSENT_RESPONSE_TIMEOUT_MIN, CandidatePairState, defaultOptions, log20, Transaction, log21, StunProtocol, log22, BaseTcpProtocol, TcpActiveProtocol, TcpPassiveProtocol, log23, DEFAULT_CHANNEL_REFRESH_TIME, DEFAULT_ALLOCATION_LIFETIME, UDP_TRANSPORT, DEFAULT_MAX_ALLOCATE_REDIRECTS, StunOverTurnProtocol, TurnProtocol, logger, url2Address, log24, DEFAULT_STUN_SERVER, Connection2, encodeTxUsername, decodeTxUsername, socketTypeOf, stripZoneId2, SCTP_PADDING_MULTIPLE, SCTP_COMMON_HEADER_SIZE, SCTP_CHUNK_HEADER_SIZE, SCTP_DATA_FIXED_HEADER_SIZE, SCTP_DATA_CHUNK_HEADER_SIZE, Chunk, BaseInitChunk, InitChunk, InitAckChunk, ReConfigChunk, ForwardTsnChunk, DataChunk, CookieEchoChunk, CookieAckChunk, BaseParamsChunk, AbortChunk, ErrorChunk, HeartbeatChunk, HeartbeatAckChunk, ReconfigChunk, SackChunk, ShutdownChunk, ShutdownAckChunk, ShutdownCompleteChunk, CHUNK_CLASSES, CHUNK_BY_TYPE, OutgoingSSNResetRequestParam, StreamAddOutgoingParam, reconfigResult, ReconfigResponseParam, RECONFIG_PARAM_BY_TYPES, log25, COOKIE_LENGTH, COOKIE_LIFETIME, MAX_STREAMS2, DEFAULT_SCTP_MTU, SCTP_DATA_LAST_FRAG, SCTP_DATA_FIRST_FRAG, SCTP_DATA_UNORDERED, SCTP_MAX_ASSOCIATION_RETRANS, SCTP_MAX_INIT_RETRANS, SCTP_RTO_ALPHA, SCTP_RTO_BETA, SCTP_RTO_INITIAL, SCTP_RTO_MIN, SCTP_RTO_MAX, SCTP_TSN_MODULO, SCTP_SACK_DELAY_MS, SCTP_HEARTBEAT_INTERVAL, RECONFIG_MAX_STREAMS, SCTP_STATE_COOKIE, SCTP_SUPPORTED_CHUNK_EXT, SCTP_PRSCTP_SUPPORTED, SCTPConnectionStates, SCTP, InboundStream, RTCSctpCapabilities, useFIR, useNACK, usePLI, useREMB, useTWCC, RTCRtpCodecParameters, RTCRtpHeaderExtensionParameters, RTCRtcpParameters, RTCRtcpFeedback, RTCRtpRtxParameters, RTCRtpCodingParameters, RTCRtpSimulcastParameters, useH264, useVP8, useVP9, useAV1, useAV1X, useOPUS, usePCMU, usePCMA, useG722, supportedCodecs, supportedVideoCodecs, supportedAudioCodecs, DATA_CHANNEL_ACK, DATA_CHANNEL_OPEN, DATA_CHANNEL_RELIABLE, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED, DATA_CHANNEL_RELIABLE_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED_UNORDERED, WEBRTC_DCEP, WEBRTC_STRING, WEBRTC_BINARY, WEBRTC_STRING_EMPTY, WEBRTC_BINARY_EMPTY, DISCARD_HOST, DISCARD_PORT, DTLS_ROLE_SETUP, DTLS_SETUP_ROLE, FMTP_INT_PARAMETERS, SSRC_INFO_ATTRS, SRTP_PROFILE, SenderDirections, ReceiverDirection, RTCStatsReport, ridRouteKey, applicationStops, RTCRtpTransceiver, Inactive, Sendonly, Recvonly, Sendrecv, Directions, sourceCodecsByTrack, sourceCodecsCapturedByTrack, TrackBroadcastSource, MediaStreamTrack, MediaStream, log26, fingerprintHashAlgorithms, andDirection, milliTime, startupTimestampInMicroseconds, microTime, timestampSeconds, ntpTime, ntpTimeToEpochMs, compactNtp, createSelfSignedCertificate, MediaStreamTrackFactory, deepMerge, log27, RTCDtlsTransport, DtlsStates, RTCCertificate, RTCDtlsFingerprint, RTCDtlsParameters, deduplicateFingerprints, preferredFingerprintAlgorithms, selectPreferredFingerprintAlgorithm, IceTransport, createIceTransport, emptyCandidateFields, candidateTypes, tcpTypes, isToken, isUint, fqdnLabel, fqdn, isValid, toNumber, log28, RTCIceTransport, IceTransportStates, IceGathererStates, RTCIceGatherer, parsedFields, RTCIceCandidate, IceCandidate, RTCIceParameters, log29, DEFAULT_MAX_MESSAGE_SIZE, RTCSctpTransport, RTCSctpCapabilities2, BridgeDtls, SessionDescription, MediaDescription, GroupDescription, RTCSessionDescription, SsrcDescription, log30, LOST_SIZE, NackHandler, log31, ReceiverTWCC, StreamStatistics, log32, RTCRtpReceiver, feedbackKey, log33, KeyFrameRequestRoutingModes, ridOfRouteKey, RtpRouter, MLineReuseModes, findCodecByMimeType, defaultPeerConfig, log34, TransceiverManager, CumulativeResult, COUNTER_MAX, SCORE_MAX, SENT_INFO_MAX_AGE_MS, SENT_INFO_MAX_COUNT, SenderBandwidthEstimator, log35, RTP_HISTORY_SIZE, DEFAULT_PENDING_RTP_MAX_LENGTH, RTT_ALPHA, RTCRtpSender, RTCTrackEvent, BundleTopology, DescriptionValidation, IceRestartRequest, NegotiationNeeded, RemoteCandidates, RemoteMediaApplication, ownerOf, liveTransport, groupOf, log36, TransportActivation, ProposalResources, RETIRED_UFRAG_HISTORY, NegotiationTransaction, log37, SctpTransportManager, SDPManager, log38, SecureTransportManager, srtpProfiles, log39, RTCPeerConnection2, SignalingStates, ConnectionStates;
+var import_multicast_dns, __defProp2, __export2, EventTarget, BitWriter, BitWriter2, BufferChain, dumpBuffer, BitStream, binaryData_exports, NotEnoughDataError, BinaryReader, BinaryWriter, isObject3, isType, isPlainObject3, createContext, cloneContext, assertSchema, encodeCommon, encodeSchema, decodeCommon, decodeSchema, createUIntBE, assertLengthSpec, checkLength, checkLengthType, types, POLY_CRC32, POLY_CRC32C, table32, tables32By16, table32c, tables32cBy16, Event2, EventDisposer, WeriftError, colors, stateKey, state, debugFactory, debug, interfaceAddress, int2, PromiseQueue, FifoQueue, log, DEFAULT_CONNECT_TIMEOUT_MS, UdpTransport, TcpTransport, TlsTransport, StreamTransport, log2, RTCDataChannel, RTCDataChannelParameters, SignatureAlgorithm, HashAlgorithm, CipherSuite, CipherSuiteList, NamedCurveAlgorithm, NamedCurveAlgorithmList, CurveType, SignatureScheme, certificateTypes, signatures, SessionType, AbstractCipher, Asn1Tag, dumpBuffer2, getObjectSummary, decode22, encode22, types2, FragmentedHandshake, types3, uint16be, uint24be, buffer2, array22, uint8, string22, Extension, ExtensionList, ASN11Cert, ClientCertificateType, DistinguishedName, SignatureHashAlgorithm, ProtocolVersion, decode32, encode32, types4, DtlsRandom, decode4, encode4, types5, ClientHello, decode5, encode5, types6, MACHeader, DtlsPlaintext, createFragments, createPlaintext, AlertDesc, warn, err, Flight, Flight1, log3, Flight3, signTypes, keyTypes, kxTypes, KeyExchange, p256Keypair, p256PreMasterSecret, x25519Oid, x25519RawKeyLength, x25519AlgorithmIdentifier, emptyX25519RawKey, x25519PrivateKeyPrefix, x25519PublicKeyPrefix, err2, AEADCipher, cipherSuites, AEAD_AES_128_GCM, AEAD_AES_256_GCM, RSA_KEY_EXCHANGE, ECDHE_RSA_KEY_EXCHANGE, ECDHE_ECDSA_KEY_EXCHANGE, PSK_KEY_EXCHANGE, ECDHE_PSK_KEY_EXCHANGE, SrtpContext, ExtendedMasterSecret, decode6, encode6, types7, RenegotiationIndication, decode7, encode7, types8, UseSRTP, decode8, encode8, types9, Certificate, decode9, encode9, types10, ChangeCipherSpec, decode10, encode10, types11, CertificateVerify, decode11, encode11, types12, ClientKeyExchange, Finished, decode12, encode12, types13, ServerCertificateRequest, decode13, encode13, types14, ServerHello, decode14, encode14, ServerHelloDone, encode15, decode15, types15, ServerKeyExchange, MTU, ExtensionProfiles, seqNumOffset, timestampOffset, ssrcOffset, csrcOffset, csrcSize, RtpHeader, RtpPacket, DePacketizerBase, PacketizerBase, log4, AV1RtpPayload, AV1Obu, OBU_TYPES, OBU_TYPE_IDS, MAX_W_ELEMENTS, OBU_SEQUENCE_HEADER, OBU_TEMPORAL_DELIMITER, Av1Packetizer, PCMU_PAYLOAD_TYPE, PCMA_PAYLOAD_TYPE, G711_CLOCK_RATE, DEFAULT_FRAME_DURATION_MS, PcmuRtpPayload, PcmaRtpPayload, G711Packetizer, PcmuPacketizer, PcmaPacketizer, G722_PAYLOAD_TYPE, G722_CLOCK_RATE, G722_OCTET_RATE, DEFAULT_FRAME_DURATION_MS2, G722RtpPayload, G722Packetizer, H265_PAYLOAD_TYPE_AP, H265_PAYLOAD_TYPE_FU, H265_PAYLOAD_TYPE_PACI, H265_IRAP_NAL_TYPES, H265_NAL_TYPE, annexBStartCode, H265RtpPayload, H265AnnexBParser, H265Packetizer, H264RtpPayload, NalUnitType, annex_bNALUStartCode, stap_aHeaderSize, stap_aNALULengthSize, H264_MIN_NAL_LENGTH, H264Packetizer, MPEG4_GENERIC_ENCODING_NAME, AAC_HBR_SIZE_LENGTH, AAC_HBR_INDEX_LENGTH, AAC_HBR_INDEX_DELTA_LENGTH, AAC_HBR_AU_HEADER_BITS, FRAG_SIZE_PREFIX, AacHbrRtpPayload, AacHbrPacketizer, OPUS_CLOCK_RATE, OpusRtpPayload, OpusPacketizer, Vp8RtpPayload, VP8_PAYLOAD_DESCRIPTOR_LENGTH, VP8_PICTURE_ID_MASK, Vp8Packetizer, Vp9RtpPayload, Vp9Packetizer, TELEPHONE_EVENT_DEFAULT_PAYLOAD_TYPE, TELEPHONE_EVENT_DEFAULT_CLOCK_RATE, PAYLOAD_SIZE, TelephoneEventRtpPayload, TelephoneEventPacketizer, depacketizerCodecs, timer, RTCP_HEADER_SIZE, RtcpHeader, FullIntraRequest, PictureLossIndication, ReceiverEstimatedMaxBitrate, log5, RtcpPayloadSpecificFeedback, RtcpRrPacket, RtcpReceiverInfo, RtcpTransportLayerFeedbackType, GenericNack, log6, TransportWideCC, RunLengthChunk, StatusVectorChunk, RecvDelta, PacketChunk, PacketStatus, PacketResult, log7, RtcpTransportLayerFeedback, RtcpSourceDescriptionPacket, SourceDescriptionChunk, SourceDescriptionItem, RtcpSrPacket, RtcpSenderInfo, ntpTime2Sec, log8, RtcpPacketConverter, RTP_EXTENSION_URI, UINT32_MODULO, SLOT_EPSILON, RtpMediaTimeline, defaultScheduler, RtpMediaClock, RtpMediaPacer, log9, Red, RedHeader, RedEncoder, Max14Uint, RedHandler, ProtectionProfileAes128CmHmacSha1_80, ProtectionProfileAeadAes128Gcm, Profiles, keyLength, saltLength, SrtpAuthenticationError, minRtpHeaderSize, minRtcpPacketSize, CipherAesBase, CipherAesCtr, srtcpIndexSize, CipherAesGcm, srtcpIndexSize2, rtcpEncryptionFlag, Context, SrtpRolloverCounterOverflowError, SequenceNumberCycle, HalfSequenceNumberCycle, MaxRolloverCounter, packetIndex, guessRolloverCounter, SrtcpContext, maxSRTCPIndex, Session, SrtcpSession, SrtpContext2, SrtpSession, UINT32_MODULO2, RtpBuilder, log10, Flight5, handlers, decode16, encode16, types16, ServerHelloVerifyRequest, signatureAlgorithms, attributeTypes, encode17, types17, generateKeyPairAsync, CipherContext, log11, DtlsContext, TransportContext, decode17, encode18, types18, EllipticCurves, decode18, encode19, types19, Signature, decode19, encode20, types20, Alert, log12, err3, parsePacket, parsePlainText, decode20, types21, log13, err4, DtlsSocket, log14, DtlsClient, log15, flight2, log16, Flight4, log17, Flight6, handlers2, log18, DtlsServer, Candidate, UDP_TYPE_PREFERENCE, TCP_TYPE_PREFERENCE, ACTIVE_PASSIVE_DIRECTION_PREFERENCE, REFLEXIVE_DIRECTION_PREFERENCE, MdnsLookup, TransactionError, TransactionFailed, TransactionTimeout, TransactionCancelled, AddressFamilyMismatch, TurnRedirectError, PQueue, cancelable, COOKIE, FINGERPRINT_LENGTH, FINGERPRINT_XOR, HEADER_LENGTH, INTEGRITY_LENGTH, IPV4_PROTOCOL, IPV6_PROTOCOL, RETRY_MAX, RETRY_RTO, AttributeKeys, classes, methods, TCP_CHECK_RESPONSE_TIMEOUT_MS, cookieBuffer, packUnsigned, unpackUnsigned, packUnsignedShort, unpackUnsignedShort, packUnsigned64, unpackUnsigned64, packString, unpackString, packSoftware, packBytes, unpackBytes, packNone, unpackNone, ATTRIBUTES, AttributeRepository, ATTRIBUTES_BY_TYPE, ATTRIBUTES_BY_NAME, Message, setBodyLength, log19, CandidatePair, ICE_COMPLETED, ICE_FAILED, CONSENT_INTERVAL, CONSENT_FAILURES, CONSENT_TIMEOUT, CONSENT_RESPONSE_TIMEOUT, CONSENT_RESPONSE_TIMEOUT_MIN, CandidatePairState, defaultOptions, log20, Transaction, log21, StunProtocol, log22, BaseTcpProtocol, TcpActiveProtocol, TcpPassiveProtocol, log23, DEFAULT_CHANNEL_REFRESH_TIME, DEFAULT_ALLOCATION_LIFETIME, UDP_TRANSPORT, DEFAULT_MAX_ALLOCATE_REDIRECTS, StunOverTurnProtocol, TurnProtocol, logger, url2Address, log24, Connection2, encodeTxUsername, decodeTxUsername, socketTypeOf, stripZoneId2, SCTP_PADDING_MULTIPLE, SCTP_COMMON_HEADER_SIZE, SCTP_CHUNK_HEADER_SIZE, SCTP_DATA_FIXED_HEADER_SIZE, SCTP_DATA_CHUNK_HEADER_SIZE, Chunk, BaseInitChunk, InitChunk, InitAckChunk, ReConfigChunk, ForwardTsnChunk, DataChunk, CookieEchoChunk, CookieAckChunk, BaseParamsChunk, AbortChunk, ErrorChunk, HeartbeatChunk, HeartbeatAckChunk, ReconfigChunk, SackChunk, ShutdownChunk, ShutdownAckChunk, ShutdownCompleteChunk, CHUNK_CLASSES, CHUNK_BY_TYPE, OutgoingSSNResetRequestParam, StreamAddOutgoingParam, reconfigResult, ReconfigResponseParam, RECONFIG_PARAM_BY_TYPES, log25, COOKIE_LENGTH, COOKIE_LIFETIME, MAX_STREAMS2, DEFAULT_SCTP_MTU, SCTP_DATA_LAST_FRAG, SCTP_DATA_FIRST_FRAG, SCTP_DATA_UNORDERED, SCTP_MAX_ASSOCIATION_RETRANS, SCTP_MAX_INIT_RETRANS, SCTP_RTO_ALPHA, SCTP_RTO_BETA, SCTP_RTO_INITIAL, SCTP_RTO_MIN, SCTP_RTO_MAX, SCTP_TSN_MODULO, SCTP_SACK_DELAY_MS, SCTP_HEARTBEAT_INTERVAL, RECONFIG_MAX_STREAMS, SCTP_STATE_COOKIE, SCTP_SUPPORTED_CHUNK_EXT, SCTP_PRSCTP_SUPPORTED, SCTPConnectionStates, SCTP, InboundStream, RTCSctpCapabilities, useFIR, useNACK, usePLI, useREMB, useTWCC, RTCRtpCodecParameters, RTCRtpHeaderExtensionParameters, RTCRtcpParameters, RTCRtcpFeedback, RTCRtpRtxParameters, RTCRtpCodingParameters, RTCRtpSimulcastParameters, useH264, useVP8, useVP9, useAV1, useAV1X, useOPUS, usePCMU, usePCMA, useG722, supportedCodecs, supportedVideoCodecs, supportedAudioCodecs, DATA_CHANNEL_ACK, DATA_CHANNEL_OPEN, DATA_CHANNEL_RELIABLE, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED, DATA_CHANNEL_RELIABLE_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_REXMIT_UNORDERED, DATA_CHANNEL_PARTIAL_RELIABLE_TIMED_UNORDERED, WEBRTC_DCEP, WEBRTC_STRING, WEBRTC_BINARY, WEBRTC_STRING_EMPTY, WEBRTC_BINARY_EMPTY, DISCARD_HOST, DISCARD_PORT, DTLS_ROLE_SETUP, DTLS_SETUP_ROLE, FMTP_INT_PARAMETERS, SSRC_INFO_ATTRS, SRTP_PROFILE, SenderDirections, ReceiverDirection, RTCStatsReport, ridRouteKey, applicationStops, RTCRtpTransceiver, Inactive, Sendonly, Recvonly, Sendrecv, Directions, sourceCodecsByTrack, sourceCodecsCapturedByTrack, TrackBroadcastSource, MediaStreamTrack, MediaStream, log26, fingerprintHashAlgorithms, andDirection, milliTime, startupTimestampInMicroseconds, microTime, timestampSeconds, ntpTime, ntpTimeToEpochMs, compactNtp, createSelfSignedCertificate, MediaStreamTrackFactory, deepMerge, log27, RTCDtlsTransport, DtlsStates, RTCCertificate, RTCDtlsFingerprint, RTCDtlsParameters, deduplicateFingerprints, preferredFingerprintAlgorithms, selectPreferredFingerprintAlgorithm, IceTransport, createIceTransport, emptyCandidateFields, candidateTypes, tcpTypes, isToken, isUint, fqdnLabel, fqdn, isValid, toNumber, log28, RTCIceTransport, IceTransportStates, IceGathererStates, RTCIceGatherer, parsedFields, RTCIceCandidate, IceCandidate, RTCIceParameters, log29, DEFAULT_MAX_MESSAGE_SIZE, RTCSctpTransport, RTCSctpCapabilities2, BridgeDtls, SessionDescription, MediaDescription, GroupDescription, RTCSessionDescription, SsrcDescription, log30, LOST_SIZE, NackHandler, log31, ReceiverTWCC, StreamStatistics, log32, RTCRtpReceiver, feedbackKey, log33, KeyFrameRequestRoutingModes, ridOfRouteKey, RtpRouter, MLineReuseModes, findCodecByMimeType, defaultPeerConfig, log34, TransceiverManager, CumulativeResult, COUNTER_MAX, SCORE_MAX, SENT_INFO_MAX_AGE_MS, SENT_INFO_MAX_COUNT, SenderBandwidthEstimator, log35, RTP_HISTORY_SIZE, DEFAULT_PENDING_RTP_MAX_LENGTH, RTT_ALPHA, RTCRtpSender, RTCTrackEvent, BundleTopology, DescriptionValidation, IceRestartRequest, NegotiationNeeded, RemoteCandidates, RemoteMediaApplication, ownerOf, liveTransport, groupOf, log36, TransportActivation, ProposalResources, RETIRED_UFRAG_HISTORY, NegotiationTransaction, log37, SctpTransportManager, SDPManager, log38, SecureTransportManager, srtpProfiles, log39, RTCPeerConnection2, SignalingStates, ConnectionStates;
 var init_lib = __esm({
   "node_modules/werift/lib/index.mjs"() {
     import_multicast_dns = __toESM(require_multicast_dns(), 1);
@@ -20087,7 +20088,6 @@ var init_lib = __esm({
       return [address2, Number.parseInt(port)];
     };
     log24 = debug("werift-ice : packages/ice/src/ice.ts : log");
-    DEFAULT_STUN_SERVER = ["stun.l.google.com", 19302];
     Connection2 = class {
       constructor(_iceControlling, options) {
         this._iceControlling = _iceControlling;
@@ -20248,7 +20248,7 @@ var init_lib = __esm({
        * default identically.
        */
       applyStunTurnServersFromOptions() {
-        this.stunServer = validateAddress(this.options.stunServer) ?? DEFAULT_STUN_SERVER;
+        this.stunServer = validateAddress(this.options.stunServer);
         this.turnServer = validateAddress(this.options.turnServer);
       }
       get iceControlling() {
@@ -74823,13 +74823,14 @@ async function participants(lock) {
     const record15 = await readLockRecord(path);
     if (record15 === void 0) continue;
     const match = new RegExp(`^${id7} (choosing|[1-9]\\d*)\\n$`).exec(record15);
-    if (match === null) throw new ServerCredentialsBusyError();
+    const reserved = process.platform === "android" && record15 === "";
+    if (match === null && !reserved) throw new ServerCredentialsBusyError();
     const pid = Number(id7.slice(0, id7.indexOf("-")));
     if (await ownerExited(pid)) {
       await rm(path, { force: true });
       continue;
     }
-    const ticket = match[1] === "choosing" ? void 0 : Number(match[1]);
+    const ticket = match === null || match[1] === "choosing" ? void 0 : Number(match[1]);
     if (ticket !== void 0 && !Number.isSafeInteger(ticket)) throw new ServerCredentialsBusyError();
     result.push({ id: id7, ...ticket === void 0 ? {} : { ticket } });
   }
@@ -74855,7 +74856,18 @@ async function publishExclusive(path, record15) {
             throw reason;
           });
           if (metadata?.isDirectory()) throw new ServerCredentialsLockDirectoryError();
-          if (metadata === void 0) throw new ServerCredentialsLockUnsupportedError();
+          if (metadata === void 0) {
+            if (process.platform !== "android") throw new ServerCredentialsLockUnsupportedError();
+            const reservation = await openPrivateFile(path, "wx", 384);
+            try {
+              await reservation.close();
+              await rename(temporary, path);
+            } catch (failure4) {
+              await rm(path, { force: true });
+              throw failure4;
+            }
+            return;
+          }
         }
       }
       throw error62;
@@ -76715,10 +76727,13 @@ var HostServerApi = class {
       route = await this.request(path, { redirect: "error", cache: "no-store", signal, headers });
     } catch (error62) {
       if (error62 instanceof ServerApiError && error62.status === 404 && (["METHOD_NOT_FOUND", "NOT_FOUND", "REQUEST_FAILED"].includes(error62.code) || error62.reason === "invalid_json" || error62.reason === "invalid_error_envelope")) return void 0;
+      if (error62 instanceof ServerApiError && error62.phase === void 0) {
+        throw new ServerApiError(error62.code, error62.message, error62.retryable, error62.status, "gateway_discovery", error62.reason);
+      }
       throw error62;
     }
     const gateway = parseGatewayRoute(this.baseUrl, route);
-    if (!gateway) throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false);
+    if (!gateway) throw new ServerApiError("INVALID_MESSAGE", "Unexpected Host gateway endpoint.", false, void 0, "gateway_discovery");
     return gateway;
   }
   forgetHostGateway() {
@@ -88068,6 +88083,28 @@ async function waitForResponder(inner, noise, signal) {
   });
 }
 
+// packages/plugin/src/ice-servers.ts
+function hasStunIceServer(iceServers) {
+  return iceServers.some((server) => {
+    const urls = Array.isArray(server.urls) ? server.urls : [server.urls];
+    return urls.some((url2) => {
+      const value = url2.trim().toLowerCase();
+      return value.startsWith("stun:") || value.startsWith("stuns:");
+    });
+  });
+}
+function warnIfNoStunIceServer(logger2, iceServers, fields = {}) {
+  if (fields.reason !== "fetch-failed" && hasStunIceServer(iceServers)) return false;
+  const reason = fields.reason ?? (iceServers.length === 0 ? "empty" : "no-stun");
+  logger2?.warn("no STUN server configured for WebRTC; gathering host candidates only", {
+    ...fields.connectionId === void 0 ? {} : { connectionId: fields.connectionId },
+    ...fields.attempt === void 0 ? {} : { attempt: fields.attempt },
+    reason,
+    iceServerCount: iceServers.length
+  });
+  return true;
+}
+
 // packages/plugin/src/client-connection.ts
 var ClientConnection = class {
   constructor(context) {
@@ -88161,7 +88198,25 @@ var ClientConnection = class {
           forceRelay: this.context.config.forceRelay || attempt === "relay",
           preferredTransports: preferredTransportsForAttempt(attempt),
           ...rtcFactory === void 0 || attempt === "relay" ? {} : { rtcFactory },
-          fetchIceServers: async (connectionId) => iceServersForAttempt(attempt, await this.context.server.turnCredentials(connectionId, gatewayBaseUrl)),
+          fetchIceServers: async (connectionId) => {
+            let fetched;
+            try {
+              fetched = await this.context.server.turnCredentials(connectionId, gatewayBaseUrl);
+            } catch (error62) {
+              if (attempt === "direct") {
+                warnIfNoStunIceServer(this.context.logger, [], { attempt, reason: "fetch-failed" });
+              }
+              throw error62;
+            }
+            const servers = iceServersForAttempt(attempt, fetched);
+            if (attempt === "direct") {
+              warnIfNoStunIceServer(this.context.logger, servers, {
+                attempt,
+                reason: fetched.length > 0 && !hasStunIceServer(fetched) ? "no-stun" : void 0
+              });
+            }
+            return servers;
+          },
           ...hooks,
           onDisconnect: (event2) => {
             if (event2.rediscoverGateway) forgetRoute();
@@ -93966,8 +94021,44 @@ function patchWelcomeDescribe(value) {
   return { ...value, namespaces };
 }
 function normalizeProjectionResult(endpoint, value) {
-  if (endpoint !== "session/projections" || !isRecord10(value) || value.kind !== void 0) return value;
-  return Number.isSafeInteger(value.asOfSeq) && isRecord10(value.values) ? { ...value, kind: "sequenced" } : value;
+  if (endpoint === "session/projections") {
+    if (!isRecord10(value) || value.kind !== void 0) return value;
+    return Number.isSafeInteger(value.asOfSeq) && isRecord10(value.values) ? { ...value, kind: "sequenced" } : value;
+  }
+  if (endpoint === "session/list") {
+    if (Array.isArray(value)) {
+      const normalized = value.map(normalizeSessionListRowProjections);
+      return normalized.some((row, index) => row !== value[index]) ? normalized : value;
+    }
+    if (!isRecord10(value)) return value;
+    let changed = false;
+    const updated = { ...value };
+    if (Array.isArray(value.items)) {
+      const items = value.items.map(normalizeSessionListRowProjections);
+      if (items.some((row, index) => row !== value.items[index])) {
+        updated.items = items;
+        changed = true;
+      }
+    }
+    if (Array.isArray(value.sessions)) {
+      const sessions = value.sessions.map(normalizeSessionListRowProjections);
+      if (sessions.some((row, index) => row !== value.sessions[index])) {
+        updated.sessions = sessions;
+        changed = true;
+      }
+    }
+    return changed ? updated : value;
+  }
+  return value;
+}
+function normalizeSessionListRowProjections(row) {
+  if (!isRecord10(row) || !isRecord10(row.projections) || row.projections.kind !== void 0) return row;
+  if (!Number.isSafeInteger(row.projections.asOfSeq) || !isRecord10(row.projections.values)) return row;
+  const kind = row.agentAvailable === true ? "sequenced" : "cached";
+  return {
+    ...row,
+    projections: { ...row.projections, kind }
+  };
 }
 function normalizeThemeSettingsResult(endpoint, result) {
   if (!result.ok || !isRecord10(result.value)) return result;
@@ -106612,6 +106703,23 @@ function escapeCmdBatchArgument(arg) {
   quoted2 = quoted2.replace(/([()%!^"<>&|])/g, "^$1");
   return quoted2;
 }
+function nativeCodexTargets(script, arch = process.arch) {
+  if (!/\\node_modules\\@openai\\codex\\bin\\codex\.js$/i.test(script)) return [];
+  if (arch !== "x64" && arch !== "arm64") return [];
+  const root2 = win322.dirname(win322.dirname(script));
+  const platformPackage = `codex-win32-${arch}`;
+  const target3 = arch === "x64" ? "x86_64-pc-windows-msvc" : "aarch64-pc-windows-msvc";
+  const roots = [
+    win322.join(root2, "node_modules", "@openai", platformPackage),
+    win322.join(win322.dirname(root2), platformPackage),
+    root2
+  ];
+  return roots.map((dir) => ({
+    file: win322.join(dir, "vendor", target3, "bin", "codex.exe"),
+    argsPrefix: [],
+    envPatch: { CODEX_MANAGED_BY_NPM: "1", CODEX_MANAGED_PACKAGE_ROOT: root2 }
+  }));
+}
 async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
   hooks.signal?.throwIfAborted();
   if (!isWindowsBatchFile(cmdPath)) return void 0;
@@ -106633,6 +106741,11 @@ async function resolveNpmCmdShimAsync(cmdPath, hooks = {}) {
   const targetExists = await isFile(resolvedScript);
   hooks.signal?.throwIfAborted();
   if (!targetExists) return void 0;
+  for (const candidate of nativeCodexTargets(resolvedScript, hooks.arch)) {
+    const exists4 = await isFile(candidate.file);
+    hooks.signal?.throwIfAborted();
+    if (exists4) return candidate;
+  }
   const isElectron = hooks.isElectron ?? Boolean(process.versions.electron);
   return {
     file: hooks.nodeExecPath ?? process.execPath,
@@ -130856,7 +130969,7 @@ var ConnectionController = class {
     this.logger?.info("peer connection disconnected", {
       peerDeviceId: shortId2(connection.channel.peerDeviceId),
       connectionId: shortId2(connection.channel.security.connectionId),
-      code: code ?? "closed",
+      code: code === void 0 ? "closed" : safeControlLogCode(code),
       closedBy: detail?.closedBy ?? "host",
       ...detail?.retryable === void 0 ? {} : { retryable: detail.retryable }
     });
@@ -130888,6 +131001,21 @@ function extractEndpoint(message) {
 }
 function isRecord30(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+var ALLOWED_CONTROL_LOG_CODES = /* @__PURE__ */ new Set([
+  ...errorCodes,
+  "REQUEST_REJECTED",
+  "IDENTITY_INVALID",
+  "IDENTITY_LOCKED",
+  "STORAGE_CONFLICT",
+  "SERVER_CREDENTIALS_INVALID",
+  "SERVER_CREDENTIALS_BUSY",
+  "SERVER_CREDENTIALS_LOCK_DIRECTORY",
+  "SERVER_CREDENTIALS_LOCK_UNSUPPORTED",
+  "CREDENTIALS_REFRESHED"
+]);
+function safeControlLogCode(code, fallback = "CONNECTION_FAILED") {
+  return ALLOWED_CONTROL_LOG_CODES.has(code) ? code : fallback;
 }
 function shortId2(value) {
   return value.length <= 12 ? value : `${value.slice(0, 8)}\u2026${value.slice(-4)}`;
@@ -131156,11 +131284,17 @@ var TransportUpgradeHost = class {
       throw new RpcError("CAPABILITY_NOT_SUPPORTED", "WebRTC is unavailable on this Host.");
     }
     let iceServers = [];
+    let iceFetchFailed = false;
     try {
       iceServers = await this.options.fetchIceServers(this.options.connectionId);
     } catch {
+      iceFetchFailed = true;
       iceServers = [];
     }
+    warnIfNoStunIceServer(this.options.logger, iceServers, {
+      attempt: "transport-upgrade",
+      reason: iceFetchFailed ? "fetch-failed" : void 0
+    });
     if (this.closed || epoch !== this.offerEpoch) {
       throw new RpcError("REQUEST_CONFLICT", "Transport upgrade offer was superseded.");
     }
@@ -131641,6 +131775,9 @@ function errorResponse2(requestId2, error62) {
   );
 }
 
+// packages/plugin/src/server-connection.ts
+import { createHash as createHash11 } from "node:crypto";
+
 // packages/plugin/src/node-websocket.ts
 import { Agent as HttpAgent } from "node:http";
 import { Agent as HttpsAgent } from "node:https";
@@ -131769,7 +131906,7 @@ var HostServerConnection = class {
     try {
       this.sendControl("host.attention.signal", { digest: validated });
     } catch (error62) {
-      this.logger.debug("host attention signal skipped", { code: errorCode4(error62) });
+      this.logger.debug("host attention signal skipped", { code: safeControlLogCode2(errorCode4(error62)) });
     }
   }
   recoveryExpiresAt() {
@@ -131817,11 +131954,14 @@ var HostServerConnection = class {
         if (code === "CREDENTIALS_REFRESHED") continue;
         this.terminalError = code;
         this.logger.warn("server control connection failed", {
-          code,
+          code: safeControlLogCode2(code, error62 instanceof ControlConnectionError ? error62.closeCode : void 0),
           retryable: isRetryable(error62),
           ...error62 instanceof ServerApiError && error62.phase !== void 0 ? { phase: error62.phase } : {},
           ...error62 instanceof ServerApiError && error62.status !== void 0 ? { status: error62.status } : {},
-          ...error62 instanceof ServerApiError && error62.reason !== void 0 ? { reason: error62.reason } : {}
+          ...error62 instanceof ServerApiError && error62.reason !== void 0 ? { reason: error62.reason } : {},
+          ...error62 instanceof ControlConnectionError && error62.phase !== void 0 ? { phase: error62.phase } : {},
+          ...error62 instanceof ControlConnectionError && error62.closeCode !== void 0 ? { closeCode: error62.closeCode } : {},
+          ...error62 instanceof ControlConnectionError && error62.reason !== void 0 ? { reason: error62.reason } : {}
         });
         if (code === "UNSUPPORTED_VERSION") {
           this.logger.warn("Server does not support the Remote protocol version; automatic reconnect is paused.");
@@ -131869,10 +132009,14 @@ var HostServerConnection = class {
     this.heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.webRtcNegotiateTimeoutMs = DEFAULT_WEBRTC_NEGOTIATE_TIMEOUT_MS;
     let reroute = false;
+    let opened = false;
     let acknowledged = false;
+    let onlineAt;
+    let sessionId;
     let retainOnClose = false;
     let invalidControl = false;
     let socketError;
+    let lastSocketErrorReason;
     let messageQueue = Promise.resolve();
     await new Promise((resolve13, reject) => {
       let settled = false;
@@ -131953,15 +132097,27 @@ var HostServerConnection = class {
             return;
           }
           if (event2.code === 4003 || event2.reason === "CONNECTION_REPLACED" || socketError === "CONNECTION_REPLACED") {
-            finish(new ControlConnectionError("CONNECTION_REPLACED", "Another instance connected with this Host identity."));
+            finish(new ControlConnectionError("CONNECTION_REPLACED", "Another instance connected with this Host identity.", {
+              ...acknowledged ? {} : { phase: opened ? "ws_hello" : "ws_upgrade" },
+              ...safeCloseCode(event2.code) === void 0 ? {} : { closeCode: safeCloseCode(event2.code) },
+              reason: "connection_replaced"
+            }));
             return;
           }
           if (event2.code === 4004 || event2.reason === "DEVICE_REVOKED" || socketError === "DEVICE_REVOKED" || this.terminalError === "DEVICE_REVOKED") {
-            finish(new ControlConnectionError("DEVICE_REVOKED", "The Server revoked this Host device."));
+            finish(new ControlConnectionError("DEVICE_REVOKED", "The Server revoked this Host device.", {
+              ...acknowledged ? {} : { phase: opened ? "ws_hello" : "ws_upgrade" },
+              ...safeCloseCode(event2.code) === void 0 ? {} : { closeCode: safeCloseCode(event2.code) },
+              reason: "device_revoked"
+            }));
             return;
           }
           if (event2.code === 4011 || event2.reason === "UNSUPPORTED_VERSION" || socketError === "UNSUPPORTED_VERSION" || this.terminalError === "UNSUPPORTED_VERSION") {
-            finish(new ControlConnectionError("UNSUPPORTED_VERSION", "The Server does not support the Remote protocol version."));
+            finish(new ControlConnectionError("UNSUPPORTED_VERSION", "The Server does not support the Remote protocol version.", {
+              ...acknowledged ? {} : { phase: opened ? "ws_hello" : "ws_upgrade" },
+              ...safeCloseCode(event2.code) === void 0 ? {} : { closeCode: safeCloseCode(event2.code) },
+              reason: "unsupported_version"
+            }));
             return;
           }
           if (!acknowledged && recoveryTickets.length && ([4008, 4012].includes(event2.code) || event2.code === 4002 && event2.reason === "recovery authorization rejected")) {
@@ -131973,7 +132129,11 @@ var HostServerConnection = class {
           const isAuthRejection = event2.code === 4002 && socketError !== "MEMBERSHIP_REQUIRED" || socketError === "AUTH_INVALID" || socketError === "TOKEN_EXPIRED" || event2.code === 4001 && (event2.reason === "AUTH_INVALID" || event2.reason === "TOKEN_EXPIRED");
           if (isAuthRejection) {
             if (this.authRecoveryAttempted) {
-              finish(new ControlConnectionError("AUTH_INVALID", "Server rejected refreshed credentials."));
+              finish(new ControlConnectionError("AUTH_INVALID", "Server rejected refreshed credentials.", {
+                ...acknowledged ? {} : { phase: opened ? "ws_hello" : "ws_upgrade" },
+                ...safeCloseCode(event2.code) === void 0 ? {} : { closeCode: safeCloseCode(event2.code) },
+                reason: classifyControlCloseReason(event2.code, event2.reason, socketError)
+              }));
               return;
             }
             this.terminalError = void 0;
@@ -131982,7 +132142,10 @@ var HostServerConnection = class {
                 this.api.refreshCredentials(credentials.accessToken),
                 new Promise((_, rejectRefresh) => {
                   refreshTimer = setTimeout(
-                    () => rejectRefresh(new ControlConnectionError("CONNECTION_FAILED", "Credential refresh timed out.")),
+                    () => rejectRefresh(new ControlConnectionError("CONNECTION_FAILED", "Credential refresh timed out.", {
+                      phase: "credential_refresh",
+                      reason: "timeout"
+                    })),
                     15e3
                   );
                 })
@@ -132003,6 +132166,18 @@ var HostServerConnection = class {
             if (settled) return;
             this.authRecoveryAttempted = true;
             this.terminalError = void 0;
+            if (acknowledged) {
+              const safeClose2 = safeCloseCode(event2.code);
+              this.logger.info("server control connection closed", {
+                code: safeControlLogCode2(socketError ?? closeCode(event2.code), event2.code),
+                ...safeClose2 === void 0 ? {} : { closeCode: safeClose2 },
+                reason: classifyControlCloseReason(event2.code, event2.reason, socketError, lastSocketErrorReason),
+                ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
+                ...onlineAt === void 0 ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) },
+                retainOnClose,
+                authRefreshed: true
+              });
+            }
             finish(new ControlConnectionError("CREDENTIALS_REFRESHED", "Retry hello with refreshed credentials."));
             return;
           }
@@ -132011,8 +132186,27 @@ var HostServerConnection = class {
             return;
           }
           const finalCode = socketError ?? closeCode(event2.code);
-          if (acknowledged && this.terminalError === void 0) this.terminalError = finalCode;
-          finish(acknowledged ? void 0 : new ControlConnectionError(finalCode, event2.reason || "Server control connection closed."));
+          const safeClose = safeCloseCode(event2.code);
+          const closeReason = classifyControlCloseReason(event2.code, event2.reason, socketError, lastSocketErrorReason);
+          if (acknowledged) {
+            if (this.terminalError === void 0) this.terminalError = finalCode;
+            this.logger.info("server control connection closed", {
+              code: safeControlLogCode2(finalCode, event2.code),
+              ...safeClose === void 0 ? {} : { closeCode: safeClose },
+              reason: closeReason,
+              ...sessionId === void 0 ? {} : { connectionSessionId: sessionId },
+              ...onlineAt === void 0 ? {} : { uptimeMs: Math.max(0, Date.now() - onlineAt) },
+              retainOnClose,
+              ...reroute ? { reroute: true } : {}
+            });
+            finish();
+            return;
+          }
+          finish(new ControlConnectionError(finalCode, event2.reason || "Server control connection closed.", {
+            phase: opened ? "ws_hello" : "ws_upgrade",
+            ...safeClose === void 0 ? {} : { closeCode: safeClose },
+            reason: closeReason
+          }));
         };
         void close();
       };
@@ -132049,6 +132243,7 @@ var HostServerConnection = class {
       upgradeTimer.unref?.();
       socket.onopen = () => {
         if (settled || closing || this.socket !== socket) return;
+        opened = true;
         if (upgradeTimer !== void 0) {
           clearTimeout(upgradeTimer);
           upgradeTimer = void 0;
@@ -132099,6 +132294,8 @@ var HostServerConnection = class {
               throw new ControlConnectionError("INVALID_MESSAGE", "Server did not negotiate a transport capability.");
             }
             acknowledged = true;
+            onlineAt = Date.now();
+            sessionId = sessionIdDigest(payload.connectionSessionId);
             clearTimeout(helloTimer);
             armLiveness();
             if (this.rtcFactory === void 0 && this.rtcFactoryProvider !== void 0 && !this.config.forceRelay) {
@@ -132114,7 +132311,7 @@ var HostServerConnection = class {
             this.terminalError = void 0;
             this.logger.info("server control connection online", {
               serverVersion: payload.serverVersion,
-              connectionSessionId: shortId3(payload.connectionSessionId)
+              connectionSessionId: sessionId
             });
             for (const tunnel of this.tunnels.values()) tunnel.lease?.tick(true);
             this.onOnline?.();
@@ -132131,14 +132328,23 @@ var HostServerConnection = class {
           const code = errorCode4(error62);
           this.terminalError = code;
           this.logger.error("server control frame failed", {
-            code,
+            code: safeControlLogCode2(code),
             reason: diagnosticReason2(error62)
           });
           closeSocket(4008, "invalid control frame");
         });
       };
-      socket.onerror = () => {
-        if (!acknowledged) finish(new ControlConnectionError("CONNECTION_FAILED", "Unable to open the Server WebSocket."));
+      socket.onerror = (event2) => {
+        const reason = classifySocketErrorReason(event2);
+        if (reason !== "socket_error" || lastSocketErrorReason === void 0) {
+          lastSocketErrorReason = reason;
+        }
+        if (!acknowledged) {
+          finish(new ControlConnectionError("CONNECTION_FAILED", "Unable to open the Server WebSocket.", {
+            phase: opened ? "ws_hello" : "ws_upgrade",
+            reason
+          }));
+        }
       };
       socket.onclose = (event2) => {
         handleClose(event2);
@@ -132146,7 +132352,7 @@ var HostServerConnection = class {
     }).catch(async (error62) => {
       if (!this.stopped && errorCode4(error62) === "DEVICE_REVOKED") {
         const cleared = await this.api.clearAuthorization(credentials).catch((clearError) => {
-          this.logger.error("failed to clear revoked Host authorization", { code: errorCode4(clearError) });
+          this.logger.error("failed to clear revoked Host authorization", { code: safeControlLogCode2(errorCode4(clearError)) });
         });
         if (cleared === false) {
           this.terminalError = void 0;
@@ -132216,29 +132422,29 @@ var HostServerConnection = class {
           retryable: payload.retryable
         });
         const fields = {
-          code: payload.code,
+          code: safeControlLogCode2(payload.code),
           connectionId: shortId3(payload.connectionId),
           retryable: payload.retryable
         };
         if (payload.retryable) this.logger.info("server closed a remote connection", fields);
         else this.logger.warn("server closed a remote connection", fields);
       } else if (payload.code === "AUTH_INVALID" || payload.code === "TOKEN_EXPIRED") {
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4002, payload.code);
         else this.socket?.close(4002, payload.code);
       } else if (payload.code === "UNSUPPORTED_VERSION") {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4011, "unsupported version");
         else this.socket?.close(4011, "unsupported version");
       } else if (payload.code === "CONNECTION_REPLACED") {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
         if (this.forceCloseSocket) this.forceCloseSocket(4003, "connection replaced");
         else this.socket?.close(4003, "connection replaced");
       } else {
         this.terminalError = payload.code;
-        this.logger.warn("server returned a control error", { code: payload.code, retryable: payload.retryable });
+        this.logger.warn("server returned a control error", { code: safeControlLogCode2(payload.code), retryable: payload.retryable });
       }
       return;
     }
@@ -132380,7 +132586,7 @@ var HostServerConnection = class {
         return this.rtcFactory;
       },
       fetchIceServers: async (id7) => {
-        const servers = await this.api.turnCredentials(id7, this.gatewayBaseUrl).catch(() => []);
+        const servers = await this.api.turnCredentials(id7, this.gatewayBaseUrl);
         return tunnel.preferredTransports.includes("turn") ? servers : stunOnlyIceServers(servers);
       },
       onReceiveSequencedCiphertext: (counter2, ciphertext, source) => {
@@ -132545,16 +132751,24 @@ var HostServerConnection = class {
       return;
     }
     let iceServers = [];
+    let iceFetchFailed = false;
     try {
       iceServers = await this.api.turnCredentials(tunnel.connectionId, this.gatewayBaseUrl);
     } catch (error62) {
+      iceFetchFailed = true;
       this.logger.warn("TURN credentials unavailable; trying direct candidates", {
         connectionId: shortId3(tunnel.connectionId),
         code: errorCode4(error62)
       });
     }
     if (this.stopped || this.tunnels.get(tunnel.connectionId) !== tunnel || tunnel.rtc !== void 0 || tunnel.channel !== void 0 || tunnel.transport !== "negotiating") return;
+    const fetchedIceServerCount = iceServers.length;
+    const fetchedHasStun = hasStunIceServer(iceServers);
     if (!tunnel.preferredTransports.includes("turn")) iceServers = stunOnlyIceServers(iceServers);
+    warnIfNoStunIceServer(this.logger, iceServers, {
+      connectionId: shortId3(tunnel.connectionId),
+      reason: iceFetchFailed ? "fetch-failed" : fetchedIceServerCount > 0 && !fetchedHasStun ? "no-stun" : void 0
+    });
     const rtc = new DshRtcDataChannelTransport({
       role: "responder",
       factory: this.rtcFactory,
@@ -133047,6 +133261,7 @@ var HostServerConnection = class {
   }
   waitBeforeRetry() {
     const delay2 = Math.round(Math.random() * this.config.reconnect.maxDelayMs);
+    this.logger.debug("server control reconnect scheduled", { delayMs: delay2 });
     return new Promise((resolve13) => {
       const timer2 = setTimeout(() => {
         this.retryWake = void 0;
@@ -133287,11 +133502,83 @@ var ServerNoiseChannel = class {
   }
 };
 var ControlConnectionError = class extends Error {
-  constructor(code, message) {
+  constructor(code, message, meta3 = {}) {
     super(message);
     this.code = code;
+    this.phase = meta3.phase;
+    this.closeCode = meta3.closeCode;
+    this.reason = meta3.reason;
   }
+  phase;
+  closeCode;
+  reason;
 };
+var KNOWN_CONTROL_CLOSE_REASONS = {
+  "server shutdown": "server_shutdown",
+  "heartbeat timeout": "heartbeat_timeout",
+  "rediscover gateway": "rediscover_gateway",
+  "upgrade timeout": "upgrade_timeout",
+  "hello timeout": "hello_timeout",
+  "hello rejected": "hello_rejected",
+  "invalid control frame": "invalid_control_frame",
+  "manual reconnect": "manual_reconnect",
+  "recovery authorization rejected": "recovery_authorization_rejected",
+  "device revoked": "device_revoked",
+  CONNECTION_FAILED: "connection_failed",
+  CONNECTION_REPLACED: "connection_replaced",
+  DEVICE_REVOKED: "device_revoked",
+  UNSUPPORTED_VERSION: "unsupported_version",
+  AUTH_INVALID: "auth_invalid",
+  TOKEN_EXPIRED: "token_expired",
+  RATE_LIMITED: "rate_limited",
+  MEMBERSHIP_REQUIRED: "membership_required"
+};
+var SAFE_SOCKET_ERROR_CODE_RE = /^(?:E[A-Z0-9_]{2,31}|ERR_TLS_[A-Z0-9_]{2,40}|CERT_[A-Z0-9_]{2,40}|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|UNABLE_TO_VERIFY_LEAF_SIGNATURE|UNABLE_TO_GET_ISSUER_CERT(?:_LOCALLY)?)$/;
+var UNEXPECTED_SERVER_RESPONSE_RE = /\bUnexpected server response:\s*([1-5]\d{2})\b/;
+function safeCloseCode(code) {
+  return Number.isSafeInteger(code) && code >= 0 && code <= 65535 ? code : void 0;
+}
+function safeControlLogCode2(code, wsCloseCode) {
+  return safeControlLogCode(code, wsCloseCode === void 0 ? "CONNECTION_FAILED" : closeCode(wsCloseCode));
+}
+function sessionIdDigest(value) {
+  return createHash11("sha256").update(value).digest("hex").slice(0, 12);
+}
+function classifySocketErrorReason(event2) {
+  const err5 = typeof event2 === "object" && event2 !== null && "error" in event2 ? event2.error : event2;
+  if (typeof err5 === "object" && err5 !== null) {
+    const code = "code" in err5 ? err5.code : void 0;
+    if (typeof code === "string" && SAFE_SOCKET_ERROR_CODE_RE.test(code)) return code;
+    const message = "message" in err5 ? err5.message : void 0;
+    if (typeof message === "string") {
+      const status2 = UNEXPECTED_SERVER_RESPONSE_RE.exec(message)?.[1];
+      if (status2 !== void 0) return `http_${status2}`;
+    }
+  }
+  return "socket_error";
+}
+function classifyControlCloseReason(code, rawReason, socketError, socketErrorReason) {
+  if (socketError !== void 0 && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, socketError)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[socketError];
+  }
+  const trimmed = typeof rawReason === "string" ? rawReason.trim() : "";
+  if (trimmed.length > 0 && Object.hasOwn(KNOWN_CONTROL_CLOSE_REASONS, trimmed)) {
+    return KNOWN_CONTROL_CLOSE_REASONS[trimmed];
+  }
+  if (code === 1006 && socketErrorReason !== void 0 && socketErrorReason !== "socket_error") {
+    return socketErrorReason;
+  }
+  if (code === 1e3) return "normal_closure";
+  if (code === 1001) return "going_away";
+  if (code === 1006) return "abnormal_closure";
+  if (code === 1011) return "server_error";
+  if (code === 1012) return "service_restart";
+  if (code === 1013) return "try_again_later";
+  if (code === 4007) return "rate_limited";
+  if (code === 4008) return "invalid_control_frame";
+  if (code === 4012) return "recovery_authorization_rejected";
+  return "closed";
+}
 function websocketUrl2(baseUrl) {
   const url2 = new URL(baseUrl);
   url2.protocol = url2.protocol === "https:" ? "wss:" : "ws:";
@@ -133761,14 +134048,14 @@ function stripArchivedSessionProjections(session2) {
   if (!isRecord31(session2)) return session2;
   const title = extractArchivedTitle(session2);
   const hasTitle = typeof session2.title === "string" && session2.title !== "";
-  const hasProjections = isRecord31(session2.projections);
-  if (!hasProjections && (hasTitle || title === void 0)) return session2;
+  const hasProjectionValues = isRecord31(session2.projections) && isRecord31(session2.projections.values);
+  if (!hasProjectionValues && (hasTitle || title === void 0)) return session2;
   return {
     ...session2,
     ...!hasTitle && title !== void 0 ? { title } : {},
-    ...hasProjections ? {
+    ...hasProjectionValues ? {
       projections: {
-        ...session2.projections.asOfSeq === void 0 ? {} : { asOfSeq: session2.projections.asOfSeq },
+        ...session2.projections,
         values: title === void 0 ? {} : { title }
       }
     } : {}
@@ -136607,6 +136894,11 @@ var hiveIncoming = external_exports.array(external_exports.union([
   external_exports.tuple([external_exports.literal("ack"), hiveChannel, nodeName, hiveChannel]),
   external_exports.tuple([external_exports.literal("close"), hiveChannel])
 ])).min(1).max(256);
+function allowedHiveOnlyFeed(id7, name2) {
+  if (!name2.startsWith(id7 + "/")) return false;
+  const own2 = name2.slice(id7.length + 1);
+  return own2 === "hive" || own2 === "talk" || own2.startsWith("t/") || own2.startsWith("to/");
+}
 var HiveFeeds = class {
   constructor(invited = () => false, result = () => {
   }) {
@@ -136617,13 +136909,16 @@ var HiveFeeds = class {
   boot = hiveId();
   feeds = /* @__PURE__ */ new Map();
   links = /* @__PURE__ */ new Map();
+  // A connection has one direct subscriber. Forwarded node names are not
+  // identities, and cannot promote themselves by omitting the restriction.
+  directNode;
   sequence = 0;
   remoteAgent(host, agent) {
     const matches = Array.from(this.links.values()).flatMap((link3) => link3.peers.lookup(host, agent) ?? []);
     if (matches.length !== 1) throw new Error("unreachable-agent");
     return matches[0];
   }
-  append(name2, body, key) {
+  append(name2, body, key, publicBody) {
     const feed = this.feeds.get(name2) ?? { epoch: hiveId(), head: 0, bytes: 0, entries: [] };
     const entry2 = [++feed.head, body, { b: this.boot, ...key ? { k: key, x: key } : {} }];
     const size2 = Buffer.byteLength(JSON.stringify(entry2));
@@ -136632,7 +136927,7 @@ var HiveFeeds = class {
       if (old >= 0) feed.bytes -= feed.entries.splice(old, 1)[0].size;
     }
     feed.bytes += size2;
-    feed.entries.push({ entry: entry2, size: size2 });
+    feed.entries.push({ entry: entry2, size: size2, publicEntry: publicBody === void 0 ? void 0 : [entry2[0], publicBody, entry2[2]] });
     while (feed.entries.length > 1 && (feed.entries.length > 1024 || feed.bytes > 1024 * 1024)) {
       feed.bytes -= feed.entries.shift().size;
     }
@@ -136669,8 +136964,12 @@ var HiveFeeds = class {
       }
       const ch = frame[1];
       if (frame[0] === "open") {
-        if (link3.readers.size >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
+        if (link3.readers.size + link3.denied.length >= 64 || link3.readers.has(ch)) throw new Error("invalid-channel");
         const [, , name2, from2] = frame;
+        if (link3.hiveOnly && !allowedHiveOnlyFeed(this.id, name2)) {
+          link3.denied.push(["data", ch, null]);
+          continue;
+        }
         const feed = this.feeds.get(name2);
         const resume = feed && feed.epoch === from2.epoch && (!from2.mark || from2.mark === this.boot) && (from2.after ?? 0) <= feed.head;
         link3.readers.set(ch, { name: name2, sent: resume ? from2.after ?? 0 : -1, first: true, waiting: false });
@@ -136682,9 +136981,18 @@ var HiveFeeds = class {
     }
     link3.wake?.();
   }
-  watch(node2, signal) {
+  watch(node2, signal, options = {}) {
     if (this.links.has(node2) || this.links.size >= 8 || node2 === this.id) throw new Error("already-linked");
-    const link3 = { node: node2, signal, readers: /* @__PURE__ */ new Map(), peers: new HiveNeighbours(this.id, this.invited, this.result) };
+    if (this.directNode === void 0) this.directNode = node2;
+    if (node2 === this.directNode && options.hiveOnly) this.directNode = null;
+    const link3 = {
+      node: node2,
+      hiveOnly: node2 !== this.directNode,
+      denied: [],
+      signal,
+      readers: /* @__PURE__ */ new Map(),
+      peers: new HiveNeighbours(this.id, this.invited, this.result)
+    };
     this.links.set(node2, link3);
     const close = () => {
       if (this.links.get(node2) === link3) this.links.delete(node2);
@@ -136698,7 +137006,7 @@ var HiveFeeds = class {
       yield { v: 1, node: this.id };
       yield { frames: [["node", this.id, ++this.sequence, [link3.node], this.boot]] };
       while (!link3.signal.aborted) {
-        const frames = link3.peers.drain();
+        const frames = [...link3.denied.splice(0), ...link3.peers.drain()];
         for (const [ch, reader] of link3.readers) {
           const feed = this.feeds.get(reader.name);
           if (!feed) {
@@ -136711,10 +137019,10 @@ var HiveFeeds = class {
           const reset = reader.sent < floor;
           const entries = [];
           let bytes = 0;
-          for (const { entry: entry2, size: size2 } of feed.entries) {
+          for (const { entry: entry2, size: size2, publicEntry } of feed.entries) {
             if (entry2[0] <= reader.sent) continue;
             if (bytes && bytes + size2 > 48 * 1024) break;
-            entries.push(entry2);
+            entries.push(link3.hiveOnly && publicEntry ? publicEntry : entry2);
             bytes += size2;
           }
           frames.push(["data", ch, entries, { head: feed.head, ...reset ? { epoch: feed.epoch, floor } : {} }]);
@@ -137322,7 +137630,14 @@ var hiveRequest = external_exports.discriminatedUnion("op", [
   external_exports.object({ op: external_exports.literal("permission"), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict()
 ]);
 var hiveEnvelope = external_exports.object({ args: external_exports.object({ request: hiveRequest }).strict() }).strict();
-var hiveSubscription = external_exports.object({ args: external_exports.object({ request: external_exports.object({ node: nodeName }).strict() }).strict() }).strict();
+var hiveSubscription = external_exports.object({
+  args: external_exports.object({
+    request: external_exports.object({
+      node: nodeName,
+      hiveOnly: external_exports.boolean().optional()
+    }).strict()
+  }).strict()
+}).strict();
 function rejectedRequest(payload, issue2, logger2) {
   const request2 = record5(record5(record5(payload).args).request);
   const schema = hiveRequest.options.find((option) => option.shape.op.value === request2.op);
@@ -137609,11 +137924,12 @@ var HiveHost = class {
       waiting: s.approvals.size > 0,
       asks: Array.from(s.approvals.values())
     }));
-    this.feeds.append(this.feeds.id + "/hive", { here: { id: this.feeds.id, name: "Remote", agents: this.agents(), sessions } }, "here");
+    const here = { id: this.feeds.id, name: "Remote", agents: this.agents() };
+    this.feeds.append(this.feeds.id + "/hive", { here: { ...here, sessions } }, "here", { here: { ...here, sessions: [] } });
   }
   watch(payload, signal) {
-    const { node: node2 } = hiveSubscription.parse(payload).args.request;
-    const stream = this.feeds.watch(node2, signal);
+    const { node: node2, hiveOnly } = hiveSubscription.parse(payload).args.request;
+    const stream = this.feeds.watch(node2, signal, { hiveOnly: hiveOnly === true });
     this.publish();
     return stream;
   }

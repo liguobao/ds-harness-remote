@@ -1,3 +1,4 @@
+import { heartbeatMessageBody } from '../ui/heartbeat-message'
 import type { ChatItem, ChatMessage, ToolActivity } from '../types'
 import { commandDescription, isCommandTool } from '../lib/command-description'
 import { hasVisibleMessageText } from '../state/event-reducer'
@@ -65,6 +66,30 @@ export function processSegments(items: ChatItem[]): ProcessSegment[] {
     }
   }
   return segments
+}
+
+/** Use one visible process section so a user row always bounds the copied reply. */
+function turnResponses(items: readonly ChatItem[]): ChatMessage[] {
+  const parts: ChatMessage[] = []
+  for (const item of items) {
+    if (item.kind === 'message' && item.role === 'assistant' && hasVisibleMessageText(item.text)) {
+      parts.push(item)
+    }
+  }
+  return parts
+}
+
+export function turnResponseText(items: readonly ChatItem[]): string {
+  return turnResponses(items).map(item => item.text).join('\n\n')
+}
+
+/** Resolve lazily on long press. Rendered responses are copies of the stored messages. */
+export function turnSelectionParts(items: readonly ChatItem[], messageId: string) {
+  const responses = turnResponses(items)
+  return {
+    parts: responses.map(item => heartbeatMessageBody(item.text, 'assistant') ?? item.text),
+    index: responses.findIndex(item => item.id === messageId),
+  }
 }
 
 /**

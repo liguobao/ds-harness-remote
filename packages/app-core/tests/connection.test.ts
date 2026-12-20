@@ -130,6 +130,20 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
+  it('keeps agents-only connections usable without opening a Harness session mux', async () => {
+    const connection = new AndroidRemoteConnection()
+    testState.capabilities = ['dshgo.agents-only.v1', 'agent.acp.opencode.v1']
+    await connection.connect('https://server.example.com', identity, host, 'synthetic', () => undefined)
+    expect(connection.agentsOnly).toBe(true)
+    expect(connection.hasOpencode()).toBe(true)
+    expect(connection.hasCodex()).toBe(false)
+    expect(() => connection.requireProxy()).toThrow()
+    expect(testState.cores[0]!.rpcCalls.map(call => call.method)).toEqual(['harness.transport.describe'])
+    await connection.close()
+    expect(connection.agentsOnly).toBe(false)
+    expect(connection.hasOpencode()).toBe(false)
+  })
+
   it('tries direct transport before authentication and upgrades only a Relay fallback', async () => {
     await runScenarios([
       { name: 'LAN', mode: 'LAN', capable: true, forceRelay: false, upgrades: 0 },

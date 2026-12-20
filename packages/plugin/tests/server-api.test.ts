@@ -46,9 +46,9 @@ describe('HostServerApi', () => {
     await api.forgetHostGateway()
     expect(await api.discoverHostGateway(identity)).toBeUndefined()
     await api.forgetHostGateway()
-    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 404, code: 'DEVICE_NOT_FOUND' })
-    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503 })
-    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ code: 'INVALID_MESSAGE' })
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 404, code: 'DEVICE_NOT_FOUND', phase: 'gateway_discovery' })
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ status: 503, phase: 'gateway_discovery' })
+    await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({ code: 'INVALID_MESSAGE', phase: 'gateway_discovery' })
     for (const [url, init] of fetcher.mock.calls) {
       expect(new Headers(init?.headers).get('X-DSH-Shared-Gateway')).toBe(String(url).endsWith('/routing/host') ? '1' : null)
     }
@@ -56,6 +56,82 @@ describe('HostServerApi', () => {
     expect(requests[1]).toBe(pro + '/api/v1/turn/credentials?connection_id=connection')
     expect(requests.filter((_, i) => i !== 1)).toEqual(Array(6).fill(primary + '/api/v1/routing/host'))
     expect(fetcher.mock.calls.every(([, init]) => init?.redirect === 'error')).toBe(true)
+  })
+
+  it('tags gateway discovery transport failures with phase gateway_discovery while preserving credential_refresh phase', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-gateway-phase-'))
+    directories.push(directory)
+    const primary = 'https://test-dsh.r2049.cn'
+    const identity = hostIdentity()
+    const store = new ServerCredentialStore(directory)
+    await store.save({ serverUrl: primary, deviceId: identity.deviceId, authorizationMethod: 'account', ...tokens() })
+
+    await runScenarios([
+      {
+        name: 'timeout during /api/v1/routing/host sets phase gateway_discovery and reason timeout',
+        run: async () => {
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+          try {
+            let resolveStarted!: () => void
+            const started = new Promise<void>(resolve => { resolveStarted = resolve })
+            const fetcher = vi.fn<typeof fetch>((_url, init) => {
+              resolveStarted()
+              return new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true })
+              })
+            })
+            const api = new HostServerApi(primary, store, fetcher)
+            const pending = api.discoverHostGateway(identity).catch((error: unknown) => error)
+            await started
+            await vi.advanceTimersByTimeAsync(10_000)
+            await expect(pending).resolves.toMatchObject({
+              code: 'CONNECTION_FAILED',
+              retryable: true,
+              phase: 'gateway_discovery',
+              reason: 'timeout',
+            })
+          } finally {
+            vi.useRealTimers()
+          }
+        },
+      },
+      {
+        name: 'network error during /api/v1/routing/host sets phase gateway_discovery and reason network_error',
+        run: async () => {
+          const fetcher = vi.fn<typeof fetch>(async () => { throw new TypeError('fetch failed') })
+          const api = new HostServerApi(primary, store, fetcher)
+          await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({
+            code: 'CONNECTION_FAILED',
+            retryable: true,
+            phase: 'gateway_discovery',
+            reason: 'network_error',
+          })
+        },
+      },
+      {
+        name: 'expired access token refresh failure inside discoverHostGateway keeps phase credential_refresh',
+        run: async () => {
+          const expiredDir = await mkdtemp(join(tmpdir(), 'dsh-gateway-refresh-phase-'))
+          directories.push(expiredDir)
+          const expiredStore = new ServerCredentialStore(expiredDir)
+          await expiredStore.save({
+            serverUrl: primary,
+            deviceId: identity.deviceId,
+            authorizationMethod: 'account',
+            ...tokens(),
+            accessTokenExpiresAt: Date.now() - 1_000,
+          })
+          const fetcher = vi.fn<typeof fetch>(async () => { throw new TypeError('refresh network down') })
+          const api = new HostServerApi(primary, expiredStore, fetcher)
+          await expect(api.discoverHostGateway(identity)).rejects.toMatchObject({
+            code: 'CONNECTION_FAILED',
+            retryable: true,
+            phase: 'credential_refresh',
+            reason: 'network_error',
+          })
+        },
+      },
+    ])
   })
 
   it.each(['https://test-dsh.r2049.cn', 'https://test-pro.r2049.cn', 'https://issuer.example:7443'])(

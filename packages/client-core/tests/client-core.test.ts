@@ -470,6 +470,33 @@ describe('Remote Host feature probing', () => {
           },
         },
         {
+          name: 'accepts an agents-only Host without harness.remote.v3',
+          run: async () => {
+            const transport = new LoopbackTransport()
+            const client = new RemoteClientCore(transport)
+            await client.connect()
+            const probing = probeRemoteHostFeatures(client)
+            const request = JSON.parse(new TextDecoder().decode(transport.sent[0]!))
+
+            transport.push(
+              encodeMessage(
+                createRpcResponse(request.id, {
+                  capabilities: ['agent.backends.v1', 'dsh.go.agents.v1', 'dshgo.agents-only.v1'],
+                  hasDsh: false,
+                }),
+              ),
+            )
+
+            await expect(probing).resolves.toMatchObject({
+              apiProxy: false,
+              remoteGateway: false,
+              agentBackends: true,
+              agentsOnly: true,
+              capabilities: ['agent.backends.v1', 'dsh.go.agents.v1', 'dshgo.agents-only.v1'],
+            })
+          },
+        },
+        {
           name: 'rejects a Host that advertises conflicting Session generations',
           run: async () => {
             const transport = new LoopbackTransport()
