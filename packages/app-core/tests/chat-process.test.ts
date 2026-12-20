@@ -11,6 +11,7 @@ import {
   shouldShowTurnResponseActions,
   toolActivity,
   turnResponseText,
+  turnSelectionParts,
   type ProcessActivity,
 } from '../src/screens/chat-process'
 import enUS from '../src/locales/en-US'
@@ -53,6 +54,21 @@ function event(type: string, seq: number, data: Record<string, unknown>): { even
 }
 
 describe('chat process turn footer & usage aggregation', () => {
+  it('keeps the originating response index across tools and hidden reasoning while streaming', () => {
+    const items = [
+      assistant('first', { text: '**同一句话**' }),
+      tool('run'),
+      assistant('thinking', { reasoning: 'private' }),
+      assistant('middle', { text: '同一句话' }),
+      tool('finish'),
+      assistant('last', { text: '最后一段', streaming: true }),
+    ]
+    const { parts, index } = turnSelectionParts(items, 'middle')
+    expect(index).toBe(1)
+    expect(parts).toEqual(['**同一句话**', '同一句话', '最后一段'])
+    expect(parts.join('\n\n')).toBe(turnResponseText(items))
+  })
+
   it('keeps Markdown intact and respects user boundaries even when a turn ID is reused', () => {
     const code = '```ts\nconst n = 1\n```'
     const sections = chatSections([

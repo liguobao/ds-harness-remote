@@ -56,6 +56,7 @@ import { isKnownBotSessionId, useBotTeamStore } from '../state/bot-store'
 import { chatImageConnectionGeneration, requireConnectionRpc, requireSessionTools, sessionChatImageLoader, useAppStore } from '../state/store'
 import { type UiArtifact } from '../state/ui-artifacts'
 import type {
+  ApprovalActivity,
   ChatFile,
   ChatItem,
   ModelCatalogModel,
@@ -115,6 +116,7 @@ import { applyQuickPromptDraft, composerEditable, submitIntent } from './chat/co
 import { ExpandedComposer } from './chat/expanded-composer'
 import { ChatHeaderMenuPopover, type HeaderPopoverView } from './chat/header-menu-popover'
 import {
+  ApprovalCard,
   ChatImages,
   ChatItemView,
   ChatProcessGroup,
@@ -165,7 +167,7 @@ import { FileViewerModal } from './workspace-file-viewer'
 
 import { browseKey, browseScope, updateBrowseEntry, useBrowseMemory } from '../services/browse-memory'
 import { formatQuoteText, QuotePreview } from '../ui/quote-preview'
-import { TextSelectionAskAgentContext } from '../ui/selectable-text'
+import { hasInlineSelection, TextSelectionAskAgentContext } from '../ui/selectable-text'
 const EMPTY_QUOTES: string[] = []
 const EMPTY_IMAGES: PromptImage[] = []
 const EMPTY_CHAT_ITEMS: ChatItem[] = []
@@ -190,16 +192,16 @@ function useEdgeSwipeOpen(
         onStartShouldSetPanResponder: () => false,
         onStartShouldSetPanResponderCapture: () => false,
         onMoveShouldSetPanResponder: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onMoveShouldSetPanResponderCapture: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return false
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return false
           return shouldStartSwipeRightToOpen({ dx: g.dx, dy: g.dy, x0: g.x0 }, trajectoryRef.current)
         },
         onPanResponderTerminationRequest: () => false,
         onPanResponderRelease: (_evt, g) => {
-          if (splitNav || drawerOpenRef.current || isAnySheetVisible()) return
+          if (splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return
           if (shouldConfirmSwipeRightOpen({ dx: g.dx, dy: g.dy, x0: g.x0, vx: g.vx })) {
             openSessionsDrawer()
           }
@@ -217,7 +219,7 @@ function useEdgeSwipeOpen(
       onTouchEnd: (e: { nativeEvent: { pageX: number; pageY: number } }) => {
         const start = swipeStartRef.current
         swipeStartRef.current = undefined
-        if (start === undefined || splitNav || drawerOpenRef.current || isAnySheetVisible()) return
+        if (start === undefined || splitNav || drawerOpenRef.current || isAnySheetVisible() || hasInlineSelection()) return
         const dx = e.nativeEvent.pageX - start.x0
         const dy = e.nativeEvent.pageY - start.y0
         const dt = Math.max(16, Date.now() - start.t0)
@@ -1024,6 +1026,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [uploadingFiles, setUploadingFiles] = useState(false)
   const [uploadProgress, setUploadProgress] = useState<UploadProgress>()
   const uploadingRef = useRef(false)
+  const submittingRef = useRef(false)
   const uploadControllerRef = useRef<AbortController | undefined>(undefined)
   const sessionGenerationRef = useRef(0)
   useLayoutEffect(() => {
@@ -1237,7 +1240,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
   const [newSessionPending, setNewSessionPending] = useState(false)
   const creatingSessionRef = useRef(false)
   const lastNewSessionTimeRef = useRef(0)
-  const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages, hostId })
+  // Keep pending decisions outside both iOS scroll views. Leave the store
+  // untouched so settled approvals reappear in their original transcript order.
+  const { transcript, approval, approvalCount } = useMemo(() => {
+    const isPending = (item: ChatItem): item is ApprovalActivity =>
+      item.kind === 'approval' && item.outcome === undefined && item.sessionId === session?.sessionId
+    const approval = Platform.OS === 'ios' ? messages.find(isPending) : undefined
+    if (!approval) return { transcript: messages, approval, approvalCount: 0 }
+    const transcript = messages.filter(item => !isPending(item))
+    return { transcript, approval, approvalCount: messages.length - transcript.length }
+  }, [messages, session?.sessionId])
+  const { visibleMessages, chunkedSections, turnUsageByTurn, uiBySection, visibleUiIds, queueItems, childSessions, teamState } = useChatTranscript({ session, sessions, messages: transcript, hostId })
   const searchActive = searchOpen && !trajectory
   const panelOpen = composerExpanded || plusMenuOpen || modelPickerVisible || modePickerOpen || permissionPickerVisible
     || headerPopoverView !== null || toolPickerOpen || toolsMode !== undefined || previewFilePath !== undefined || trajectory || mentionType !== null
@@ -1278,7 +1291,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     return () => clearTimeout(timer)
   }, [searchOpen, searchQuery])
 
-  const { listRef, displaySections, initialNumToRender, maintainVisibleContentPosition, viewability, awayFromLatest, newContent, jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll,
+  const { listRef, readingListKey, initialContentOffset, displaySections, initialNumToRender, windowSize, maintainVisibleContentPosition, viewability, awayFromLatest, newContent, jumpToLatest, scrollToSectionKey, onScrollToIndexFailed, beginSendScroll,
     onListLayout, onListContentSizeChange, onListScroll, onListDragEnd, onListMomentumEnd,
     onScrollBeginDrag, onMomentumScrollBegin } = useChatScroll({
     session, messages, visibleMessages, visibleSections: chunkedSections, memoryScope, memoryKey,
@@ -1574,7 +1587,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
 
   const modelRetry = useAppStore(state => session === undefined || (session.backend ?? 'harness') !== 'harness'
     ? undefined : state.sessionLifecycles[session.sessionId]?.modelRetry)
-  const hasActiveChatItem = visibleMessages.some(isActiveChatItem)
+  const hasActiveChatItem = approval !== undefined || visibleMessages.some(isActiveChatItem)
   const replyActive = connected && (busy === 'send-message' || busy === 'stop-session' || (session?.running ?? false) || hasActiveChatItem)
 
   const turnsFetchControllerRef = useRef<AbortController | undefined>(undefined)
@@ -1893,7 +1906,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
   }
 
   const submit = async () => {
-    if (session === undefined) return
+    if (session === undefined || submittingRef.current) return
     // Read the live ref: the render-closure `draft` can lag the last keystrokes
     // typed right before the tap, silently dropping the tail of the message.
     const submittedDraft = draftRef.current
@@ -1913,6 +1926,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
       hasContent: text.length > 0 || submittedQuotes.length > 0 || images.length > 0 || stagedFiles.length > 0 || submittedHandoff !== undefined,
     })
     if (intent !== 'submit') return
+    submittingRef.current = true
+    try {
     let promptWithQuotes = text
     if (submittedQuotes.length > 0) {
       const formattedQuotes = submittedQuotes.map(formatQuoteText).join('\n\n')
@@ -2066,6 +2081,9 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }
     // 'kept': the row stays in the timeline with an inline failed/unconfirmed
     // state and a retry affordance — no Alert and no draft restore.
+    } finally {
+      submittingRef.current = false
+    }
   }
 
   const openPlusMenu = () => {
@@ -2232,7 +2250,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
     }, Platform.OS === 'ios' ? 280 : 80)
   }
 
-  const sessionBlank = visibleMessages.length === 0 && session.blank !== false
+  const sessionBlank = approval === undefined && visibleMessages.length === 0 && session.blank !== false
 
   const startNewSession = async () => {
     if (!connected) {
@@ -2645,7 +2663,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
       <View style={styles.splitMain} {...swipeRightTouchProps}>
         <TextSelectionAskAgentContext.Provider value={acpReadOnly ? undefined : handleAskAgentSelection}>
         {header}
-        <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={messages} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
+        <ChatErrorBoundary resetKey={session.sessionId}><Animated.View style={[{ flex: 1 }, { opacity: trajectoryMotion, transform: [{ translateY: trajectoryMotion.interpolate({ inputRange: [0, 1], outputRange: [resolveMotion('fullscreen', reduceMotion).translate, 0] }) }] }]}>{trajectory ? <ChatTrajectory key={session.sessionId} items={transcript} renderImages={images => <ChatImages images={images} />} hasMore={historyHasMore} loading={historyLoadingOlder} loadOlder={() => void loadOlderHistory()} renderItem={item => <ChatItemView item={item} compact={false} busyAction={busy} onApproval={respondApproval} onQuestion={respondQuestion} />} /> : <>
         <BlurTargetView ref={conversationGlassTarget} collapsable={false} style={{ flex: 1 }}>
         <>
         {showSyncBanner && (
@@ -2657,6 +2675,8 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </View>
         )}
         <FlatList
+          key={readingListKey}
+          contentOffset={initialContentOffset}
           ref={listRef}
           style={[styles.list, readableColumn]}
           contentContainerStyle={[styles.listContent, visibleMessages.length === 0 ? styles.emptyList : styles.shortConversation]}
@@ -2666,7 +2686,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           initialNumToRender={initialNumToRender}
           maxToRenderPerBatch={1}
           updateCellsBatchingPeriod={32}
-          windowSize={3}
+          windowSize={windowSize}
           removeClippedSubviews={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -2681,7 +2701,7 @@ const ChatConversationPane = memo(function ChatConversationPane({
           onScrollEndDrag={onListDragEnd}
           onMomentumScrollBegin={onMomentumScrollBegin}
           onMomentumScrollEnd={onListMomentumEnd}
-          ListEmptyComponent={busy === `session:${session.sessionId}`
+          ListEmptyComponent={approval !== undefined ? null : busy === `session:${session.sessionId}`
             ? <View style={{ padding: spacing.xl }}><ActivityIndicator size="large" color={colors.muted} /></View>
             : <WelcomeMessage policyHint={strings.chat[(BACKEND_CHAT_TEXT_KEYS[session.backend ?? 'harness'] ?? BACKEND_CHAT_TEXT_KEYS.harness).policyHint]} />}
           ListFooterComponent={replyActive ? (
@@ -2695,9 +2715,14 @@ const ChatConversationPane = memo(function ChatConversationPane({
           ) : undefined}
           ListHeaderComponent={historyHasMore ? (
             <View>
-              {historyLoadingOlder ? (
-                <ActivityIndicator accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.muted} />
-              ) : <>
+              {/* Preserve the header height through automatic history loads.
+                  Replacing the buttons with a smaller spinner moves every row. */}
+              <View
+                style={historyLoadingOlder ? { opacity: 0 } : undefined}
+                pointerEvents={historyLoadingOlder ? 'none' : 'auto'}
+                accessibilityElementsHidden={historyLoadingOlder}
+                importantForAccessibility={historyLoadingOlder ? 'no-hide-descendants' : 'auto'}
+              >
                 {historyTurnIncomplete && (
                   <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory('turn')} style={styles.olderButton}>
                     <Text style={styles.olderText}>{strings.chat.completeTurn}</Text>
@@ -2706,7 +2731,10 @@ const ChatConversationPane = memo(function ChatConversationPane({
                 <Pressable accessibilityRole="button" onPress={() => void loadOlderHistory()} style={styles.olderButton}>
                   <Text style={styles.olderText}>{historyTurnIncomplete ? strings.chat.olderPage : strings.chat.older}</Text>
                 </Pressable>
-              </>}
+              </View>
+              {historyLoadingOlder && (
+                <ActivityIndicator style={StyleSheet.absoluteFill} accessibilityLabel={strings.chat.loadingHistory} size="small" color={colors.muted} />
+              )}
             </View>
           ) : undefined}
         />
@@ -2732,8 +2760,17 @@ const ChatConversationPane = memo(function ChatConversationPane({
           </View>
         )}
       </>}</Animated.View></ChatErrorBoundary>
+        {approval !== undefined && (
+          <View style={[readableColumn, styles.approvalDock]}>
+            <ApprovalCard
+              key={`${memoryKey}:${approval.id}`}
+              item={approval}
+              onRespond={respondApproval}
+              dock={{ count: approvalCount, disabled: !connected || acpReadOnly, maxHeight: Math.min(200, height * 0.2) }}
+            />
+          </View>
+        )}
         </TextSelectionAskAgentContext.Provider>
-
 
       {mentionType !== null && (
         <Pressable

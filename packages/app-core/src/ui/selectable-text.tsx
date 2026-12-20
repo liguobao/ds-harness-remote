@@ -26,6 +26,7 @@ import {
   type TextProps,
   type ViewStyle,
 } from 'react-native'
+import { InlineSelection } from './inline-selection'
 import { copyText } from './copy-text'
 import { Check, X } from 'lucide-react-native'
 import { strings } from '../locales/i18n'
@@ -33,7 +34,7 @@ import { Alert } from './alert'
 import { IconButton } from './components'
 import { monoFontFamily } from './platform-style'
 import { extractSelectedText, isFullTextSelection } from './quote-helpers'
-import { resolveSelectionAnchorRange, type SelectionAnchor } from './selection-helpers'
+import { projectSelectionParts, resolveSelectionAnchorRange, type SelectionAnchor } from './selection-helpers'
 import { SheetModal } from './sheet'
 import { floatingShadow, radius, spacing } from './theme'
 import { useTheme } from './theme-context'
@@ -44,6 +45,7 @@ export type { SelectionAnchor }
 export const TextSelectionAskAgentContext = createContext<((text: string) => void) | undefined>(undefined)
 
 interface TextSelectionScopeApi {
+  readonly inline: boolean
   readonly openFromBlock: (blockText: string, selStart?: number, selEnd?: number) => void
 }
 
@@ -481,6 +483,21 @@ export function TextSelectionSheet({
   )
 }
 
+// Share an opaque native marker across mounted rows without exposing session or message IDs.
+let activeIOSSelection: object | undefined
+export const hasInlineSelection = () => activeIOSSelection !== undefined
+
+const selectionGroups = new WeakMap<object, string>()
+let nextSelectionGroup = 0
+function selectionGroupId(group: object): string {
+  let id = selectionGroups.get(group)
+  if (!id) {
+    id = `dsh-prose-${++nextSelectionGroup}`
+    selectionGroups.set(group, id)
+  }
+  return id
+}
+
 /**
  * Ref-backed scope allowing nested `SelectableText` blocks (iOS long press) and
  * Android's floating ActionMode "Select lines" action to open a full cross-block
@@ -488,6 +505,8 @@ export function TextSelectionSheet({
  */
 export function TextSelectionScopeProvider({
   rawText,
+  group,
+  getParts,
   getPlainText,
   monospace = false,
   disableAskAgent = false,
@@ -495,6 +514,8 @@ export function TextSelectionScopeProvider({
   children,
 }: {
   rawText: string
+  group?: object
+  getParts?: () => { parts: string[]; index: number }
   getPlainText?: (raw: string) => string
   monospace?: boolean
   disableAskAgent?: boolean
@@ -503,6 +524,8 @@ export function TextSelectionScopeProvider({
 }) {
   const rawTextRef = useRef(rawText)
   rawTextRef.current = rawText
+  const getPartsRef = useRef(getParts)
+  getPartsRef.current = getParts
   const getPlainTextRef = useRef(getPlainText)
   getPlainTextRef.current = getPlainText
   const monospaceRef = useRef(monospace)
@@ -512,10 +535,15 @@ export function TextSelectionScopeProvider({
   const [sheetState, setSheetState] = useState<SheetSnapshotState>()
 
   const openWithAnchor = useCallback((anchor: SelectionAnchor) => {
-    const raw = rawTextRef.current
-    if (!raw || raw.length === 0) return
+    const current = rawTextRef.current
+    if (!current) return
     const projector = getPlainTextRef.current
-    const plain = projector ? projector(raw) : raw
+    const group = getPartsRef.current?.()
+    const snapshot = group && group.index >= 0 && group.parts.length > 1 && projector
+      ? projectSelectionParts(group.parts, group.index, projector)
+      : undefined
+    const raw = snapshot?.raw ?? current
+    const plain = snapshot?.plain ?? projector?.(current) ?? current
     const hasAlternate = projector !== undefined && plain !== raw
     if (Platform.OS === 'android') {
       clearActiveAndroidSelectionScope()
@@ -526,17 +554,27 @@ export function TextSelectionScopeProvider({
       modeLabels: hasAlternate
         ? { primary: strings.tools.selectionModePlain, alternate: strings.tools.selectionModeSource }
         : undefined,
-      anchor,
+      anchor: snapshot ? { ...anchor, messageRange: snapshot.messageRange } : anchor,
       monospace: monospaceRef.current,
       disableAskAgent: disableAskAgentRef.current,
     })
   }, [])
 
+  const askAgent = useContext(TextSelectionAskAgentContext)
+  const inline = !!InlineSelection && !!group && !disableAskAgent
+  const owner = useRef({})
+  useEffect(() => {
+    const current = owner.current
+    return () => {
+      if (activeIOSSelection === current) activeIOSSelection = undefined
+    }
+  }, [])
   const scopeApi = useMemo<TextSelectionScopeApi>(() => ({
+    inline,
     openFromBlock: (blockText, selStart, selEnd) => {
       openWithAnchor({ blockText, selStart, selEnd })
     },
-  }), [openWithAnchor])
+  }), [openWithAnchor, inline])
 
   const androidHandlerRef = useRef<AndroidScopeHandler>(openWithAnchor)
   androidHandlerRef.current = openWithAnchor
@@ -565,9 +603,21 @@ export function TextSelectionScopeProvider({
   return (
     <TextSelectionScopeContext.Provider value={scopeApi}>
       {Platform.OS === 'android' ? (
-        <View style={style} onTouchStart={handleTouchStart}>
+        <View nativeID={group && selectionGroupId(group)} style={style} onTouchStart={handleTouchStart}>
           {children}
         </View>
+      ) : inline && InlineSelection && group ? (
+        <InlineSelection
+          groupId={selectionGroupId(group)}
+          askTitle={askAgent && strings.tools.askAgent}
+          onActiveChange={event => {
+            if (event.nativeEvent.active) activeIOSSelection = owner.current
+            else if (activeIOSSelection === owner.current) activeIOSSelection = undefined
+          }}
+          onAsk={event => askAgent?.(event.nativeEvent.text)}
+        >
+          {children}
+        </InlineSelection>
       ) : style !== undefined ? (
         <View style={style}>{children}</View>
       ) : (
@@ -598,7 +648,7 @@ export function SelectableText({
   const { colors, highContrast } = useTheme()
   const scope = useContext(TextSelectionScopeContext)
   const [snapshot, setSnapshot] = useState<string>()
-  const handleLongPress = Platform.OS === 'ios'
+  const handleLongPress = Platform.OS === 'ios' && !scope?.inline
     ? () => {
       if (scope !== undefined) {
         scope.openFromBlock(selectionText)
@@ -612,6 +662,7 @@ export function SelectableText({
     <>
       <Text
         {...props}
+        testID={scope?.inline ? 'dsh-selectable-prose' : props.testID}
         selectable={Platform.OS !== 'ios'}
         selectionColor={Platform.OS === 'android' && highContrast ? props.selectionColor ?? colors.selectionBg : undefined}
         onLongPress={handleLongPress}

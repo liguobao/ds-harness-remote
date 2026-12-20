@@ -21,5 +21,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24.22.3
+      - name: Test comment security watch
+        run: python3 -m unittest discover -s .github/scripts -p test_comment_watch.py
       - name: Check repository manifest and tracked-file contracts
         run: node scripts/check-repository-contracts.mjs --manifests-only

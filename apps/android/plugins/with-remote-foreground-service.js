@@ -17,6 +17,44 @@ const { stringLocales, writeStringResources } = require('./remote-notification-s
 const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   private var actionModeOriginViewRef: java.lang.ref.WeakReference<android.view.View>? = null
   private var activeActionModeRef: java.lang.ref.WeakReference<android.view.ActionMode>? = null
+  private var inlineSelection: InlineSelection? = null
+  private val proseGesture by lazy { ProseGesture(this) }
+
+  override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+    if (proseGesture.dispatch(event, inlineSelection, { resolveActionModeTextView() }) { selection ->
+        val cancel = android.view.MotionEvent.obtain(event)
+        cancel.action = android.view.MotionEvent.ACTION_CANCEL
+        super.dispatchTouchEvent(cancel)
+        cancel.recycle()
+        if (inlineSelection == null) {
+          activeActionModeRef?.get()?.finish()
+          showInlineSelection(selection)
+        }
+      }) return true
+    return super.dispatchTouchEvent(event)
+  }
+
+  private fun showInlineSelection(selection: InlineSelection) {
+    inlineSelection = selection
+    // Predictive back may bypass ReactActivity's AndroidX callback chain.
+    val unregister = if (android.os.Build.VERSION.SDK_INT >= 33) {
+      registerSelectionBack(selection)
+    } else null
+    selection.show {
+      unregister?.invoke()
+      inlineSelection = null
+    }
+  }
+
+  @androidx.annotation.RequiresApi(33)
+  private fun registerSelectionBack(selection: InlineSelection): () -> Unit {
+    val callback = android.window.OnBackInvokedCallback { selection.close() }
+    onBackInvokedDispatcher.registerOnBackInvokedCallback(
+      android.window.OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback
+    )
+    return { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback) }
+  }
+
   private var sheetBackTrapCallback: androidx.activity.OnBackPressedCallback? = null
 
   // Registered right after super.onCreate, i.e. after RN registers its own
@@ -31,7 +69,9 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     if (sheetBackTrapCallback != null) return
     val callback = object : androidx.activity.OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
-        if (RemoteProcessTextModule.visibleSheetCount > 0) {
+        if (inlineSelection != null) {
+          inlineSelection?.close()
+        } else if (RemoteProcessTextModule.visibleSheetCount > 0) {
           RemoteProcessTextModule.emitSheetBackRequest()
         } else {
           isEnabled = false
@@ -197,10 +237,18 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
   override fun onActionModeStarted(mode: android.view.ActionMode?) {
     super.onActionModeStarted(mode)
     val currentMode = mode ?: return
+    if (inlineSelection != null) return
     activeActionModeRef = java.lang.ref.WeakReference(currentMode)
     // Only floating ActionModes use the wrapped callback that handles the expand item.
     val allowExpand = currentMode.type == android.view.ActionMode.TYPE_FLOATING
     currentMode.menu?.let { reorderActionModeMenu(it, actionModeOriginViewRef?.get(), allowExpand) }
+    if (allowExpand) window.decorView.post {
+      if (activeActionModeRef?.get() !== currentMode || inlineSelection != null) return@post
+      val origin = resolveActionModeTextView() ?: return@post
+      val selection = InlineSelection.create(origin) ?: return@post
+      currentMode.finish()
+      showInlineSelection(selection)
+    }
   }
 
   override fun onActionModeFinished(mode: android.view.ActionMode?) {
@@ -247,6 +295,17 @@ const MAIN_ACTIVITY_ACTION_MODE_SNIPPET = `
     }
     return super.onWindowStartingActionMode(callback, type)
   }
+
+  override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+    if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK && inlineSelection != null) {
+      if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled) inlineSelection?.close()
+      return true
+    }
+    if (RemoteHardwareEnterModule.handleDispatchKeyEvent(event, currentFocus)) {
+      return true
+    }
+    return super.dispatchKeyEvent(event)
+  }
 `
 
 function applyMainActivityActionModePatch(contents) {
@@ -257,6 +316,7 @@ function applyMainActivityActionModePatch(contents) {
     'private fun reorderActionModeMenu(',
     'override fun onActionModeStarted(',
     'override fun onWindowStartingActionMode(',
+    'override fun dispatchKeyEvent(',
   ]
   const lastBrace = contents.lastIndexOf('}')
   if (lastBrace <= 0) return contents

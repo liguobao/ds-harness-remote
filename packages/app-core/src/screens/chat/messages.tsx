@@ -78,7 +78,7 @@ import { parseBotReplyPayload } from '../bot/replies'
 import { BotReplies } from '../bot/reply-view'
 import type { BotObject } from '../../services/bot-catalog'
 import type { ProcessActivity, ProcessSegment } from '../chat-process'
-import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText } from '../chat-process'
+import { aggregateTurnUsage, isActiveChatItem, processSummary, processDetail, processSegments, sameUsage, shouldShowTurnResponseActions, toolActivity, turnResponseText, turnSelectionParts } from '../chat-process'
 export { isActiveChatItem } from '../chat-process'
 import { MessageActions } from '../message-actions'
 import { SelectableText, TextSelectionAskAgentContext, TextSelectionScopeProvider, TextSelectionSheet, clearActiveAndroidSelectionScope } from '../../ui/selectable-text'
@@ -459,7 +459,7 @@ export const ChatProcessGroup = memo(function ChatProcessGroup({ items, turn, ar
             item={segment.item}
             compact
             showActions={showActions}
-            actionText={showActions ? turnResponseText(items) : undefined}
+            processItems={items}
             turnUsage={showActions ? resolvedTurnUsage : undefined}
             artifacts={index === lastResponseIndex ? artifacts : undefined}
             editedFiles={index === lastResponseIndex ? editedFiles : undefined}
@@ -602,7 +602,12 @@ export const MarkdownChunkRow = memo(function MarkdownChunkRow({
       {showReasoning && <ReasoningDisclosure item={item} />}
       {showImages && <ReplyImages item={item} />}
       <View style={styles.assistantProseWrap}>
-        <TextSelectionScopeProvider rawText={item.text} getPlainText={markdownPlainText}>
+        <TextSelectionScopeProvider
+          rawText={item.text}
+          group={processItems ?? item}
+          getParts={processItems && (() => turnSelectionParts(processItems, item.id))}
+          getPlainText={markdownPlainText}
+        >
           <NativeMarkdown
             text=""
             preparsedNodes={nodes}
@@ -1297,12 +1302,17 @@ function HeartbeatMessage({ text, body, palette, searchHighlight }: { text: stri
  * When text is selected, floating callout menu [询问智能体] [拷贝] appears
  * right above the selection.
  */
-function AssistantMessageCallout({ item, searchHighlight }: { item: ChatMessage; searchHighlight?: SearchHighlightState }) {
+function AssistantMessageCallout({ item, processItems, searchHighlight }: { item: ChatMessage; processItems?: ChatItem[]; searchHighlight?: SearchHighlightState }) {
   const styles = useThemedStyles(createStyles)
   const body = heartbeatMessageBody(item.text, 'assistant')
   return (
     <View style={styles.assistantProseWrap}>
-      <TextSelectionScopeProvider rawText={body ?? item.text} getPlainText={markdownPlainText}>
+      <TextSelectionScopeProvider
+        rawText={body ?? item.text}
+        group={processItems ?? item}
+        getParts={processItems && (() => turnSelectionParts(processItems, item.id))}
+        getPlainText={markdownPlainText}
+      >
         {body === undefined
           ? <NativeMarkdown text={item.text} searchHighlight={searchHighlight} />
           : <HeartbeatMessage text={item.text} body={body} searchHighlight={searchHighlight} />}
@@ -1450,11 +1460,11 @@ function PagedUserText({
   </View>
 }
 
-function MessageBubble({ item, compact, showActions = true, actionText, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
+function MessageBubble({ item, compact, showActions = true, processItems, turnUsage, artifacts, editedFiles, onFilePress, onSendPrompt, userBubble, searchHighlight }: {
   item: ChatMessage
   compact: boolean
   showActions?: boolean
-  actionText?: string
+  processItems?: ChatItem[]
   turnUsage?: ChatMessage['usage']
   userBubble?: boolean
   artifacts?: UiArtifact[]
@@ -1493,6 +1503,7 @@ function MessageBubble({ item, compact, showActions = true, actionText, turnUsag
 
   // Harness renders assistant prose directly on the conversation canvas.
   if (remote) {
+    const actionText = showActions && processItems ? turnResponseText(processItems) : undefined
     const actionsItem = turnUsage === undefined || turnUsage === item.usage ? item : { ...item, usage: turnUsage }
     const standaloneTurnDiff = !compact && showActions && !item.streaming && item.turnEnd !== undefined
       && turnDiffCtx.onOpenTurnDiff !== undefined && turnDiffCtx.turns.length > 0
@@ -1508,7 +1519,7 @@ function MessageBubble({ item, compact, showActions = true, actionText, turnUsag
         {showReasoning && <ReasoningDisclosure item={item} />}
         {showImages && <ReplyImages item={item} />}
         {showText && (
-          <AssistantMessageCallout item={item} searchHighlight={searchHighlight} />
+          <AssistantMessageCallout item={item} processItems={processItems} searchHighlight={searchHighlight} />
         )}
         {showStreaming && (
           <View style={styles.assistantText}>
@@ -1993,7 +2004,8 @@ function compactActivityText(value: string | undefined): string | undefined {
   return compact.length === 0 ? undefined : compact
 }
 
-function ApprovalCard({ item, busy, onRespond }: {
+export function ApprovalCard({ item, busy, onRespond, dock }: {
+  dock?: { count: number; disabled: boolean; maxHeight: number }
   item: ApprovalActivity
   busy?: boolean
   onRespond: (itemId: string, outcome: 'allowed-once' | 'rejected', sessionId: string) => Promise<void>
@@ -2013,12 +2025,12 @@ function ApprovalCard({ item, busy, onRespond }: {
       </View>
     )
   }
-  return (
-    <View style={styles.permissionCard} accessibilityRole="alert">
+  const details = (
+    <>
       <View style={styles.permissionHeader}>
         <View style={styles.permissionIcon}><ShieldAlert size={18} color={colors.ink} strokeWidth={1.9} /></View>
         <View style={styles.permissionHeaderCopy}>
-          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}</Text>
+          <Text style={styles.permissionTitle}>{zhCN.chat.permissionTitle}{dock && dock.count > 1 ? ` (1/${dock.count})` : ''}</Text>
           <Text style={styles.permissionKind}>{zhCN.chat.hostOperation(item.toolName)}</Text>
         </View>
       </View>
@@ -2028,9 +2040,22 @@ function ApprovalCard({ item, busy, onRespond }: {
         </View>
       )}
       <Text style={styles.permissionScope}>{zhCN.chat.permissionScope}</Text>
-      <View style={styles.permissionActions}>
-        <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} />
-        <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy} />
+    </>
+  )
+  return (
+    <View style={[styles.permissionCard, dock && styles.dockedPermissionCard]} accessibilityRole="alert">
+      {dock ? (
+        <ScrollView style={{ maxHeight: dock.maxHeight }} contentContainerStyle={styles.approvalDetails} keyboardShouldPersistTaps="handled">
+          {details}
+        </ScrollView>
+      ) : details}
+      <View style={dock ? styles.dockedPermissionActions : styles.permissionActions}>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.allowOnce} variant="inverse" onPress={() => void onRespond(item.id, 'allowed-once', item.sessionId)} loading={isBusy} disabled={dock?.disabled} />
+        </View>
+        <View style={dock && styles.dockedPermissionButton}>
+          <Button label={zhCN.chat.deny} variant="secondary" onPress={() => void onRespond(item.id, 'rejected', item.sessionId)} disabled={isBusy || dock?.disabled} />
+        </View>
       </View>
     </View>
   )

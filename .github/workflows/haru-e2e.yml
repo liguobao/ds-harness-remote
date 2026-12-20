@@ -2,6 +2,15 @@ name: Haru Android E2E
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Android E2E runner (auto selects either machine)
+        type: choice
+        default: auto
+        options:
+          - auto
+          - haru-harmony
+          - ds-harness-wsl
   workflow_run:
     workflows: [CI]
     types: [completed]
@@ -50,7 +59,11 @@ jobs:
     if: needs.check-runner-hours.outputs.available == 'true'
     env:
       HARU_TARGET_SHA: ${{ needs.select.outputs.sha }}
-    runs-on: [self-hosted, linux, x64, harmonyos]
+    runs-on:
+      - self-hosted
+      - linux
+      - x64
+      - ${{ inputs.runner == 'haru-harmony' && 'haru-harmony' || inputs.runner == 'ds-harness-wsl' && 'ds-harness-wsl' || 'dsh-e2e' }}
     timeout-minutes: 105
     steps:
       - name: Initialize failure report
@@ -70,15 +83,13 @@ jobs:
         with:
           node-version-file: packages/tui/package.json
 
-      - name: Run dsh-e2e on haru
+      - name: Run dsh-e2e locally
         shell: bash
         run: |
           set -eo pipefail
           preflight() { printf 'Haru E2E preflight: %s\n' "$1" > "$HARU_REPORT"; }
           preflight "Checking checkout against the selected commit"
           [[ "$(git rev-parse HEAD)" == "$HARU_TARGET_SHA" ]]
-          preflight "Checking runner identity"
-          [[ "$RUNNER_NAME" == haru-harmony ]]
           preflight "Locating Codex on the runner"
           if ! command -v codex >/dev/null; then
             # Make Codex available without replacing the workspace Node and pnpm.

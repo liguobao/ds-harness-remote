@@ -36,6 +36,7 @@ const app = createRemoteServer({
   logLevel,
   ice: parseIceConfig(process.env),
   p2p: { enabled: process.env.DSH_SERVER_P2P_ENABLED === '1' },
+  devicePairing: { enabled: process.env.DSH_SERVER_DEVICE_PAIRING_ENABLED !== '0' },
   attentionWebhookUrl: process.env.DSH_SERVER_ATTENTION_WEBHOOK_URL,
 })
 app.server.listen(port, process.env.DSH_SERVER_HOST ?? '127.0.0.1', () => console.info(`Remote Server listening on port ${port}`))

@@ -2,6 +2,7 @@ import {
   MAX_SECURE_MESSAGE_BYTES,
   createRpcError,
   encodeMessage,
+  errorCodes,
   type RemoteMessage,
 } from '@ds-harness-remote/protocol'
 import type { IdentityStore } from './identity-store.js'
@@ -276,7 +277,7 @@ export class ConnectionController {
     this.logger?.info('peer connection disconnected', {
       peerDeviceId: shortId(connection.channel.peerDeviceId),
       connectionId: shortId(connection.channel.security.connectionId),
-      code: code ?? 'closed',
+      code: code === undefined ? 'closed' : safeControlLogCode(code),
       closedBy: detail?.closedBy ?? 'host',
       ...(detail?.retryable === undefined ? {} : { retryable: detail.retryable }),
     })
@@ -310,6 +311,23 @@ function extractEndpoint(message: RemoteMessage): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const ALLOWED_CONTROL_LOG_CODES = new Set<string>([
+  ...errorCodes,
+  'REQUEST_REJECTED',
+  'IDENTITY_INVALID',
+  'IDENTITY_LOCKED',
+  'STORAGE_CONFLICT',
+  'SERVER_CREDENTIALS_INVALID',
+  'SERVER_CREDENTIALS_BUSY',
+  'SERVER_CREDENTIALS_LOCK_DIRECTORY',
+  'SERVER_CREDENTIALS_LOCK_UNSUPPORTED',
+  'CREDENTIALS_REFRESHED',
+])
+
+export function safeControlLogCode(code: string, fallback = 'CONNECTION_FAILED'): string {
+  return ALLOWED_CONTROL_LOG_CODES.has(code) ? code : fallback
 }
 
 function shortId(value: string): string { return value.length <= 12 ? value : `${value.slice(0, 8)}…${value.slice(-4)}` }

@@ -17,6 +17,7 @@ import { useReduceMotion } from '../../ui/use-reduce-motion'
 import { type ComposerInputBridge } from './composer'
 import { useComposerDraftMirror } from './composer-input-mirror'
 import { ComposerQuoteList } from './composer-quote-list'
+import { resolveHardwareEnterAction, useHardwareEnterSend } from './hardware-enter'
 import { createStyles } from './styles'
 
 type BackendChatTextKeys = Record<
@@ -106,6 +107,51 @@ function ExpandedComposerContent({
   const reduceMotion = useReduceMotion()
   const [mounted, setMounted] = useState(visible)
   const entrance = useRef(new Animated.Value(visible ? 1 : 0)).current
+  const inputRef = useRef<TextInput | null>(null)
+  const dual = busyActions !== undefined && hasContent && !sending
+  const hardwareEnterActionRef = useRef({
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  })
+  hardwareEnterActionRef.current = {
+    visible,
+    sendDisabled,
+    sending,
+    stopping,
+    dual,
+    busyActions,
+    onSubmit,
+    onClose,
+  }
+  const hardwareEnter = useHardwareEnterSend({
+    inputRef,
+    enabled: visible,
+    onTrigger: () => {
+      const state = hardwareEnterActionRef.current
+      const action = resolveHardwareEnterAction({
+        editable: state.visible,
+        sendDisabled: state.sendDisabled,
+        sending: state.sending,
+        stopping: state.stopping,
+        busyActionsActive: state.dual,
+      })
+      if (action === 'ignore') return
+      if (action === 'busy-preferred' && state.busyActions) {
+        void state.busyActions.submit(state.busyActions.preferred).then(sent => {
+          if (sent) state.onClose()
+        })
+        return
+      }
+      state.onSubmit()
+      state.onClose()
+    },
+  })
 
   useEffect(() => {
     if (visible) {
@@ -191,6 +237,7 @@ function ExpandedComposerContent({
 
         <View style={[styles.expandedInputContainer, focus.frameStyle]}>
           <TextInput
+            ref={inputRef}
             accessibilityLabel={resolvedLabel}
             style={styles.expandedTextInput}
             value={showTokenHighlight ? undefined : localDraft}
@@ -202,6 +249,14 @@ function ExpandedComposerContent({
             multiline
             autoFocus
             {...focus.inputProps}
+            onFocus={event => {
+              focus.inputProps.onFocus?.(event)
+              hardwareEnter.onFocus()
+            }}
+            onBlur={event => {
+              focus.inputProps.onBlur?.(event)
+              hardwareEnter.onBlur()
+            }}
           >
             {showTokenHighlight ? (
               <Text>

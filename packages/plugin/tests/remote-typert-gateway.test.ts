@@ -49,6 +49,62 @@ describe('RemoteTypertGateway', () => {
     } })))
   })
 
+  it('restores missing projection kind on session/list rows from older Hosts across response shapes', async () => {
+    await runScenarios([
+      {
+        name: 'items envelope restores cached for detached/unknown rows and sequenced for attached rows while preserving existing kind',
+        value: {
+          items: [
+            { sessionId: 'arch-detached', agentAvailable: false, projections: { asOfSeq: 12, values: { title: 'Archived' } } },
+            { sessionId: 'live-attached', agentAvailable: true, projections: { asOfSeq: 5, values: { title: 'Live' } } },
+            { sessionId: 'legacy-unknown', projections: { asOfSeq: 3, values: { title: 'Legacy' } } },
+            { sessionId: 'already-cached', agentAvailable: true, projections: { kind: 'cached', asOfSeq: 2, values: { title: 'Explicit Cached' } } },
+            { sessionId: 'already-sequenced', agentAvailable: false, projections: { kind: 'sequenced', asOfSeq: 4, values: { title: 'Explicit Sequenced' } } },
+            { sessionId: 'no-projections', agentAvailable: false },
+            { sessionId: 'missing-seq', agentAvailable: false, projections: { values: { title: 'No Seq' } } },
+          ],
+        },
+        expected: {
+          items: [
+            { sessionId: 'arch-detached', agentAvailable: false, projections: { kind: 'cached', asOfSeq: 12, values: { title: 'Archived' } } },
+            { sessionId: 'live-attached', agentAvailable: true, projections: { kind: 'sequenced', asOfSeq: 5, values: { title: 'Live' } } },
+            { sessionId: 'legacy-unknown', projections: { kind: 'cached', asOfSeq: 3, values: { title: 'Legacy' } } },
+            { sessionId: 'already-cached', agentAvailable: true, projections: { kind: 'cached', asOfSeq: 2, values: { title: 'Explicit Cached' } } },
+            { sessionId: 'already-sequenced', agentAvailable: false, projections: { kind: 'sequenced', asOfSeq: 4, values: { title: 'Explicit Sequenced' } } },
+            { sessionId: 'no-projections', agentAvailable: false },
+            { sessionId: 'missing-seq', agentAvailable: false, projections: { values: { title: 'No Seq' } } },
+          ],
+        },
+      },
+      {
+        name: 'sessions envelope',
+        value: {
+          sessions: [
+            { sessionId: 's1', agentAvailable: false, projections: { asOfSeq: 1, values: { title: 'Archived' } } },
+          ],
+        },
+        expected: {
+          sessions: [
+            { sessionId: 's1', agentAvailable: false, projections: { kind: 'cached', asOfSeq: 1, values: { title: 'Archived' } } },
+          ],
+        },
+      },
+      {
+        name: 'bare array response',
+        value: [
+          { sessionId: 's1', agentAvailable: true, projections: { asOfSeq: 9, values: { title: 'Attached' } } },
+        ],
+        expected: [
+          { sessionId: 's1', agentAvailable: true, projections: { kind: 'sequenced', asOfSeq: 9, values: { title: 'Attached' } } },
+        ],
+      },
+    ].map(({ name, value, expected }) => ({ name, run: async () => {
+      const remote = new RemoteTypertGateway({ rpc: vi.fn(async () => ({ ok: true, value })) } as unknown as RemoteClientCore)
+      await expect(remote.dispatch('session/list', { args: { _request: {} } }, new AbortController().signal))
+        .resolves.toEqual({ ok: true, value: expected })
+    } })))
+  })
+
   it('preserves object-shaped Typert Remote arguments', async () => {
     await runScenarios([
       {

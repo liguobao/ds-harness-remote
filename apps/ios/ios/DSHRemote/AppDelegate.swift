@@ -114,6 +114,106 @@ extension AppDelegate {
   }
 }
 
+class DSHRemoteWindow: UIWindow {
+  private static let stateChangedNotification = Notification.Name("DSHRemoteHardwareEnterStateChanged")
+  private static let enterPressedNotification = Notification.Name("DSHRemoteHardwareEnterPressed")
+
+  private var hardwareEnterToken: Int?
+  private weak var hardwareEnterTextView: UITextView?
+  private var stateObserver: NSObjectProtocol?
+
+  private lazy var hardwareEnterCommands: [UIKeyCommand] = {
+    let returnCommand = UIKeyCommand(
+      input: "\r",
+      modifierFlags: [],
+      action: #selector(handleHardwareEnter(_:))
+    )
+    returnCommand.wantsPriorityOverSystemBehavior = true
+
+    let numpadEnterCommand = UIKeyCommand(
+      input: "\u{03}",
+      modifierFlags: [],
+      action: #selector(handleHardwareEnter(_:))
+    )
+    numpadEnterCommand.wantsPriorityOverSystemBehavior = true
+
+    return [returnCommand, numpadEnterCommand]
+  }()
+
+  override init(windowScene: UIWindowScene) {
+    super.init(windowScene: windowScene)
+    observeHardwareEnterState()
+  }
+
+  required init?(coder: NSCoder) {
+    super.init(coder: coder)
+    observeHardwareEnterState()
+  }
+
+  deinit {
+    if let stateObserver {
+      NotificationCenter.default.removeObserver(stateObserver)
+    }
+  }
+
+  private func observeHardwareEnterState() {
+    stateObserver = NotificationCenter.default.addObserver(
+      forName: Self.stateChangedNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] notification in
+      guard let self,
+            let active = notification.userInfo?["active"] as? Bool,
+            let token = notification.userInfo?["token"] as? Int else {
+        return
+      }
+      if !active {
+        if self.hardwareEnterToken == token {
+          self.hardwareEnterToken = nil
+          self.hardwareEnterTextView = nil
+        }
+        return
+      }
+      guard let textView = notification.userInfo?["textView"] as? UITextView,
+            textView.window === self else {
+        return
+      }
+      self.hardwareEnterToken = token
+      self.hardwareEnterTextView = textView
+    }
+  }
+
+  private func shouldInterceptHardwareEnter() -> Bool {
+    guard hardwareEnterToken != nil, let textView = hardwareEnterTextView else {
+      return false
+    }
+    return textView.window === self && textView.isFirstResponder && textView.markedTextRange == nil
+  }
+
+  override var keyCommands: [UIKeyCommand]? {
+    let base = super.keyCommands ?? []
+    return shouldInterceptHardwareEnter() ? base + hardwareEnterCommands : super.keyCommands
+  }
+
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    if action == #selector(handleHardwareEnter(_:)) {
+      return shouldInterceptHardwareEnter()
+    }
+    return super.canPerformAction(action, withSender: sender)
+  }
+
+  @objc private func handleHardwareEnter(_ sender: UIKeyCommand) {
+    guard let token = hardwareEnterToken, shouldInterceptHardwareEnter() else {
+      return
+    }
+    NotificationCenter.default.post(
+      name: Self.enterPressedNotification,
+      object: nil,
+      userInfo: ["token": token]
+    )
+  }
+}
+
 class DSHRemoteSceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
@@ -123,7 +223,7 @@ class DSHRemoteSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
     guard let windowScene = scene as? UIWindowScene, let appDelegate else { return }
-    let sceneWindow = UIWindow(windowScene: windowScene)
+    let sceneWindow = DSHRemoteWindow(windowScene: windowScene)
     window = sceneWindow
     appDelegate.startReactNative(in: sceneWindow, connectionOptions: connectionOptions)
   }

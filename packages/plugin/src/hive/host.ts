@@ -48,7 +48,14 @@ const hiveRequest = z.discriminatedUnion('op', [
   z.object({ op: z.literal('permission'), key: hiveSessionKey, requestId: hiveKey, decision: onceDecision }).strict(),
 ])
 const hiveEnvelope = z.object({ args: z.object({ request: hiveRequest }).strict() }).strict()
-const hiveSubscription = z.object({ args: z.object({ request: z.object({ node: nodeName }).strict() }).strict() }).strict()
+const hiveSubscription = z.object({
+  args: z.object({
+    request: z.object({
+      node: nodeName,
+      hiveOnly: z.boolean().optional(),
+    }).strict(),
+  }).strict(),
+}).strict()
 type Peer = Pick<CodexPeerBridge, 'call' | 'openStream' | 'closeStream' | 'respond'>
 type AcpPeer = Pick<AcpPeerBridge, 'hasStreamFor' | 'call' | 'callHive' | 'openStream' | 'closeStream' | 'respond'>
 interface Agent { id: string; label: string; acp?: string }
@@ -339,12 +346,13 @@ export class HiveHost {
       key: s.key, cwd: s.cwd, mode: s.mode, syntheticBypass: s.syntheticBypass, busy: s.busy, room: s.room?.id, seat: s.seat, agent: s.agent.id, label: s.agent.label,
       waiting: s.approvals.size > 0, asks: Array.from(s.approvals.values()),
     }))
-    this.feeds.append(this.feeds.id + '/hive', { here: { id: this.feeds.id, name: 'Remote', agents: this.agents(), sessions } }, 'here')
+    const here = { id: this.feeds.id, name: 'Remote', agents: this.agents() }
+    this.feeds.append(this.feeds.id + '/hive', { here: { ...here, sessions } }, 'here', { here: { ...here, sessions: [] } })
   }
 
   watch(payload: unknown, signal: AbortSignal) {
-    const { node } = hiveSubscription.parse(payload).args.request
-    const stream = this.feeds.watch(node, signal)
+    const { node, hiveOnly } = hiveSubscription.parse(payload).args.request
+    const stream = this.feeds.watch(node, signal, { hiveOnly: hiveOnly === true })
     this.publish()
     return stream
   }

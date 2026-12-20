@@ -149,6 +149,10 @@ class RemoteProcessTextModule(
     @Volatile
     private var activeModuleRef: WeakReference<RemoteProcessTextModule>? = null
 
+    fun askAgent(text: String) {
+      activeModuleRef?.get()?.onNewIntent(Intent(Intent.ACTION_PROCESS_TEXT).putExtra(Intent.EXTRA_PROCESS_TEXT, text))
+    }
+
     fun emitSheetBackRequest() {
       try {
         val module = activeModuleRef?.get() ?: return

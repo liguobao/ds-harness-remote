@@ -271,6 +271,9 @@ describe('capability constants', () => {
       'codex.appserver.transfer.v1',
       'codex.project.manage.v1',
       'plugin.route.v1',
+      'agent.backends.v1',
+      'dsh.go.agents.v1',
+      'dshgo.agents-only.v1',
     ])
   })
 })

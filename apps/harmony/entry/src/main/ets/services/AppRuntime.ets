@@ -1274,6 +1274,9 @@ export class AppRuntime {
       this.reconnecting = false;
       this.phase = PHASE_CHAT;
       this.notify();
+      // 工作区快照一到，侧栏才能把会话分对组；别再多等 4 秒才发起请求。
+      // 与会话列表并行拉，结果晚到期间的分组差异由侧栏 ForEach 的渲染键重建。
+      this.loadWorkspaces().catch(() => undefined);
       await this.loadSessionsAfterConnect();
       if (!this.isCurrentConnectAttempt(attempt) || this.harness !== harness) {
         return;
@@ -1281,13 +1284,6 @@ export class AppRuntime {
       if (!this.modelCatalogLoaded) {
         this.refreshModelCatalog();
       }
-      // 工作区快照实测要 6.4 秒，且与会话列表/首帧抢同一条中继：挪到首屏之后再做，
-      // 抽屉打开时也会各自再拉一次，用户几乎察觉不到。
-      setTimeout(() => {
-        if (this.phase === PHASE_CHAT) {
-          this.loadWorkspaces().catch(() => undefined);
-        }
-      }, 4000);
       return;
     } catch (error) {
       if (this.activeConnectAttempt !== attempt) {
@@ -2166,9 +2162,15 @@ export class AppRuntime {
     if (harness === undefined) {
       return;
     }
+    const host: string = this.lastDeviceId;
     try {
       const snapshot: HarnessWorkspaceSnapshot = await harness.workspaceList();
+      // 晚到的响应可能来自已经切走/重连前的主机：既不覆盖当前列表，也不写进新主机的快照。
+      if (this.harness !== harness || this.lastDeviceId !== host) {
+        return;
+      }
       this.workspaces = snapshot.items;
+      this.persistWorkspaceSnapshot(host, snapshot.items);
       this.archivedSessionIds = snapshot.archivedSessionIds;
       this.pinnedSessionIds = snapshot.pinnedSessionIds;
       this.notify();
@@ -3818,6 +3820,71 @@ export class AppRuntime {
     return out;
   }
 
+  /** 把工作区列表存成本地快照（只存侧栏分组要用的字段），首屏先画对分组。 */
+  private persistWorkspaceSnapshot(host: string, workspaces: HarnessWorkspace[]): void {
+    if (host.length === 0) {
+      return;
+    }
+    const rows: Record<string, Object>[] = [];
+    for (const item of workspaces) {
+      rows.push({
+        'workspaceId': item.workspaceId,
+        'path': item.path,
+        'title': item.title,
+        'sessionIds': item.sessionIds.slice(),
+        'updatedAt': item.updatedAt
+      });
+    }
+    try {
+      this.store.saveWorkspaceSnapshot(JSON.stringify({ 'host': host, 'at': Date.now(), 'items': rows }));
+    } catch (error) {
+      logWarn('workspace snapshot save failed');
+    }
+  }
+
+  /** 读本地工作区快照（启动预热用）；没有快照、主机不一致或解析失败返回 undefined。 */
+  private loadWorkspaceSnapshot(host: string): HarnessWorkspace[] | undefined {
+    const raw: string = this.store.loadWorkspaceSnapshot(host);
+    if (raw.length === 0) {
+      return undefined;
+    }
+    try {
+      const parsed: Record<string, Object> = JSON.parse(raw) as Record<string, Object>;
+      const items: Object | undefined = parsed['items'];
+      if (items === undefined || !Array.isArray(items)) {
+        return undefined;
+      }
+      const out: HarnessWorkspace[] = [];
+      for (const entry of items as Object[]) {
+        const row: Record<string, Object> = entry as Record<string, Object>;
+        const id: Object | undefined = row['workspaceId'];
+        if (typeof id !== 'string' || id.length === 0) {
+          continue;
+        }
+        const workspace: HarnessWorkspace = new HarnessWorkspace();
+        workspace.workspaceId = id;
+        const title: Object | undefined = row['title'];
+        workspace.title = typeof title === 'string' ? title : '';
+        const path: Object | undefined = row['path'];
+        workspace.path = typeof path === 'string' ? path : '';
+        const sessionIds: Object | undefined = row['sessionIds'];
+        if (Array.isArray(sessionIds)) {
+          for (const sessionId of sessionIds as Object[]) {
+            if (typeof sessionId === 'string' && sessionId.length > 0) {
+              workspace.sessionIds.push(sessionId);
+            }
+          }
+        }
+        const updatedAt: Object | undefined = row['updatedAt'];
+        workspace.updatedAt = typeof updatedAt === 'number' ? updatedAt : 0;
+        out.push(workspace);
+      }
+      return out;
+    } catch (error) {
+      return undefined;
+    }
+  }
+
   private async refreshSessions(): Promise<void> {
     const harness: HarnessAlphaClient | undefined = this.harness;
     if (harness === undefined || this.phase !== PHASE_CHAT) {
@@ -4364,6 +4431,14 @@ export class AppRuntime {
         LinkLog.write('conn', '先用本地快照铺开 ' + snapshot.length + ' 个会话（随后静默刷新）');
       }
     }
+    // 工作区也先用上次成功的快照（按主机校验）铺开，避免首屏只有「默认」分组；
+    // 随后的 workspaceList 会用最新结果覆盖它。
+    if (this.workspaces.length === 0) {
+      const cachedWorkspaces: HarnessWorkspace[] | undefined = this.loadWorkspaceSnapshot(this.lastDeviceId);
+      if (cachedWorkspaces !== undefined) {
+        this.workspaces = cachedWorkspaces;
+      }
+    }
     this.setBusy(true);
     this.sessionsLoadFailed = false;
     this.notify();
@@ -4662,6 +4737,9 @@ export class AppRuntime {
     this.currentSessionId = '';
     this.currentSessionTitle = '';
     this.sessions = [];
+    // 工作区分组属于当前这台主机；断线/切主机后必须一起清掉，否则新主机会沿用旧列表，
+    // 并且跳过下面的本地工作区快照预热。
+    this.workspaces = [];
     this.archivedSessionsLoaded = false;
     this.archivedSessionsLoading = false;
     this.archivedSessionsLoadedSignature = '';

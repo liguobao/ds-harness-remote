@@ -5,6 +5,7 @@ import { getTaskInfo, parseCalloutNode, type MarkdownNode } from './markdown-hel
 /** Optional anchor describing where the user initiated cross-line selection. */
 export interface SelectionAnchor {
   readonly blockText: string
+  readonly messageRange?: SelectionRange
   readonly selStart?: number
   readonly selEnd?: number
   /** Pre-cleaned selected snippet hint (e.g. when switching between Plain/Markdown modes). */
@@ -14,6 +15,18 @@ export interface SelectionAnchor {
 export interface SelectionRange {
   readonly start: number
   readonly end: number
+}
+
+// Project each response independently, just as the inline Markdown renderer does.
+export function projectSelectionParts(parts: string[], index: number, project: (text: string) => string) {
+  const projected = parts.map(part => project(part))
+  let start = 0
+  for (let i = 0; i < index; i++) start += projected[i]!.length + 2
+  return {
+    raw: parts.join('\n\n'),
+    plain: projected.join('\n\n'),
+    messageRange: { start, end: start + projected[index]!.length },
+  }
 }
 
 // Android renders Markdown link icons as private-use glyphs wrapped in LTR isolates
@@ -288,6 +301,12 @@ function clampRange(length: number, start: number, end: number): SelectionRange 
 export function resolveSelectionAnchorRange(fullText: string, anchor?: SelectionAnchor): SelectionRange {
   const len = fullText.length
   if (len === 0 || anchor === undefined) return { start: 0, end: len }
+
+  if (anchor.messageRange) {
+    const { messageRange: { start, end }, ...localAnchor } = anchor
+    const local = resolveSelectionAnchorRange(fullText.slice(start, end), localAnchor)
+    return { start: start + local.start, end: start + local.end }
+  }
 
   const extracted = extractAndroidBlockSelection(anchor.blockText, anchor.selStart, anchor.selEnd)
   const cleanBlock = extracted.cleanBlock

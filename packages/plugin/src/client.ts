@@ -10,6 +10,7 @@ import { connectedProgress, connectionErrorMessage, messageOf } from './client/p
 import { installRemoteHostMentionSource, type InputTriggersServiceLike } from './client/host-mention.js'
 import { createRemoteProgressView, runConnectHostProgress } from './client/progress.js'
 import { createRemotePluginOptions } from './client/settings.js'
+import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
 import { installTaskNotifications, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
@@ -130,11 +131,6 @@ window.__ModuleLoader__.load({
     const RemoteWorkspaceAction = createRemoteWorkspaceAction(React, portal)
     const RemoteProgressView = createRemoteProgressView(React)
     const RemoteSessionHeaderAction = createRemoteSessionHeaderAction(React, portal)
-    let openHarnessSettings: ((page?: string) => void) | undefined
-    function RemoteSettingsLauncher(props: { openSettings?: (page?: string) => void }): unknown {
-      openHarnessSettings = props.openSettings
-      return null
-    }
     const inject = [
       'connection', 'slots', 'locale', 'workspaces', 'sessions',
     ]
@@ -413,6 +409,22 @@ window.__ModuleLoader__.load({
           for (const listener of [...remoteToolsListeners]) listener()
         },
       }
+      // Cross-plugin navigation to this bundle's configuration page exists
+      // only while the current Peer may use the Plugins page, so the popup
+      // gates its settings entry on live presence instead of dead-clicking.
+      let pluginNavigationAvailable = false
+      const pluginNavigationListeners = new Set<() => void>()
+      const setPluginNavigationAvailable = (available: boolean): void => {
+        if (pluginNavigationAvailable === available) return
+        pluginNavigationAvailable = available
+        for (const listener of [...pluginNavigationListeners]) listener()
+      }
+      ctx.inject(['pluginNavigation'], navigationContext => {
+        navigationContext.effect(() => {
+          setPluginNavigationAvailable(true)
+          return () => setPluginNavigationAvailable(false)
+        }, 'ds-harness-remote: plugin navigation presence')
+      })
       let controlRouteRetryAfter = 0
       let controlRouteBackoffIndex = 0
       const control = async <T,>(endpoint: string, payload: unknown = {}): Promise<T> => {
@@ -567,6 +579,7 @@ window.__ModuleLoader__.load({
       })
       ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en, ru, uk }), 'ds-harness-remote: dictionaries')
       ctx.effect(() => installStyle(clientModuleId), 'ds-harness-remote: client styles')
+      ctx.effect(() => installHeaderOverlayClearance(), 'ds-harness-remote: titlebar overlay clearance')
       ctx.effect(() => installTerminalAvailabilityNotice(statusFeed, t), 'ds-harness-remote: terminal availability notice')
       if (!isHostcTunnel) {
         ctx.effect(() => installTaskNotifications({
@@ -639,7 +652,16 @@ window.__ModuleLoader__.load({
           control,
           statusFeed,
           subscribeOpen,
-          openSettings: undefined,
+          openSettings: () => {
+            ctx.get<{ openBundle?: (packageName: string) => void }>('pluginNavigation')?.openBundle?.('ds-harness-remote')
+          },
+          pluginNavigation: {
+            available: () => pluginNavigationAvailable,
+            subscribe: (listener: () => void) => {
+              pluginNavigationListeners.add(listener)
+              return () => { pluginNavigationListeners.delete(listener) }
+            },
+          },
           preferredQrProvider: ctx.locale.getLocale().active === 'zh' ? 'zhihu' : 'github',
           sidebarEntry,
           portal,
