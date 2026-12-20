@@ -3,11 +3,20 @@ name: HarmonyOS runner hours
 on:
   workflow_call:
     inputs:
+      check_haru:
+        type: boolean
+        default: false
       required:
         description: Fail when the workflow requires the HarmonyOS runner
         type: boolean
         default: false
+    secrets:
+      runner_read_token:
+        required: false
     outputs:
+      haru_idle:
+        description: Whether Haru is eligible and idle for APK packaging
+        value: ${{ jobs.check.outputs.haru_idle }}
       available:
         description: Whether it is 09:00–23:00 in Asia/Shanghai
         value: ${{ jobs.check.outputs.available }}
@@ -18,6 +27,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
+      haru_idle: ${{ steps.haru.outputs.idle }}
       available: ${{ steps.window.outputs.available }}
     steps:
       - name: Check Beijing time
@@ -36,3 +46,22 @@ jobs:
               exit 1
             fi
           fi
+      - name: Check Haru before scheduling the APK
+        id: haru
+        if: inputs.check_haru && steps.window.outputs.available == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.runner_read_token }}
+        run: |
+          idle=false
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo '::warning::Missing HARU_RUNNER_READ_TOKEN. Using GitHub-hosted Android build.'
+          elif ! runners=$(curl -fs --max-time 8 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runners?name=haru-harmony" 2>/dev/null); then
+            echo '::warning::Runner lookup failed. Using GitHub-hosted Android build.'
+          elif jq -e 'any(.runners[];
+            .name == "haru-harmony" and .status == "online" and .busy == false and
+            ((["self-hosted","linux","x64","haru-harmony"] - [.labels[].name | ascii_downcase]) == []))' <<< "$runners" >/dev/null 2>&1; then
+            idle=true
+          fi
+          echo "idle=$idle" >> "$GITHUB_OUTPUT"
