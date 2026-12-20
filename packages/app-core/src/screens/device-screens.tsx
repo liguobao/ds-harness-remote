@@ -426,7 +426,7 @@ export function DeviceDetailScreen({ device, onBack, onConnect, onWorkspaces, on
                           first
                           icon={ShieldCheck}
                           label={zhCN.devices.networkDetails}
-                          value={connectionPath(connection.stats.mode === 'P2P' && networkDetails?.sameLinkIpv6 ? 'LAN' : connection.stats.mode)}
+                          value={connectionPath(connection.stats.mode, networkDetails)}
                           chevron={false}
                           accessory={connectionExpanded
                             ? <ChevronUp size={18} color={colors.subtle} />
@@ -501,7 +501,7 @@ export function DeviceConnectionInfo({ deviceId }: { deviceId?: string }) {
     <View style={styles.group}>
       <KeyValue
         label={zhCN.devices.path}
-        value={connectionPath(connection.stats.mode === 'P2P' && networkDetails?.sameLinkIpv6 ? 'LAN' : connection.stats.mode)}
+        value={connectionPath(connection.stats.mode, networkDetails)}
       />
       {connectionProbeOrder.length > 0 && <KeyValue label={zhCN.devices.probeOrder} value={probeOrderText(connectionProbeOrder)} />}
       <KeyValue label={zhCN.devices.encryption} value="Noise IK · ChaCha20-Poly1305" />
@@ -543,7 +543,15 @@ function platformIcon(platform: string): LucideIcon {
   return Laptop
 }
 
-function connectionPath(mode: string | undefined): string {
+function connectionPath(mode: string | undefined, details?: ConnectionNetworkDetails): string {
+  // ICE can change the selected pair after the channel opens. Display the
+  // same snapshot as the candidate row without changing transport authority.
+  const path = details?.webRtc
+  if ((mode === 'LAN' || mode === 'P2P') && path?.dataChannelState === 'open'
+    && path.explicitlySelected && path.localCandidateType && path.remoteCandidateType && path.mode) {
+    mode = path.mode
+  }
+  if (mode === 'P2P' && details?.sameLinkIpv6) return zhCN.status.lan
   const names: Record<string, string> = {
     Relay: zhCN.status.relay,
     WebRTC: zhCN.status.p2p,

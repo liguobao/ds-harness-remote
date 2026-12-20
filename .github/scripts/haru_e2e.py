@@ -45,6 +45,10 @@ Test saving the server URL, disabling and restoring application network access. 
 the app actually loses access and recovers against the same healthy LAN endpoint.
 Verify actual LAN and forced Relay, session creation/rename/readback by ID, and automatic
 recovery of the original foreground app after a Server restart with the same session ID.
+Expand the app's network details to verify the active connection, not the probe
+order. Require LAN and a matching local WebRTC candidate pair for the LAN check.
+P2P, TURN and Relay do not count as LAN. Verify actual Server relay after switching.
+Keep addresses, identifiers, UI dumps and credentials out of reports and logs.
 Clean up all run resources and verify closed ports. {device_cleanup}
 Before each stage send a standalone progress message containing exactly the stage key
 from the schema. On observing a failure immediately emit STAGE=failed:reason as a
