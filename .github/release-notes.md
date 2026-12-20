@@ -11,7 +11,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **键盘与快捷操作** · 普通和展开的输入框都支持外接键盘按 Enter 发送。支持分叉的会话可直接从指定消息创建分支。归档 Harness 对话或删除快捷提示词后，6 秒内可撤销。
 - **DS-Bot 单聊** · Bot 忙碌时，每条新消息都能单独选「插话」或「排队」。队列可以折叠，翻看历史后可一键回到最新消息。
 - **长对话与图片** · 减少流式回复时的重复排版和搜索计算，优化文件预览。聊天图片可复用缓存，较大的 GIF 点按后再播放。修复附件缓存校验问题。
-- **压缩上下文** · 运行 `/compact` 时仍可发送普通消息，停止按钮会保留在聊天页。其他命令需等压缩结束后再执行。若 Host 未确认结果，界面会保留提示。
+- **压缩上下文** · 运行 `/compact` 时仍可发送普通消息，停止按钮会保留在聊天页。其他命令需等压缩结束后再执行。如果 Host 没有确认压缩结果，聊天页会保留提示。点击停止压缩后，即使马上切换会话，也不会误停新会话里的任务。
 - **视频与文件** · 工作区视频可在应用内播放。重播和保存时可复用已下载的视频，再次打开时可读取同一版本的加密缓存。Android 内置播放器无法播放时，可选择其他播放器。iOS 在系统确认保存后立即提示结果，无需等待缓存写入。
 - **外观与触感** · 现在有 13 套强调色可选，包括 Plum。高对比度可跟随系统或手动开关，改善选中文字、输入焦点、代码和终端的可读性。新增触感反馈开关，Android 同时遵循系统振动设置，减少页面切换时的振动。
 - **聊天界面** · 移除对话顶部的毛玻璃遮罩，修复工具调用折叠后仍露出一行文字的问题。Harness 时间线的进度条新增扫光动画。Android 侧栏可显示更长的名称。
@@ -24,7 +24,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **阅读与输入** · 可选中文字引用、折叠引用卡片、查看 Markdown 表格、整块复制代码，点击 Host 文件路径可跳到指定行。思考过程默认折叠。输入框新增拍照入口，Host 支持时还可上传文件。
 - **工作区与轨迹** · 可直接从工作区分组新建会话，长按复制完整目录。轨迹支持搜索和按类别筛选。修复切换智能体与 DS-Bot 时选中状态不刷新、会话分组残留和发送图片后重复显示的问题。
 - **会话切换** · 切换会话时清除待发图片，返回列表或重连后继续遵守 Bot 发送限制。斜杠命令不再误入待发队列。
-- **发送与重试** · Bot 未确认接收时保留草稿和引用。连续发送时，较早消息的成功回执不会清掉后一条失败消息的重试入口。
+- **发送与重试** · Bot 未确认接收时保留草稿和引用。普通会话中，发送失败的消息可以逐条重试或丢弃。重试保留原文、图片和发送方式。主机确认收到后，消息会从失败列表移除。断开连接时会清空列表。
 - **图片顺序** · 同一张图多次出现时，后面的图片仍按原顺序显示。切换账号、主机或会话后，旧图片不会串到新会话。
 
 ### Agent、Host 与多设备
@@ -36,6 +36,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **第三方插件授权** · 在 Host 的 Remote 设置中按插件查看和授权已核实的 RPC 方法。插件新增方法后需要再次授权。手动白名单移至「高级设置」，并附有[只读示例插件](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo)。修复编辑白名单时可能重新启用已停用授权的问题。
 - **蜂窝模式设置** · 成员名称和主机名分两行显示，右侧的权限菜单会随窗口变窄。本机 Agent 可切换权限，其他主机的成员只读。若无法确认能恢复原权限，系统会停用「全部放行」。并发保存设置时，各项改动不会再互相覆盖。
 - **DSH Go 蜂巢（实验性）** · 支持单聊、群聊、分派任务和恢复 Codex、ACP 会话。修复跨模型提供商和旧版 Antigravity 历史遗漏。移除成员或删除群会保留后端原始会话。建群期间删除该群，不再误报创建成功。
+- **蜂巢群发** · DSH Go 可分阶段加载 Agent 列表。在同一台 Host 上，Harness 加载技能目录后，DSH 和 Codex 仍可继续接收下一轮群发。
 - **蜂巢任务** · 回复出错、被截断或成员中途移除时，任务可重新分派。停止任务后，迟到的回复不会写入后续对话。旧请求超时也不会中断同一成员的新任务。
 - **macOS 直连** · 桌面自带的 Node 无法加载原生 WebRTC 时，插件会继续检查 Homebrew、nvm 和 fnm 等位置的独立 Node。若仍需回退到 werift，日志会说明原因。修正部分 Tailscale 子网路由被误标为局域网直连的问题。
 - **连接与模型共享** · 改善共享模型集中返回大量内容时的流式输出。ICE 配置为空或仅指定 TURN 时，不再自动使用内置的 Google STUN 服务。
@@ -49,7 +50,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Keyboard and shortcuts** · Press Enter on a hardware keyboard to send from the regular or expanded composer. In supported chats, fork directly from a message. You have six seconds to undo archiving a Harness chat or deleting a saved prompt.
 - **DS-Bot direct messages** · While a Bot is busy, choose Steer or Queue for each message. Collapse the queue or jump back to the latest message after reading earlier ones.
 - **Long chats and images** · Streaming replies reuse more of the layout and search results. File previews need less processing, chat images use a cache and large GIFs play on tap. Fixed attachment cache validation.
-- **Context compaction** · While `/compact` runs, you can send regular messages and still see the stop button in chat. Other commands must wait until it finishes. If the Host cannot confirm the result, you’ll still see the notice.
+- **Context compaction** · While `/compact` runs, you can send regular messages and still see the stop button in chat. Other commands must wait until it finishes. If the Host cannot confirm the result, the notice stays visible. Switching chats while cancellation is pending no longer stops a task in the new chat.
 - **Video and files** · Play workspace videos in the app. Replay and save without downloading the same file again, and reopen an unchanged video from the encrypted cache when available. Android offers another player if playback fails. iOS confirms saves as soon as the system does, without waiting for the cache.
 - **Appearance and haptics** · Choose from 13 accent palettes, including Plum. High contrast can follow the system or be set manually and improves text selection, focus indicators, code and terminal colors. Haptics have a separate switch. Android respects system vibration settings and vibrates less during navigation.
 - **Chat layout** · Removed the blur at the top of chats and fixed a stray line of text below collapsed tool calls. Harness Timeline progress bars now animate, and the Android sidebar shows more of long names.
@@ -62,7 +63,7 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Reading and composing** · Quote selected text, collapse quotes, read Markdown tables, copy entire code blocks and follow Host file links to a specific line. Reasoning starts collapsed. Take a photo from the composer or upload files on supported Hosts.
 - **Workspaces and activity** · Start a chat from a workspace group, long-press to copy its full path, and search or filter the activity timeline by category. Fixed stale Agent and DS-Bot selection indicators, outdated workspace groups and duplicate images after sending.
 - **Switching chats** · Switching conversations clears pending images. Bot send restrictions survive navigation and reconnects. Slash commands no longer appear in the prompt queue.
-- **Sending and retrying** · Drafts and quotes stay in place until the Bot confirms receipt. A late confirmation for an earlier message no longer removes the retry option for a later one.
+- **Sending and retrying** · Drafts and quotes stay in place until the Bot confirms receipt. In regular chats, retry or discard failed messages individually. A retry keeps the original text, images and send mode. Messages acknowledged by the Host leave the list. The list clears when you disconnect.
 - **Image order** · Repeated images keep their original positions. Images from a previous account, Host or conversation no longer appear in the current chat.
 
 ### Agents, Hosts and devices
@@ -74,16 +75,16 @@ Android versionCode **80** · iOS buildNumber floor **80** · HarmonyOS versionC
 - **Third-party plugin permissions** · Review and authorize verified RPC methods by plugin in the Host’s Remote settings. New methods require fresh approval. The manual allowlist is under Advanced settings. A [read-only sample plugin](https://github.com/liguobao/ds-harness-remote/tree/main/examples/dsh-rpc-demo) is available. Editing the allowlist no longer reactivates disabled grants.
 - **Hive settings** · Each member’s name appears above their Host, with a compact permissions menu that fits narrow windows. You can change permissions for local agents. Members on other Hosts are read-only. Hive disables approval bypass if it cannot restore the previous mode. Concurrent settings changes no longer overwrite one another.
 - **DSH Go Hive (experimental)** · Chat with individual agents or groups, assign tasks and resume Codex and ACP sessions. History now includes other Codex providers and older Antigravity sessions. Removing a member or deleting a group preserves the original backend sessions. Deleting a group during setup no longer produces a false success message.
+- **Hive broadcasts** · Hosts now accept DSH Go’s requests to load the agent list in stages. On the same Host, DSH and Codex can both receive the next broadcast after Harness loads the skill catalog.
 - **Hive tasks** · Reassign tasks after errors, truncated replies or member removal. Late replies to stopped tasks stay out of later conversations. An earlier request timing out no longer interrupts the same member’s next task.
 - **Direct connections on macOS** · If the bundled Node runtime cannot load native WebRTC, the plugin also checks standalone Node installations from Homebrew, nvm and fnm. Logs explain any fallback to werift. Some Tailscale subnet routes previously labeled as LAN now appear as P2P.
 - **Connections and model sharing** · Shared models handle bursts of streamed output more reliably. Empty or TURN-only ICE configurations no longer fall back to the built-in Google STUN service.
 
-## 已知限制 / Known issues
+## 已知限制 / Known limitation
 
-- **Android 与 iOS** · 停止压缩后，请等当前会话确认结果再切换。如果取消请求失败，刚切入的会话可能被误停。<br>
-  **Android and iOS** · Wait for confirmation before switching chats after you stop compaction. If cancellation fails, the stop request may affect the chat you just opened.
-- **鸿蒙** · 普通会话中，如果连续发送的两条消息都失败，只有最后收到失败回执的那条可以重试。<br>
-  **HarmonyOS** · If two messages in a regular chat both fail, only the one whose failure arrives last can be retried.
+**蜂巢跨主机协作** · DSH Go 能发现两台 Remote Host 上的成员，并把他们加入同一个群。目前只有建群主机上的成员会执行群内任务，另一台主机上的成员不会响应群发或点名。需要多名 Agent 一起回复时，请选择同一台主机上的成员。也可以直接与另一台主机上的 Agent 单聊。
+
+**Hive across Hosts** · DSH Go can discover agents on two Remote Hosts and add them to one group. Only agents on the Host that created the group respond to broadcasts and mentions. For group replies, choose agents on the same Host. You can still chat directly with an agent on the other Host.
 
 ## 升级说明 / Upgrade notes
 
