@@ -576,9 +576,21 @@ describe('dsh-pairing-v1, agents-only hosts, and multi-host concurrent Hive link
     expect(active(a.id)).toBe(true)
     expect(active(b.id)).toBe(true)
     expect((await api(`/device-memberships/${a.host.deviceId}`, 'DELETE', undefined, client.accessToken)).status).toBe(200)
-    expect(await wire.next('error')).toMatchObject({ code: 'MEMBERSHIP_REQUIRED', connectionId: a.id })
+    const revoked = await wire.next('error')
+    expect(revoked).toMatchObject({ code: 'MEMBERSHIP_REQUIRED', connectionId: a.id })
     expect(active(a.id)).toBe(false)
     expect(active(b.id)).toBe(true)
+
+    // A stale directory entry can trigger a fresh request before a connectionId exists.
+    wire.send('connect.request', { hostDeviceId: a.host.deviceId, preferredTransports: ['relay'] })
+    const denied = await wire.next('error')
+    expect(denied.code).toBe('MEMBERSHIP_REQUIRED')
+    expect(active(b.id)).toBe(true)
+    expect(denied.connectionId).toBeUndefined()
+    expect(denied.retryable).toBe(false)
+    expect(revoked.retryable).toBe(false)
+    wire.send('ping', { nonce: 'still-online' })
+    expect(await wire.next('pong')).toEqual({ nonce: 'still-online' })
   })
 
   it('treats agents-only dsh-Go Hosts (0.1.0, no harnessVersion) as modern and supports multi-host concurrent client links', async () => {

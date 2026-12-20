@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { HarnessRemoteBridge } from '../src/harness-remote-bridge.js'
 import { SafeLogger } from '../src/logging.js'
 import { paginateCodexNativeHistory, projectCodexNativeHistory } from '../src/codex/virtual-history.js'
+import { HiveFeeds } from '../src/hive/feed.js'
+import { Room } from '../src/hive/room.js'
 import { HiveHost } from '../src/hive/host.js'
 import type { LocalTypertGateway } from '../src/typert-gateway-contract.js'
 import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 
 const envelope = (request: unknown) => ({ args: { request } })
 const call = (request: unknown) => ({ endpoint: 'agentBackends/call', payload: envelope(request) })
+const threadListParams = { archived: false, limit: 100, modelProviders: [], sortKey: 'updated_at', sortDirection: 'desc' }
 const watch = { streamId: 'watch', endpoint: 'agentBackends/watch', payload: envelope({ node: 'phone' }) }
 
 function fixture(enabled = true) {
@@ -83,10 +86,42 @@ describe('DSH Go Hive', () => {
       const threads = [{ id: 'a', cwd: '/first' }, { id: 'b', cwd: '/second' }]
       codex.call.mockResolvedValueOnce({ data: threads })
       const response = await bridge.call(call({ op: 'sessions', backend: 'codex', ...target }))
-      expect(codex.call.mock.calls).toStrictEqual([[{ method: 'thread/list', params: { archived: false, limit: 100 } }]])
+      expect(codex.call.mock.calls).toStrictEqual([[{ method: 'thread/list', params: threadListParams }]])
       expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: threads } } })
       await bridge.closeAll()
     } })))
+  })
+
+  it('follows filtered Codex pages in the same workspace until 100 distinct threads are visible', async () => {
+    const { hive, codex } = fixture()
+    const cwd = '/project'
+    const data = Array.from({ length: 100 }, (_, i) => ({ id: String(i), cwd }))
+    codex.call.mockResolvedValueOnce({ data: [], nextCursor: 'a' })
+      .mockResolvedValueOnce({ data: data.slice(0, 2), nextCursor: 'b' })
+      .mockResolvedValueOnce({ data: [...data.slice(1), { id: 'extra', cwd }], nextCursor: 'c' })
+    const response = await hive.call(envelope({ op: 'sessions', backend: 'codex', cwd }))
+    expect(response).toMatchObject({ result: { sessions: data } })
+    expect(codex.call.mock.calls).toEqual([{}, { cursor: 'a' }, { cursor: 'b' }].map(page => [
+      { method: 'thread/list', params: { ...threadListParams, cwd, ...page } },
+    ]))
+    hive.close()
+  })
+
+  it('reuses an existing chat at the direct limit without allocating or loading another stream', async () => {
+    const { hive, codex } = fixture()
+    const cwd = '/project'
+    const open = (target: unknown) => hive.call(envelope({ op: 'open', backend: 'codex', feed: true, target }))
+    for (let i = 0; i < 8; i++) {
+      codex.call.mockResolvedValueOnce({ thread: { id: String(i), cwd } })
+      expect((await open({ kind: 'create', cwd })).ok).toBe(true)
+    }
+    expect(await open({ kind: 'resume', sessionId: '0', cwd })).toMatchObject({ ok: true, result: { key: 'codex/0' } })
+    expect((await open({ kind: 'resume', sessionId: '0', cwd: '/wrong' })).ok).toBe(false)
+    expect((await open({ kind: 'resume', sessionId: 'new', cwd })).ok).toBe(false)
+    expect((await open({ kind: 'create', cwd })).ok).toBe(false)
+    expect(codex.call).toHaveBeenCalledTimes(8)
+    expect(codex.openStream).toHaveBeenCalledTimes(8)
+    hive.close()
   })
 
   it('returns milliseconds only in Go Codex session summaries without changing upstream threads', async () => {
@@ -96,7 +131,7 @@ describe('DSH Go Hive', () => {
       Object.freeze({ id: String(i), cwd, preview: 'title', updatedAt }))
     codex.call.mockResolvedValueOnce({ data })
     const response = await bridge.call(call({ op: 'sessions', backend: 'codex', cwd }))
-    expect(codex.call).toHaveBeenCalledWith({ method: 'thread/list', params: { cwd, archived: false, limit: 100 } })
+    expect(codex.call).toHaveBeenCalledWith({ method: 'thread/list', params: { ...threadListParams, cwd } })
     expect(response).toMatchObject({ ok: true, value: { ok: true, result: { sessions: [
       { id: '0', title: 'title', cwd, updatedAt: 1_780_000_001_000 },
       { updatedAt: 1_780_000_001_234 }, { updatedAt: 0 },
@@ -775,6 +810,51 @@ describe('DSH Go Hive', () => {
     controller.abort()
     await stream.return?.()
     hive.close()
+  })
+
+  it('counts only successful ACP replies toward room tasks and subsequent prompts', async () => {
+    await runScenarios(['error', 'max_tokens', 'cancelled', 'end_turn'].map(stopReason => ({ name: stopReason, run: async () => {
+      const { hive, codex, acp } = fixture()
+      const send = (req: unknown) => hive.call(envelope(req))
+      codex.call.mockResolvedValueOnce({ thread: { id: 't', cwd: '/project' } }).mockResolvedValue({ turn: { id: 'turn' } })
+      acp.callHive.mockResolvedValueOnce({ sessionId: 's' }).mockResolvedValue({ accepted: true })
+      const created = await send({ op: 'room-open', agents: ['codex', 'claude'], cwd: '/project', text: 'start' })
+      const { room } = created.result as { room: string }
+      const { task } = (await send({ op: 'room-add', room, title: 'review', to: 'claude' })).result as { task: string }
+      const update = (value: unknown) => hive.consumeAcp({
+        streamId: 'session:s', frame: { method: 'session/update', params: { update: value } },
+      })
+      update({ sessionUpdate: 'agent_message_chunk', content: { text: 'answer' } })
+      update({ sessionUpdate: 'prompt_completed', stopReason })
+      const complete = stopReason === 'end_turn'
+      expect((await send({ op: 'room-assign', room, task, to: 'claude' })).ok).toBe(!complete)
+      if (complete) expect((await send({ op: 'room-say', room, text: 'next', to: 'claude' })).ok).toBe(true)
+      const text = acp.callHive.mock.calls.at(-1)![0].params.prompt[0].text
+      if (complete) expect(text).toContain('answer')
+      else expect(text).toBe('review')
+      hive.close()
+    } })))
+  })
+
+  it('reopens unfinished tasks in each mode on local removal or guest rebind', async () => {
+    await runScenarios(['local removal', 'guest rebind'].map(name => ({ name, run: async () => {
+      const feeds = new HiveFeeds()
+      const append = vi.spyOn(feeds, 'append')
+      const local = (id: string) => ({ key: id + '/s', agent: { id, label: id }, cwd: '/project',
+        busy: false, syntheticBypass: false, modeChange: 'idle' as const })
+      const guest = { host: 'remote', agent: { id: 'dsh', label: 'DSH' } }
+      vi.spyOn(feeds, 'remoteAgent').mockReturnValue(guest.agent)
+      const submit = vi.fn()
+      const prior = name === 'local removal' ? local('claude') : guest
+      const room = new Room(feeds, [local('codex'), prior], 'test', true, submit, vi.fn())
+      const { task } = await room.add('review', prior.agent.id)
+      room.replace(prior.agent.id, prior === guest ? local('claude') : undefined)
+      expect(append.mock.calls.map(([, row]) => row)).toContainEqual(expect.objectContaining({
+        task, change: { state: 'open', who: null },
+      }))
+      await room.assign(task, 'codex')
+      expect(submit).toHaveBeenLastCalledWith('codex/s', 'review')
+    } })))
   })
 
   it('routes room tasks only to the chosen live adapter and limits permission replies to its own handle', async () => {

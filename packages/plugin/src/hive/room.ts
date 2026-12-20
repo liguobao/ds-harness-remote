@@ -128,7 +128,7 @@ export class Room {
   replace(id: string, next?: Member | Guest) {
     const previous = this.member(id)
     const release = (task: Task) => {
-      task.state = this.each ? 'done' : 'open'
+      task.state = 'open'
       task.rev = this.put('you', { task: task.id, on: task.rev, change: { state: task.state, who: null } })
     }
     if ('host' in previous) {

@@ -170,6 +170,14 @@ export function canSendComposer(body: string, quotes: string[], imageCount: numb
   return false;
 }
 
+// A new instance invalidates outstanding pickers even after A -> B -> A.
+export class ComposerTarget {
+  readonly key: string;
+  constructor(key: string = '') {
+    this.key = key;
+  }
+}
+
 /**
  * Session-keyed draft store for both plain text and structured pending quotes.
  */

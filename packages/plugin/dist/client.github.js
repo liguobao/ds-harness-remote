@@ -1867,6 +1867,7 @@ If a code was sent, recover the original submission without changing it.`,
     taskNotifyApproval: "Waiting for your approval",
     taskNotifyQuestion: "Waiting for your answer",
     taskNotifyOpen: "Open",
+    taskNotifyOpenFailed: "Could not open this session. Try again.",
     taskNotifyDismiss: "Dismiss",
     hostReferenceName: "Name",
     hostReferenceSystem: "System",
@@ -2350,6 +2351,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyApproval: "\u7B49\u5F85\u4F60\u7684\u5BA1\u6279\u786E\u8BA4",
     taskNotifyQuestion: "\u7B49\u5F85\u4F60\u7684\u56DE\u7B54",
     taskNotifyOpen: "\u6253\u5F00",
+    taskNotifyOpenFailed: "\u65E0\u6CD5\u6253\u5F00\u8BE5\u4F1A\u8BDD\uFF0C\u8BF7\u91CD\u8BD5\u3002",
     taskNotifyDismiss: "\u5173\u95ED",
     hostReferenceName: "\u540D\u79F0",
     hostReferenceSystem: "\u7CFB\u7EDF",
@@ -2833,6 +2835,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyApproval: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u043F\u043E\u0434\u0442\u0432\u0435\u0440\u0436\u0434\u0435\u043D\u0438\u044F",
     taskNotifyQuestion: "\u041E\u0436\u0438\u0434\u0430\u0435\u0442 \u0432\u0430\u0448\u0435\u0433\u043E \u043E\u0442\u0432\u0435\u0442\u0430",
     taskNotifyOpen: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C",
+    taskNotifyOpenFailed: "\u041D\u0435 \u0443\u0434\u0430\u043B\u043E\u0441\u044C \u043E\u0442\u043A\u0440\u044B\u0442\u044C \u0441\u0435\u0430\u043D\u0441. \u041F\u043E\u0432\u0442\u043E\u0440\u0438\u0442\u0435 \u043F\u043E\u043F\u044B\u0442\u043A\u0443.",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u044B\u0442\u044C",
     hostReferenceName: "\u0418\u043C\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
@@ -3316,6 +3319,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     taskNotifyApproval: "\u041E\u0447\u0456\u043A\u0443\u0454 \u0432\u0430\u0448\u043E\u0433\u043E \u043F\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043D\u043D\u044F",
     taskNotifyQuestion: "\u041E\u0447\u0456\u043A\u0443\u0454 \u0432\u0430\u0448\u043E\u0457 \u0432\u0456\u0434\u043F\u043E\u0432\u0456\u0434\u0456",
     taskNotifyOpen: "\u0412\u0456\u0434\u043A\u0440\u0438\u0442\u0438",
+    taskNotifyOpenFailed: "\u041D\u0435 \u0432\u0434\u0430\u043B\u043E\u0441\u044F \u0432\u0456\u0434\u043A\u0440\u0438\u0442\u0438 \u0441\u0435\u0430\u043D\u0441. \u0421\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0449\u0435 \u0440\u0430\u0437.",
     taskNotifyDismiss: "\u0417\u0430\u043A\u0440\u0438\u0442\u0438",
     hostReferenceName: "\u0406\u043C\u02BC\u044F",
     hostReferenceSystem: "\u0421\u0438\u0441\u0442\u0435\u043C\u0430",
@@ -4267,6 +4271,7 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return host === void 0 ? stored : stored === void 0 || host.targetDeviceId !== stored.targetDeviceId || host.workspaceId !== stored.workspaceId || host.backend !== void 0 && stored.backend !== void 0 && host.backend !== stored.backend || typeof stored.sessionId != "string" || stored.sessionId.length === 0 ? host : {
       ...host,
       sessionId: stored.sessionId,
+      ...stored.notification ? { notification: stored.notification } : {},
       ...host.backend === void 0 && stored.backend !== void 0 ? { backend: stored.backend } : {}
     };
   }
@@ -4278,6 +4283,8 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
         if (typeof value.targetDeviceId != "string" || typeof value.workspaceId != "string") throw new Error2("invalid");
         if (value.backend !== void 0 && value.backend !== "harness" && value.backend !== "codex" && (typeof value.backend != "string" || !/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(value.backend) || value.backend.toLowerCase() === "acp")) throw new Error2("invalid");
         if (value.sessionId !== void 0 && typeof value.sessionId != "string") throw new Error2("invalid");
+        let receipt = value.notification;
+        if (receipt !== void 0 && (!receipt || typeof receipt.id != "string" || !receipt.id || receipt.id.length > 256 || !value.sessionId || receipt.updatedAt !== void 0 && !Number.isSafeInteger(receipt.updatedAt))) throw new Error2("invalid");
         return value;
       } catch {
         page.sessionStorage.removeItem(pendingWorkspaceSelectionKey);
@@ -7331,15 +7338,16 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
     return item.summary === void 0 || item.summary.length === 0 ? base : `${base} \xB7 ${item.summary}`;
   }
   async function openTaskNotificationSession(options) {
-    let { item, status, control, sessions, workspaces, uiWorkspace } = options, listed = sessions.list.getSnapshot().ids.includes(item.sessionId);
+    let { item, status, control, sessions, workspaces, uiWorkspace } = options, listed = sessions.list.getSnapshot().ids.includes(item.sessionId), hostId = status.mode === "local" ? status.attention?.hostId : status.target?.deviceId;
+    if (hostId === void 0) throw new Error2("Host unavailable");
+    let notification = taskNotificationAckRequired(item) ? { id: item.id, updatedAt: item.updatedAt } : void 0;
     if (status.mode === "local" || listed || item.workspaceId === void 0) {
-      openListedSession(item.sessionId, workspaces, sessions, uiWorkspace);
+      await openListedSession(item.sessionId, workspaces, sessions, uiWorkspace), await acknowledgeOpenedNotification(notification, hostId, item.sessionId, options.currentStatus(), control);
       return;
     }
-    let hostId = status.target?.deviceId;
-    if (hostId === void 0) return;
     let selection = {
       targetDeviceId: hostId,
+      notification,
       workspaceId: item.workspaceId,
       sessionId: item.sessionId,
       ...item.backend === "codex" || item.backend === "acp" ? { backend: item.backend === "acp" ? item.acpAdapter : "codex" } : {}
@@ -7350,21 +7358,24 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       BUILTIN_ACP.has(item.acpAdapter) ? await control(`${item.acpAdapter}.workspace.open`, { targetDeviceId: hostId, workspaceId: item.workspaceId }) : await control("acp.workspace.open", { targetDeviceId: hostId, backend: item.acpAdapter, workspaceId: item.workspaceId });
     else {
       let workspace = (await control("workspaces.list", { targetDeviceId: hostId })).find((row) => row.workspaceId === item.workspaceId);
-      if (workspace === void 0) return;
+      if (workspace === void 0) throw new Error2("Workspace unavailable");
       await control("workspace.open", { targetDeviceId: hostId, path: workspace.path });
     }
     page.sessionStorage.setItem(pendingWorkspaceSelectionKey, JSON.stringify(selection)), page.location.reload();
   }
-  function openListedSession(sessionId, workspaces, sessions, uiWorkspace) {
-    if (uiWorkspace !== void 0) {
-      uiWorkspace.openSession(sessionId);
-      return;
-    }
-    if (typeof workspaces.openSession == "function") {
-      workspaces.openSession(sessionId);
-      return;
-    }
-    sessions.open?.(sessionId);
+  async function acknowledgeOpenedNotification(receipt, hostId, sessionId, status, control) {
+    if (!receipt || status?.mode === "remote" && status.target?.deviceId !== hostId) return;
+    let snapshot = readAttentionSnapshot(status);
+    if (snapshot?.hostId !== hostId) return;
+    let row = snapshot.items.find((item) => item.id === receipt.id && item.sessionId === sessionId);
+    !row || row.updatedAt !== receipt.updatedAt || !taskNotificationAckRequired(row) || await control("attention.ackUnread", { itemIds: [row.id] }).catch(() => {
+    });
+  }
+  async function openListedSession(sessionId, workspaces, sessions, uiWorkspace) {
+    if (uiWorkspace !== void 0) return uiWorkspace.openSession(sessionId);
+    if (typeof workspaces.openSession == "function") return workspaces.openSession(sessionId);
+    if (typeof sessions.open == "function") return sessions.open(sessionId);
+    throw new Error2("Session navigation unavailable");
   }
   function isAttentionItem(value) {
     if (typeof value != "object" || value === null) return !1;
@@ -7382,24 +7393,23 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
       let status = statusFeed.getSnapshot();
       if (disposed || !preference.read() || status === void 0) return;
       let openedAt = generation;
-      page.focus(), (async () => {
-        taskNotificationAckRequired(item) && await control("attention.ackUnread", { itemIds: [item.id] }).catch(() => {
-        }), !(disposed || openedAt !== generation) && await openTaskNotificationSession({
-          item,
-          status,
-          control,
-          sessions,
-          workspaces,
-          uiWorkspace: options.uiWorkspace?.()
-        });
-      })().catch(() => {
+      page.focus(), openTaskNotificationSession({
+        item,
+        status,
+        control,
+        sessions,
+        workspaces,
+        currentStatus: () => disposed || openedAt !== generation ? void 0 : statusFeed.getSnapshot(),
+        uiWorkspace: options.uiWorkspace?.()
+      }).catch(() => {
+        !disposed && openedAt === generation && preference.read() && showBanner(item, !0);
       });
-    }, showBanner = (item) => {
+    }, showBanner = (item, failed = !1) => {
       closeBanner(), hostId && (bannerKey = attentionAlertKey(hostId, item)), banner = pageDocument.createElement("div"), banner.className = "dshRemoteTaskNotice", banner.setAttribute("role", "status");
       let heading = pageDocument.createElement("strong");
       heading.textContent = item.sessionTitle;
       let detail = pageDocument.createElement("p");
-      detail.textContent = taskNotificationBody(item, t);
+      detail.textContent = failed ? t("taskNotifyOpenFailed") : taskNotificationBody(item, t);
       let actions = pageDocument.createElement("div"), open = pageDocument.createElement("button");
       open.type = "button", open.textContent = t("taskNotifyOpen"), open.addEventListener("click", () => {
         closeBanner(), openItem(item);
@@ -10226,22 +10236,12 @@ DSH Go \u626B\u7801\u6682\u4E0D\u652F\u6301\u591A\u53F0\u8BBE\u5907\u63A7\u5236\
             let sessionSnapshot = ctx.sessions.list.getSnapshot();
             if (pending.sessionId !== void 0 && sessionSnapshot.phase !== "ready" && !sessionSnapshot.ids.includes(pending.sessionId)) return;
             opening = !0, unsubscribeWorkspaces?.(), unsubscribeSessions?.(), unsubscribeWorkspaces = void 0, unsubscribeSessions = void 0;
-            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId);
-            (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
-              if (!disposed) {
-                if (navigation !== void 0)
-                  navigation.openSession(sessionId);
-                else if (typeof ctx.workspaces.openSession == "function")
-                  ctx.workspaces.openSession(sessionId);
-                else if (typeof ctx.sessions.open == "function")
-                  ctx.sessions.open(sessionId);
-                else
-                  throw new Error2("No supported Session open API is available.");
-                page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await control("workspace.selection.consume", pending).catch(() => {
-                });
-              }
-            }).catch((reason) => {
-              disposed || console.warn("remote workspace selection failed:", reason);
+            let navigation = ctx.get("uiWorkspace"), connectWorkspace = (workspaceId) => navigation !== void 0 ? navigation.connectWorkspace(workspaceId) : ctx.workspaces.connectWorkspace(workspaceId), { notification, ...selectionToConsume } = pending;
+            (pending.sessionId !== void 0 && sessionSnapshot.ids.includes(pending.sessionId) ? Promise.resolve(pending.sessionId) : notification ? Promise.reject(new Error2("Session unavailable")) : connectWorkspace(pending.workspaceId)).then(async (sessionId) => {
+              disposed || (await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation), !disposed && (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control), await control("workspace.selection.consume", selectionToConsume).catch(() => {
+              })));
+            }).catch(() => {
+              disposed || (notification ? (page.sessionStorage.removeItem(pendingWorkspaceSelectionKey), page.alert(t("taskNotifyOpenFailed"))) : console.warn("remote workspace selection failed"));
             });
           }, statusHandled = !1, unsubscribeStatus = statusFeed.subscribe((status) => {
             if (disposed || statusHandled || status.controlUnavailable === !0) return;

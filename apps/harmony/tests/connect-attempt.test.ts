@@ -361,7 +361,10 @@ describe('Harmony request delivery', () => {
         const reply = deferred<object | undefined>()
         const harness = { commandsExecute: vi.fn(() => reply.promise), sessionPrompt: vi.fn() }
         app.harness = harness
+        // turn/end arrived while the session list still says running.
+        app.sessions = [{ sessionId: 'A', running: true, queued: [], hasQueueSnapshot: true }]
         const pending = app.sendPrompt('/compact')
+        expect(app.queuedPrompts()).toEqual([])
         if (kind === 'switched') {
           app.currentSessionId = 'B'
           app.messages = []
@@ -370,6 +373,8 @@ describe('Harmony request delivery', () => {
         else if (kind === 'empty') reply.resolve({})
         else reply.reject(new Error(kind))
         await pending
+        app.reconcileQueuedWithInbox()
+        expect(app.queuedPrompts()).toEqual([])
         expect(harness.commandsExecute).toHaveBeenCalledTimes(1)
         expect(harness.sessionPrompt).not.toHaveBeenCalled()
         if (kind === 'switched') expect(app.messages).toEqual([])
@@ -790,10 +795,119 @@ describe('Harmony queue reconciliation', () => {
     expect(app.messages).toMatchObject([{ id: 'message', text: 'x', queued: false }])
   })
 
-  it('lets only the Host event insert the Bot user message', async () => {
+  function ownedConversation() {
     const app = conversation()
-    app.botRoute = vi.fn().mockResolvedValue({ status: 200, json: { ok: true } })
-    await app.sendBotMessage({ id: 'bot', sessionId: 's' }, 'hello')
+    app.phase = 'chat'
+    app.config = { baseUrl: 'https://host.test', email: 'alice' }
+    app.connectedDeviceId = 'device'
+    app.connectedHostIdentity = 'key'
+    app.store = { saveDrafts: vi.fn(), saveDraftQuotes: vi.fn() }
+    app.harness = { sessionPrompt: vi.fn(), commandsExecute: vi.fn(), close: vi.fn(async () => {}) }
+    return app
+  }
+
+  it('isolates pending pickers and flushes drafts to the previous owner across a target change', async () => {
+    await runScenarios(['baseUrl', 'email', 'connectedDeviceId', 'connectedHostIdentity', 'currentSessionId'].map(field => ({
+      name: field,
+      run: () => {
+        const app = ownedConversation()
+        const before = app.currentComposer()
+        expect(app.isCurrentComposer(before)).toBe(true)
+        const owner = field === 'baseUrl' || field === 'email' ? app.config : app
+        const original = owner[field]
+        owner[field] = 'other'
+        expect(app.isCurrentComposer(before)).toBe(false)
+        app.saveComposerDraft(before, 'draft', ['quote'])
+        expect(app.hasDraft(app.currentSessionId)).toBe(false)
+        app.saveDraft(app.currentSessionId, 'new', ['other'])
+        owner[field] = original
+        expect(app.isCurrentComposer(before)).toBe(false)
+        expect(app.draftOf('s')).toBe('draft')
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        expect(app.isCurrentComposer(app.currentComposer())).toBe(true)
+      },
+    })))
+  })
+
+  it('resumes only on the original authenticated Host after teardown', async () => {
+    await runScenarios(['same', 'other'].map(kind => ({
+      name: kind,
+      run: () => {
+        const app = ownedConversation()
+        app.lastDeviceId = app.connectedDeviceId
+        app.scheduleReconnect = vi.fn()
+        app.handleDisconnect()
+        expect(app.currentSessionId).toBe('')
+        app.connectedDeviceId = 'device'
+        app.connectedHostIdentity = kind === 'same' ? 'key' : 'another-key'
+        expect(app.takePendingResume()).toBe(kind === 'same' ? 's' : '')
+        expect(app.takePendingResume()).toBe('')
+      },
+    })))
+  })
+
+  const botState = (readOnly = '', id = 'bot') => ({
+    status: 200, json: { ok: true, value: { bots: [{ id, sessionId: 's' }], rooms: [], readOnly } },
+  })
+
+  it('keeps Bot sessions off the ordinary route and requires a confirmed catalog after reconnect', async () => {
+    await runScenarios(['writable', 'read-only', 'rotated', 'host-changed'].map(kind => ({
+      name: kind,
+      run: async () => {
+        const app = ownedConversation()
+        app.botRoute = vi.fn().mockResolvedValue(botState('readonly'))
+        const ordinary = app.currentComposer()
+        app.saveDraft('s', 'ordinary', ['not for Bot'])
+        app.openBotSession({ ...(await app.loadBotCatalog()).rows[0] })
+        const row = app.currentBot()
+        expect(app.isCurrentComposer(ordinary)).toBe(false)
+        expect(app.hasDraft('s')).toBe(false)
+        await app.openSession('s')
+        expect(app.canSendBotMessage(row)).toBe(false)
+        await app.sendBotMessage(row, 'denied')
+        await app.sendPrompt('image', [{ base64: 'pending' }])
+        await app.sendPrompt('/compact')
+        expect(app.harness.sessionPrompt).not.toHaveBeenCalled()
+        expect(app.harness.commandsExecute).not.toHaveBeenCalled()
+        expect(app.botRoute).toHaveBeenCalledTimes(1)
+        const previous = app.currentComposer()
+        app.saveDraft('s', 'draft', ['quote'])
+        const harness = app.harness
+        app.teardownConnection(false)
+        app.harness = harness
+        app.connectedDeviceId = 'device'
+        app.connectedHostIdentity = kind === 'host-changed' ? 'new-key' : 'key'
+        app.currentSessionId = 's'
+        app.phase = 'chat'
+        expect(app.isCurrentComposer(previous)).toBe(false)
+        expect(app.canSendBotMessage(row)).toBe(false)
+        if (kind === 'host-changed') {
+          expect(app.currentBot()).toBeUndefined()
+          expect(app.hasDraft('s')).toBe(false)
+          await app.sendPrompt('ordinary')
+          expect(harness.sessionPrompt).toHaveBeenCalledOnce()
+          return
+        }
+        expect(app.currentBot()).toBe(row)
+        expect(app.draftQuotesOf('s')).toEqual(['quote'])
+        await app.sendPrompt('before catalog refresh')
+        app.botRoute.mockResolvedValue(botState(kind === 'read-only' ? 'readonly' : '', kind === 'rotated' ? 'other' : 'bot'))
+        await app.loadBotCatalog()
+        expect(app.canSendBotMessage(row)).toBe(kind === 'writable')
+        await app.sendPrompt('ordinary')
+        await app.sendBotMessage(row, 'message')
+        expect(harness.sessionPrompt).not.toHaveBeenCalled()
+        expect(app.botRoute).toHaveBeenCalledTimes(kind === 'writable' ? 3 : 2)
+      },
+    })))
+  })
+
+  it('lets only the Host event insert the Bot user message', async () => {
+    const app = ownedConversation()
+    app.botRoute = vi.fn().mockResolvedValueOnce(botState()).mockResolvedValue({ status: 200, json: { ok: true } })
+    app.openBotSession((await app.loadBotCatalog()).rows[0])
+    await app.sendBotMessage(app.currentBot(), 'hello')
+    expect(app.botRoute).toHaveBeenLastCalledWith('send', { sessionId: 'bot', text: 'hello' })
     expect(app.messages).toHaveLength(0)
     app.applySessionEventDirect({ type: 'user/message', time: 1, data: {
       id: 'message', source: { kind: 'user' }, content: [{ type: 'text', text: 'hello' }],

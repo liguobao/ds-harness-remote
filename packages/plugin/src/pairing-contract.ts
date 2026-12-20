@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { deviceTokenPairSchema } from '@ds-harness-remote/protocol';
+import { deviceNameSchema, devicePlatformSchema, deviceTokenPairSchema } from '@ds-harness-remote/protocol';
 export const pairingDeviceSchema = z.object({
-    deviceId: z.string().min(1).max(128), name: z.string().max(128), role: z.enum(['host', 'client']),
-    platform: z.string().max(32), identityKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    deviceId: z.string().min(1).max(128), name: deviceNameSchema, role: z.enum(['host', 'client']),
+    platform: devicePlatformSchema, identityKey: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     clientVersion: z.string().nullable().optional(), harnessVersion: z.string().nullable().optional(),
 }).strict();
 export const pairingCreatedSchema = z.object({ v: z.literal(1), sessionId: z.string().uuid(), expiresAt: z.number().int().positive(),

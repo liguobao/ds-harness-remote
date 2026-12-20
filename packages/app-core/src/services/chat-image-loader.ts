@@ -91,7 +91,8 @@ export function createChatImageLoader(sources: {
     if (image.uri?.startsWith('data:')) {
       uri = await validatedImageDataUri(image.uri)
     } else if (image.attachmentId !== undefined) {
-      const key = `attachment:${image.sessionId ?? sources.sessionId}:${image.attachmentId}`
+      // A later event can supply a stricter (or conflicting) reference for the same id.
+      const key = JSON.stringify([image.sessionId ?? sources.sessionId, chatImageAttachmentReference(image)])
       const hit = take(key)
       if (hit !== undefined) return hit.uri
       const result = await sources.attachment(image.sessionId ?? sources.sessionId, image, signal)

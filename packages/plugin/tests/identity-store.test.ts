@@ -1,3 +1,4 @@
+import { runScenarios } from '../../../scripts/test-scenarios.mjs'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
@@ -6,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IdentityInvalidError, IdentityStore, initializeCleanDefaultIdentityDirectory, prepareDefaultIdentityDirectory, resetDefaultIdentityRoles, serverStorageDirectory } from '../src/identity-store.js'
-
+import { pairingDeviceSchema } from '../src/pairing-contract.js'
 import { ServerCredentialStore } from '../src/server-credentials.js'
 
 vi.mock('node:fs/promises', async importOriginal => {
@@ -34,6 +35,42 @@ afterEach(async () => {
 })
 
 describe('IdentityStore', () => {
+  it('accepts the same device metadata during pairing and trust, preserving pins across restarts', async () => {
+    const peer = await new IdentityStore({ directory: await temporaryDirectory() }).loadOrCreate('Client')
+    await runScenarios([
+      { name: 'a'.repeat(80), platform: 'a'.repeat(32), valid: true },
+      { name: 'a'.repeat(81), platform: 'linux', valid: true },
+      { name: 'a'.repeat(128), platform: 'a'.repeat(33), valid: true },
+      { name: '主'.repeat(42) + 'ab', platform: 'a'.repeat(64), valid: true },
+      { name: 'a'.repeat(129), platform: 'linux', valid: false },
+      { name: '主'.repeat(43), platform: 'linux', valid: false },
+      { name: 'Client', platform: 'a'.repeat(65), valid: false },
+      { name: 'Client', platform: 'bad platform', valid: false },
+      { name: ' ', platform: 'linux', valid: false },
+    ].map(({ name, platform, valid }) => ({
+      name: `${Buffer.byteLength(name)} bytes, platform length ${platform.length}, valid=${valid}`,
+      run: async () => {
+        const directory = await temporaryDirectory()
+        const store = new IdentityStore({ directory, role: 'host' })
+        const host = await store.loadOrCreate('Host')
+        const pin = { deviceId: peer.deviceId, publicKey: peer.publicKey, membershipId: 'original' }
+        const original = await store.trustPeer({ ...pin, name: 'Client', platform: 'linux' })
+        const paired = pairingDeviceSchema.safeParse({ deviceId: peer.deviceId, role: 'client', identityKey: peer.publicKey, name, platform })
+        expect(paired.success).toBe(valid)
+        const update = store.trustPeer({ ...pin, name, platform })
+        if (!valid) await expect(update).rejects.toThrow()
+        const expected = valid ? await update : original
+        if (valid) expect(expected).toMatchObject({ ...pin, name, platform })
+        expect(store.trustedPeer(peer.deviceId)).toEqual(expected)
+        const reopened = new IdentityStore({ directory, role: 'host' })
+        const restored = await reopened.loadOrCreate('Host')
+        expect(restored.deviceId).toBe(host.deviceId)
+        expect(restored.publicKey).toBe(host.publicKey)
+        expect(reopened.trustedPeer(peer.deviceId)).toEqual(expected)
+      },
+    })))
+  })
+
   it('keeps identities, credentials and the refresh gate together when moving Remote off DSH_HOME', async () => {
     const home = await temporaryDirectory()
     const storageHome = await temporaryDirectory()

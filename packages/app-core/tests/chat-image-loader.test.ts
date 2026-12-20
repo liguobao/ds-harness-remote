@@ -156,6 +156,18 @@ describe('chat image attachment reference and echo tolerance', () => {
 })
 
 describe('chat image cache', () => {
+  it('revalidates changed attachment metadata even after a cache hit', async () => {
+    const { load, attachment, controller } = setup()
+    const ref = { attachmentId: 'a1', mediaType: 'image/png', bytes: 79, width: 1, height: 1 }
+    attachment.mockResolvedValue({ attachment: ref, data })
+    await expect(load(ref, controller.signal)).resolves.toBe(uri)
+    await runScenarios(['width', 'height', 'bytes'].map(field => ({ name: field, run: async () => {
+      await expect(load({ ...ref, [field]: 2 }, controller.signal)).rejects.toMatchObject({ code: 'INVALID_IMAGE' })
+    } })))
+    await expect(load(ref, controller.signal)).resolves.toBe(uri)
+    expect(attachment).toHaveBeenCalledTimes(4)
+  })
+
   it('reuses a validated attachment across remounts and still checks the connection', async () => {
     const { load, attachment, workspace, assertCurrent, controller } = setup()
     await expect(load({ attachmentId: 'a1' }, controller.signal)).resolves.toBe(uri)

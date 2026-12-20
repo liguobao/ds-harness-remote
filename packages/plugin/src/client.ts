@@ -12,7 +12,7 @@ import { createRemoteProgressView, runConnectHostProgress } from './client/progr
 import { createRemotePluginOptions } from './client/settings.js'
 import { installHeaderOverlayClearance } from './client/header-clearance.js'
 import { installStyle, installTerminalAvailabilityNotice } from './client/shell.js'
-import { installTaskNotifications, type TaskNotificationsPreference } from './client/task-notifications.js'
+import { acknowledgeOpenedNotification, installTaskNotifications, openListedSession, type TaskNotificationsPreference } from './client/task-notifications.js'
 import type {
   ClientReact,
   ControlResult,
@@ -516,27 +516,25 @@ window.__ModuleLoader__.load({
           const connectWorkspace = (workspaceId: string): Promise<string> => navigation !== undefined
             ? navigation.connectWorkspace(workspaceId)
             : ctx.workspaces.connectWorkspace(workspaceId)
-          const open = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
-            ? Promise.resolve(pending.sessionId)
-            : connectWorkspace(pending.workspaceId)
+          const { notification, ...selectionToConsume } = pending
+          const listed = pending.sessionId !== undefined && sessionSnapshot.ids.includes(pending.sessionId)
+          // A workspace default must never stand in for the notification target.
+          const open = listed ? Promise.resolve(pending.sessionId!)
+            : notification ? Promise.reject(new Error('Session unavailable'))
+              : connectWorkspace(pending.workspaceId)
           void open.then(async sessionId => {
             if (disposed) return
-            // Harness <= 0.1.6 exposed `sessions.open()`. Harness 0.2 moved
-            // main-view retention to the UI Workspace service, while the
-            // Session controller exposes `retain()` for other consumers.
-            if (navigation !== undefined) {
-              navigation.openSession(sessionId)
-            } else if (typeof ctx.workspaces.openSession === 'function') {
-              ctx.workspaces.openSession(sessionId)
-            } else if (typeof ctx.sessions.open === 'function') {
-              ctx.sessions.open(sessionId)
-            } else {
-              throw new Error('No supported Session open API is available.')
-            }
+            await openListedSession(sessionId, ctx.workspaces, ctx.sessions, navigation)
+            if (disposed) return
             window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
-            await control('workspace.selection.consume', pending).catch(() => undefined)
-          }).catch(reason => {
-            if (!disposed) console.warn('remote workspace selection failed:', reason)
+            await acknowledgeOpenedNotification(notification, pending.targetDeviceId, sessionId, statusFeed.getSnapshot(), control)
+            await control('workspace.selection.consume', selectionToConsume).catch(() => undefined)
+          }).catch(() => {
+            if (disposed) return
+            if (notification) {
+              window.sessionStorage.removeItem(pendingWorkspaceSelectionKey)
+              window.alert(t('taskNotifyOpenFailed'))
+            } else console.warn('remote workspace selection failed')
           })
         }
 

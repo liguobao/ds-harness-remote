@@ -6,6 +6,7 @@ import { chmod, lstat, mkdir, readFile, readdir, rename, rm, stat, unlink, write
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve as resolveStoragePath } from 'node:path'
 import { fromBase64Url, generateKeyPair } from '@ds-harness-remote/crypto'
+import { deviceNameSchema, devicePlatformSchema } from '@ds-harness-remote/protocol'
 import { z } from 'zod'
 import { uuidV7 } from './ids.js'
 import { REMOTE_STORAGE_HOME_INVALID_MESSAGE, REMOTE_STORAGE_HOME_MOVE_MESSAGE, SafeCodedError } from './safe-error.js'
@@ -20,8 +21,8 @@ const identitySchema = z.object({
 
 const trustedPeerSchema = z.object({
   deviceId: z.string().min(1),
-  name: z.string().min(1).max(80),
-  platform: z.string().min(1).max(40),
+  name: deviceNameSchema,
+  platform: devicePlatformSchema,
   publicKey: z.string().min(1),
   fingerprint: z.string().min(1),
   trustedAt: z.number().int().nonnegative(),
@@ -289,11 +290,11 @@ export class IdentityStore {
 
   async trustPeer(input: Omit<TrustedPeer, 'fingerprint' | 'trustedAt'>): Promise<TrustedPeer> {
     this.current()
-    const peer: TrustedPeer = {
+    const peer = trustedPeerSchema.parse({
       ...input,
       fingerprint: fingerprint(input.publicKey),
       trustedAt: Date.now(),
-    }
+    })
     this.peers.set(peer.deviceId, peer)
     await this.savePeers()
     return { ...peer }

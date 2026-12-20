@@ -37,7 +37,7 @@ import { isVisibleSession } from '../util/SessionVisibility';
 import { rankSlashCandidates, slashQuery } from '../util/SlashMatches';
 import { lastNameOfUri, sanitizeUploadName } from '../util/UploadName';
 import {
-  STREAMING_CURSOR, appendPendingQuote, canSendComposer, composePromptWithQuotes, extractSelectedQuote,
+  ComposerTarget, STREAMING_CURSOR, appendPendingQuote, canSendComposer, composePromptWithQuotes, extractSelectedQuote,
   formatQuoteSummary, pendingQuoteCardKey, removeExpandedQuoteIndex, removePendingQuoteAt,
   stripTrailingStreamingCursor, toggleExpandedQuoteIndex
 } from '../util/ComposerQuotes';
@@ -306,8 +306,8 @@ struct Index {
   @State workspacePathInput: string = '';
   @State workspaceNameDraft: string = '';
   @State promptDraftInput: string = '';
-  /** 上一次同步到的会话 id，用来判断「切了会话」并搬运草稿。 */
-  private lastSyncedSessionId: string = '';
+  /** 输入框当前的归属。即使同名会话也不能跨连接接收旧的选图结果。 */
+  private composerTarget: ComposerTarget = new ComposerTarget();
   private lastSyncedDraftRevision: number = 0;
   private draftSaveTimer: number = -1;
   /** 每个会话自己的「是否跟随底部」：切走再回来不强行把你拽到底部。 */
@@ -361,7 +361,6 @@ struct Index {
   @State botDetail: BotCatalogRow | undefined = undefined;
   /** 当前正在对话的 Bot/房间：发送走 bot `send` 路由，而不是普通 prompt。 */
   @State botTarget: BotCatalogRow | undefined = undefined;
-  @State botReadOnly: string = '';
   private botCatalogRequest: number = 0;
   @State loginServerEditor: boolean = false;
   @State serverInput: string = '';
@@ -614,7 +613,7 @@ struct Index {
       this.closeDrawer();
       return true;
     }
-    if (this.botTarget !== undefined) {
+    if (this.botTarget !== undefined && (!this.isLandscape || !this.botTabOpen)) {
       this.closeBotConversation();
       return true;
     }
@@ -745,7 +744,6 @@ struct Index {
     if (span.linkKind === 'session') {
       const sessionId: string = decodeSessionLink(span.linkHref);
       if (sessionId.length > 0) {
-        this.botTarget = undefined;
         this.botTabOpen = false;
         this.closeDrawer();
         this.runtime.openSession(sessionId);
@@ -844,10 +842,6 @@ struct Index {
       this.previewSrc = '';
       this.imageVersion++;
     }
-    if (this.runtime.currentSessionId !== this.currentSessionId && this.botTarget !== undefined
-      && this.runtime.currentSessionId !== this.botTarget.sessionId) {
-      this.botTarget = undefined;
-    }
     this.currentSessionId = this.runtime.currentSessionId;
     this.currentSessionTitle = this.runtime.currentSessionTitle;
     this.infoMsg = '';
@@ -913,38 +907,34 @@ struct Index {
       const found: HarnessRemoteSession[] | undefined = this.runtime.searchResults;
       this.sessionSearchResults = found !== undefined ? found : [];
     }
-    // 本地草稿被清空（如设置页清空本地数据）：直接重载，不把旧 UI 状态写回
-    if (this.lastSyncedDraftRevision !== this.runtime.draftRevision) {
-      this.cancelDraftSaveTimer();
-      this.lastSyncedDraftRevision = this.runtime.draftRevision;
-      this.lastSyncedSessionId = this.currentSessionId;
-      this.promptInput = this.runtime.draftOf(this.currentSessionId);
-      this.pendingQuotes = this.runtime.draftQuotesOf(this.currentSessionId);
-      this.expandedQuoteIndices = [];
-    }
-    // 切了会话：先把上一段草稿存回去，再把新会话的草稿捞出来
-    if (this.lastSyncedSessionId !== this.currentSessionId) {
+    const target = this.runtime.currentComposer();
+    const cleared = this.lastSyncedDraftRevision !== this.runtime.draftRevision;
+    const targetChanged = this.composerTarget !== target;
+    if (targetChanged || cleared) {
       this.cancelDraftSaveTimer();
       this.activeSelectionMessageId = '';
-      if (this.lastSyncedSessionId.length > 0) {
-        this.runtime.saveDraft(this.lastSyncedSessionId, this.promptInput, this.pendingQuotes);
-        this.stickBySession[this.lastSyncedSessionId] = this.stickToBottom;
+      this.pendingImages = [];
+      if (!cleared && this.composerTarget.key.length > 0) {
+        this.runtime.saveComposerDraft(this.composerTarget, this.promptInput, this.pendingQuotes);
+        this.stickBySession[this.composerTarget.key] = this.stickToBottom;
       }
-      this.lastSyncedSessionId = this.currentSessionId;
+      this.lastSyncedDraftRevision = this.runtime.draftRevision;
+      this.composerTarget = target;
       this.promptInput = this.runtime.draftOf(this.currentSessionId);
       this.pendingQuotes = this.runtime.draftQuotesOf(this.currentSessionId);
       this.expandedQuoteIndices = [];
-      const restored: boolean | undefined = this.stickBySession[this.currentSessionId];
+      this.refreshSlashMatches();
+      const restored: boolean | undefined = this.stickBySession[target.key];
       this.stickToBottom = restored === undefined ? true : restored;
       if (!this.stickToBottom) {
-        const anchorId: string | undefined = this.scrollAnchors[this.currentSessionId];
+        const anchorId: string | undefined = this.scrollAnchors[this.composerTarget.key];
         if (anchorId !== undefined) {
           // 消息还没渲染完，稍等一下再定位，必要时补一次
           setTimeout(() => {
-            this.scrollToMessage(anchorId);
+            if (this.composerTarget === target) this.scrollToMessage(anchorId);
           }, 260);
           setTimeout(() => {
-            if (!this.stickToBottom) {
+            if (this.composerTarget === target && !this.stickToBottom) {
               this.scrollToMessage(anchorId);
             }
           }, 700);
@@ -956,8 +946,6 @@ struct Index {
       this.dshWebOpen = false;
       this.botDetail = undefined;
       // 换主机后旧 Bot 名册作废，别再往已经不存在的目标发。
-      this.botTarget = undefined;
-      this.botReadOnly = '';
       this.botCatalog = [];
       this.botCatalogLoading = false;
       this.botCatalogRequest += 1;
@@ -974,6 +962,10 @@ struct Index {
     }
     const hostChanged: boolean = this.connectedDeviceId !== this.runtime.connectedDeviceId;
     this.connectedDeviceId = this.runtime.connectedDeviceId;
+    this.botTarget = this.runtime.currentBot();
+    if (targetChanged && this.botTarget !== undefined && this.botCatalog.length === 0 && !this.botCatalogLoading) {
+      this.loadBotCatalog();
+    }
     if (hostChanged && this.sessionSearchActive) this.clearWorkspaceSearch();
     this.deviceAliases = this.runtime.deviceAliases;
     this.accountEmail = this.runtime.email;
@@ -1084,7 +1076,7 @@ struct Index {
     }
     this.cancelDraftSaveTimer();
     this.pendingQuotes = next;
-    this.runtime.saveDraft(this.currentSessionId, this.promptInput, this.pendingQuotes);
+    this.runtime.saveComposerDraft(this.composerTarget, this.promptInput, this.pendingQuotes);
     if (showToast) {
       promptAction.showToast({ message: this.tr('已引用到输入框') });
     }
@@ -1099,7 +1091,7 @@ struct Index {
     this.cancelDraftSaveTimer();
     this.pendingQuotes = next;
     this.expandedQuoteIndices = removeExpandedQuoteIndex(this.expandedQuoteIndices, index);
-    this.runtime.saveDraft(this.currentSessionId, this.promptInput, this.pendingQuotes);
+    this.runtime.saveComposerDraft(this.composerTarget, this.promptInput, this.pendingQuotes);
   }
 
   private isQuoteExpanded(index: number): boolean {
@@ -1229,6 +1221,7 @@ struct Index {
       promptAction.showToast({ message: this.tr('正在重连，连上后再发') });
       return;
     }
+    if (!this.runtime.isCurrentComposer(this.composerTarget)) return;
     const text: string = this.promptInput;
     const quotes: string[] = this.pendingQuotes;
     const picked: PickedImage[] = this.pendingImages;
@@ -1236,30 +1229,23 @@ struct Index {
       return;
     }
     const outgoing: string = composePromptWithQuotes(quotes, text);
-    // Bot 会话只收文字：图片走普通 prompt 会绕过 Bot 的工作流。
-    // 只有当前会话就是那个 Bot 的会话时才走 bot 发送：中途新建/切换会话后
-    // botTarget 会留在旧值上，照它发会把消息送进另一个对话。
-    const bot: BotCatalogRow | undefined = this.botTarget;
-    // 用 runtime 的当前会话判断，别用页面上的副本：bot 会话刚打开时页面状态
-    // 可能还慢一拍，那会让 bot 消息被当成普通 prompt 发出去。
-    const activeSessionId: string = this.runtime.currentSessionId;
+    // 路由绑定到实际会话，不能因返回列表、关抽屉或重连而退回普通 Prompt。
+    const bot = this.runtime.currentBot();
     if (bot !== undefined) {
-      if (bot.sessionId !== activeSessionId || this.reconnecting) {
-        return;
-      }
       if (picked.length > 0) {
         promptAction.showToast({ message: this.tr('Bot 会话暂不支持图片') });
         return;
       }
-      if (this.botReadOnly.length > 0) {
-        promptAction.showToast({ message: this.tr('此主机上的 DS-Bot 为只读') });
+      if (!this.runtime.canSendBotMessage(bot)) {
+        promptAction.showToast({ message: this.runtime.botIsReadOnly()
+          ? this.tr('此主机上的 DS-Bot 为只读') : this.tr('Bot 名册已变化，请重新打开') });
         return;
       }
       this.cancelDraftSaveTimer();
       this.promptInput = '';
       this.pendingQuotes = [];
       this.expandedQuoteIndices = [];
-      this.runtime.saveDraft(activeSessionId, '', []);
+      this.runtime.saveComposerDraft(this.composerTarget, '', []);
       this.runtime.sendBotMessage(bot, outgoing);
       return;
     }
@@ -1277,7 +1263,7 @@ struct Index {
       parts.push(part);
     }
     // 发出去就把草稿清掉：onChange 不会因为代码里清空而触发，不清的话切回来还是这段文字
-    this.runtime.saveDraft(this.currentSessionId, '', []);
+    this.runtime.saveComposerDraft(this.composerTarget, '', []);
     this.runtime.sendPrompt(outgoing, parts);
     // 发送后输入框会从多行缩回单行、坞跟着变矮。必须等这一帧布局落定再滚，
     // 否则滚动是按旧高度算的，收回去之后新消息就矮到坞后面去了。
@@ -1295,13 +1281,15 @@ struct Index {
   /** 从剪贴板取图：有图片就压一下挂到待发送区，没有就什么也不做。 */
   private pasteImageFromClipboard(): void {
     try {
+      const target = this.composerTarget;
       const board: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
       board.getData().then((data: pasteboard.PasteData) => {
-        if (!data.hasType(pasteboard.MIMETYPE_PIXELMAP)) {
+        if (!this.runtime.isCurrentComposer(target) || !data.hasType(pasteboard.MIMETYPE_PIXELMAP)) {
           return;
         }
         const pixel: image.PixelMap = data.getPrimaryPixelMap();
         compressPixelMap(pixel).then((picked: PickedImage) => {
+          if (!this.runtime.isCurrentComposer(target)) return;
           this.pendingImages = this.pendingImages.concat([picked]);
           promptAction.showToast({ message: this.tr('已粘贴图片') });
         }).catch(() => undefined);
@@ -1316,35 +1304,14 @@ struct Index {
     if (this.pickingImages) {
       return Promise.resolve();
     }
+    const target = this.composerTarget;
     this.pickingImages = true;
-    const pick = pickImages(4);
-    return pick.then((picked: PickedImage[]) => {
-      this.pickingImages = false;
-      if (picked.length === 0) {
-        return;
-      }
-      // 预检：单张 base64 超过 3.5MB 就会顶到协议单条上限，直接挡下来并说明原因
-      const limit: number = 3500000;
-      const accepted: PickedImage[] = [];
-      let rejected: number = 0;
-      for (const image of picked) {
-        if (image.base64.length > limit) {
-          rejected++;
-        } else {
-          accepted.push(image);
-        }
-      }
-      if (rejected > 0) {
-        promptAction.showToast({
-          message: this.tr('有 ') + rejected + this.tr(' 张图片过大已跳过（单张上限约 3.5MB）')
-        });
-      }
-      if (accepted.length > 0) {
-        this.pendingImages = this.pendingImages.concat(accepted);
-      }
+    return pickImages(4).then((picked: PickedImage[]) => {
+      if (this.runtime.isCurrentComposer(target)) this.acceptPickedImages(picked);
     }).catch((error: Error) => {
+      if (this.runtime.isCurrentComposer(target)) this.errorMsg = this.tr('图片读取失败：') + error.message;
+    }).finally(() => {
       this.pickingImages = false;
-      this.errorMsg = this.tr('图片读取失败：') + error.message;
     });
   }
 
@@ -1359,14 +1326,15 @@ struct Index {
     if (this.pickingImages) {
       return Promise.resolve();
     }
+    const target = this.composerTarget;
     this.pickingImages = true;
     const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
     return takePhoto(context).then((picked: PickedImage[]) => {
-      this.pickingImages = false;
-      this.acceptPickedImages(picked);
+      if (this.runtime.isCurrentComposer(target)) this.acceptPickedImages(picked);
     }).catch((error: Error) => {
+      if (this.runtime.isCurrentComposer(target)) this.errorMsg = this.tr('图片读取失败：') + error.message;
+    }).finally(() => {
       this.pickingImages = false;
-      this.errorMsg = this.tr('图片读取失败：') + error.message;
     });
   }
 
@@ -1407,9 +1375,8 @@ struct Index {
       return Promise.resolve();
     }
     const sessionId: string = this.runtime.currentSessionId;
-    const deviceId: string = this.runtime.connectedDeviceId;
-    const isCurrent = (): boolean => this.runtime.currentSessionId === sessionId
-      && this.runtime.connectedDeviceId === deviceId && !this.runtime.reconnecting;
+    const target = this.composerTarget;
+    const isCurrent = (): boolean => this.runtime.isCurrentComposer(target);
     const options: picker.DocumentSelectOptions = new picker.DocumentSelectOptions();
     options.maxSelectNumber = 4;
     const documentPicker: picker.DocumentViewPicker = new picker.DocumentViewPicker();
@@ -1446,6 +1413,7 @@ struct Index {
       }
       const note: string = this.tr('请读取这些文件：') + refs.join(' ');
       this.promptInput = this.promptInput.length > 0 ? this.promptInput + '\n' + note : note;
+      this.runtime.saveComposerDraft(target, this.promptInput, this.pendingQuotes);
     }).catch(() => {
       promptAction.showToast({ message: this.tr('无法读取所选文件') });
     });
@@ -4811,7 +4779,7 @@ struct Index {
         }
         this.anchorSaveTimer = setTimeout(() => {
           this.anchorSaveTimer = -1;
-          this.scrollAnchors[this.currentSessionId] = anchorId;
+          this.scrollAnchors[this.composerTarget.key] = anchorId;
         }, 400);
       })
       // 左往右横滑唤出会话抽屉：手势只挂在消息区，输入坞的触摸不再被抢
@@ -5429,7 +5397,7 @@ struct Index {
               this.cancelDraftSaveTimer();
               this.draftSaveTimer = setTimeout(() => {
                 this.draftSaveTimer = -1;
-                this.runtime.saveDraft(this.currentSessionId, this.promptInput);
+                this.runtime.saveComposerDraft(this.composerTarget, this.promptInput);
               }, 400);
             })
             // 粘贴：剪贴板里是图片就直接挂到待发送区（文本仍按默认插入）
@@ -5643,15 +5611,13 @@ struct Index {
       this.botDetail = row;
       return;
     }
-    this.botTarget = row;
     this.botDetail = undefined;
     this.closeDrawer();
-    this.runtime.openSession(row.sessionId);
+    this.runtime.openBotSession(row);
   }
 
   /** 从 Bot 会话退回 Bot 列表（bot 模式内的「返回」）。 */
   private closeBotConversation(): void {
-    this.botTarget = undefined;
     this.botDetail = undefined;
     this.botTabOpen = true;
     if (!this.isLandscape) this.openDrawer();
@@ -5664,12 +5630,11 @@ struct Index {
     this.botCatalogLoading = true;
     try {
       const catalog = await this.runtime.loadBotCatalog();
-      if (request === this.botCatalogRequest && this.botTabOpen) {
+      if (request === this.botCatalogRequest) {
         this.botCatalog = catalog.rows;
-        this.botReadOnly = catalog.readOnly;
       }
     } catch (error) {
-      if (request === this.botCatalogRequest && this.botTabOpen) {
+      if (request === this.botCatalogRequest) {
         const code = error instanceof Error ? error.message : '';
         this.botCatalogError = this.tr(code === 'BOT_NOT_INSTALLED' ? '此主机未安装 DS-Bot。'
           : code === 'BOT_UNSUPPORTED' ? '此主机未开放 DS-Bot。'
@@ -6048,8 +6013,6 @@ struct Index {
     const query: string = bodyMatch ? this.sessionSearchInput : '';
     const hostId: string = this.connectedDeviceId;
     this.closeDrawer();
-    // 从普通会话进来就不是 Bot 对话了，发送得回到普通 prompt。
-    this.botTarget = undefined;
     if (query.trim().length === 0) {
       this.runtime.openSession(session.sessionId);
       return;
@@ -8684,7 +8647,7 @@ struct Index {
                 .borderRadius(10)
                 .onClick(() => {
                   this.promptInput = this.tr('每天 9 点跑一次巡检，结果发到这个会话');
-                  this.runtime.saveDraft(this.currentSessionId, this.promptInput);
+                  this.runtime.saveComposerDraft(this.composerTarget, this.promptInput);
                   this.schedulesOpen = false;
                   promptAction.showToast({ message: this.tr('已填入输入框，发送即可让 agent 创建') });
                 })
@@ -9090,7 +9053,7 @@ struct Index {
           .onChange((value: string) => {
             this.cancelDraftSaveTimer();
             this.promptInput = value;
-            this.runtime.saveDraft(this.currentSessionId, value);
+            this.runtime.saveComposerDraft(this.composerTarget, value);
           })
         Row({ space: 10 }) {
           if (this.pendingImages.length > 0) {
@@ -9760,7 +9723,7 @@ struct Index {
               .border({ width: 1, color: this.pal().border })
               .onClick(() => {
                 this.promptInput = item;
-                this.runtime.saveDraft(this.currentSessionId, item);
+                this.runtime.saveComposerDraft(this.composerTarget, item);
                 this.promptPanelOpen = false;
               })
             }, (item: string) => 'prompt-' + item)

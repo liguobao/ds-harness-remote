@@ -478,6 +478,12 @@ export class CodexRemoteDomain {
         await appServer.close().catch(() => undefined)
         return
       }
+      // A successful spawn invalidates a missing-binary entry. Finish the write
+      // before exposing readiness so an immediate restart sees the same state.
+      if (this.probeCache) {
+        await this.probeCache.clear('codex')
+        if (this.closed || generation !== this.lifecycleGeneration || this.appServer !== appServer) return
+      }
       const account = await appServer.call('account/read', { refreshToken: false }, 15_000)
       if (!accountCanRun(account)) {
         throw new RpcError('CODEX_AUTH_REQUIRED', 'Codex is not signed in on this Host.')
@@ -491,7 +497,6 @@ export class CodexRemoteDomain {
       this.state = 'ready'
       this.restartAttempt = 0
       this.unavailableCode = undefined
-      void this.probeCache?.clear('codex')
       this.logger.info('Codex Remote domain ready')
     } catch (error) {
       await this.disposeAppServer(appServer)
